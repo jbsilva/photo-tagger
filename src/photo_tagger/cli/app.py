@@ -22,9 +22,8 @@ import importlib
 import os
 import sys
 from pathlib import Path
-from typing import Annotated
 
-from cyclopts import App, Parameter
+from cyclopts import App
 from loguru import logger
 
 from photo_tagger import __version__, telemetry
@@ -32,6 +31,10 @@ from photo_tagger.cli.fields import set_fields, show
 from photo_tagger.cli.options import (
     CONFIG_SOURCE,
     DEFAULT_PROVIDER_OPTIONS,
+    DoctorApiKeyFlag,
+    DoctorModelFlag,
+    DoctorProviderFlag,
+    DoctorUrlFlag,
 )
 from photo_tagger.cli.tag import tag
 from photo_tagger.cli.telemetry import (
@@ -43,10 +46,6 @@ from photo_tagger.cli.telemetry import (
 from photo_tagger.cli.undo import undo
 from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
-
-# Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
-# on the doctor command to validate the --provider choices, so it must exist at definition time.
-from photo_tagger.config import ProviderName  # noqa: TC001
 from photo_tagger.config_file import config_file_problem, export_exiftool_path
 from photo_tagger.diagnostics import render_report, run_checks
 from photo_tagger.logging_setup import configure_default_console_logging
@@ -58,22 +57,10 @@ app = App(name="photo-tagger", version=__version__, config=CONFIG_SOURCE)
 
 def doctor(
     *,
-    provider: Annotated[
-        ProviderName,
-        Parameter(name=("--provider",), help="Backend provider to check"),
-    ] = DEFAULT_PROVIDER_OPTIONS.provider_name,
-    model: Annotated[
-        str,
-        Parameter(name=("--model", "-m"), help="Model name expected to be served"),
-    ] = DEFAULT_PROVIDER_OPTIONS.model_name,
-    url: Annotated[
-        str | None,
-        Parameter(name=("--url", "-u"), help="Provider API base URL"),
-    ] = DEFAULT_PROVIDER_OPTIONS.api_base_url,
-    api_key: Annotated[
-        str | None,
-        Parameter(name=("--api-key", "-k"), help="Provider API key (prefer env vars)"),
-    ] = DEFAULT_PROVIDER_OPTIONS.api_key,
+    provider: DoctorProviderFlag = DEFAULT_PROVIDER_OPTIONS.provider_name,
+    model: DoctorModelFlag = DEFAULT_PROVIDER_OPTIONS.model_name,
+    url: DoctorUrlFlag = DEFAULT_PROVIDER_OPTIONS.api_base_url,
+    api_key: DoctorApiKeyFlag = DEFAULT_PROVIDER_OPTIONS.api_key,
 ) -> None:
     """
     Check that ExifTool and the model provider are reachable, then exit.

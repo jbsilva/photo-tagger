@@ -6,10 +6,9 @@ SDKs, which cost more than half a second, and ``--help`` or another command neve
 """
 
 from dataclasses import replace
-from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
 from typing import TYPE_CHECKING, Annotated
 
-from cyclopts import Parameter, validators
+from cyclopts import Parameter
 from loguru import logger
 
 from photo_tagger.cli.options import (
@@ -29,6 +28,7 @@ from photo_tagger.cli.options import (
     ArtifactConfig,
     DisplayConfig,
     FilterConfig,
+    ImageExtensionsFlag,
     InferenceConfig,
     LogConfig,
     OutputConfig,
@@ -37,7 +37,8 @@ from photo_tagger.cli.options import (
     RunOptions,
     TelemetryConfig,
     WatchConfig,
-    expand_home,
+    WatchInputsFlag,
+    WatchRecursiveFlag,
     validate_pacing,
 )
 from photo_tagger.cli.telemetry import (
@@ -55,32 +56,16 @@ from photo_tagger.watch import watch_batches
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy): cli.run loads the model libraries (module docstring).
     from datetime import datetime
+    from pathlib import Path
 
     from photo_tagger.cli.run import RunSetup
 
 
 def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
-    inputs: Annotated[
-        list[Path] | None,
-        Parameter(
-            converter=expand_home,
-            name=("--input", "-i"),
-            validator=validators.Path(exists=True),
-            help="One or more folders (or files) to watch (repeat this option)",
-        ),
-    ] = None,
+    inputs: WatchInputsFlag = None,
     *,
-    image_extensions: Annotated[
-        str,
-        Parameter(
-            name=("--ext", "--extensions"),
-            help="Comma-separated image file extensions to process (case insensitive)",
-        ),
-    ] = DEFAULT_EXTENSIONS,
-    recursive: Annotated[
-        bool,
-        Parameter(name=("--recursive", "-r"), help="Watch subdirectories too"),
-    ] = DEFAULT_RECURSIVE,
+    image_extensions: ImageExtensionsFlag = DEFAULT_EXTENSIONS,
+    recursive: WatchRecursiveFlag = DEFAULT_RECURSIVE,
     watch_config: Annotated[WatchConfig, Parameter(name="*")] = DEFAULT_WATCH_OPTIONS,
     filter_: Annotated[FilterConfig, Parameter(name="*")] = DEFAULT_FILTER_OPTIONS,
     display: Annotated[DisplayConfig, Parameter(name="*")] = DEFAULT_DISPLAY_OPTIONS,

@@ -3,7 +3,7 @@
 from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
 from typing import TYPE_CHECKING, Annotated, Any
 
-from cyclopts import Parameter, validators
+from cyclopts import Parameter
 from loguru import logger
 from rich.console import Console
 from rich.markup import escape as escape_markup
@@ -14,8 +14,12 @@ from photo_tagger.cli.options import (
     DEFAULT_PROVIDER_OPTIONS,
     DEFAULT_RECURSIVE,
     ProviderConfig,
+    ScanExtensionsFlag,
+    ScanRecursiveFlag,
     VocabularyBuildConfig,
-    expand_home,
+    VocabularyFromExportFlag,
+    VocabularyInputsFlag,
+    VocabularyOutputFlag,
     to_trim_rules,
 )
 from photo_tagger.config_file import export_exiftool_path
@@ -61,45 +65,12 @@ def _census_source(inputs: list[Path] | None, from_export: Path | None) -> str:
 
 
 def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the command.
-    inputs: Annotated[
-        list[Path] | None,
-        Parameter(
-            converter=expand_home,
-            name=("--input", "-i"),
-            validator=validators.Path(exists=True),
-            help="Photos or folders to read existing keywords from (repeat this option)",
-        ),
-    ] = None,
+    inputs: VocabularyInputsFlag = None,
     *,
-    output: Annotated[
-        Path,
-        Parameter(
-            converter=expand_home,
-            name=("--output", "-o"),
-            validator=validators.Path(file_okay=True, dir_okay=False),
-            help="Where to write the vocabulary file",
-        ),
-    ],
-    from_export: Annotated[
-        Path | None,
-        Parameter(
-            converter=expand_home,
-            name=("--from-export",),
-            validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
-            help=(
-                "Read a Lightroom keyword export (.txt or .csv) instead of, or as well as, the "
-                "photos. Counts from an export are tree occurrences, not photos"
-            ),
-        ),
-    ] = None,
-    image_extensions: Annotated[
-        str,
-        Parameter(name=("--ext", "--extensions"), help="Extensions to scan for (case insensitive)"),
-    ] = DEFAULT_EXTENSIONS,
-    recursive: Annotated[
-        bool,
-        Parameter(name=("--recursive", "-r"), help="Scan subdirectories too"),
-    ] = DEFAULT_RECURSIVE,
+    output: VocabularyOutputFlag,
+    from_export: VocabularyFromExportFlag = None,
+    image_extensions: ScanExtensionsFlag = DEFAULT_EXTENSIONS,
+    recursive: ScanRecursiveFlag = DEFAULT_RECURSIVE,
     build: Annotated[VocabularyBuildConfig, Parameter(name="*")] = VocabularyBuildConfig(),  # noqa: B008
     provider: Annotated[ProviderConfig, Parameter(name="*")] = DEFAULT_PROVIDER_OPTIONS,
 ) -> None:

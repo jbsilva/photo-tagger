@@ -6,10 +6,9 @@ which cost more than half a second, and ``--help`` or another command never need
 """
 
 from dataclasses import replace
-from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
 from typing import Annotated
 
-from cyclopts import Parameter, validators
+from cyclopts import Parameter
 from loguru import logger
 
 from photo_tagger import telemetry
@@ -30,14 +29,17 @@ from photo_tagger.cli.options import (
     ArtifactConfig,
     DisplayConfig,
     FilterConfig,
+    ImageExtensionsFlag,
     InferenceConfig,
+    InputsFlag,
     LogConfig,
     OutputConfig,
     PacingConfig,
     ProviderConfig,
     RunOptions,
+    TagRecursiveFlag,
+    TagWorkersFlag,
     TelemetryConfig,
-    expand_home,
     validate_pacing,
 )
 from photo_tagger.cli.telemetry import (
@@ -50,42 +52,11 @@ from photo_tagger.errors import BatchError, PhotoTaggerError
 
 
 def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
-    inputs: Annotated[
-        list[Path] | None,
-        Parameter(
-            converter=expand_home,
-            name=("--input", "-i"),
-            validator=validators.Path(exists=True),
-            help="One or more paths: files and/or directories (repeat this option)",
-        ),
-    ] = None,
+    inputs: InputsFlag = None,
     *,
-    image_extensions: Annotated[
-        str,
-        Parameter(
-            name=("--ext", "--extensions"),
-            help="Comma-separated image file extensions to process (case insensitive)",
-        ),
-    ] = DEFAULT_EXTENSIONS,
-    recursive: Annotated[
-        bool,
-        Parameter(
-            name=("--recursive", "-r"),
-            help="Process files in subdirectories recursively",
-        ),
-    ] = DEFAULT_RECURSIVE,
-    workers: Annotated[
-        int,
-        Parameter(
-            name=("--workers", "-w"),
-            validator=validators.Number(gte=1),
-            help=(
-                "Number of photos to process concurrently. Defaults to 1 (serial). The model "
-                "server is the bottleneck; raising this past what your provider can serve in "
-                "parallel will not help"
-            ),
-        ),
-    ] = DEFAULT_WORKERS,
+    image_extensions: ImageExtensionsFlag = DEFAULT_EXTENSIONS,
+    recursive: TagRecursiveFlag = DEFAULT_RECURSIVE,
+    workers: TagWorkersFlag = DEFAULT_WORKERS,
     filter_: Annotated[FilterConfig, Parameter(name="*")] = DEFAULT_FILTER_OPTIONS,
     display: Annotated[DisplayConfig, Parameter(name="*")] = DEFAULT_DISPLAY_OPTIONS,
     artifacts: Annotated[ArtifactConfig, Parameter(name="*")] = DEFAULT_ARTIFACTS_OPTIONS,

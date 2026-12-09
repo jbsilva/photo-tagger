@@ -25,7 +25,7 @@ import functools
 import typing
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path  # noqa: TC003 - cyclopts reads the flag annotations at runtime.
+from pathlib import Path
 from typing import Annotated, Any, get_args
 
 from cyclopts import App, ArgumentCollection, Parameter, Token, validators
@@ -136,17 +136,44 @@ __all__ = [
     "CopyrightConfig",
     "Defaults",
     "DisplayConfig",
+    "DoctorApiKeyFlag",
+    "DoctorModelFlag",
+    "DoctorProviderFlag",
+    "DoctorUrlFlag",
     "FilterConfig",
+    "ImageExtensionsFlag",
     "InferenceConfig",
+    "InputsFlag",
     "Invocation",
     "LogConfig",
     "OutputConfig",
     "PacingConfig",
     "ProviderConfig",
     "RunOptions",
+    "ScanExtensionsFlag",
+    "ScanRecursiveFlag",
+    "SetBackupXmpFlag",
+    "SetDryRunFlag",
+    "SetSidecarModeFlag",
+    "SetSidecarOverridesFlag",
+    "SetUndoLogFlag",
+    "SetUseSidecarFlag",
+    "ShowAllTagsFlag",
+    "ShowAsJsonFlag",
+    "TagRecursiveFlag",
+    "TagWorkersFlag",
     "TelemetryConfig",
+    "UndoDryRunFlag",
+    "UndoForceFlag",
+    "UndoRunFlag",
+    "UndoShowListFlag",
     "VocabularyBuildConfig",
+    "VocabularyFromExportFlag",
+    "VocabularyInputsFlag",
+    "VocabularyOutputFlag",
     "WatchConfig",
+    "WatchInputsFlag",
+    "WatchRecursiveFlag",
     "cli_config_overrides",
     "expand_home",
     "known_config_keys",
@@ -1585,3 +1612,254 @@ DEFAULT_WATCH_OPTIONS = WatchConfig()
 # The `set` command's own group. `tag` and `watch` get these flags through OutputConfig, which
 # inherits them; only a command that takes them *without* the rest of the output group needs this.
 DEFAULT_COPYRIGHT_OPTIONS = CopyrightConfig()
+
+
+# --- flags of a single command -----------------------------------------------------------------
+#
+# Declared here, never in a command module (AGENTS.md): every flag lives in this one file. A flag
+# with no setting behind it (show's --all, undo's --list) is an Annotated alias that the command's
+# signature names, so cyclopts sees it exactly as if it were written there.
+
+# doctor
+DoctorProviderFlag = Annotated[
+    ProviderName,
+    Parameter(name=("--provider",), help="Backend provider to check"),
+]
+
+# doctor
+DoctorModelFlag = Annotated[
+    str,
+    Parameter(name=("--model", "-m"), help="Model name expected to be served"),
+]
+
+# doctor
+DoctorUrlFlag = Annotated[
+    str | None,
+    Parameter(name=("--url", "-u"), help="Provider API base URL"),
+]
+
+# doctor
+DoctorApiKeyFlag = Annotated[
+    str | None,
+    Parameter(name=("--api-key", "-k"), help="Provider API key (prefer env vars)"),
+]
+
+# set_fields, show, tag
+InputsFlag = Annotated[
+    list[Path] | None,
+    Parameter(
+        converter=expand_home,
+        name=("--input", "-i"),
+        validator=validators.Path(exists=True),
+        help="One or more paths: files and/or directories (repeat this option)",
+    ),
+]
+
+# tag, watch
+ImageExtensionsFlag = Annotated[
+    str,
+    Parameter(
+        name=("--ext", "--extensions"),
+        help="Comma-separated image file extensions to process (case insensitive)",
+    ),
+]
+
+# tag
+TagRecursiveFlag = Annotated[
+    bool,
+    Parameter(
+        name=("--recursive", "-r"),
+        help="Process files in subdirectories recursively",
+    ),
+]
+
+# tag
+TagWorkersFlag = Annotated[
+    int,
+    Parameter(
+        name=("--workers", "-w"),
+        validator=validators.Number(**WORKERS_BOUNDS.validator_kwargs()),
+        help=(
+            "Number of photos to process concurrently. Defaults to 1 (serial). The model "
+            "server is the bottleneck; raising this past what your provider can serve in "
+            "parallel will not help"
+        ),
+    ),
+]
+
+# watch
+WatchInputsFlag = Annotated[
+    list[Path] | None,
+    Parameter(
+        converter=expand_home,
+        name=("--input", "-i"),
+        validator=validators.Path(exists=True),
+        help="One or more folders (or files) to watch (repeat this option)",
+    ),
+]
+
+# watch
+WatchRecursiveFlag = Annotated[
+    bool,
+    Parameter(name=("--recursive", "-r"), help="Watch subdirectories too"),
+]
+
+# set_fields, show, vocabulary
+ScanExtensionsFlag = Annotated[
+    str,
+    Parameter(name=("--ext", "--extensions"), help="Extensions to scan for (case insensitive)"),
+]
+
+# set_fields, show, vocabulary
+ScanRecursiveFlag = Annotated[
+    bool,
+    Parameter(name=("--recursive", "-r"), help="Scan subdirectories too"),
+]
+
+# show
+ShowAllTagsFlag = Annotated[
+    bool,
+    Parameter(
+        name=("--all",),
+        help="Print every tag ExifTool reports, not the curated list. Binary payloads are cut",
+    ),
+]
+
+# show
+ShowAsJsonFlag = Annotated[
+    bool,
+    Parameter(name=("--json",), help="Emit one JSON object per photo instead of a table"),
+]
+
+# set_fields
+SetSidecarModeFlag = Annotated[
+    SidecarMode | None,
+    Parameter(
+        name=("--sidecar-mode",),
+        help=(
+            "Where the fields go: 'all' (the default) writes an XMP sidecar next to every "
+            "photo, 'none' embeds them in the photo itself, 'raw' splits by file type, 'both' "
+            "writes each photo and a sidecar beside it"
+        ),
+    ),
+]
+
+# set_fields
+SetUseSidecarFlag = Annotated[
+    bool | None,
+    Parameter(
+        name=("--write-sidecar",),
+        negative="--embed-in-photo",
+        help="Shorthand for --sidecar-mode: 'all' or 'none'. An explicit mode wins over both",
+    ),
+]
+
+# set_fields
+SetSidecarOverridesFlag = Annotated[
+    list[str] | None,
+    Parameter(
+        name=("--sidecar-override",),
+        validator=validate_sidecar_overrides,
+        help=(
+            "Send one file type somewhere else than --sidecar-mode says, as EXT=TARGET with "
+            "TARGET one of 'sidecar', 'photo', or 'both' (repeat this option)"
+        ),
+    ),
+]
+
+# set_fields
+SetBackupXmpFlag = Annotated[
+    bool,
+    Parameter(
+        name=("--backup-xmp",),
+        negative="--no-backup-xmp",
+        help="Create an ExifTool backup (_original) before overwriting metadata",
+    ),
+]
+
+# set_fields
+SetUndoLogFlag = Annotated[
+    bool,
+    Parameter(
+        name=("--undo-log",),
+        negative="--no-undo-log",
+        help="Record what this run writes so 'photo-tagger undo' can put it back",
+    ),
+]
+
+# set_fields
+SetDryRunFlag = Annotated[
+    bool,
+    Parameter(name=("--dry-run",), help="Print the tags each photo would get, and write none"),
+]
+
+# vocabulary
+VocabularyInputsFlag = Annotated[
+    list[Path] | None,
+    Parameter(
+        converter=expand_home,
+        name=("--input", "-i"),
+        validator=validators.Path(exists=True),
+        help="Photos or folders to read existing keywords from (repeat this option)",
+    ),
+]
+
+# vocabulary
+VocabularyOutputFlag = Annotated[
+    Path,
+    Parameter(
+        converter=expand_home,
+        name=("--output", "-o"),
+        validator=validators.Path(file_okay=True, dir_okay=False),
+        help="Where to write the vocabulary file",
+    ),
+]
+
+# vocabulary
+VocabularyFromExportFlag = Annotated[
+    Path | None,
+    Parameter(
+        converter=expand_home,
+        name=("--from-export",),
+        validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
+        help=(
+            "Read a Lightroom keyword export (.txt or .csv) instead of, or as well as, the "
+            "photos. Counts from an export are tree occurrences, not photos"
+        ),
+    ),
+]
+
+# undo
+UndoRunFlag = Annotated[
+    Path | None,
+    Parameter(
+        converter=expand_home,
+        name=("--run",),
+        validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
+        help="Undo this journal instead of the most recent run",
+    ),
+]
+
+# undo
+UndoShowListFlag = Annotated[
+    bool,
+    Parameter(name=("--list",), help="List the recorded runs and exit"),
+]
+
+# undo
+UndoDryRunFlag = Annotated[
+    bool,
+    Parameter(name=("--dry-run",), help="Report what would be put back, without touching it"),
+]
+
+# undo
+UndoForceFlag = Annotated[
+    bool,
+    Parameter(
+        name=("--force",),
+        help=(
+            "Revert files that changed after the run wrote them. Without this they are left "
+            "alone, because a change means someone edited the file since"
+        ),
+    ),
+]

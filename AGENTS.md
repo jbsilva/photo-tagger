@@ -17,8 +17,10 @@ module owns one part of that pipeline:
   `--csv-file`, and `--summary-file`. `cli/options.py` layers cyclopts `Parameter` annotations and
   `ConfigFileSource` over `settings.py`. A new flag needs two parts: a field with its built-in
   default in `settings.py`, and the same field with its cyclopts annotation in `cli/options.py`.
-  Never add a flag in a command module. `photo_tagger/main.py` is a shim for the old entry point
-  `photo_tagger.main:main`, which the conda-forge recipe still runs.
+  Never add a flag in a command module: a flag of one command with no setting behind it (show's
+  `--all`) is an `Annotated` alias in `cli/options.py` that the command's signature names.
+  `photo_tagger/main.py` is a shim for the old entry point `photo_tagger.main:main`, which the
+  conda-forge recipe still runs.
 - `settings.py`: the cyclopts-free settings schema shared by the CLI and the GUI (the option
   dataclasses, `load_defaults`, and mappers into pipeline, pacing, copyright, and vocabulary types).
 - `providers.py`: the backend registry. A `ProviderBackend` (Strategy) bundles the parts that differ

@@ -1,14 +1,15 @@
 """The ``undo`` command: put back what a run wrote, from its journal."""
 
-from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
-from typing import Annotated
-
-from cyclopts import Parameter, validators
 from rich.console import Console
 from rich.markup import escape as escape_markup
 
 from photo_tagger import telemetry
-from photo_tagger.cli.options import expand_home
+from photo_tagger.cli.options import (
+    UndoDryRunFlag,  # noqa: TC001 - cyclopts reads flag annotations at runtime.
+    UndoForceFlag,  # noqa: TC001 - cyclopts reads flag annotations at runtime.
+    UndoRunFlag,  # noqa: TC001 - cyclopts reads flag annotations at runtime.
+    UndoShowListFlag,  # noqa: TC001 - cyclopts reads flag annotations at runtime.
+)
 from photo_tagger.logging_setup import quiet_console_logging
 from photo_tagger.metadata.undo import (
     DELETED,
@@ -68,33 +69,10 @@ def _render_undo_results(results: list[UndoResult], console: Console, *, dry_run
 
 def undo(
     *,
-    run: Annotated[
-        Path | None,
-        Parameter(
-            converter=expand_home,
-            name=("--run",),
-            validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
-            help="Undo this journal instead of the most recent run",
-        ),
-    ] = None,
-    show_list: Annotated[
-        bool,
-        Parameter(name=("--list",), help="List the recorded runs and exit"),
-    ] = False,
-    dry_run: Annotated[
-        bool,
-        Parameter(name=("--dry-run",), help="Report what would be put back, without touching it"),
-    ] = False,
-    force: Annotated[
-        bool,
-        Parameter(
-            name=("--force",),
-            help=(
-                "Revert files that changed after the run wrote them. Without this they are left "
-                "alone, because a change means someone edited the file since"
-            ),
-        ),
-    ] = False,
+    run: UndoRunFlag = None,
+    show_list: UndoShowListFlag = False,
+    dry_run: UndoDryRunFlag = False,
+    force: UndoForceFlag = False,
 ) -> None:
     """
     Put back what the last tagging run wrote.

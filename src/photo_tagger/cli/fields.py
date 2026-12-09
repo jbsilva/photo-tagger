@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
-from cyclopts import Parameter, validators
+from cyclopts import Parameter
 from loguru import logger
 from rich import box
 from rich.console import Console
@@ -27,17 +27,26 @@ from photo_tagger.cli.options import (
     DEFAULT_EXTENSIONS,
     DEFAULT_RECURSIVE,
     CopyrightConfig,
+    InputsFlag,
     OutputConfig,
-    expand_home,
+    ScanExtensionsFlag,
+    ScanRecursiveFlag,
+    SetBackupXmpFlag,
+    SetDryRunFlag,
+    SetSidecarModeFlag,
+    SetSidecarOverridesFlag,
+    SetUndoLogFlag,
+    SetUseSidecarFlag,
+    ShowAllTagsFlag,
+    ShowAsJsonFlag,
     resolve_sidecar_mode,
     resolve_sidecar_overrides,
     to_extra_fields,
-    validate_sidecar_overrides,
 )
 from photo_tagger.cli.telemetry import INTERRUPTED_EXIT
 
 # Runtime import: cyclopts evaluates the Annotated[SidecarMode, ...] flag of the set command.
-from photo_tagger.config import SidecarMode, exiftool_executable
+from photo_tagger.config import exiftool_executable
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import resolve_image_batch
 from photo_tagger.errors import (
@@ -182,35 +191,12 @@ def _show_one(
 
 
 def show(
-    inputs: Annotated[
-        list[Path] | None,
-        Parameter(
-            converter=expand_home,
-            name=("--input", "-i"),
-            validator=validators.Path(exists=True),
-            help="One or more paths: files and/or directories (repeat this option)",
-        ),
-    ] = None,
+    inputs: InputsFlag = None,
     *,
-    image_extensions: Annotated[
-        str,
-        Parameter(name=("--ext", "--extensions"), help="Extensions to scan for (case insensitive)"),
-    ] = DEFAULT_EXTENSIONS,
-    recursive: Annotated[
-        bool,
-        Parameter(name=("--recursive", "-r"), help="Scan subdirectories too"),
-    ] = DEFAULT_RECURSIVE,
-    all_tags: Annotated[
-        bool,
-        Parameter(
-            name=("--all",),
-            help="Print every tag ExifTool reports, not the curated list. Binary payloads are cut",
-        ),
-    ] = False,
-    as_json: Annotated[
-        bool,
-        Parameter(name=("--json",), help="Emit one JSON object per photo instead of a table"),
-    ] = False,
+    image_extensions: ScanExtensionsFlag = DEFAULT_EXTENSIONS,
+    recursive: ScanRecursiveFlag = DEFAULT_RECURSIVE,
+    all_tags: ShowAllTagsFlag = False,
+    as_json: ShowAsJsonFlag = False,
 ) -> None:
     """
     Print the metadata a photo already carries, without changing anything.
@@ -350,74 +336,16 @@ def _write_extra(
 
 
 def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
-    inputs: Annotated[
-        list[Path] | None,
-        Parameter(
-            converter=expand_home,
-            name=("--input", "-i"),
-            validator=validators.Path(exists=True),
-            help="One or more paths: files and/or directories (repeat this option)",
-        ),
-    ] = None,
+    inputs: InputsFlag = None,
     *,
-    image_extensions: Annotated[
-        str,
-        Parameter(name=("--ext", "--extensions"), help="Extensions to scan for (case insensitive)"),
-    ] = DEFAULT_EXTENSIONS,
-    recursive: Annotated[
-        bool,
-        Parameter(name=("--recursive", "-r"), help="Scan subdirectories too"),
-    ] = DEFAULT_RECURSIVE,
-    sidecar_mode: Annotated[
-        SidecarMode | None,
-        Parameter(
-            name=("--sidecar-mode",),
-            help=(
-                "Where the fields go: 'all' (the default) writes an XMP sidecar next to every "
-                "photo, 'none' embeds them in the photo itself, 'raw' splits by file type, 'both' "
-                "writes each photo and a sidecar beside it"
-            ),
-        ),
-    ] = None,
-    use_sidecar: Annotated[
-        bool | None,
-        Parameter(
-            name=("--write-sidecar",),
-            negative="--embed-in-photo",
-            help="Shorthand for --sidecar-mode: 'all' or 'none'. An explicit mode wins over both",
-        ),
-    ] = None,
-    sidecar_overrides: Annotated[
-        list[str] | None,
-        Parameter(
-            name=("--sidecar-override",),
-            validator=validate_sidecar_overrides,
-            help=(
-                "Send one file type somewhere else than --sidecar-mode says, as EXT=TARGET with "
-                "TARGET one of 'sidecar', 'photo', or 'both' (repeat this option)"
-            ),
-        ),
-    ] = None,
-    backup_xmp: Annotated[
-        bool,
-        Parameter(
-            name=("--backup-xmp",),
-            negative="--no-backup-xmp",
-            help="Create an ExifTool backup (_original) before overwriting metadata",
-        ),
-    ] = True,
-    undo_log: Annotated[
-        bool,
-        Parameter(
-            name=("--undo-log",),
-            negative="--no-undo-log",
-            help="Record what this run writes so 'photo-tagger undo' can put it back",
-        ),
-    ] = True,
-    dry_run: Annotated[
-        bool,
-        Parameter(name=("--dry-run",), help="Print the tags each photo would get, and write none"),
-    ] = False,
+    image_extensions: ScanExtensionsFlag = DEFAULT_EXTENSIONS,
+    recursive: ScanRecursiveFlag = DEFAULT_RECURSIVE,
+    sidecar_mode: SetSidecarModeFlag = None,
+    use_sidecar: SetUseSidecarFlag = None,
+    sidecar_overrides: SetSidecarOverridesFlag = None,
+    backup_xmp: SetBackupXmpFlag = True,
+    undo_log: SetUndoLogFlag = True,
+    dry_run: SetDryRunFlag = False,
     copyright_config: Annotated[CopyrightConfig, Parameter(name="*")] = DEFAULT_COPYRIGHT_OPTIONS,
 ) -> None:
     """
