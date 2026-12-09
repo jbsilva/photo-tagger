@@ -213,6 +213,7 @@ nosec
 NOSONAR
 nosuchuser
 numprocesses
+nosniff
 numpy
 nvidia
 OLLAMA

@@ -233,7 +233,7 @@ function clean(value, allowObject, budget, limit = MAX_JSON_STR) {
 }
 
 function cleanObject(object, nested, budget) {
-  const out = {};
+  const out = Object.create(null);
   for (const [key, value] of Object.entries(object)) {
     if (!KEY_PATTERN.test(key)) continue;
     if (!nested && !ALLOWED_TOP_LEVEL_KEYS.has(key)) continue;
@@ -336,20 +336,33 @@ function isValidBeacon(body) {
   if (!KNOWN_SCHEMAS.has(body.schema_version)) return false;
   if (!hasValidShape(body)) return false;
   // Every client since the first has sent a random UUID, so any other id is not ours.
-  if (body.install_id !== undefined && body.install_id !== "") {
-    if (typeof body.install_id !== "string" || !UUID_PATTERN.test(body.install_id)) return false;
-  }
-  return true;
+  const isUuid = (value) => UUID_PATTERN.test(value);
+  return (
+    isAbsentOrString(body.event, (value) => ALLOWED_EVENTS.has(value)) &&
+    isAbsentOrString(body.interface, (value) => ALLOWED_INTERFACES.has(value)) &&
+    isAbsentOrString(body.install_id, isUuid) &&
+    isAbsentOrString(body.session_id, isUuid)
+  );
+}
+
+const SECURITY_HEADERS = Object.freeze({
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+});
+
+function reply(body, status, extraHeaders) {
+  const headers = extraHeaders ? { ...SECURITY_HEADERS, ...extraHeaders } : SECURITY_HEADERS;
+  return new Response(body, { status, headers });
 }
 
 export default {
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
-      return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+      return reply("Method Not Allowed", 405, { Allow: "POST" });
     }
     const { pathname } = new URL(request.url);
     if (pathname !== "/") {
-      return new Response("Not Found", { status: 404 });
+      return reply("Not Found", 404);
     }
     // Every accepted beacon is a D1 row kept forever, so a flood from one address is cut off here.
     if (env.LIMITER) {
@@ -361,37 +374,37 @@ export default {
         // A limiter that fails must not cost the beacon: let it through, as before the limiter.
         console.error("rate_limit_failed", String(error));
       }
-      if (!allowed) return new Response("Too Many Requests", { status: 429 });
+      if (!allowed) return reply("Too Many Requests", 429);
     }
 
     // A declared length over the cap is refused before reading anything. The read below enforces
     // the cap either way, since a client can leave the header out or lie in it.
     // The media type first, so a body that is no beacon is never read.
     if (!isJsonContentType(request)) {
-      return new Response("Unsupported Media Type", { status: 415 });
+      return reply("Unsupported Media Type", 415);
     }
     const length = Number(request.headers.get("content-length") ?? 0);
     if (!Number.isFinite(length) || length < 0) {
-      return new Response("Bad Request", { status: 400 });
+      return reply("Bad Request", 400);
     }
     if (length > MAX_BODY_BYTES) {
-      return new Response("Payload Too Large", { status: 413 });
+      return reply("Payload Too Large", 413);
     }
     const text = await readCapped(request, MAX_BODY_BYTES);
     if (text === null) {
-      return new Response("Payload Too Large", { status: 413 });
+      return reply("Payload Too Large", 413);
     }
 
     let body;
     try {
       body = JSON.parse(text);
     } catch {
-      return new Response("Bad Request", { status: 400 });
+      return reply("Bad Request", 400);
     }
 
     // Reject anything that is not a beacon shape we know how to store.
     if (!isValidBeacon(body)) {
-      return new Response("Unsupported schema", { status: 400 });
+      return reply("Unsupported schema", 400);
     }
 
     const cleaned = sanitize(body);
@@ -411,6 +424,6 @@ export default {
     }
 
     // No body: the client is fire-and-forget and ignores the response.
-    return new Response(null, { status: 204 });
+    return reply(null, 204);
   },
 };

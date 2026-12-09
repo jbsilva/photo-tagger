@@ -45,7 +45,7 @@ const RUN = {
   schema_version: 3,
   event: "run",
   install_id: "7d0f3c4e-9d52-4b8a-8a1c-2a3e4f5a6b7c",
-  session_id: "s-1",
+  session_id: "11111111-2222-4333-8444-555555555555",
   app_version: "0.10.0",
   interface: "gui",
   provider: "lmstudio",
@@ -75,7 +75,7 @@ test("a v3 beacon lands in Analytics Engine and in D1 with the same JSON", async
   const [, installId, sessionId, event, iface, version, schema, payload] = rows[0].values;
   assert.deepEqual(
     [installId, sessionId, event, iface, version, schema],
-    [RUN.install_id, "s-1", "run", "gui", "0.10.0", 3],
+    [RUN.install_id, RUN.session_id, "run", "gui", "0.10.0", 3],
   );
   assert.equal(payload, point.blobs[18]);
 });
@@ -292,4 +292,18 @@ test("a failing D1 insert never turns into an error response", async () => {
   const response = await worker.fetch(beacon(RUN), env, ctx);
   await settle();
   assert.equal(response.status, 204);
+});
+
+test("non-UUID session_id is refused and responses carry security headers", async () => {
+  const { env, ctx, points } = fakeEnv();
+  const bad = await worker.fetch(beacon({ ...RUN, session_id: "not-a-uuid" }), env, ctx);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(bad.headers.get("cache-control"), "no-store");
+  assert.equal(points.length, 0);
+
+  const ok = await worker.fetch(beacon(RUN), env, ctx);
+  assert.equal(ok.status, 204);
+  assert.equal(ok.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(ok.headers.get("cache-control"), "no-store");
 });
