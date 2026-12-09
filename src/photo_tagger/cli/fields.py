@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
 from cyclopts import Parameter, validators
+from loguru import logger
 from rich import box
 from rich.console import Console
 from rich.markup import escape as escape_markup
@@ -40,6 +41,7 @@ from photo_tagger.discovery import resolve_image_batch
 from photo_tagger.errors import (
     DiscoveryError,
     FieldError,
+    MetadataReadError,
 )
 from photo_tagger.fields import SHOWN_FIELDS
 from photo_tagger.logging_setup import quiet_console_logging
@@ -271,7 +273,14 @@ def _write_fields(
     """
     tally = _FieldsTally()
     with managed_helper(None) as helper:
-        sources = read_field_sources(image_files, fields.source_tags, et=helper)
+        try:
+            # Strict: an empty answer reads as "nothing to keep", and --preserve-copyright would
+            # then overwrite the notices it was asked to protect.
+            sources = read_field_sources(image_files, fields.source_tags, et=helper, strict=True)
+        except MetadataReadError as exc:
+            logger.error("field_sources_read_failed", error=str(exc))
+            tally.failed.extend(image_files)
+            return tally
         for image_file in image_files:
             missing: list[str] = []
             extra = _resolve_for(fields, image_file, sources[image_file], output, skipped=missing)
@@ -466,6 +475,9 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
             _preview_fields(console, image_files, fields, output)
         except FileNotFoundError as exc:
             _stop_on_missing_file(console, exc)
+        except MetadataReadError as exc:
+            console.print(f"[red]{escape_markup(str(exc))}[/red]")
+            raise SystemExit(1) from exc
         return
 
     journal = open_journal(datetime.now(tz=UTC), enabled=undo_log)
@@ -547,7 +559,8 @@ def _preview_fields(
 ) -> None:
     """Print the tags each photo would get under ``--dry-run``, without opening it for writing."""
     with managed_helper(None) as helper:
-        sources = read_field_sources(image_files, fields.source_tags, et=helper)
+        # Strict like the write: a preview of a notice the real run would refuse to touch misleads.
+        sources = read_field_sources(image_files, fields.source_tags, et=helper, strict=True)
     for image_file in image_files:
         console.print(str(image_file), style="bold", markup=False)
         table = _two_column_table("Tag", "Value")

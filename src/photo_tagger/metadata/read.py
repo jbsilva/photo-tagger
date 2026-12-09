@@ -214,6 +214,22 @@ _EXIFTOOL_ERROR = "ExifTool:Error"
 _DAMAGE_WARNINGS = ("format error", "invalid xmp")
 
 
+def _refuse_skipped_targets(paths: list[Path]) -> None:
+    """
+    Raise when a file of *paths* has a name the batch read skips as unsafe (a newline, a NUL).
+
+    The skip keeps one odd name from blinding a whole scan, but a strict read answered "no tags" for
+    that photo, and the write after it replaced a notice it had never seen.
+    """
+    for path in paths:
+        for target in exiftool_io.metadata_targets(path):
+            try:
+                _safe_exiftool_path(target)
+            except ValueError as exc:
+                msg = f"Could not read the tags already on {path.name}: {exc}"
+                raise MetadataReadError(msg) from exc
+
+
 def _damaged_block(blocks: list[dict[str, Any]]) -> str | None:
     """
     Name the first file ExifTool could not parse, or None.
@@ -407,6 +423,7 @@ def read_field_sources(
     tags: Sequence[str],
     *,
     et: ExifToolHelper | None = None,
+    strict: bool = False,
 ) -> dict[Path, FieldSources]:
     """
     Read *tags* from every photo in *image_paths* and its sidecar, in one batched exiftool call.
@@ -414,17 +431,35 @@ def read_field_sources(
     For the callers that have read nothing yet, such as the ``set`` command and a GUI save. The
     pipeline reads the same tags with the rest of a photo's context instead (see
     :func:`read_image_context`). Every input path gets an answer, empty when the read failed.
+
+    With *strict*, a failed read raises :class:`~photo_tagger.errors.MetadataReadError` instead: a
+    caller that writes next would take "empty" for "nothing to keep" and overwrite the notices.
     """
     paths = list(image_paths)
     answers = {path: FieldSources() for path in paths}
-    targets, target_to_images = _build_target_index(paths)
-    if not tags or not targets:
+    if not tags:
         return answers
+    targets, target_to_images = _build_target_index(paths)
+    if strict and (missing := [path for path in paths if not path.exists()]):
+        msg = f"Could not read the tags already on {missing[0].name}: the file is gone"
+        raise MetadataReadError(msg)
+    if strict:
+        _refuse_skipped_targets(paths)
+    if not targets:
+        return answers
+    # Strict reads ask for ExifTool's complaints too: a damaged sidecar reads as an empty block.
+    read_tags = [*tags, _EXIFTOOL_WARNING, _EXIFTOOL_ERROR] if strict else list(tags)
     try:
-        blocks = _batched_get_tags(et, files=targets, tags=list(tags))
+        blocks = _batched_get_tags(et, files=targets, tags=read_tags)
     except _EXIFTOOL_ERRORS as exc:
+        if strict:
+            msg = f"Could not read the tags already on the photos: {exc}"
+            raise MetadataReadError(msg) from exc
         logger.exception("failed_to_read_field_sources", error=str(exc))
         return answers
+    if strict and (problem := _damaged_block(blocks) or _unread_target(targets, blocks)):
+        msg = f"Could not read the tags already on the photos: {problem}"
+        raise MetadataReadError(msg)
     per_photo: dict[Path, list[dict[str, Any]]] = {path: [] for path in paths}
     for block in blocks:
         for path in _images_for_block(block, target_to_images):

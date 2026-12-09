@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, Signal
 from photo_tagger.ai import client_of_agent, close_on_current_loop, close_thread_loop, create_agent
 from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
 from photo_tagger.config import DEFAULT_RETRIES
-from photo_tagger.errors import PhotoTaggerError
+from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 from photo_tagger.gui_state import (
     GenerateOptions,
@@ -418,31 +418,52 @@ class SaveWorker(QObject):
                 )
         self.finished.emit()
 
-    def _field_sources(self, helper: ExifToolHelper) -> dict[Path, FieldSources]:
+    def _field_sources(
+        self,
+        helper: ExifToolHelper,
+    ) -> tuple[dict[Path, FieldSources], set[Path]]:
         """
         Read the tags the copyright templates need for the whole batch, in one call.
 
-        Skipped entirely when no copyright is configured, so the usual save still costs exactly one
-        ExifTool write per photo and nothing else.
+        Return the sources, and the photos whose tags could not be read: a notice that could not be
+        read would be taken for none and written over, so those photos are not saved. Skipped
+        entirely when no copyright is configured, so the usual save still costs exactly one ExifTool
+        write per photo and nothing else.
         """
         fields = self._options.extra_fields
         if fields is None or fields.is_empty:
-            return {}
-        return read_field_sources([job.path for job in self._jobs], fields.source_tags, et=helper)
+            return {}, set()
+        paths = [job.path for job in self._jobs]
+        try:
+            return read_field_sources(paths, fields.source_tags, et=helper, strict=True), set()
+        except MetadataReadError:
+            pass
+        # One unreadable photo must not cost the rest of the batch, so read them one by one.
+        sources: dict[Path, FieldSources] = {}
+        unreadable: set[Path] = set()
+        for path in paths:
+            try:
+                sources |= read_field_sources([path], fields.source_tags, et=helper, strict=True)
+            except MetadataReadError as exc:
+                logger.warning("gui_field_read_failed", file=path.name, error=str(exc))
+                unreadable.add(path)
+        return sources, unreadable
 
     def _write_all(self, helper: ExifToolHelper) -> None:
         """Write each job in turn, one photo's failure never stopping the rest."""
-        sources = self._field_sources(helper)
+        sources, unreadable = self._field_sources(helper)
         for job in self._jobs:
             if self._stop:
                 return
             resolved_job = job
             kept = False
+            ok, targets = False, []
             try:
-                extra = resolve_extra_tags(self._options, job.path, sources)
-                resolved_job = with_notice_written(job, extra)
-                kept = writes_nothing(job, extra)
-                ok, targets = write_save_job(job, extra, self._options, et=helper)
+                if job.path not in unreadable:
+                    extra = resolve_extra_tags(self._options, job.path, sources)
+                    resolved_job = with_notice_written(job, extra)
+                    kept = writes_nothing(job, extra)
+                    ok, targets = write_save_job(job, extra, self._options, et=helper)
             except Exception as exc:  # noqa: BLE001 - one photo's failure never stops the batch.
                 logger.exception("gui_save_failed", file=job.path.name, error=str(exc))
                 ok, targets = False, []

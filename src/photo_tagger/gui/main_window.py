@@ -2138,7 +2138,9 @@ class MainWindow(QMainWindow):
         return resolve_extra_tags(
             options,
             item.path,
-            read_field_sources([item.path], fields.source_tags),
+            # Strict: a notice that could not be read would be taken for none and written over.
+            # _write_item reports the read error as a failed save.
+            read_field_sources([item.path], fields.source_tags, strict=True),
         )
 
     def _write_item(self, item: PhotoItem) -> bool:

@@ -2709,6 +2709,18 @@ def test_one_spelling_each_keeps_the_last_of_one_tag() -> None:
     assert one_spelling_each(tags) == {"XMP-dc:Rights": "Custom", "XMP-other:Rights": "x"}
 
 
+@_POSIX_NAMES_ONLY
+def test_a_strict_field_read_refuses_a_name_it_cannot_send(tmp_path: Path) -> None:
+    """Skipped as unsafe, it read as holding no notice, and the write replaced the real one."""
+    photo = tmp_path / "a\nb.jpg"
+    photo.write_text("x")
+
+    from photo_tagger.metadata import read_field_sources  # noqa: PLC0415
+
+    with pytest.raises(MetadataReadError, match="newline"):
+        read_field_sources([photo], ["XMP:Rights"], strict=True)
+
+
 def test_a_dash_named_photo_maps_to_its_target_once() -> None:
     """The safe spelling of -photo.jpg is the same Path, so the image was listed twice."""
     from pathlib import Path  # noqa: PLC0415

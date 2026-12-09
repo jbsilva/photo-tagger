@@ -1102,6 +1102,8 @@ def test_a_strict_read_refuses_a_sidecar_it_cannot_open(tmp_path: Path) -> None:
     try:
         with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
             read_image_context(img, strict=True)
+        with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
+            read_field_sources([img], ["XMP:Rights"], strict=True)
     finally:
         sidecar.chmod(0o600)
 
@@ -1112,6 +1114,19 @@ def test_a_strict_read_refuses_a_sidecar_of_nul_bytes(tmp_path: Path) -> None:
     (tmp_path / "IMG.xmp").write_bytes(b"\0" * 64)
     with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
         read_image_context(img, strict=True)
+    with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
+        read_field_sources([img], ["XMP:Rights"], strict=True)
+
+
+def test_a_strict_field_read_refuses_a_truncated_sidecar(tmp_path: Path) -> None:
+    """`set --preserve-copyright` read a damaged sidecar as empty and wrote over the notice."""
+    img = _write_jpeg(tmp_path / "IMG.jpg")
+    (tmp_path / "IMG.xmp").write_text(
+        '<?xpacket begin=""?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>',
+        encoding="utf-8",
+    )
+    with pytest.raises(MetadataReadError, match="format error"):
+        read_field_sources([img], ["XMP:Rights"], strict=True)
 
 
 def test_a_strict_read_refuses_a_photo_that_is_gone(tmp_path: Path) -> None:

@@ -7420,6 +7420,51 @@ def test_save_worker_dates_each_photo_in_the_batch(
     assert written["new.jpg"]["EXIF:Copyright"] == "(c) 2025 Ada"  # type: ignore[index]
 
 
+def test_save_worker_skips_only_the_photo_whose_notice_cannot_be_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unreadable notice would be taken for none and written over; the other photo saves."""
+    _patch_gui(monkeypatch, "managed_helper", lambda _et: nullcontext(None))
+    good, bad = tmp_path / "good.jpg", tmp_path / "bad.jpg"
+    strict_flags: list[bool] = []
+
+    def fake_sources(paths: list[Path], _tags: object, **kwargs: object) -> dict[Path, object]:
+        strict_flags.append(bool(kwargs.get("strict")))
+        if bad in paths:
+            msg = "bad.xmp: format error"
+            raise MetadataReadError(msg)
+        return {good: _taken(2011)}
+
+    _patch_gui(monkeypatch, "read_field_sources", fake_sources)
+    written: list[str] = []
+
+    def fake_write(path: Path, _keywords: object, **_kwargs: object) -> bool:
+        written.append(path.name)
+        return True
+
+    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    fields, _error = build_copyright_fields(
+        artist="Ada",
+        notice="(c) {artist}",
+        rights="",
+        marked=None,
+    )
+    jobs = [
+        SaveJob(path=path, keywords=KeywordSet(), title=None, description=None)
+        for path in (good, bad)
+    ]
+    worker = workers.SaveWorker(jobs, options=SaveOptions(extra_fields=fields))
+    results: dict[str, bool] = {}
+    worker.file_done.connect(lambda path, ok, *_rest: results.__setitem__(Path(path).name, ok))
+
+    worker.run()
+
+    assert all(strict_flags)
+    assert written == ["good.jpg"]
+    assert results == {"good.jpg": True, "bad.jpg": False}
+
+
 def test_save_worker_counts_a_photo_that_keeps_its_notice_as_done(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

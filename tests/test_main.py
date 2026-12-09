@@ -45,7 +45,7 @@ from photo_tagger.cli.options import (
     to_pacing_plan,
     to_telemetry_settings,
 )
-from photo_tagger.errors import BatchError, DiscoveryError, ProviderError
+from photo_tagger.errors import BatchError, DiscoveryError, MetadataReadError, ProviderError
 from photo_tagger.metadata import SOURCE_SIDECAR, FieldReading, FieldSources
 from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal
 from photo_tagger.metadata.write_plan import WriteTarget
@@ -2597,6 +2597,31 @@ def test_set_records_its_writes_for_undo(tmp_path: Path) -> None:
     assert [record.created for record in read_journal(journal.path)] == [True]
 
 
+def test_set_dry_run_refuses_a_photo_whose_notice_cannot_be_read(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview read loosely, and showed a write over a notice the real run refuses to touch."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    strict_flags: list[object] = []
+
+    def strict_read(*_args: object, **kwargs: object) -> object:
+        strict_flags.append(kwargs.get("strict"))
+        msg = "img.xmp: format error"
+        raise MetadataReadError(msg)
+
+    with (
+        patch.object(cli_fields, "read_field_sources", side_effect=strict_read),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main_module.app(["set", "--input", str(image), "--artist", "Ada", "--dry-run"])
+
+    assert exit_info.value.code == 1
+    assert strict_flags == [True]
+    captured = capsys.readouterr()
+    assert "format error" in captured.out + captured.err
+
+
 def test_set_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """--dry-run prints the tags each photo would get and opens nothing for writing."""
     image = _make_jpeg(tmp_path / "img.cr3")
@@ -3422,7 +3447,11 @@ def test_a_typed_embed_in_photo_beats_a_saved_sidecar_mode(
         seen.append(kwargs["sidecar_mode"])
         return True, []
 
-    with patch.object(cli_fields, "write_metadata_everywhere", side_effect=fake_write):
+    with (
+        # The fake ExifTool returns no block, which a strict read now reports as unreadable.
+        patch.object(cli_fields, "read_field_sources", return_value={image: FieldSources()}),
+        patch.object(cli_fields, "write_metadata_everywhere", side_effect=fake_write),
+    ):
         _run_app(["set", "--input", str(image), "--embed-in-photo", "--artist", "Ada"])
 
     assert seen == ["none"]
@@ -4050,6 +4079,27 @@ def test_tag_exits_130_after_a_ctrl_c_and_logs_no_batch_dump(
         logger.remove(handler)
     assert stopped.value.code == code
     assert stopped_lines == []
+
+
+def test_set_writes_nothing_when_it_cannot_read_what_to_preserve(tmp_path: Path) -> None:
+    """
+    A failed read gave every photo empty sources, so --preserve-copyright saw nothing to keep.
+
+    The write then replaced the notices it was asked to protect.
+    """
+    image = _make_jpeg(tmp_path / "img.jpg")
+    with (
+        patch.object(
+            cli_fields,
+            "read_field_sources",
+            side_effect=MetadataReadError("exiftool died"),
+        ),
+        patch.object(cli_fields, "write_metadata_everywhere") as write,
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.app(["set", "--input", str(image), "--copyright", "(c) {year} Ada"])
+    write.assert_not_called()
+    assert stopped.value.code == 1
 
 
 def test_a_command_line_that_did_not_parse_cannot_turn_telemetry_on(
