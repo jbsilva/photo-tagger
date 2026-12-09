@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Self, TypeIs
 
 from loguru import logger
 
-from photo_tagger.atomic import copy_back_in_place, write_text_atomic
+from photo_tagger.atomic import copy_back_in_place, unlink_when_free, write_text_atomic
 from photo_tagger.config import state_dir
 from photo_tagger.errors import PhotoTaggerError
 
@@ -502,7 +502,8 @@ def _apply_undo(
         # In place, then drop the backup: the target keeps its inode, symlink, hard links, and
         # Finder tags. A failure leaves the backup there, so undo can be run again.
         copy_back_in_place(backup, target)
-        backup.unlink()
+        # The restore just read the backup, which is when a scanner on Windows opens it too.
+        unlink_when_free(backup)
     except OSError as exc:
         return UndoResult(target, FAILED, str(exc))
     return UndoResult(target, RESTORED)

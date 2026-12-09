@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- On Windows, saving a report, the configuration, or a journal tries again for about a second when a
+  virus scanner holds the file. Before, the save failed.
 - An `undo` stopped with Ctrl-C drops the files it already put back from the journal. Before, the
   next `undo` found them changed and refused them.
 - A notice template drops control characters from the tags it reads (such as a camera's NUL

@@ -14,6 +14,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -68,7 +69,7 @@ def write_text_atomic(target: Path, text: str, *, follow_symlink: bool = False) 
             os.fsync(handle.fileno())
         if mode is not None:
             tmp_path.chmod(mode)
-        tmp_path.replace(target)
+        _replace(tmp_path, target)
     except BaseException:
         if fd != -1:
             # fdopen itself failed, so the raw descriptor is still open. Close it before the
@@ -84,6 +85,35 @@ def write_text_atomic(target: Path, text: str, *, follow_symlink: bool = False) 
         with contextlib.suppress(OSError):
             tmp_path.unlink(missing_ok=True)
         raise
+
+
+# A virus scanner or a search indexer on Windows opens a new file for a moment, and a rename over
+# it (or a delete of it) fails with PermissionError until it lets go. About a second in all.
+_HELD_ATTEMPTS = 5
+_HELD_PAUSE_SECONDS = 0.1
+
+
+def _while_held(action: Callable[[], object]) -> None:
+    """Run *action*, retrying a while on Windows when another program holds its file."""
+    for attempt in range(1, _HELD_ATTEMPTS + 1):
+        try:
+            action()
+        except PermissionError:
+            if sys.platform != "win32" or attempt == _HELD_ATTEMPTS:
+                raise
+            time.sleep(_HELD_PAUSE_SECONDS * attempt)
+        else:
+            return
+
+
+def _replace(source: Path, target: Path) -> None:
+    """Rename *source* over *target*, waiting out a program that holds it on Windows."""
+    _while_held(lambda: source.replace(target))
+
+
+def unlink_when_free(path: Path) -> None:
+    """Delete *path*, waiting out a program that holds it on Windows (a scanner, an indexer)."""
+    _while_held(path.unlink)
 
 
 def _mode_to_keep(target: Path) -> int | None:

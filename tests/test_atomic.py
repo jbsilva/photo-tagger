@@ -62,6 +62,40 @@ def test_write_text_atomic_keeps_the_old_file_when_the_rename_fails(tmp_path: Pa
     assert [path.name for path in tmp_path.iterdir()] == ["output.json"]
 
 
+def test_a_rename_held_up_on_windows_is_tried_again(tmp_path: Path) -> None:
+    """A scanner holding the file a moment fails the first renames; a later one goes through."""
+    target = tmp_path / "output.json"
+    real_replace = Path.replace
+    held = [PermissionError("in use"), PermissionError("in use")]
+
+    def replace(self: Path, other: Path) -> Path:
+        if held:
+            raise held.pop()
+        return real_replace(self, other)
+
+    with (
+        patch.object(sys, "platform", "win32"),
+        patch("photo_tagger.atomic.Path.replace", replace),
+        patch("photo_tagger.atomic.time.sleep") as sleep,
+    ):
+        write_text_atomic(target, "new")
+
+    assert target.read_text(encoding="utf-8") == "new"
+    assert sleep.call_count == len(["first", "second"])
+
+
+def test_a_refused_rename_elsewhere_fails_at_once(tmp_path: Path) -> None:
+    """Off Windows, a PermissionError is a real refusal: no waiting."""
+    with (
+        patch.object(sys, "platform", "linux"),
+        patch("photo_tagger.atomic.Path.replace", side_effect=PermissionError("denied")),
+        patch("photo_tagger.atomic.time.sleep") as sleep,
+        pytest.raises(PermissionError),
+    ):
+        write_text_atomic(tmp_path / "output.json", "new")
+    sleep.assert_not_called()
+
+
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_copy_with_metadata_copies_bytes_and_times(tmp_path: Path, platform: str) -> None:
     """The backup holds the photo's bytes and keeps its modification time."""
@@ -176,6 +210,23 @@ def test_write_text_atomic_keeps_the_mode_of_the_file_it_replaces(tmp_path: Path
     assert stat.S_IMODE(target.stat().st_mode) == 0o640  # noqa: PLR2004 - the mode set above
 
 
+def test_write_text_atomic_writes_through_a_link_only_when_asked(tmp_path: Path) -> None:
+    """A config file linked from a dotfiles repository stays linked; other files replace links."""
+    real = tmp_path / "dotfiles" / "config.toml"
+    real.parent.mkdir()
+    real.write_text("old", encoding="utf-8")
+    link = tmp_path / "config.toml"
+    link.symlink_to(real)
+
+    write_text_atomic(link, "through", follow_symlink=True)
+    assert link.is_symlink()
+    assert real.read_text(encoding="utf-8") == "through"
+
+    write_text_atomic(link, "replaced")
+    assert not link.is_symlink()
+    assert real.read_text(encoding="utf-8") == "through"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
 def test_a_replaced_link_keeps_the_new_file_private(tmp_path: Path) -> None:
     """The mode came from the link's target, a file that is not the one being written."""
@@ -188,6 +239,15 @@ def test_a_replaced_link_keeps_the_new_file_private(tmp_path: Path) -> None:
     write_text_atomic(link, "new")
 
     assert stat.S_IMODE(link.stat().st_mode) == 0o600  # noqa: PLR2004 - mkstemp's mode
+
+
+def test_a_link_loop_fails_instead_of_turning_into_a_file(tmp_path: Path) -> None:
+    """Realpath without strictness returned the loop, and the write replaced it."""
+    loop = tmp_path / "config.toml"
+    loop.symlink_to(loop)
+    with pytest.raises(OSError):  # noqa: PT011 - the loop error's class depends on the platform
+        write_text_atomic(loop, "x", follow_symlink=True)
+    assert loop.is_symlink()
 
 
 def test_a_failed_write_removes_its_temp_file_where_chmod_fails(tmp_path: Path) -> None:
@@ -225,27 +285,25 @@ def test_copy_back_in_place_never_writes_or_reads_through_a_link(tmp_path: Path)
     assert real.read_bytes() == b"original"
 
 
-def test_write_text_atomic_writes_through_a_link_only_when_asked(tmp_path: Path) -> None:
-    """A config file linked from a dotfiles repository stays linked; other files replace links."""
-    real = tmp_path / "dotfiles" / "config.toml"
-    real.parent.mkdir()
-    real.write_text("old", encoding="utf-8")
-    link = tmp_path / "config.toml"
-    link.symlink_to(real)
+def test_a_delete_held_up_on_windows_is_tried_again(tmp_path: Path) -> None:
+    """Undo restored the photo, then said it failed when a scanner held the backup a moment."""
+    from photo_tagger.atomic import unlink_when_free  # noqa: PLC0415
 
-    write_text_atomic(link, "through", follow_symlink=True)
-    assert link.is_symlink()
-    assert real.read_text(encoding="utf-8") == "through"
+    backup = tmp_path / "a.jpg_original"
+    backup.write_bytes(b"x")
+    real_unlink = Path.unlink
+    held = [PermissionError("in use")]
 
-    write_text_atomic(link, "replaced")
-    assert not link.is_symlink()
-    assert real.read_text(encoding="utf-8") == "through"
+    def unlink(self: Path, *, missing_ok: bool = False) -> None:
+        if held:
+            raise held.pop()
+        real_unlink(self, missing_ok=missing_ok)
 
+    with (
+        patch.object(sys, "platform", "win32"),
+        patch("photo_tagger.atomic.Path.unlink", unlink),
+        patch("photo_tagger.atomic.time.sleep"),
+    ):
+        unlink_when_free(backup)
 
-def test_a_link_loop_fails_instead_of_turning_into_a_file(tmp_path: Path) -> None:
-    """Realpath without strictness returned the loop, and the write replaced it."""
-    loop = tmp_path / "config.toml"
-    loop.symlink_to(loop)
-    with pytest.raises(OSError):  # noqa: PT011 - the loop error's class depends on the platform
-        write_text_atomic(loop, "x", follow_symlink=True)
-    assert loop.is_symlink()
+    assert not backup.exists()
