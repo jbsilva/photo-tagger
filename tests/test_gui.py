@@ -9899,6 +9899,25 @@ def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
     assert asked == [str(img)]
 
 
+def test_the_preview_is_scaled_again_when_its_box_is_resized(window: gui.MainWindow) -> None:
+    """Scaled once when drawn, it kept its first size, and a wide one held the splitter open."""
+    from PySide6.QtGui import QPixmap  # noqa: PLC0415
+
+    detail = window._detail  # noqa: SLF001
+    source = QPixmap(1200, 800)
+    detail._preview_key = "/a.jpg"  # noqa: SLF001
+    detail._cache_preview("/a.jpg", source)  # noqa: SLF001
+    # Hidden, the label gets no resize event of its own: the test sends the signal it emits.
+    detail._preview.resize(300, 300)  # noqa: SLF001
+    detail._preview.resized.emit()  # noqa: SLF001
+    first = detail._preview.pixmap().width()  # noqa: SLF001
+
+    detail._preview.resize(600, 600)  # noqa: SLF001
+    detail._preview.resized.emit()  # noqa: SLF001
+
+    assert detail._preview.pixmap().width() > first > 0  # noqa: SLF001
+
+
 def test_a_read_that_crashes_still_ends_the_reading_state(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -9919,3 +9938,19 @@ def test_a_read_that_crashes_still_ends_the_reading_state(
 
     assert not window._detail.reading  # noqa: SLF001
     assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+
+
+def test_the_fields_sit_below_the_preview_not_over_it(window: gui.MainWindow) -> None:
+    """With height to spare, the layout gave the preview 0 px and drew the fields over it."""
+    from PySide6.QtGui import QPixmap  # noqa: PLC0415
+
+    detail = window._detail  # noqa: SLF001
+    detail._preview.setPixmap(QPixmap(1200, 800))  # noqa: SLF001
+    window.resize(1300, 1000)
+    window.show()
+    QApplication.processEvents()
+
+    preview = detail._preview  # noqa: SLF001
+    title_top = detail._title.mapTo(detail.widget(), QPoint(0, 0)).y()  # noqa: SLF001
+    assert preview.height() >= preview.minimumHeight()
+    assert title_top > preview.geometry().bottom()

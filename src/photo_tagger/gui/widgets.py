@@ -6,11 +6,11 @@ import html
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
 # QMouseEvent only annotates ClickableLabel's Qt override, but it is imported at runtime on
 # purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
-from PySide6.QtGui import QMouseEvent  # noqa: TC002 - runtime on purpose per note above.
+from PySide6.QtGui import QMouseEvent, QResizeEvent  # noqa: TC002 - runtime on purpose per note above.
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -194,9 +194,29 @@ class SortableTreeItem(QTreeWidgetItem):  # NOSONAR S8500 - Qt sorts items via _
 
 
 class ClickableLabel(QLabel):
-    """A label that reports left clicks, so the detail pane's preview can open the full viewer."""
+    """A label that reports left clicks and resizes, for the detail pane's preview."""
 
     clicked = Signal()
+    resized = Signal()
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override.
+        """
+        Ask for the minimum height and no width, whatever the picture.
+
+        The picture is scaled to the box, so it must not size the box too. An Ignored policy did
+        that, but a layout with height to spare then left the box at 0 px and drew the fields over
+        the picture, which the minimum height stretched back under them.
+        """
+        return QSize(0, self.minimumHeight())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override.
+        """Match :meth:`sizeHint`, so a wide picture never keeps the splitter from narrowing."""
+        return self.sizeHint()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt override.
+        """Report the new size, so the picture can be scaled to it again."""
+        super().resizeEvent(event)
+        self.resized.emit()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt override.
         """Treat a left click as a request to open whatever the label is showing."""

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QScrollArea,
+    QSizePolicy,
     QTextEdit,
     QToolButton,
     QVBoxLayout,
@@ -149,6 +150,10 @@ class DetailPane(QScrollArea):
         self._preview.setObjectName("preview")
         self._preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview.setMinimumHeight(240)
+        # The picture is scaled to the box on every resize, so the label's hints ignore it, and
+        # the box shares the pane's spare height with the keyword boxes.
+        self._preview.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self._preview.resized.connect(self._redraw_preview)
         self._preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self._preview.setToolTip(
             tooltip("Click the photo to open it full size, where it can be zoomed and panned."),
@@ -648,6 +653,11 @@ class DetailPane(QScrollArea):
         """Wait for the preview decode in flight, for a window that is closing."""
         self._preview_next = None
         self._release_preview_job(blocking=True)
+
+    def _redraw_preview(self) -> None:
+        """Scale the preview on show to the box's new size, from the full cached picture."""
+        if self._preview_key is not None and (pixmap := self._preview_cache.get(self._preview_key)):
+            self._draw_preview(pixmap)
 
     def _draw_preview(self, pixmap: QPixmap | None) -> None:
         """Put *pixmap* in the preview box, scaled to fit, or say that there is no preview."""
