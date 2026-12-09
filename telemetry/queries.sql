@@ -10,6 +10,9 @@
 --
 -- Column map (see worker.js). One dataset holds every event kind, discriminated by blob12:
 --   run rows     -> WHERE blob12 IN ('run', '')   (v1 rows may have '' there)
+--   model runs   -> add AND position('"job":"save"' IN blob19) = 0. From v3 on, a GUI save is a
+--                   run row of its own (job "save") that calls no model; AE SQL has no JSON
+--                   functions, so the filter reads the JSON copy as text.
 --   crash rows   -> WHERE blob12 = 'crash'
 --   v3 kinds     -> 'session' (a GUI window, a watch), 'command' (the other commands), 'launch'
 --   v2+ metrics (outcome counters, hardware) -> add AND double1 >= 2
@@ -35,6 +38,7 @@
 SELECT blob4 AS model, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0
 GROUP BY model
 ORDER BY runs DESC;
 
@@ -42,13 +46,15 @@ ORDER BY runs DESC;
 -- 2. Typical batch size: the median number of photos per run.
 SELECT quantileWeighted(0.5)(double2, _sample_interval) AS median_batch_size
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '');
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0;
 
 
 -- 3. CLI vs GUI split.
 SELECT blob2 AS interface, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0
 GROUP BY interface
 ORDER BY runs DESC;
 
@@ -61,7 +67,8 @@ SELECT
   SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY
-  AND blob12 IN ('run', '') AND (blob2 = 'cli' OR double1 >= 3) AND blob13 != ''
+  AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND (blob2 = 'cli' OR double1 >= 3) AND blob13 != ''
 GROUP BY cpu
 ORDER BY runs DESC;
 
@@ -70,6 +77,7 @@ ORDER BY runs DESC;
 SELECT blob6 AS os, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0
 GROUP BY os
 ORDER BY runs DESC;
 
@@ -94,7 +102,8 @@ ORDER BY day;
 -- one row per format; the dashboard does that split client-side. This still shows RAW vs JPEG usage.
 SELECT blob11 AS file_types, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '') AND blob11 != ''
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND blob11 != ''
 GROUP BY file_types
 ORDER BY runs DESC;
 
@@ -103,6 +112,7 @@ ORDER BY runs DESC;
 SELECT blob9 AS output_language, blob10 AS ui_language, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0
 GROUP BY output_language, ui_language
 ORDER BY runs DESC;
 
@@ -110,7 +120,8 @@ ORDER BY runs DESC;
 -- 9. GPU distribution (schema v2): which graphics hardware is out there?
 SELECT blob14 AS gpu, SUM(_sample_interval) AS runs, COUNT(DISTINCT index1) AS installs
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '') AND blob14 != ''
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND blob14 != ''
 GROUP BY gpu
 ORDER BY runs DESC;
 
@@ -118,7 +129,8 @@ ORDER BY runs DESC;
 -- 10. CPU model distribution (schema v2).
 SELECT blob13 AS cpu, SUM(_sample_interval) AS runs, COUNT(DISTINCT index1) AS installs
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '') AND blob13 != ''
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND blob13 != ''
 GROUP BY cpu
 ORDER BY runs DESC;
 
@@ -127,7 +139,8 @@ ORDER BY runs DESC;
 -- grouping clusters naturally (8, 16, 18, 24, 32, 36, 64, ...).
 SELECT double12 AS memory_gb, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '') AND double12 > 0
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND double12 > 0
 GROUP BY memory_gb
 ORDER BY memory_gb;
 
@@ -141,7 +154,8 @@ SELECT
   SUM(double2 * _sample_interval) AS photos
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY
-  AND blob12 IN ('run', '') AND double1 >= 2 AND double13 = 0;
+  AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND double1 >= 2 AND double13 = 0;
 
 
 -- 13. Token appetite: median tokens per run, and total (schema v2).
@@ -149,14 +163,16 @@ SELECT
   quantileWeighted(0.5)(double9, _sample_interval) AS median_tokens_per_run,
   SUM(double9 * _sample_interval) AS total_tokens
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '') AND double9 > 0;
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND double9 > 0;
 
 
 -- 13b. Why photos fail: per-run failure buckets, e.g. "timeout:3,metadata-write:1". Like
 -- file_types, the compact set cannot be exploded in AE SQL; the dashboard splits it client-side.
 SELECT blob18 AS failure_kinds, SUM(_sample_interval) AS runs
 FROM photo_tagger_telemetry
-WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '') AND blob18 != ''
+WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
+  AND position('"job":"save"' IN blob19) = 0 AND blob18 != ''
 GROUP BY failure_kinds
 ORDER BY runs DESC;
 
@@ -201,6 +217,6 @@ ORDER BY crashes DESC;
 -- Settings popularity, all time: which sidecar mode do runs use?
 --   SELECT payload ->> '$.settings.sidecar_mode' AS sidecar_mode, COUNT(*) AS runs
 --   FROM events
---   WHERE event = 'run'
+--   WHERE event = 'run' AND coalesce(payload ->> '$.job', '') != 'save'
 --   GROUP BY sidecar_mode
 --   ORDER BY runs DESC;

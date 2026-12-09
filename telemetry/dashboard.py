@@ -238,7 +238,7 @@ def _(Path, events, mo, os, pd):
         value="All interfaces",
         label="Interface",
     )
-    hide_dev = mo.ui.checkbox(value=True, label="Hide development checkouts")
+    hide_dev = mo.ui.checkbox(value=True, label="Hide development checkouts and CI")
     return exclude, hide_dev, include, install_labels, interface
 
 
@@ -287,7 +287,8 @@ def _(events, exclude, hide_dev, include, interface, mo, telemetry_transforms):
     if exclude.value:
         ev = ev[~ev["install_id"].isin(exclude.value)]
     if hide_dev.value:
-        ev = ev[~ev["install_method"].isin(["editable", "source"])]
+        # A CI job's install is new on every run, so it would count as a new user each time.
+        ev = ev[~ev["install_method"].isin(["editable", "source"]) & (ev["ci"] != 1)]
     _all_runs = ev[ev["event"] == "run"]
     runs = _all_runs[_all_runs["job"] != "save"]
     save_runs = _all_runs[_all_runs["job"] == "save"]
