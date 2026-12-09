@@ -285,16 +285,24 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
 ) -> _Resolution:
     """Coordinate concurrent workers hashing to the same pixels so only one calls the model."""
     inflight_map, inflight_lock = inflight
-    with inflight_lock:
-        leader_event = inflight_map.get(content_key)
+    while True:
+        with inflight_lock:
+            leader_event = inflight_map.get(content_key)
+            if leader_event is None:
+                inflight_map[content_key] = threading.Event()
         if leader_event is None:
-            inflight_map[content_key] = threading.Event()
-    if leader_event is not None:
-        # Another worker is already inferring these pixels; wait (bounded by every request it may
-        # make, a repair included, plus slack for image preparation) and replay its cached result.
-        repairs = 2 if config.repair_language else 1
-        requests = requests_per_photo(config.retries) * repairs
-        leader_event.wait(timeout=config.timeout_seconds * requests + 30.0)
+            return _lead_inference(
+                image_path,
+                agent,
+                config,
+                contextual_prompt=contextual_prompt,
+                cache=cache,
+                content_key=content_key,
+                inflight=inflight,
+                callbacks=callbacks,
+            )
+        # Another worker is already inferring these pixels; wait and replay its cached result.
+        finished = leader_event.wait(timeout=_leader_wait_seconds(config))
         # As any cache hit: a leader whose repair failed cached its mixed-script answer.
         hit = _replay_cached(
             image_path,
@@ -306,24 +314,43 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
         )
         if hit is not None:
             return hit
-        # The leader failed or could not cache; pay our own call rather than give up, and cache it
-        # like a leader would, so the next photo with these pixels need not pay again.
-        inference, repaired = _run_model_for_photo(
-            image_path,
-            agent,
-            config,
-            contextual_prompt,
-            callbacks,
-        )
-        _cache_answer(
-            cache,
-            content_key,
-            inference,
-            repaired=repaired,
-            config=config,
-            path=image_path,
-        )
-        return _Resolution(inference, repaired=repaired)
+        if not finished:
+            break
+        # The leader failed or could not cache: elect a new one among the waiters, so a rate
+        # limit that failed the leader does not get one call from every waiter at once.
+    # The leader hangs past every request it may make: pay our own call rather than wait on, and
+    # cache it like a leader would, so the next photo with these pixels need not pay again.
+    inference, repaired = _run_model_for_photo(
+        image_path,
+        agent,
+        config,
+        contextual_prompt,
+        callbacks,
+    )
+    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=image_path)
+    return _Resolution(inference, repaired=repaired)
+
+
+def _leader_wait_seconds(config: AnalysisConfig) -> float:
+    """Bound a wait by every request a leader may make, a repair included, plus image prep."""
+    repairs = 2 if config.repair_language else 1
+    requests = requests_per_photo(config.retries) * repairs
+    return config.timeout_seconds * requests + 30.0
+
+
+def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its waiters watch.
+    image_path: Path,
+    agent: Agent[None, GeneratedMetadata],
+    config: AnalysisConfig,
+    *,
+    contextual_prompt: str,
+    cache: InferenceCache,
+    content_key: str,
+    inflight: tuple[dict[str, threading.Event], threading.Lock],
+    callbacks: AnalysisCallbacks,
+) -> _Resolution:
+    """Call the model for pixels this worker now leads, then wake the workers waiting on them."""
+    inflight_map, inflight_lock = inflight
     try:
         # A leader that finished between our cache miss and the lock left no entry to wait on, but
         # its answer: a second look saves paying for the same pixels twice.

@@ -3,6 +3,7 @@
 import contextlib
 import json
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
@@ -746,13 +747,13 @@ class _DictCache:
         # follower has checked the cache and is heading for the in-flight coordination, which pins
         # the interleaving the tests mean to exercise.
         self.follower_missed = threading.Event()
-        self._misses = 0
+        self.misses = 0
 
     def get(self, key: str) -> InferenceResult | None:
         result = self.store.get(key)
         if result is None:
-            self._misses += 1
-            if self._misses >= 3:  # noqa: PLR2004 - the third miss is the follower's
+            self.misses += 1
+            if self.misses >= 3:  # noqa: PLR2004 - the third miss is the follower's
                 self.follower_missed.set()
         return result
 
@@ -869,7 +870,7 @@ def test_a_leader_that_finished_just_before_the_lock_is_not_paid_for_twice(
 
 
 def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path) -> None:
-    """A waiting follower pays its own model call when the leader's inference raises."""
+    """A waiting follower takes the lead and pays the call when the leader's inference raises."""
     calls = {"n": 0}
     leader_started = threading.Event()
     release_leader = threading.Event()
@@ -915,6 +916,89 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
     assert ctx.analyzer.inflight == {}
     # Cached like a leader's answer, so the next photo with these pixels does not pay again.
     assert cache.store["same-pixels"].title == "Recovered"
+
+
+def test_one_waiter_takes_over_from_a_failed_leader(tmp_path: Path) -> None:
+    """When the leader fails, one waiter calls the model and the others replay its answer."""
+    calls = {"n": 0}
+    calls_lock = threading.Lock()
+    leader_started = threading.Event()
+    release_leader = threading.Event()
+
+    def flaky_analyze(**_kwargs: Any) -> InferenceResult:  # noqa: ANN401
+        with calls_lock:
+            calls["n"] += 1
+            first = calls["n"] == 1
+        if first:
+            leader_started.set()
+            release_leader.wait(timeout=5.0)
+            msg = "rate limited"
+            raise RuntimeError(msg)
+        time.sleep(0.2)  # a real call is slow: the other waiters wake while this one runs
+        return InferenceResult(title="Recovered", description="D", keywords=[])
+
+    cache = _DictCache()
+    ctx = _ctx(cache=cache)
+    with (
+        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=flaky_analyze),
+        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        ThreadPoolExecutor(max_workers=4) as pool,
+    ):
+        leader = pool.submit(
+            _resolve_for_ctx,
+            tmp_path / "a.cr3",
+            ctx,
+            contextual_prompt="p",
+            content_key="px",
+        )
+        assert leader_started.wait(timeout=5.0)
+        waiters = [
+            pool.submit(
+                _resolve_for_ctx,
+                tmp_path / f"{n}.cr3",
+                ctx,
+                contextual_prompt="p",
+                content_key="px",
+            )
+            for n in range(3)
+        ]
+        # The leader looked twice; each waiter once, on its way to the in-flight entry.
+        deadline = time.monotonic() + 5.0
+        while cache.misses < 5 and time.monotonic() < deadline:  # noqa: PLR2004 - 2 + 3 misses
+            time.sleep(0.01)
+        time.sleep(0.05)
+        release_leader.set()
+        assert isinstance(leader.exception(timeout=10.0), RuntimeError)
+        results = [waiter.result(timeout=10.0) for waiter in waiters]
+
+    assert calls["n"] == 2  # noqa: PLR2004 - the failed leader and one new leader
+    assert sorted(from_cache for _, from_cache in results) == [False, True, True]
+    assert {result.title for result, _ in results} == {"Recovered"}
+    assert ctx.analyzer.inflight == {}
+
+
+def test_a_waiter_pays_its_own_call_when_the_leader_hangs(tmp_path: Path) -> None:
+    """A leader still busy past the wait bound does not hold its waiters forever."""
+    cache = _DictCache()
+    ctx = _ctx(cache=cache)
+    hung = threading.Event()
+    ctx.analyzer.inflight["px"] = hung  # a leader that never finishes
+    answer = InferenceResult(title="Own", description="D", keywords=[])
+    with (
+        patch("photo_tagger.pipeline.analysis._leader_wait_seconds", return_value=0.01),
+        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", return_value=answer),
+        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+    ):
+        result, from_cache = _resolve_for_ctx(
+            tmp_path / "b.cr3",
+            ctx,
+            contextual_prompt="p",
+            content_key="px",
+        )
+
+    assert (result.title, from_cache) == ("Own", False)
+    assert cache.store["px"].title == "Own"
+    assert ctx.analyzer.inflight == {"px": hung}  # the leader's entry is still its own
 
 
 def test_run_batch_progress_callback_fires_per_image(tmp_path: Path) -> None:
