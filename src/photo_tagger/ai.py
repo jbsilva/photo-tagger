@@ -2,8 +2,10 @@
 
 import asyncio
 import contextlib
+import ipaddress
 import threading
 import time
+import urllib.parse
 from typing import TYPE_CHECKING
 
 import pydantic_ai
@@ -86,6 +88,9 @@ def build_chat_model(
             model_name=model_name,
             provider=backend.build_provider(resolved_url, resolved_api_key),
         )
+    if resolved_api_key and _sends_in_clear(resolved_url):
+        # The key travels as a Bearer token: over plain HTTP, anyone on the network can read it.
+        logger.warning("api_key_sent_over_plain_http", url=safe_url)
     backend.validate_model(resolved_url, model_name, resolved_api_key)
     provider = backend.build_provider(resolved_url, resolved_api_key)
     return OpenAIChatModel(model_name=model_name, provider=provider)
@@ -198,6 +203,28 @@ def client_of_model(model: object) -> object:
 def client_of_agent(agent: object) -> object:
     """Return the SDK client an agent's model talks through, or None."""
     return client_of_model(getattr(agent, "model", None))
+
+
+def _sends_in_clear(url: str) -> bool:
+    """
+    Say whether *url* is plain HTTP to another machine, where a key can be read on the way.
+
+    A URL too broken to name a host says False: validate_model refuses it next, with a clear error.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname or ""
+    except ValueError:
+        return False
+    host = host.removesuffix(".")  # "localhost." is the same name, fully qualified
+    if parts.scheme != "http" or host in {"", "localhost"} or host.endswith(".localhost"):
+        return False  # RFC 6761: every name under localhost is the machine itself
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True  # a name other than localhost may resolve anywhere
+    mapped = getattr(address, "ipv4_mapped", None)  # ::ffff:127.0.0.1 is the IPv4 loopback
+    return not (address.is_loopback or (mapped is not None and mapped.is_loopback))
 
 
 def create_agent(  # noqa: PLR0913 - each kwarg is an independent provider/agent knob

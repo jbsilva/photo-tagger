@@ -480,6 +480,30 @@ def test_a_run_is_not_capped_by_pydantic_ai_request_limit() -> None:
     assert ai_module._NO_REQUEST_CAP.request_limit is None  # noqa: SLF001 - the setting under test.
 
 
+@pytest.mark.parametrize(
+    ("url", "in_clear"),
+    [
+        ("http://lan-box:1234/v1", True),
+        ("http://192.168.1.5:1234/v1", True),
+        ("http://localhost:1234/v1", False),
+        ("http://127.0.0.1:1234/v1", False),
+        ("http://[::1]:1234/v1", False),
+        ("http://localhost.:1234/v1", False),
+        ("http://ollama.localhost:1234/v1", False),
+        ("http://[::ffff:127.0.0.1]:1234/v1", False),
+        ("http://[::ffff:192.168.1.5]:1234/v1", True),
+        ("http://notlocalhost:1234/v1", True),
+        ("https://api.openai.com/v1", False),
+        # Too broken to name a host: validate_model refuses these next, with a clear message.
+        ("http://[::1/v1", False),
+        ("http:///v1", False),
+    ],
+)
+def test_a_key_over_plain_http_to_another_machine_is_flagged(url: str, *, in_clear: bool) -> None:
+    """Over plain HTTP, the Bearer token can be read by anyone on the network."""
+    assert ai_module._sends_in_clear(url) is in_clear  # noqa: SLF001
+
+
 def test_a_thread_model_that_fails_to_build_leaves_no_open_loop() -> None:
     """The loop made for the thread was never closed when the build raised."""
     import asyncio  # noqa: PLC0415

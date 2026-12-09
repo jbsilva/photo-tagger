@@ -133,7 +133,8 @@ These are not vulnerabilities in photo-tagger:
 - Where you point `--url`: the tool sends the image and metadata to whatever endpoint you configure.
   Pointing it at a remote or untrusted host, and any data exposure that follows, is your decision.
   If you point `--url` off localhost, the tool does not warn you. It also permits plain `http://`
-  there, so a remote host can receive your data as plaintext.
+  there, so a remote host can receive your data as plaintext. The one warning comes when an API key
+  goes over plain `http://` to another machine, but the tool still sends the request.
 - ExifTool, libraw/rawpy, and Pillow CVEs: the tool shells out to the ExifTool binary on your PATH
   (or at the path that you configure) and uses third-party decoders. Flaws in those tools are
   upstream. My job is to invoke them safely and keep dependency pins current, not to fix the

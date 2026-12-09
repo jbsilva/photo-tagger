@@ -6,6 +6,11 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Added
+
+- photo-tagger warns when it sends an API key over plain `http://` to another machine, where anyone
+  on the network can read it.
+
 ### Changed
 
 - Writes go into the photo in place, so it keeps its Finder tags, creation date, symlinks, and hard
