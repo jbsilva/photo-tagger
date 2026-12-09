@@ -28,6 +28,12 @@ def test_batch_progress_yields_none_when_not_tty() -> None:
             assert cb is None
 
 
+def test_batch_progress_yields_none_without_a_stderr() -> None:
+    """Under pythonw sys.stderr is None, and the bar is off instead of a crash."""
+    with patch("sys.stderr", None), batch_progress(5, enabled=True) as cb:
+        assert cb is None
+
+
 def test_batch_progress_yields_callable_on_tty() -> None:
     """An interactive tty stderr with a positive total yields a working callback."""
     import io  # noqa: PLC0415

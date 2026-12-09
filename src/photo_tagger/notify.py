@@ -252,7 +252,8 @@ def _terminal_bell() -> bool:
     BEL byte in a log file is litter nobody hears.
     """
     try:
-        if not sys.stderr.isatty():
+        # None under pythonw, which has no console at all.
+        if sys.stderr is None or not sys.stderr.isatty():
             return False
         sys.stderr.write("\a")
         sys.stderr.flush()

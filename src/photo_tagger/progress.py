@@ -40,7 +40,8 @@ def batch_progress(total: int, *, enabled: bool = True) -> Generator[ProgressCal
         enabled: If False (or stderr is not a tty), yield ``None`` so the caller can
             short-circuit. CI runs and piped output stay quiet that way.
     """
-    if not enabled or not sys.stderr.isatty() or total <= 0:
+    # sys.stderr is None under pythonw, which has no console to draw on.
+    if not enabled or sys.stderr is None or not sys.stderr.isatty() or total <= 0:
         yield None
         return
 

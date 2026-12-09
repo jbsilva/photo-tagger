@@ -482,6 +482,16 @@ def test_deliver_survives_a_stderr_that_has_gone_away(
     deliver("Photo Tagger", "done", sound=True, platform_name="linux")
 
 
+def test_deliver_survives_no_stderr_at_all(
+    no_programs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under pythonw sys.stderr is None, and the bell is skipped, not a crash."""
+    monkeypatch.setattr(sys, "stderr", None)
+
+    deliver("Photo Tagger", "done", sound=True, platform_name="linux")
+
+
 def test_notify_without_block_does_not_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """The GUI never blocks its own thread on an alert, so block defaults to off."""
     joins: list[float | None] = []
