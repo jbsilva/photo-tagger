@@ -21,7 +21,7 @@ from photo_tagger.discovery import parse_extensions, resolve_image_files
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
     from pathlib import Path
 
 
@@ -146,22 +146,19 @@ def _sleep_between_polls(seconds: float, should_stop: Callable[[], bool] | None)
         remaining -= nap
 
 
-def watch_batches(  # noqa: PLR0913 - every kwarg is one independent knob.
-    inputs: list[Path],
-    image_extensions: str,
-    *,
-    recursive: bool = False,
-    interval_seconds: float = DEFAULT_INTERVAL_SECONDS,
-    settle_seconds: float = DEFAULT_SETTLE_SECONDS,
-    max_polls: int | None = None,
-    should_stop: Callable[[], bool] | None = None,
-) -> Iterator[list[Path]]:
+# How long a photo the caller could not process waits before the watch offers it again. Long
+# enough that a provider that stays down for an hour fails a dozen times, not seven hundred.
+RETRY_DELAY_SECONDS = 300.0
+
+
+class watch_batches:  # noqa: N801 - used like the generator function it replaced.
     """
     Yield each batch of new, finished photos found under *inputs*, forever.
 
     Files already present when the watch starts count as new: pointing at a folder that has waited
-    all afternoon should tag it, not ignore it. Every file is yielded at most once per watcher, so
-    the caller's own skip list and cache are only a backstop.
+    all afternoon should tag it, not ignore it. Every file is yielded once per watcher, so the
+    caller's own skip list and cache are only a backstop, unless the caller hands it back with
+    :meth:`retry_later`.
 
     Polls with nothing to report yield nothing at all, so the caller's loop body runs only when
     there is work. *max_polls* bounds the loop for tests; production passes None and stops on
@@ -170,28 +167,94 @@ def watch_batches(  # noqa: PLR0913 - every kwarg is one independent knob.
     *should_stop* ends the watch at the next poll boundary, and is checked while waiting too, so a
     caller with a Stop button does not have to wait out an interval. The CLI leaves it None.
     """
-    extensions = parse_extensions(image_extensions)
-    state = _PollState()
-    polls = 0
-    while max_polls is None or polls < max_polls:
-        if polls:
-            _sleep_between_polls(interval_seconds, should_stop)
-        if should_stop is not None and should_stop():
-            logger.info("watch_stopped", polls=polls, waiting=len(state.fingerprints))
-            return
-        polls += 1
-        candidates = [
-            path
-            for path in resolve_image_files(inputs, extensions, recursive=recursive)
-            if path not in state.seen
-        ]
-        ready = _settled_files(
-            candidates,
-            state,
+
+    def __init__(  # noqa: PLR0913 - every kwarg is one independent knob.
+        self,
+        inputs: list[Path],
+        image_extensions: str,
+        *,
+        recursive: bool = False,
+        interval_seconds: float = DEFAULT_INTERVAL_SECONDS,
+        settle_seconds: float = DEFAULT_SETTLE_SECONDS,
+        max_polls: int | None = None,
+        should_stop: Callable[[], bool] | None = None,
+        retry_delay_seconds: float = RETRY_DELAY_SECONDS,
+    ) -> None:
+        """Set up the watch; nothing is read until the first batch is asked for."""
+        self._state = _PollState()
+        self._retry_at: dict[Path, float] = {}
+        self._retry_delay = retry_delay_seconds
+        self._batches = self._poll(
+            inputs,
+            parse_extensions(image_extensions),
+            recursive=recursive,
+            interval_seconds=interval_seconds,
             settle_seconds=settle_seconds,
-            now=time.time(),
-            clock=time.monotonic(),
+            max_polls=max_polls,
+            should_stop=should_stop,
         )
-        if ready:
-            logger.info("watch_batch_ready", files=len(ready), waiting=len(state.fingerprints))
-            yield sorted(ready)
+
+    def __iter__(self) -> Iterator[list[Path]]:
+        """Return the watch itself: it is its own iterator, as the generator was."""
+        return self
+
+    def __next__(self) -> list[Path]:
+        """Wait for the next batch."""
+        return next(self._batches)
+
+    def retry_later(self, paths: Iterable[Path]) -> None:
+        """
+        Offer *paths* again in a later batch, after :data:`RETRY_DELAY_SECONDS`.
+
+        For a batch that could not run at all (a provider gone for a while): without this, its
+        photos were never offered again for as long as the watch ran.
+        """
+        due = time.monotonic() + self._retry_delay
+        self._retry_at.update(dict.fromkeys(paths, due))
+
+    def _release_due_retries(self) -> None:
+        """Forget that the photos due for a retry were yielded, so this poll may find them."""
+        clock = time.monotonic()
+        # A copy: a path that is due leaves the map inside the loop.
+        for path, due in self._retry_at.copy().items():
+            if clock >= due:
+                self._state.seen.discard(path)
+                del self._retry_at[path]
+
+    def _poll(  # noqa: PLR0913 - the knobs of __init__ passed through.
+        self,
+        inputs: list[Path],
+        extensions: set[str],
+        *,
+        recursive: bool,
+        interval_seconds: float,
+        settle_seconds: float,
+        max_polls: int | None,
+        should_stop: Callable[[], bool] | None,
+    ) -> Iterator[list[Path]]:
+        """Run the polls, yielding each non-empty batch."""
+        state = self._state
+        polls = 0
+        while max_polls is None or polls < max_polls:
+            if polls:
+                _sleep_between_polls(interval_seconds, should_stop)
+            if should_stop is not None and should_stop():
+                logger.info("watch_stopped", polls=polls, waiting=len(state.fingerprints))
+                return
+            polls += 1
+            self._release_due_retries()
+            candidates = [
+                path
+                for path in resolve_image_files(inputs, extensions, recursive=recursive)
+                if path not in state.seen
+            ]
+            ready = _settled_files(
+                candidates,
+                state,
+                settle_seconds=settle_seconds,
+                now=time.time(),
+                clock=time.monotonic(),
+            )
+            if ready:
+                logger.info("watch_batch_ready", files=len(ready), waiting=len(state.fingerprints))
+                yield sorted(ready)

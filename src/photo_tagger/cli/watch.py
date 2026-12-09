@@ -168,13 +168,14 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     batches = 0
     tagged = 0
     try:
-        for batch in watch_batches(
+        watcher = watch_batches(
             inputs,
             run.extensions,
             recursive=run.recursive,
             interval_seconds=watch_config.interval,
             settle_seconds=watch_config.settle,
-        ):
+        )
+        for batch in watcher:
             image_files = cli_run.filter_batch(
                 batch,
                 run,
@@ -197,6 +198,12 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
                 if isinstance(exc.totals, BatchTotals):
                     tagged += exc.totals.success
                 logger.error("watch_batch_had_failures", error=str(exc))
+            except PhotoTaggerError as exc:
+                # A batch that could not run at all (a provider gone for a while, a folder that
+                # could not be read) is the same: the watch waits for the next photo. Its photos
+                # come back in a later batch, or they would wait for the next start of the watch.
+                logger.error("watch_batch_failed", error=str(exc), retry_photos=len(image_files))
+                watcher.retry_later(image_files)
             else:
                 tagged += len(image_files)
     except KeyboardInterrupt:

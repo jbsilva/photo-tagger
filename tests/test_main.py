@@ -2310,6 +2310,59 @@ def test_watch_keeps_going_after_a_batch_with_failures(tmp_path: Path) -> None:
     assert len(calls) == expected_batches
 
 
+def test_watch_keeps_going_after_a_batch_that_could_not_run(tmp_path: Path) -> None:
+    """A provider gone for a while ended the whole watch on its first batch."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    _settled_photo(inbox / "a.cr3")
+    calls: list[list[Path]] = []
+
+    def failing_process(image_files: list[Path], _setup: object) -> None:
+        calls.append(list(image_files))
+        if len(calls) == 1:
+            _settled_photo(inbox / "b.cr3")
+            msg = "the server is down"
+            raise ProviderError(msg)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch", side_effect=failing_process),
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+    ):
+        _run_app(["watch", "--input", str(inbox)])
+
+    expected_batches = 2
+    assert len(calls) == expected_batches
+
+
+def test_watch_offers_the_photos_of_a_batch_that_could_not_run_again(tmp_path: Path) -> None:
+    """They were never offered again for as long as the watch ran, so they stayed untagged."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    first = _settled_photo(inbox / "a.cr3")
+    calls: list[list[Path]] = []
+
+    def failing_once(image_files: list[Path], _setup: object) -> None:
+        calls.append(list(image_files))
+        if len(calls) == 1:
+            msg = "the server is down"
+            raise ProviderError(msg)
+
+    def no_retry_delay(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passthrough shim
+        return _bounded_watch(*args, retry_delay_seconds=0, **kwargs)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch", side_effect=failing_once),
+        patch.object(cli_watch, "watch_batches", side_effect=no_retry_delay),
+    ):
+        _run_app(["watch", "--input", str(inbox)])
+
+    assert calls == [[first], [first]]
+
+
 def test_watch_stops_after_an_interrupted_batch(tmp_path: Path) -> None:
     """
     A Ctrl-C mid-batch ends the watch instead of waiting for the next import.

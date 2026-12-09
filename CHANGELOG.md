@@ -139,6 +139,9 @@ This file lists all notable changes to this project. The format follows the
   read when it was first opened.
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
+- `watch` goes on after a batch that could not run at all (for example, a provider that is down for
+  a while), and offers its photos again 5 minutes later. Before, the first such batch ended the
+  watch.
 - `watch` waits until a photo that arrives during the watch has held still for the settle time.
   Before, a copy that kept the camera's old file time could be tagged while it was still being
   written.

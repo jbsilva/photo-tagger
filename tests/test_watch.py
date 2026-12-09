@@ -47,6 +47,31 @@ def test_watch_yields_each_photo_once(tmp_path: Path) -> None:
     assert seen == [[tmp_path / "a.jpg"], [tmp_path / "b.jpg"]]
 
 
+@pytest.mark.parametrize(("delay", "offers"), [(0.0, 2), (3600.0, 1)])
+def test_a_photo_handed_back_is_offered_again_after_the_delay(
+    tmp_path: Path,
+    delay: float,
+    offers: int,
+) -> None:
+    """A batch that could not run hands its photos back; they return once the delay is over."""
+    photo = _make_photo(tmp_path / "a.jpg")
+    watcher = watch_batches(
+        [tmp_path],
+        "jpg",
+        interval_seconds=0,
+        settle_seconds=0,
+        max_polls=5,
+        retry_delay_seconds=delay,
+    )
+    seen: list[list[Path]] = []
+    for batch in watcher:
+        seen.append(batch)
+        if len(seen) == 1:
+            watcher.retry_later(batch)
+
+    assert seen == [[photo]] * offers
+
+
 def test_watch_waits_for_a_file_to_stop_changing(tmp_path: Path) -> None:
     """A photo still being copied is left alone until its size and mtime hold still."""
     growing = tmp_path / "copying.jpg"
