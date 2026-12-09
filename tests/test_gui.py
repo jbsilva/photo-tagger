@@ -18,7 +18,7 @@ import pkgutil
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -240,7 +240,7 @@ def _stub_save_helper(monkeypatch: pytest.MonkeyPatch) -> None:
 def _drain_save(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the background save finishes (or fail on the deadline)."""
     deadline = time.monotonic() + timeout
-    while window._save_thread is not None:  # noqa: SLF001
+    while window._save_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the background save never finished"
         QApplication.processEvents()
 
@@ -272,7 +272,7 @@ def _select(window: gui.MainWindow, item: QTreeWidgetItem | None) -> None:
 def _drain_open(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the reads of the photo just opened have landed."""
     deadline = time.monotonic() + timeout
-    while window._open_thread is not None:  # noqa: SLF001
+    while window._open_reads_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the open reads never finished"
         QApplication.processEvents()
 
@@ -436,7 +436,7 @@ def test_run_generation_builds_worker_with_typed_api_key(
 
     window._run_generation([window._items[str(img)]])  # noqa: SLF001
 
-    worker = window._worker  # noqa: SLF001
+    worker = window._generate_job.worker  # noqa: SLF001
     assert worker is not None
     assert worker._api_key == "sk-run"  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
@@ -455,7 +455,7 @@ def test_run_generation_hands_the_metadata_language_to_the_worker(
 
     window._run_generation([window._items[str(img)]])  # noqa: SLF001
 
-    worker = window._worker  # noqa: SLF001
+    worker = window._generate_job.worker  # noqa: SLF001
     assert worker is not None
     assert worker._output_language == "German"  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
@@ -478,7 +478,7 @@ def test_an_extra_pass_asks_in_the_language_its_batch_began_with(
 
     window._run_generation([item], extra_pass=RERUN_FAILED)  # noqa: SLF001
 
-    worker = window._worker  # noqa: SLF001
+    worker = window._generate_job.worker  # noqa: SLF001
     assert worker is not None
     assert worker._output_language == "German"  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001
@@ -526,7 +526,7 @@ def test_run_generation_commits_and_passes_the_open_photos_hint(
     window._run_generation([window._items[str(img)]])  # noqa: SLF001
 
     assert window._items[str(img)].hint == "The animal is a deer"  # noqa: SLF001
-    worker = window._worker  # noqa: SLF001
+    worker = window._generate_job.worker  # noqa: SLF001
     assert worker is not None
     assert worker._hints == {str(img): "The animal is a deer"}  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
@@ -657,11 +657,11 @@ def test_remove_and_clear_ask_before_dropping_unsaved_work(
     assert (str(a) in window._items) is kept  # noqa: SLF001
 
 
-@pytest.mark.parametrize("attribute", ["_thread", "_save_thread"])
+@pytest.mark.parametrize("job", ["_generate_job", "_save_job"])
 def test_clear_is_refused_while_a_run_is_in_flight(
     window: gui.MainWindow,
     tmp_path: Path,
-    attribute: str,
+    job: str,
 ) -> None:
     """
     Neither run may have the list pulled out from under it.
@@ -670,7 +670,8 @@ def test_clear_is_refused_while_a_run_is_in_flight(
     longer knew about and then reported "Saved 0" for every one of them.
     """
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
-    setattr(window, attribute, SimpleNamespace())  # a run is in flight
+    runner = getattr(window, job)
+    runner.thread = SimpleNamespace()  # a run is in flight
     try:
         window._clear()  # noqa: SLF001
 
@@ -678,7 +679,7 @@ def test_clear_is_refused_while_a_run_is_in_flight(
         assert window._tree.topLevelItemCount() == 1  # noqa: SLF001
     finally:
         # Put it back before the fixture's close(), which would call quit() on the stand-in.
-        setattr(window, attribute, None)
+        runner.thread = None
 
 
 def test_row_index_covers_every_folder_and_leaf(window: gui.MainWindow, tmp_path: Path) -> None:
@@ -1008,7 +1009,7 @@ def test_stopping_the_scan_abandons_the_waiting_uncheck(
     a = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": a})
     monkeypatch.setattr(window._scan, "start", lambda: None)  # noqa: SLF001
-    window._scan._worker = workers.MetadataScanWorker([])  # noqa: SLF001
+    window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
     window._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
@@ -1033,15 +1034,15 @@ def _stopping_scan(window: gui.MainWindow, monkeypatch: pytest.MonkeyPatch) -> l
     started: list[int] = []
 
     def start() -> None:
-        if window._scan._thread is not None:  # noqa: SLF001
+        if window._scan._job.thread is not None:  # noqa: SLF001
             ScanController.start(window._scan)  # noqa: SLF001
             return
         started.append(1)
-        window._scan._thread = _FakeScanThread(finishes_in_time=True)  # noqa: SLF001
+        window._scan._job.thread = _FakeScanThread(finishes_in_time=True)  # noqa: SLF001
 
     monkeypatch.setattr(window._scan, "start", start)  # noqa: SLF001
-    window._scan._thread = _FakeScanThread(finishes_in_time=True)  # noqa: SLF001
-    window._scan._worker = workers.MetadataScanWorker([])  # noqa: SLF001
+    window._scan._job.thread = _FakeScanThread(finishes_in_time=True)  # noqa: SLF001
+    window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
     window._scan.cancel()  # noqa: SLF001
     return started
 
@@ -1143,12 +1144,12 @@ def test_the_scan_row_only_shows_while_a_scan_runs(window: gui.MainWindow) -> No
     window._scan.show_row()  # noqa: SLF001 - the timer firing with no scan left
     assert window._scan.row.isHidden()  # noqa: SLF001
 
-    window._scan._thread = _FakeScanThread(finishes_in_time=True)  # noqa: SLF001
+    window._scan._job.thread = _FakeScanThread(finishes_in_time=True)  # noqa: SLF001
     window._scan.show_row()  # noqa: SLF001
     assert not window._scan.row.isHidden()  # noqa: SLF001
 
     window._scan.hide_row()  # noqa: SLF001
-    window._scan._thread = None  # noqa: SLF001
+    window._scan._job.thread = None  # noqa: SLF001
     assert window._scan.row.isHidden()  # noqa: SLF001
 
 
@@ -2181,7 +2182,7 @@ def test_batch_save_runs_in_the_background_with_progress(
     monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: True)
 
     window._save_selected()  # noqa: SLF001
-    assert window._save_thread is not None  # noqa: SLF001 - the writes happen off the UI thread
+    assert window._save_job.thread is not None  # noqa: SLF001 - the writes happen off the UI thread
     assert window._run_bar._progress.maximum() == 2  # noqa: SLF001, PLR2004 - both photos
     assert not window._run_bar._timing.isHidden()  # noqa: SLF001
     assert not window._run_bar.generate_button.isEnabled()  # noqa: SLF001
@@ -2233,7 +2234,7 @@ def test_batch_save_refuses_to_start_while_generating(
 
     window._run_generation([window._items[str(a)]])  # noqa: SLF001
     window._save_selected()  # noqa: SLF001
-    assert window._save_thread is None  # noqa: SLF001
+    assert window._save_job.thread is None  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
     assert written == []
 
@@ -2438,7 +2439,7 @@ def test_save_this_photo_writes_in_the_background(
     finally:
         release.set()
     deadline = time.monotonic() + 10.0
-    while window._single_save_thread is not None:  # noqa: SLF001
+    while window._single_save_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the save never finished"
         QApplication.processEvents()
     assert window._status.text() == "Saved a.jpg."  # noqa: SLF001
@@ -2613,7 +2614,7 @@ def test_retry_failed_with_nothing_failed_nags(window: gui.MainWindow, tmp_path:
     """With no failures, Retry failed reports it instead of starting a run."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     window._retry_failed()  # noqa: SLF001
-    assert window._thread is None  # noqa: SLF001
+    assert window._generate_job.thread is None  # noqa: SLF001
     assert "No failed photos" in window._status.text()  # noqa: SLF001
 
 
@@ -2797,7 +2798,7 @@ def test_a_thumbnail_for_a_removed_photo_is_dropped(
 def _drain_preview(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the detail pane's preview job is over."""
     deadline = time.monotonic() + timeout
-    while window._detail._preview_worker is not None:  # noqa: SLF001
+    while window._detail._preview_job.worker is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the preview never finished"
         QApplication.processEvents()
 
@@ -2905,8 +2906,8 @@ def test_stopping_thumbnails_does_not_block_on_a_slow_decode(
     _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - opens the grid, starts the job
-    assert window._folder_grid._thumb_thread is not None  # noqa: SLF001
-    detached = window._folder_grid._thumb_thread  # noqa: SLF001
+    assert window._folder_grid._thumbs_job.thread is not None  # noqa: SLF001
+    detached = window._folder_grid._thumbs_job.thread  # noqa: SLF001
     # The stop flag is only read between photos, so the freeze needs a decode already running.
     assert decoding.wait(5.0), "the worker never reached the decode"
 
@@ -2915,7 +2916,7 @@ def test_stopping_thumbnails_does_not_block_on_a_slow_decode(
         window._folder_grid.stop_thumbs()  # noqa: SLF001
         elapsed = time.monotonic() - started
         assert elapsed < _STOP_THUMBS_BUDGET_S, f"_stop_thumbs blocked for {elapsed:.1f}s"
-        assert window._folder_grid._thumb_thread is None  # noqa: SLF001
+        assert window._folder_grid._thumbs_job.thread is None  # noqa: SLF001
     finally:
         release.set()
         detached.wait(5000)
@@ -3597,7 +3598,7 @@ def test_generate_targets_checked_photos(
 def test_generate_current_needs_an_open_photo(window: gui.MainWindow) -> None:
     """With no photo open, Generate this photo nags instead of starting a run."""
     window._generate_current()  # noqa: SLF001
-    assert window._thread is None  # noqa: SLF001 - no generation started
+    assert window._generate_job.thread is None  # noqa: SLF001 - no generation started
     assert "Open a photo" in window._status.text()  # noqa: SLF001
 
 
@@ -3636,7 +3637,7 @@ def test_cancel_generation_stops_worker_and_disables_button(
 
     window._cancel_generation()  # noqa: SLF001
 
-    worker = window._worker  # noqa: SLF001
+    worker = window._generate_job.worker  # noqa: SLF001
     assert worker is not None
     assert worker._stop is True  # noqa: SLF001
     assert window._cancelling is True  # noqa: SLF001
@@ -4915,7 +4916,7 @@ def test_remove_items_tells_a_running_scan_to_skip_them(
     a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
     _add_dir(window, {"a": a, "b": b})
     worker = workers.MetadataScanWorker([a, b])
-    window._scan._worker = worker  # noqa: SLF001
+    window._scan._job.worker = worker  # noqa: SLF001
 
     window._remove_items([str(a)])  # noqa: SLF001
 
@@ -5045,6 +5046,120 @@ def test_the_app_returns_normally_once_every_thread_stopped(
     assert exits == []
 
 
+class _GatedWorker(QObject):
+    """A job that says one word once *gate* opens, then ends: enough to drive a WorkerRunner."""
+
+    said = Signal(str)
+    finished = Signal()
+
+    def __init__(self, gate: threading.Event) -> None:
+        super().__init__()
+        self._gate = gate
+
+    def run(self) -> None:
+        self._gate.wait(5.0)
+        self.said.emit("hello")
+        self.finished.emit()
+
+
+class _Listener(QObject):
+    """Owns a runner and records what reaches it, on the UI thread."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.heard: list[str] = []
+        self.stopped = 0
+
+    def hear(self, word: str) -> None:
+        self.heard.append(word)
+
+    def on_stopped(self) -> None:
+        self.stopped += 1
+
+
+def _pump_until(condition: Callable[[], bool]) -> None:
+    """Run the event loop until *condition* holds, failing after a few seconds."""
+    deadline = time.monotonic() + 5.0
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never came true"
+        QApplication.processEvents()
+
+
+def test_a_runner_runs_its_job_and_join_empties_the_slot(qapp: QApplication) -> None:
+    """The worker's signals reach the owner, and join waits for the thread and frees the slot."""
+    owner = _Listener()
+    runner = threads.WorkerRunner[_GatedWorker](owner)
+    gate = threading.Event()
+    worker = _GatedWorker(gate)
+    worker.said.connect(owner.hear)
+    runner.start(worker)
+    assert runner.running
+    gate.set()
+    _pump_until(lambda: owner.heard == ["hello"])
+
+    runner.join()
+
+    assert not runner.running
+    assert runner.worker is None
+
+
+def test_a_released_job_cannot_reach_its_owner_any_more(qapp: QApplication) -> None:
+    """
+    A job let go of mid-run is cut loose, so its late result never reaches the owner.
+
+    A detached scan or build that ended later used to report into whatever ran by then.
+    """
+    owner = _Listener()
+    runner = threads.WorkerRunner[_GatedWorker](owner)
+    gate = threading.Event()
+    worker = _GatedWorker(gate)
+    worker.said.connect(owner.hear)
+    runner.start(worker, quit_when_done=True)
+
+    runner.release(timeout_ms=1, detached_event="test_runner_detached", level="DEBUG")
+    assert not runner.running
+    gate.set()
+    threads.drain_detached_threads(timeout_ms=5000)
+    QApplication.processEvents()
+
+    assert owner.heard == []
+
+
+def test_a_runner_that_keeps_its_signals_still_delivers_late_results(qapp: QApplication) -> None:
+    """A thumbnail job keeps its connections: a late thumbnail is still the right one."""
+    owner = _Listener()
+    runner = threads.WorkerRunner[_GatedWorker](owner, cut_loose=False)
+    gate = threading.Event()
+    worker = _GatedWorker(gate)
+    worker.said.connect(owner.hear)
+    runner.start(worker, quit_when_done=True)
+
+    runner.release(timeout_ms=1, detached_event="test_runner_detached", level="DEBUG")
+    gate.set()
+    _pump_until(lambda: owner.heard == ["hello"])
+
+
+def test_waiting_on_a_runner_never_needs_the_ui_event_loop(qapp: QApplication) -> None:
+    """
+    Wait() returns once the job ends, with the UI thread blocked in it the whole time.
+
+    The undo dialog's shutdown waited for a thread whose quit was queued to the very event loop the
+    wait blocked, and closing the window hung for good. The stop handler still runs after.
+    """
+    owner = _Listener()
+    runner = threads.WorkerRunner[_GatedWorker](owner)
+    gate = threading.Event()
+    runner.start(_GatedWorker(gate), quit_when_done=True, on_stopped=owner.on_stopped)
+    gate.set()
+
+    runner.wait()  # no processEvents: the quit must not depend on the UI thread
+
+    assert runner.thread is not None
+    assert runner.thread.isFinished()
+    _pump_until(lambda: owner.stopped == 1)
+    runner.join()
+
+
 class _FakeScanThread(QObject):
     """
     Stands in for a QThread without starting one, so tests stay fast and deterministic.
@@ -5088,13 +5203,13 @@ def test_stop_scan_deletes_immediately_when_it_finishes_in_time(
 ) -> None:
     """The common case (the scan finishes within the grace period) cleans up right away."""
     fake_thread = _FakeScanThread(finishes_in_time=True)
-    window._scan._thread = fake_thread  # noqa: SLF001
-    window._scan._worker = workers.MetadataScanWorker([])  # noqa: SLF001
+    window._scan._job.thread = fake_thread  # noqa: SLF001
+    window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
 
     window._scan.stop()  # noqa: SLF001
 
-    assert window._scan._thread is None  # noqa: SLF001
-    assert window._scan._worker is None  # noqa: SLF001
+    assert window._scan._job.thread is None  # noqa: SLF001
+    assert window._scan._job.worker is None  # noqa: SLF001
     assert fake_thread.quit_called
     assert fake_thread.deleted
     assert not fake_thread.finished_slots
@@ -5110,13 +5225,13 @@ def test_stop_scan_detaches_instead_of_blocking_when_still_running(
     folder (or a hung exiftool) used to freeze closeEvent/_clear until the whole scan finished.
     """
     fake_thread = _FakeScanThread(finishes_in_time=False)
-    window._scan._thread = fake_thread  # noqa: SLF001
-    window._scan._worker = workers.MetadataScanWorker([])  # noqa: SLF001
+    window._scan._job.thread = fake_thread  # noqa: SLF001
+    window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
 
     window._scan.stop()  # noqa: SLF001 - must return promptly, not block for _SCAN_STOP_TIMEOUT_MS
 
-    assert window._scan._thread is None  # noqa: SLF001 - detached, not waited on further
-    assert window._scan._worker is None  # noqa: SLF001
+    assert window._scan._job.thread is None  # noqa: SLF001 - detached, not waited on further
+    assert window._scan._job.worker is None  # noqa: SLF001
     assert fake_thread.quit_called
     assert not fake_thread.deleted  # never force-deleted while still running
     assert fake_thread.finished_slots  # cleanup deferred to whenever it actually finishes
@@ -5134,17 +5249,17 @@ def test_a_detached_scan_finishing_leaves_a_newer_scan_alone(
     stale = workers.MetadataScanWorker([])
     stale.done.connect(window._scan._on_done)  # noqa: SLF001
     stale.finished.connect(window._scan._on_finished)  # noqa: SLF001
-    window._scan._thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
-    window._scan._worker = stale  # noqa: SLF001
+    window._scan._job.thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
+    window._scan._job.worker = stale  # noqa: SLF001
     window._scan.stop()  # noqa: SLF001 - detaches; `stale` runs on
 
     live_thread = _FakeScanThread(finishes_in_time=True)
-    window._scan._thread = live_thread  # noqa: SLF001
-    window._scan._worker = workers.MetadataScanWorker([])  # noqa: SLF001
+    window._scan._job.thread = live_thread  # noqa: SLF001
+    window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
 
     stale.finished.emit()
 
-    assert window._scan._thread is live_thread  # noqa: SLF001
+    assert window._scan._job.thread is live_thread  # noqa: SLF001
     assert not live_thread.quit_called
 
 
@@ -5804,7 +5919,7 @@ def test_run_generation_hands_the_vocabulary_to_the_worker(
 
     window._run_generation([window._items[str(photo)]])  # noqa: SLF001
 
-    worker = window._worker  # noqa: SLF001
+    worker = window._generate_job.worker  # noqa: SLF001
     assert worker is not None
     assert worker._vocabulary is not None  # noqa: SLF001
     assert worker._vocabulary.match("ospreys") == "Osprey"  # noqa: SLF001
@@ -5863,12 +5978,12 @@ def test_reopening_the_builder_during_a_build_keeps_its_working_line(
     dialog = window._builder_dialog  # noqa: SLF001
     monkeypatch.setattr(dialog, "exec", lambda: None)
     dialog._status.setText("Working...")  # noqa: SLF001
-    dialog._thread = object()  # noqa: SLF001 - as if a build were running
+    dialog._job.thread = object()  # noqa: SLF001 - as if a build were running
 
     dialog.show_for(3)
 
     assert dialog._status.text() == "Working..."  # noqa: SLF001
-    dialog._thread = None  # noqa: SLF001
+    dialog._job.thread = None  # noqa: SLF001
 
 
 def test_the_vocabulary_question_goes_to_the_window_when_the_builder_is_closed(
@@ -5900,7 +6015,7 @@ def test_a_late_signal_from_a_released_build_reaches_nothing(window: gui.MainWin
     dialog = window._builder_dialog  # noqa: SLF001
     worker = _Build()
     worker.progress.connect(dialog._on_progress)  # noqa: SLF001
-    dialog._worker = worker  # noqa: SLF001
+    dialog._job.worker = worker  # noqa: SLF001
     dialog._status.setText("Done.")  # noqa: SLF001
 
     dialog._teardown()  # noqa: SLF001
@@ -5949,7 +6064,7 @@ def _save_one(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Press Save This Photo, and pump the event loop until its background write is over."""
     window._save_current()  # noqa: SLF001
     deadline = time.monotonic() + timeout
-    while window._single_save_thread is not None:  # noqa: SLF001
+    while window._single_save_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the save never finished"
         QApplication.processEvents()
 
@@ -5957,7 +6072,7 @@ def _save_one(window: gui.MainWindow, timeout: float = 10.0) -> None:
 def _drain_harmonize(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the background harmonization finishes."""
     deadline = time.monotonic() + timeout
-    while window._harmonize_thread is not None:  # noqa: SLF001
+    while window._harmonize_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the harmonization never finished"
         QApplication.processEvents()
 
@@ -6009,7 +6124,7 @@ def test_harmonize_now_needs_a_session_gap(window: gui.MainWindow) -> None:
 
     window._harmonize_now()  # noqa: SLF001
 
-    assert window._harmonize_thread is None  # noqa: SLF001
+    assert window._harmonize_job.thread is None  # noqa: SLF001
     assert "session gap" in window._status.text()  # noqa: SLF001
 
 
@@ -6145,7 +6260,7 @@ def test_an_undo_thread_ends_without_the_ui_loop(
     dialog.refresh()
 
     dialog._run(dry_run=True)  # noqa: SLF001
-    thread = dialog._thread  # noqa: SLF001
+    thread = dialog._job.thread  # noqa: SLF001
     deadline = time.monotonic() + 10
     while not thread.isFinished():  # no processEvents: nothing queued can run
         assert time.monotonic() < deadline, "the thread waited for the UI loop"
@@ -6746,8 +6861,8 @@ def test_a_detached_watch_cannot_reach_the_next_one(
     stale.batch.connect(batches.append)  # a slot outside the window stays connected
     stale.batch.connect(window._watch._on_batch)  # noqa: SLF001
     stale.finished.connect(window._watch._on_finished)  # noqa: SLF001
-    window._watch._thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
-    window._watch._worker = stale  # noqa: SLF001
+    window._watch._job.thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
+    window._watch._job.worker = stale  # noqa: SLF001
     window._watch.teardown()  # noqa: SLF001
 
     newer = WatchSettings(folders=(tmp_path,), extensions="jpg", interval=0.0, settle=0.0)
@@ -6927,7 +7042,7 @@ def test_starting_and_stopping_a_watch_flips_the_menu_action(
     window._watch.toggle()  # noqa: SLF001
 
     assert window._watch._settings is None  # noqa: SLF001
-    assert window._watch._thread is None  # noqa: SLF001
+    assert window._watch._job.thread is None  # noqa: SLF001
     assert window._watch.action.text() == "Watch Folder..."  # noqa: SLF001
     assert "Stopped watching." in window._status.text()  # noqa: SLF001
 
@@ -7112,7 +7227,7 @@ def test_starting_a_build_needs_a_source(window: gui.MainWindow) -> None:
 
     window._builder_dialog._start()  # noqa: SLF001
 
-    assert window._builder_dialog._thread is None  # noqa: SLF001
+    assert window._builder_dialog._job.thread is None  # noqa: SLF001
     assert "Pick a source" in window._builder_dialog._status.text()  # noqa: SLF001
 
 
@@ -7133,7 +7248,7 @@ def test_starting_a_build_uses_the_dialog_settings(
 
     window._builder_dialog._start()  # noqa: SLF001
 
-    worker = window._builder_dialog._worker  # noqa: SLF001
+    worker = window._builder_dialog._job.worker  # noqa: SLF001
     assert worker is not None
     req = worker._request  # noqa: SLF001
     assert req.rules == TrimRules(min_uses=5, max_terms=None, allow_digits=True)
@@ -8041,7 +8156,7 @@ def test_save_selected_without_a_copyright_still_needs_a_proposal(
 
     window._save_selected()  # noqa: SLF001
 
-    assert window._save_thread is None  # noqa: SLF001
+    assert window._save_job.thread is None  # noqa: SLF001
     assert "Settings > Copyright" in window._status.text()  # noqa: SLF001
 
 
@@ -8734,11 +8849,11 @@ def test_the_steps_a_generation_still_owes_keep_the_window_busy(window: gui.Main
     window._pending_pass = "failed"  # noqa: SLF001
     assert window._busy() is True  # noqa: SLF001
     window._pending_pass = None  # noqa: SLF001
-    window._harmonize_thread = object()  # type: ignore[assignment]  # noqa: SLF001
+    window._harmonize_job.thread = object()  # type: ignore[assignment]  # noqa: SLF001
     try:
         assert window._busy() is True  # noqa: SLF001
     finally:
-        window._harmonize_thread = None  # noqa: SLF001
+        window._harmonize_job.thread = None  # noqa: SLF001
 
 
 def test_an_extra_pass_follows_the_batch_choice_to_skip_the_cache(
@@ -8817,7 +8932,7 @@ def _capture_beacons(monkeypatch: pytest.MonkeyPatch) -> list[object]:
 def _drain_generation(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the background generation finishes (or fail on the deadline)."""
     deadline = time.monotonic() + timeout
-    while window._thread is not None:  # noqa: SLF001
+    while window._generate_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the background generation never finished"
         QApplication.processEvents()
 
@@ -8987,7 +9102,7 @@ def test_a_photo_the_scan_could_not_read_is_not_scanned_again_and_again(
     # The real method: the fixture stubs it out for every other test.
     ScanController.start(window._scan)  # noqa: SLF001
 
-    assert window._scan._thread is None  # noqa: SLF001
+    assert window._scan._job.thread is None  # noqa: SLF001
 
 
 def test_clear_forgets_which_photos_the_scan_tried(
@@ -9292,7 +9407,7 @@ def test_gui_missing_prompt_file_warns_and_aborts_generation(
         w._run_generation([w._items[str(img)]])  # noqa: SLF001
 
         assert len(warnings) == 1
-        assert w._thread is None  # noqa: SLF001
+        assert w._generate_job.thread is None  # noqa: SLF001
         assert w._items[str(img)].status == PENDING  # noqa: SLF001
     finally:
         w.close()
@@ -9611,12 +9726,12 @@ def test_an_undo_failure_is_reported_and_a_second_undo_waits(
         raise OSError(msg)
 
     _patch_gui(monkeypatch, "undo_run", boom)
-    dialog._thread = object()  # noqa: SLF001 - as if an undo were running
+    dialog._job.thread = object()  # noqa: SLF001 - as if an undo were running
     dialog._pending = (tmp_path / "run.jsonl", [], False)  # noqa: SLF001 - one that writes
     assert window._busy()  # noqa: SLF001 - a save or a watch batch waits for it too
     dialog._run(dry_run=True)  # noqa: SLF001
-    assert dialog._worker is None  # noqa: SLF001 - refused, no second worker
-    dialog._thread = None  # noqa: SLF001
+    assert dialog._job.worker is None  # noqa: SLF001 - refused, no second worker
+    dialog._job.thread = None  # noqa: SLF001
     dialog._pending = None  # noqa: SLF001
 
     _run_undo(window, dry_run=True)

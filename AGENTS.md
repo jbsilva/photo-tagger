@@ -132,6 +132,10 @@ people maintain by hand agree with it.
   runs, and connects the parts to each other. A new part follows the same pattern. The tests patch a
   module-level name through `_patch_gui`, which patches every GUI module that imports it.
 
+  Each background job runs through a `WorkerRunner` from `gui/threads.py`, one per kind of job. It
+  starts the thread, and its `join` or `release` cuts the worker loose and frees the thread. Never
+  create a `QThread` by hand.
+
   `tests/test_gui.py` keeps a `# mypy: ignore-errors` header: its test doubles stand in for Qt
   threads, menus, and workers, which strict typing would refuse. To test the GUI, run
   `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The file

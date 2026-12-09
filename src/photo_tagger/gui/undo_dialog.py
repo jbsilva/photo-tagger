@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from loguru import logger
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.common import CLOSE_LABEL, PATH_ROLE, show_warning
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import blurb, button_row, readonly_box
 from photo_tagger.gui.workers import UndoWorker
 from photo_tagger.gui_state import (
@@ -63,8 +64,7 @@ class UndoDialog(QDialog):
     def __init__(self, parent: QWidget, *, busy: Callable[[], bool]) -> None:
         """Build the dialog; *busy* says whether a run is writing, which an undo must wait out."""
         super().__init__(parent)
-        self._thread: QThread | None = None
-        self._worker: UndoWorker | None = None
+        self._job = WorkerRunner[UndoWorker](self)
         self._pending: tuple[Path, list[WriteRecord], bool] | None = None
         self._results: list[UndoResult] | None = None
         self._busy = busy
@@ -185,17 +185,10 @@ class UndoDialog(QDialog):
         self._pending = (path, records, dry_run)
         worker.done.connect(self._on_worker_done)
         worker.failed.connect(self._on_worker_failed)
-        thread = QThread(self)
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        # Direct: the thread object lives on the UI thread, so a queued quit waited for the UI's
-        # event loop, which shutdown() blocks in wait(). Quitting a thread is safe from any thread.
-        worker.finished.connect(thread.quit, Qt.ConnectionType.DirectConnection)
-        thread.finished.connect(self._on_thread_finished)
-        self._worker, self._thread = worker, thread
         self._set_working(working=True)
         self._details.setPlainText(_("Working..."))
-        thread.start()
+        # The report waits for the thread itself to stop (see _on_thread_finished).
+        self._job.start(worker, quit_when_done=True, on_stopped=self._on_thread_finished)
 
     def _set_working(self, *, working: bool) -> None:
         """Hold the buttons and the list while an undo runs, so a second cannot start beside it."""
@@ -210,12 +203,7 @@ class UndoDialog(QDialog):
 
     def _on_thread_finished(self) -> None:
         """Free the finished thread and its worker, then report what the undo did."""
-        if self._thread is not None:
-            self._thread.wait()  # finished is emitted from the thread's last moments
-            self._thread.deleteLater()
-        if self._worker is not None:
-            self._worker.deleteLater()
-        self._thread = self._worker = None
+        self._job.join()  # finished is emitted from the thread's last moments
         self._set_working(working=False)
         self._undo_button.setEnabled(self._journals.count() > 0)
         # Reported only now, when the dialog is no longer busy: the window, told of the undo while
@@ -242,19 +230,17 @@ class UndoDialog(QDialog):
 
     def shutdown(self) -> None:
         """Wait for an undo in flight, for the window that is closing: it is writing photos."""
-        if self._thread is not None:
-            # Its loop ends once the undo returns. Without the quit, a thread whose undo was over
-            # still waited for one, which only the event loop this wait blocks could deliver.
-            self._thread.quit()
-            self._thread.wait()
+        # Its loop ends once the undo returns. Without the quit, a thread whose undo was over still
+        # waited for one, which only the event loop this wait blocks could deliver.
+        self._job.wait()
 
     def busy(self) -> bool:
         """Whether an undo or a preview is running, which the window waits for before it closes."""
-        return self._thread is not None
+        return self._job.running
 
     def writing(self) -> bool:
         """Whether a running undo writes files: a preview only reads, so a run need not wait."""
-        return self._thread is not None and self._pending is not None and not self._pending[2]
+        return self._job.running and self._pending is not None and not self._pending[2]
 
     def _on_worker_done(self, results: list[UndoResult]) -> None:
         """Keep the worker's results until its thread has ended (see _on_thread_finished)."""

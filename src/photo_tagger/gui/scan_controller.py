@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QToolButton, QWidget
 
-from photo_tagger.gui.threads import disconnect_from, release_thread, start_in_thread
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.workers import MetadataScanWorker
 from photo_tagger.gui_state import tooltip
 from photo_tagger.i18n import _, gettext_noop
@@ -17,8 +17,6 @@ from photo_tagger.i18n import _, gettext_noop
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable, Iterable
-
-    from PySide6.QtCore import QThread
 
     from photo_tagger.gui_state import PhotoItem, TaggedCriterion
 
@@ -65,8 +63,7 @@ class ScanController(QObject):
         self._photos = photos
         self._photo = photo
         self._closing = closing
-        self._thread: QThread | None = None
-        self._worker: MetadataScanWorker | None = None
+        self._job = WorkerRunner[MetadataScanWorker](self)
         # The "Uncheck Already Tagged" pick waiting for the scan to cover every photo, and whether
         # the user stopped that scan. Both None/False while no one is waiting on a scan.
         self._pending: TaggedCriterion | None = None
@@ -118,7 +115,7 @@ class ScanController(QObject):
 
     def start(self) -> None:
         """Scan photos with an unknown Tagged state in the background, one batch at a time."""
-        if self._thread is not None:
+        if self._job.running:
             # A running scan picks up stragglers when it finishes. One that is stopping would not,
             # so a photo added or an uncheck picked now asks it to start again.
             self._again = self._again or self._cancelled
@@ -134,13 +131,13 @@ class ScanController(QObject):
             return
         self._batch = {str(path) for path in pending}
         self._stale = set()
-        self._worker = MetadataScanWorker(pending)
-        self._worker.done.connect(self._on_done)
-        self._worker.progress.connect(self._on_progress)
-        self._worker.finished.connect(self._on_finished)
+        worker = MetadataScanWorker(pending)
+        worker.done.connect(self._on_done)
+        worker.progress.connect(self._on_progress)
+        worker.finished.connect(self._on_finished)
         self._progress.setFormat(_("Reading metadata... %v / %m"))
         self._stop_button.setEnabled(True)
-        self._thread = start_in_thread(self, self._worker)
+        self._job.start(worker)
         self._show_timer.start()
 
     def readable_unread(self) -> int:
@@ -185,7 +182,7 @@ class ScanController(QObject):
 
     def show_row(self) -> None:
         """Reveal the scan row, unless the scan it would report has already finished."""
-        self.row.setVisible(self._thread is not None)
+        self.row.setVisible(self._job.running)
 
     def hide_row(self) -> None:
         """Put the scan row away, and cancel a pending reveal so it cannot pop up after."""
@@ -194,10 +191,10 @@ class ScanController(QObject):
 
     def cancel(self) -> None:
         """Stop the metadata scan after the batch it is on (the Stop button under the list)."""
-        if self._worker is None:
+        if self._job.worker is None:
             return
         self._cancelled = True
-        self._worker.stop()
+        self._job.worker.stop()
         self._stop_button.setEnabled(False)
         self._progress.setFormat(_("Stopping..."))
 
@@ -233,7 +230,7 @@ class ScanController(QObject):
         if not stopped or again:
             self._cancelled = False
             self.start()
-        if self._thread is None:
+        if not self._job.running:
             # Nothing left unknown (or the user stopped it): the scan is over for now.
             self.end(stopped=stopped and not again)
 
@@ -254,26 +251,19 @@ class ScanController(QObject):
         """Let go of the scan in flight, waiting for it only a short while."""
         # Its progress row would otherwise appear in a window that is closing.
         self._show_timer.stop()
-        if self._worker is not None:
+        if self._job.worker is not None:
             # Between batches the worker checks this, so a detached scan below stops reading the
             # rest of the library instead of running it out in the background.
-            self._worker.stop()
-            # Cut the worker loose before letting go of it. A scan detached by the timeout below
-            # keeps running, and its late finished signal would otherwise reach _on_finished and
-            # tear down whatever scan is current by then, not the one that just ended.
-            disconnect_from(self._worker, self)
-            self._worker.deleteLater()
-        if self._thread is not None:
-            # A big folder, or a hung exiftool, can outlast the timeout. pyexiftool exposes no way
-            # to cancel a batched call mid-flight, and the scan only reads metadata, so losing its
-            # result is harmless: detach rather than block the caller (closeEvent, a cleared list).
-            release_thread(
-                self._thread,
-                timeout_ms=_SCAN_STOP_TIMEOUT_MS,
-                detached_event="gui_metadata_scan_stop_timed_out",
-            )
-            self._thread = None
-        self._worker = None
+            self._job.worker.stop()
+        # The runner cuts the worker loose first. A scan detached by the timeout keeps running,
+        # and its late finished signal would otherwise reach _on_finished and tear down whatever
+        # scan is current by then. A big folder, or a hung exiftool, can outlast the timeout, and
+        # pyexiftool cannot cancel a batched call, but the scan only reads metadata, so losing its
+        # result is harmless: detach rather than block the caller (closeEvent, a cleared list).
+        self._job.release(
+            timeout_ms=_SCAN_STOP_TIMEOUT_MS,
+            detached_event="gui_metadata_scan_stop_timed_out",
+        )
 
     def reset(self) -> None:
         """Stop the scan and forget every photo it tried: the list is being emptied."""
@@ -283,8 +273,8 @@ class ScanController(QObject):
 
     def drop(self, keys: list[str]) -> None:
         """Tell the scan in flight to skip photos that are leaving the list."""
-        if self._worker is not None:
-            self._worker.drop(Path(key) for key in keys)
+        if self._job.worker is not None:
+            self._job.worker.drop(Path(key) for key in keys)
 
     def forget(self, key: str) -> None:
         """Forget a photo that left the list, so the scan treats it as new if it comes back."""
@@ -298,7 +288,7 @@ class ScanController(QObject):
         The photos it was still waiting to have scanned may be the ones just removed, and with no
         scan running nothing else would ever settle it.
         """
-        if self._pending is not None and self._thread is None:
+        if self._pending is not None and not self._job.running:
             self.end(stopped=False)
 
     def reread(self, key: str) -> None:

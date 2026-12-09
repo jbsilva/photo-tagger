@@ -8,7 +8,7 @@ from loguru import logger
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction
 
-from photo_tagger.gui.threads import disconnect_from, release_thread, start_in_thread
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
 from photo_tagger.gui_state import PENDING, tooltip, watch_status_text
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from PySide6.QtCore import QThread
     from PySide6.QtWidgets import QWidget
 
     from photo_tagger.gui_state import PhotoItem, WatchSettings
@@ -77,8 +76,7 @@ class WatchController(QObject):
         self._closing = closing
         self._pacing_plan = pacing_plan
         self._dialog = WatchDialog(parent, recursive=recursive)
-        self._thread: QThread | None = None
-        self._worker: WatchWorker | None = None
+        self._job = WorkerRunner[WatchWorker](self)
         # What the running watch was started with, and what it has picked up. None while idle.
         self._settings: WatchSettings | None = None
         # One pacer for every batch of the watch (see pacer_for), built at its first batch.
@@ -116,16 +114,16 @@ class WatchController(QObject):
 
     def start(self, settings: WatchSettings) -> None:
         """Poll *settings*' folders on a background thread until the watch is stopped."""
-        if self._thread is not None:
+        if self._job.running:
             return
         self.used.emit("watch_start")
         self._settings = settings
         self._added = 0
         self._pending = []
-        self._worker = WatchWorker(settings)
-        self._worker.batch.connect(self._on_batch)
-        self._worker.finished.connect(self._on_finished)
-        self._thread = start_in_thread(self, self._worker)
+        worker = WatchWorker(settings)
+        worker.batch.connect(self._on_batch)
+        worker.finished.connect(self._on_finished)
+        self._job.start(worker)
         self.action.setText(_("Stop Watching"))
         self.status.emit(watch_status_text(settings, added=0))
         logger.info(
@@ -197,13 +195,12 @@ class WatchController(QObject):
 
     def stop(self) -> None:
         """End the watch and put the menu action back to offering a new one."""
-        if self._settings is None and self._thread is None:
+        if self._settings is None and not self._job.running:
             # Already stopped: the worker's own finished signal arrives just after a Stop click,
             # and re-running this would overwrite whatever the status bar says by then.
             return
         self.used.emit("watch_stop")
-        if self._worker is not None:
-            self._worker.stop()
+        self.stop_worker()
         self.teardown()
         self._settings = None
         self._pacer = None
@@ -214,8 +211,8 @@ class WatchController(QObject):
 
     def stop_worker(self) -> None:
         """Ask the worker to end at its next poll without waiting for it (the window closes)."""
-        if self._worker is not None:
-            self._worker.stop()
+        if self._job.worker is not None:
+            self._job.worker.stop()
 
     def teardown(self) -> None:
         """
@@ -224,17 +221,10 @@ class WatchController(QObject):
         The worker is cut loose first, as the scan's and harmonization's are: a detached one can
         still deliver a batch, and its finished signal would then stop whatever watch runs by then.
         """
-        if self._worker is not None:
-            disconnect_from(self._worker, self)
-            self._worker.deleteLater()
-        if self._thread is not None:
-            # A poll of a huge folder, or of a network share that is not answering, can outlast
-            # the timeout. The worker only lists directories, so leaving it to finish costs
-            # nothing, and detaching spares the caller (a Stop click, or closeEvent) the wait.
-            release_thread(
-                self._thread,
-                timeout_ms=_WATCH_STOP_TIMEOUT_MS,
-                detached_event="gui_watch_stop_timed_out",
-            )
-            self._thread = None
-        self._worker = None
+        # A poll of a huge folder, or of a network share that is not answering, can outlast the
+        # timeout. The worker only lists directories, so leaving it to finish costs nothing, and
+        # detaching spares the caller (a Stop click, or closeEvent) the wait.
+        self._job.release(
+            timeout_ms=_WATCH_STOP_TIMEOUT_MS,
+            detached_event="gui_watch_stop_timed_out",
+        )

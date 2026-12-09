@@ -5,7 +5,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.gui.common import CLOSE_LABEL, DEFAULT_VOCABULARY_FILE
-from photo_tagger.gui.threads import disconnect_from, release_thread, start_in_thread
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import blurb, button_row, hint_label, path_row
 from photo_tagger.gui.workers import VocabularyBuildWorker
 from photo_tagger.gui_state import tooltip
@@ -78,8 +78,7 @@ class VocabularyBuilderDialog(QDialog):
         self._connection = connection
         self._output_language = output_language
         self._retries = retries
-        self._thread: QThread | None = None
-        self._worker: VocabularyBuildWorker | None = None
+        self._job = WorkerRunner[VocabularyBuildWorker](self)
         # Where the build last wrote, so a finished one can offer to use it.
         self._built: Path | None = None
         self._closing = False
@@ -229,7 +228,7 @@ class VocabularyBuilderDialog(QDialog):
                 photo_count,
             ).format(n=photo_count),
         )
-        if self._thread is None:
+        if not self._job.running:
             # A build still running keeps its "Working..." line: the dialog was only reopened.
             self._status.setText("")
         self.exec()
@@ -269,7 +268,7 @@ class VocabularyBuilderDialog(QDialog):
 
     def _start(self) -> None:
         """Read the dialog's choices and run the build on a background thread."""
-        if self._thread is not None:
+        if self._job.running:
             return
         self.used.emit("build_vocabulary")
         paths = self._photo_paths() if self._from_photos.isChecked() else []
@@ -291,7 +290,7 @@ class VocabularyBuilderDialog(QDialog):
             return
         self._built = output
         connection = self._connection()
-        self._worker = VocabularyBuildWorker(
+        worker = VocabularyBuildWorker(
             paths,
             export,
             output,
@@ -313,13 +312,13 @@ class VocabularyBuilderDialog(QDialog):
             retries=self._retries,
             output_language=self._output_language(),
         )
-        self._worker.progress.connect(self._on_progress)
-        self._worker.done.connect(self._on_done)
-        self._worker.failed.connect(self._on_failed)
-        self._worker.finished.connect(self._on_finished)
+        worker.progress.connect(self._on_progress)
+        worker.done.connect(self._on_done)
+        worker.failed.connect(self._on_failed)
+        worker.finished.connect(self._on_finished)
         self._button.setEnabled(False)
         self._status.setText(_("Working..."))
-        self._thread = start_in_thread(self, self._worker)
+        self._job.start(worker)
 
     def _on_progress(self, message: str) -> None:
         """Show the build's progress, through the dialog so the teardown's disconnect cuts it."""
@@ -374,17 +373,9 @@ class VocabularyBuilderDialog(QDialog):
         thread that does not stop promptly is detached rather than allowed to block the close. It
         writes one file and exits; nothing it does afterwards touches the window.
         """
-        if self._worker is not None:
-            # Cut the worker loose first, as the scan does: a build detached below still reports
-            # once it ends, and its signals must not reach a dialog that has moved on. Its deletion
-            # is queued on its own thread, which runs it as that thread finishes.
-            disconnect_from(self._worker, self)
-            self._worker.deleteLater()
-        self._worker = None
-        if self._thread is not None:
-            release_thread(
-                self._thread,
-                timeout_ms=_STOP_TIMEOUT_MS,
-                detached_event="gui_vocabulary_build_still_running",
-            )
-            self._thread = None
+        # The runner cuts the worker loose first: a build detached here still reports once it
+        # ends, and its signals must not reach a dialog that has moved on.
+        self._job.release(
+            timeout_ms=_STOP_TIMEOUT_MS,
+            detached_event="gui_vocabulary_build_still_running",
+        )

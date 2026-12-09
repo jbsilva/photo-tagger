@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.common import PATH_ROLE
-from photo_tagger.gui.threads import join_thread, release_thread, start_in_thread
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import (
     check_state,
     fit_combo,
@@ -55,8 +55,6 @@ from photo_tagger.metadata.write_plan import existing_sidecar
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from pathlib import Path
-
-    from PySide6.QtCore import QThread
 
     from photo_tagger.gui_state import PhotoItem
 
@@ -122,8 +120,8 @@ class FolderGrid(QWidget):
         # Bounded LRU cache keyed by path: keeps active folders fast without unbounded RAM.
         self._thumbs: OrderedDict[str, QPixmap] = OrderedDict()
         self._placeholder = _make_placeholder()
-        self._thumb_thread: QThread | None = None
-        self._thumb_worker: ThumbnailWorker | None = None
+        # A detached job keeps its connections: a late thumbnail is still the right one.
+        self._thumbs_job = WorkerRunner[ThumbnailWorker](self, cut_loose=False)
 
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -438,11 +436,11 @@ class FolderGrid(QWidget):
 
     def _start_thumbs(self, paths: list[Path]) -> None:
         """Decode the thumbnails of *paths* on a background thread."""
-        self._thumb_worker = ThumbnailWorker(paths)
-        self._thumb_worker.ready.connect(self._on_thumb_ready)
+        worker = ThumbnailWorker(paths)
+        worker.ready.connect(self._on_thumb_ready)
         # Stop the thread's event loop once every thumbnail is decoded; without this the idle
         # thread would keep running until the next navigation or the window closed.
-        self._thumb_thread = start_in_thread(self, self._thumb_worker, quit_when_done=True)
+        self._thumbs_job.start(worker, quit_when_done=True)
 
     def stop_thumbs(self, *, blocking: bool = False) -> None:
         """
@@ -458,21 +456,16 @@ class FolderGrid(QWidget):
         in flight is a single thumbnail, so joining it costs seconds at most and leaves nothing for
         the bounded wait at exit (see drain_detached_threads) to give up on.
         """
-        if self._thumb_worker is not None:
-            self._thumb_worker.stop()
-            self._thumb_worker.deleteLater()
-        if self._thumb_thread is not None:
-            if blocking:
-                join_thread(self._thumb_thread)
-            else:
-                release_thread(
-                    self._thumb_thread,
-                    timeout_ms=_THUMB_STOP_TIMEOUT_MS,
-                    detached_event="gui_thumbnail_stop_detached",
-                    level="DEBUG",
-                )
-            self._thumb_thread = None
-        self._thumb_worker = None
+        if self._thumbs_job.worker is not None:
+            self._thumbs_job.worker.stop()
+        if blocking:
+            self._thumbs_job.join()
+        else:
+            self._thumbs_job.release(
+                timeout_ms=_THUMB_STOP_TIMEOUT_MS,
+                detached_event="gui_thumbnail_stop_detached",
+                level="DEBUG",
+            )
 
 
 def _status_text(folder: Path, *, shown: int, total: int) -> str:

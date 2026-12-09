@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
-from PySide6.QtCore import QPoint, QSize, Qt, QThread, QTimer, QUrl
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
 
 # QCloseEvent, QDragEnterEvent and QDropEvent are used only in annotations, but they are imported
 # here at runtime on purpose: see the note above closeEvent. Moving them into the TYPE_CHECKING
@@ -88,7 +88,7 @@ from photo_tagger.gui.select_menu import SelectMenu
 from photo_tagger.gui.settings_menu import SettingsMenu
 from photo_tagger.gui.style import app_icon, svg_icon
 from photo_tagger.gui.telemetry_reporter import GuiTelemetryReporter, TelemetryHooks
-from photo_tagger.gui.threads import disconnect_from, join_thread, release_thread, start_in_thread
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
@@ -438,18 +438,14 @@ class MainWindow(QMainWindow):
         thumbnails, the metadata scan, shoot harmonization, and the watcher. The scan belongs to its
         ScanController, the watcher to its WatchController, and the vocabulary build to its dialog.
         """
-        self._thread: QThread | None = None
-        self._worker: GenerateWorker | None = None
+        self._generate_job = WorkerRunner[GenerateWorker](self)
         self._cancelling = False
-        self._save_thread: QThread | None = None
-        self._save_worker: SaveWorker | None = None
+        self._save_job = WorkerRunner[SaveWorker](self)
         # The reads opening a photo needs, one photo at a time, off the UI thread.
-        self._open_thread: QThread | None = None
-        self._open_worker: OpenReadWorker | None = None
+        self._open_reads_job = WorkerRunner[OpenReadWorker](self)
         self._open_job: tuple[str, int] | None = None
         # Save This Photo: one photo, written on a thread of its own so the click returns at once.
-        self._single_save_thread: QThread | None = None
-        self._single_save_worker: SaveWorker | None = None
+        self._single_save_job = WorkerRunner[SaveWorker](self)
         # The batch being written, keyed by path: the done handler needs each job's fields to
         # update the Tagged column without re-reading the file.
         self._save_jobs: dict[str, SaveJob] = {}
@@ -472,8 +468,7 @@ class MainWindow(QMainWindow):
         self._save_journal: UndoJournal | None = None
         # The one journal every photo-by-photo save of this session shares, opened on the first.
         self._session_journal: UndoJournal | None = None
-        self._harmonize_thread: QThread | None = None
-        self._harmonize_worker: HarmonizeWorker | None = None
+        self._harmonize_job = WorkerRunner[HarmonizeWorker](self)
         # Distinguishes a harmonization chained after generation from a manual Tools > Harmonize.
         self._harmonize_chained = False
         # The status line a run owns while it works, restored after every pacing rest.
@@ -1841,13 +1836,13 @@ class MainWindow(QMainWindow):
             self._detail.show_photo(item)
             return
         self._detail.show_reading(item)
-        if self._open_worker is None:
+        if not self._open_reads_job.running:
             self._start_open_reads(item)
         # Else the read in flight hands over to the photo on show when it ends.
 
     def _start_open_reads(self, item: PhotoItem) -> None:
         """Read what *item* still needs on a background thread, one photo at a time."""
-        self._open_worker = OpenReadWorker(
+        worker = OpenReadWorker(
             item.path,
             open_needs(item),
             field_tags=self._template_tags(),
@@ -1855,9 +1850,9 @@ class MainWindow(QMainWindow):
         )
         # What the job reads, so its end can tell whether the photo on show still needs a read.
         self._open_job = (str(item.path), item.reads_epoch)
-        self._open_worker.done.connect(self._on_open_reads_done)
-        self._open_worker.finished.connect(self._on_open_reads_finished)
-        self._open_thread = start_in_thread(self, self._open_worker, quit_when_done=True)
+        worker.done.connect(self._on_open_reads_done)
+        worker.finished.connect(self._on_open_reads_finished)
+        self._open_reads_job.start(worker, quit_when_done=True)
 
     def _on_open_reads_done(self, key: str, epoch: int, reads: OpenReads) -> None:
         """Fold what the read found into its photo, and show it if it is still the one open."""
@@ -1897,18 +1892,11 @@ class MainWindow(QMainWindow):
 
     def _release_open_reads(self) -> None:
         """Let go of the read job, waiting only briefly: an ExifTool call cannot be stopped."""
-        if self._open_worker is not None:
-            disconnect_from(self._open_worker, self)
-            self._open_worker.deleteLater()
-            self._open_worker = None
-        if self._open_thread is not None:
-            release_thread(
-                self._open_thread,
-                timeout_ms=_OPEN_READ_STOP_TIMEOUT_MS,
-                detached_event="gui_open_read_stop_detached",
-                level="DEBUG",
-            )
-            self._open_thread = None
+        self._open_reads_job.release(
+            timeout_ms=_OPEN_READ_STOP_TIMEOUT_MS,
+            detached_event="gui_open_read_stop_detached",
+            level="DEBUG",
+        )
 
     def _ensure_field_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
         """Read the tags the Copyright row needs, for a photo generated before it opened."""
@@ -2383,18 +2371,18 @@ class MainWindow(QMainWindow):
         options = self._save_options()
         # One photo is one job for the batch's worker: the write is ExifTool work, seconds on a
         # network share, and the window froze for it when it ran in the click handler.
-        self._single_save_worker = SaveWorker(
+        worker = SaveWorker(
             [build_save_job(item, options)],
             options=options,
             journal=self._single_save_journal(),
         )
-        self._single_save_worker.file_done.connect(self._on_single_save_done)
-        self._single_save_worker.finished.connect(self._on_single_save_finished)
+        worker.file_done.connect(self._on_single_save_done)
+        worker.finished.connect(self._on_single_save_finished)
         self._set_running(running=True)
         # Nothing to cancel: the write of one photo cannot stop once it started.
         self._run_bar.cancel_button.setEnabled(False)
         self._status.setText(_("Saving {name}...").format(name=item.path.name))
-        self._single_save_thread = start_in_thread(self, self._single_save_worker)
+        self._single_save_job.start(worker)
 
     def _on_single_save_done(self, path: str, ok: bool, job: SaveJob, kept: bool) -> None:  # noqa: FBT001 - Qt signal slot arguments.
         """Fold the write of Save This Photo into its photo, and report it in the status line."""
@@ -2443,14 +2431,8 @@ class MainWindow(QMainWindow):
 
     def _teardown_single_save(self) -> None:
         """Wait for the save of one photo to end, and free its thread and worker."""
-        if self._single_save_worker is not None:
-            disconnect_from(self._single_save_worker, self)
-            self._single_save_worker.deleteLater()
-            self._single_save_worker = None
-        if self._single_save_thread is not None:
-            # A write half done must finish: the thread is joined, not detached.
-            join_thread(self._single_save_thread)
-            self._single_save_thread = None
+        # A write half done must finish: the thread is joined, not detached.
+        self._single_save_job.join()
 
     def _save_selected(self) -> None:
         self._count("save")
@@ -2503,10 +2485,10 @@ class MainWindow(QMainWindow):
         )
 
         self._save_journal = self._open_undo_journal()
-        self._save_worker = SaveWorker(jobs, options=options, journal=self._save_journal)
-        self._save_worker.file_done.connect(self._on_save_done)
-        self._save_worker.finished.connect(self._on_save_finished)
-        self._save_thread = start_in_thread(self, self._save_worker)
+        worker = SaveWorker(jobs, options=options, journal=self._save_journal)
+        worker.file_done.connect(self._on_save_done)
+        worker.finished.connect(self._on_save_finished)
+        self._save_job.start(worker)
 
     def _on_save_done(
         self,
@@ -2576,13 +2558,7 @@ class MainWindow(QMainWindow):
         No time limit, closing included: the window asked the worker to stop first, so the wait is
         for the photo being written, and cutting that write loose would leave it half done.
         """
-        if self._save_worker is not None:
-            disconnect_from(self._save_worker, self)
-            self._save_worker.deleteLater()
-        if self._save_thread is not None:
-            join_thread(self._save_thread)
-            self._save_thread = None
-        self._save_worker = None
+        self._save_job.join()
         if not closing:
             self._set_running(running=False)
 
@@ -2678,7 +2654,7 @@ class MainWindow(QMainWindow):
         self._status.setText(self._run_status_text)
 
         connection = plan.connection
-        self._worker = GenerateWorker(
+        worker = GenerateWorker(
             connection.provider,
             connection.model,
             connection.api_base_url,
@@ -2690,12 +2666,12 @@ class MainWindow(QMainWindow):
                 refresh=refresh,
             ),
         )
-        self._worker.file_done.connect(self._on_file_done)
-        self._worker.file_failed.connect(self._on_file_failed)
-        self._worker.failed_usage.connect(self._on_failed_usage)
-        self._worker.resting.connect(self._on_resting)
-        self._worker.finished.connect(self._on_generate_finished)
-        self._thread = start_in_thread(self, self._worker)
+        worker.file_done.connect(self._on_file_done)
+        worker.file_failed.connect(self._on_file_failed)
+        worker.failed_usage.connect(self._on_failed_usage)
+        worker.resting.connect(self._on_resting)
+        worker.finished.connect(self._on_generate_finished)
+        self._generate_job.start(worker)
 
     def _generation_plan(
         self,
@@ -2849,14 +2825,14 @@ class MainWindow(QMainWindow):
         One Cancel button covers both runs (they never overlap): a model call and a metadata write
         are both uninterruptible once started, so cancelling takes effect at the next photo.
         """
-        worker = self._worker or self._save_worker
+        worker = self._generate_job.worker or self._save_job.worker
         if worker is None:
-            if self._pending_pass is not None or self._harmonize_thread is not None:
+            if self._pending_pass is not None or self._harmonize_job.running:
                 # Between the chain's steps: nothing to stop mid-photo, so end it at the next step.
                 self._count("cancel")
                 self._chain_cancelled = True
                 self._run_bar.cancel_button.setEnabled(False)
-                if self._harmonize_thread is None:
+                if not self._harmonize_job.running:
                     self._end_chain()
             return
         self._count("cancel")
@@ -2870,8 +2846,8 @@ class MainWindow(QMainWindow):
             # closeEvent already tore the thread down; this queued signal arriving afterwards
             # must not touch widgets on a window that is going away, or tear down twice.
             return
-        if self._usage.run is not None and self._worker is not None:
-            rested, rests = self._worker.rest_totals()
+        if self._usage.run is not None and self._generate_job.worker is not None:
+            rested, rests = self._generate_job.worker.rest_totals()
             self._usage.run.generation_ended(time.monotonic(), rested=rested, rests=rests)
         # A cancelled run leaves the un-started photos marked WORKING; free them so they look
         # queued-again rather than stuck, and report what actually got done.
@@ -3070,11 +3046,11 @@ class MainWindow(QMainWindow):
         click or a watch batch in that window waits, and the watch picks its queue up at the end.
         """
         return (
-            self._thread is not None
-            or self._save_thread is not None
-            or self._single_save_thread is not None
+            self._generate_job.running
+            or self._save_job.running
+            or self._single_save_job.running
             or self._pending_pass is not None
-            or self._harmonize_thread is not None
+            or self._harmonize_job.running
             # An undo restores the very files a save or a watch batch would write. A preview
             # writes nothing, so it holds nothing back.
             or self._undo_dialog.writing()
@@ -3108,22 +3084,15 @@ class MainWindow(QMainWindow):
     def _teardown_thread(self, *, closing: bool = False) -> None:
         # deleteLater releases the C++ side of the thread and the (parentless, moved) worker;
         # dropping only the Python refs would leak both once per generation run.
-        if self._worker is not None:
-            disconnect_from(self._worker, self)
-            self._worker.deleteLater()
-        if self._thread is not None:
-            if closing:
-                # A model call cannot be interrupted, and waiting it out froze the closing window
-                # for as long as the request took.
-                release_thread(
-                    self._thread,
-                    timeout_ms=_GENERATE_CLOSE_TIMEOUT_MS,
-                    detached_event="gui_generate_stop_timed_out",
-                )
-            else:
-                join_thread(self._thread)
-            self._thread = None
-        self._worker = None
+        if closing:
+            # A model call cannot be interrupted, and waiting it out froze the closing window for
+            # as long as the request took.
+            self._generate_job.release(
+                timeout_ms=_GENERATE_CLOSE_TIMEOUT_MS,
+                detached_event="gui_generate_stop_timed_out",
+            )
+        else:
+            self._generate_job.join()
         if not closing:
             self._set_running(running=False)
 
@@ -3148,7 +3117,7 @@ class MainWindow(QMainWindow):
         # A chained harmonization ends its batch, so it groups shoots as the batch began.
         plan = self._chain.plan if chained else None
         gap = plan.session_gap if plan is not None else self._keyword_rules_dialog.session_gap
-        if self._harmonize_thread is not None or self._busy() or gap <= 0:
+        if self._harmonize_job.running or self._busy() or gap <= 0:
             return False
         self._commit_current()
         keywords = {
@@ -3159,7 +3128,7 @@ class MainWindow(QMainWindow):
                 self._status.setText(harmonize_summary(HarmonizeResult()))
             return False
         self._harmonize_chained = chained
-        self._harmonize_worker = HarmonizeWorker(
+        worker = HarmonizeWorker(
             keywords,
             gap_minutes=gap,
             output_language=(
@@ -3168,9 +3137,9 @@ class MainWindow(QMainWindow):
                 else self._settings_menu.output_language
             ),
         )
-        self._harmonize_worker.done.connect(self._on_harmonize_done)
-        self._harmonize_worker.finished.connect(self._on_harmonize_finished)
-        self._harmonize_thread = start_in_thread(self, self._harmonize_worker)
+        worker.done.connect(self._on_harmonize_done)
+        worker.finished.connect(self._on_harmonize_finished)
+        self._harmonize_job.start(worker)
         return True
 
     def _on_harmonize_done(self, result: HarmonizeResult) -> None:
@@ -3225,17 +3194,10 @@ class MainWindow(QMainWindow):
         watch do. The worker only reads, and cutting its connections first means a detached one
         cannot report back into a window that has moved on.
         """
-        if self._harmonize_worker is not None:
-            disconnect_from(self._harmonize_worker, self)
-            self._harmonize_worker.deleteLater()
-        if self._harmonize_thread is not None:
-            release_thread(
-                self._harmonize_thread,
-                timeout_ms=_HARMONIZE_STOP_TIMEOUT_MS,
-                detached_event="gui_harmonize_stop_timed_out",
-            )
-            self._harmonize_thread = None
-        self._harmonize_worker = None
+        self._harmonize_job.release(
+            timeout_ms=_HARMONIZE_STOP_TIMEOUT_MS,
+            detached_event="gui_harmonize_stop_timed_out",
+        )
 
     # --- closing ----------------------------------------------------------------------------------
 
@@ -3280,10 +3242,9 @@ class MainWindow(QMainWindow):
         self._grid_refilter_timer.stop()
         self._pass_timer.stop()
         self._run_bar.stop_clock()
-        if self._worker is not None:
-            self._worker.stop()
-        if self._save_worker is not None:
-            self._save_worker.stop()
+        for worker in (self._generate_job.worker, self._save_job.worker):
+            if worker is not None:
+                worker.stop()
         self._watch.stop_worker()
         self._folder_grid.stop_thumbs(blocking=True)
         self._detail.stop_preview()

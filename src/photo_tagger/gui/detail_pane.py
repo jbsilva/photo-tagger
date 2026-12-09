@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.common import NONE_LABEL
-from photo_tagger.gui.threads import join_thread, release_thread, start_in_thread
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.viewer import ImageViewerDialog
 from photo_tagger.gui.widgets import (
     ClickableLabel,
@@ -133,8 +133,7 @@ class DetailPane(QScrollArea):
         # The preview decodes on a thread of its own, one photo at a time: a big RAW takes seconds,
         # and the window stayed frozen for them. The pane draws a result only for the photo on show.
         self._preview_key: str | None = None
-        self._preview_thread = None
-        self._preview_worker: ThumbnailWorker | None = None
+        self._preview_job = WorkerRunner[ThumbnailWorker](self)
         # The photo the job in flight decodes, and the one asked for while it ran (decoded next).
         self._preview_decoding: str | None = None
         self._preview_next: Path | None = None
@@ -590,7 +589,7 @@ class DetailPane(QScrollArea):
             self._draw_preview(pixmap)
             return
         self._preview.setText(_("Loading preview..."))
-        if self._preview_worker is None:
+        if not self._preview_job.running:
             self._start_preview(item.path)
         elif self._preview_decoding != key:
             # One decode at a time: browsing fast through RAW files must not start one per click.
@@ -601,10 +600,10 @@ class DetailPane(QScrollArea):
         self._preview_next = None
         self._preview_dropped = False
         self._preview_decoding = str(path)
-        self._preview_worker = ThumbnailWorker([path], max_size=_PREVIEW_MAX)
-        self._preview_worker.ready.connect(self._on_preview_ready)
-        self._preview_worker.finished.connect(self._on_preview_finished)
-        self._preview_thread = start_in_thread(self, self._preview_worker, quit_when_done=True)
+        worker = ThumbnailWorker([path], max_size=_PREVIEW_MAX)
+        worker.ready.connect(self._on_preview_ready)
+        worker.finished.connect(self._on_preview_finished)
+        self._preview_job.start(worker, quit_when_done=True)
 
     def _on_preview_ready(self, path: str, data: bytes) -> None:
         """Cache a decoded preview, and draw it if its photo is still on show."""
@@ -631,21 +630,16 @@ class DetailPane(QScrollArea):
 
     def _release_preview_job(self, *, blocking: bool = False) -> None:
         """Let go of the preview job: wait for it when *blocking*, else only briefly."""
-        if self._preview_worker is not None:
-            self._preview_worker.stop()
-            self._preview_worker.deleteLater()
-        if self._preview_thread is not None:
-            if blocking:
-                join_thread(self._preview_thread)
-            else:
-                release_thread(
-                    self._preview_thread,
-                    timeout_ms=_PREVIEW_STOP_TIMEOUT_MS,
-                    detached_event="gui_preview_stop_detached",
-                    level="DEBUG",
-                )
-        self._preview_thread = None
-        self._preview_worker = None
+        if self._preview_job.worker is not None:
+            self._preview_job.worker.stop()
+        if blocking:
+            self._preview_job.join()
+        else:
+            self._preview_job.release(
+                timeout_ms=_PREVIEW_STOP_TIMEOUT_MS,
+                detached_event="gui_preview_stop_detached",
+                level="DEBUG",
+            )
         self._preview_decoding = None
 
     def stop_preview(self) -> None:
