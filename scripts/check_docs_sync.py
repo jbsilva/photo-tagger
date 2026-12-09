@@ -50,9 +50,12 @@ BUILTIN_FLAGS = frozenset({"--help", "--version"})
 _FLAG_RE = re.compile(r"--[a-z0-9][a-z0-9-]*")
 
 # Docs also show commands from other tools, whose flags are none of our business. A line that
-# invokes one of these and does not mention photo-tagger is skipped by the stale-flag scan.
+# invokes one of these and does not mention photo-tagger is skipped by the stale-flag scan. The
+# tool must stand where a command starts (the line's start, a prompt, a backtick, a pipe, `;`,
+# `&&`, or `(`): prose that only names git or brew must not hide a stale flag on the same line.
 _FOREIGN_COMMAND_RE = re.compile(
-    r"\b(uv|uvx|pip|pipx|conda|mamba|pixi|brew|pybabel|exiftool|zensical|prek|git|gpgconf)\b",
+    r"(?:^\s*|[`|;&(]\s*|\$\s+)"
+    r"(?:uv|uvx|pip|pipx|conda|mamba|pixi|brew|pybabel|exiftool|zensical|prek|git|gpgconf)\b",
 )
 
 
