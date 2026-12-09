@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- `--frequency-penalty 0` leaves the parameter out of the request, so reasoning models and gateways
+  that refuse it work.
 - With `--workers` above 1 and `--session-gap`, a batch keeps one set of worker threads and ExifTool
   processes for all its shoots. Before, each shoot started new ones, and each one-photo shoot opened
   two more ExifTool processes.

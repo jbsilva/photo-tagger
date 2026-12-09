@@ -412,8 +412,11 @@ def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling 
         temperature=temperature,
         max_tokens=max_tokens,
         timeout=timeout_seconds,
-        frequency_penalty=frequency_penalty,
     )
+    # Left out at 0, which is no penalty anyway: reasoning models and some gateways refuse the
+    # parameter outright, and 0 is how a user turns it off for them.
+    if frequency_penalty:
+        settings["frequency_penalty"] = frequency_penalty
     try:
         result = _run_with_length_retries(
             agent,

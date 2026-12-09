@@ -665,3 +665,26 @@ def test_an_invalid_answer_is_sent_back_once_for_a_valid_one() -> None:
 
     assert len(calls) == 2  # noqa: PLR2004 - the invalid answer and the retry
     assert result.description == "An osprey carries a fish over the river."
+
+
+@pytest.mark.parametrize(("penalty", "sent"), [(0.0, False), (0.5, True)])
+def test_a_zero_frequency_penalty_is_left_out_of_the_request(penalty: float, sent: bool) -> None:  # noqa: FBT001 - a parameter.
+    """Reasoning models refuse frequency_penalty, and 0 is how a user turns it off for them."""
+    seen_settings: list[dict[str, object]] = []
+
+    def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen_settings.append(dict(info.model_settings or {}))
+        tool = info.output_tools[0].name
+        return ModelResponse(
+            parts=[ToolCallPart(tool, _VALID_ANSWER)],
+            usage=RequestUsage(input_tokens=10, output_tokens=5),
+            finish_reason="stop",
+        )
+
+    agent = Agent(
+        FunctionModel(respond),
+        output_type=GeneratedMetadata,  # type: ignore[arg-type]
+        system_prompt=build_system_prompt("English"),
+    )
+    ai_module.analyze_image_with_ai(_IMAGE, agent, frequency_penalty=penalty)  # type: ignore[arg-type]
+    assert ("frequency_penalty" in seen_settings[0]) is sent
