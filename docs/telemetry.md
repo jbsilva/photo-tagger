@@ -265,9 +265,10 @@ URLs, API keys, IP addresses, error messages, and anything else that identifies 
 
 ## Where it goes
 
-The collector is our own Cloudflare Worker at `telemetry.tagger.photo`. It is write-only, stores no
-IP addresses, sets no cookies, and uses no third-party analytics service. Its full source and the
-queries that run against it are in the
+The collector is our own Cloudflare Worker at `telemetry.tagger.photo`. It is write-only, writes no
+IP address into what it stores, sets no cookies, and uses no third-party analytics service.
+Cloudflare, which runs the Worker, sees the IP address of each request, as any web host does. Its
+full source and the queries that run against it are in the
 [`telemetry/`](https://github.com/jbsilva/photo-tagger/tree/main/telemetry) directory of the
 repository.
 
