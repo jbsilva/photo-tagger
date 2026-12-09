@@ -226,3 +226,27 @@ def test_the_window_reads_a_broken_config_as_telemetry_off(
     broken.write_text("[telemetry\nenabled = false\n", encoding="utf-8")
     monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(broken))
     assert load_defaults(load_config()).telemetry.enabled is False
+
+
+def test_a_typed_provider_never_takes_the_file_s_url_or_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The file's URL and key belong to the file's provider.
+
+    Kept under --provider openai, the user's OpenAI key went to the LAN address saved for LM Studio;
+    kept under --provider ollama, a saved OpenAI key went to Ollama.
+    """
+    from photo_tagger.settings import merge_env_overrides  # noqa: PLC0415
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    lan = {"provider": {"provider_name": "lmstudio", "api_base_url": "http://lan-box:1234/v1"}}
+    merged = merge_env_overrides(lan, cli_provider="openai")
+    assert "api_base_url" not in merged["provider"]
+    assert merged["provider"]["api_key"] == "sk-env"
+
+    saved = {"provider": {"provider_name": "openai", "api_key": "sk-real"}}
+    assert "api_key" not in merge_env_overrides(saved, cli_provider="ollama")["provider"]
+    # The same provider keeps its own settings (with no variable set to beat them).
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert merge_env_overrides(saved, cli_provider="openai")["provider"]["api_key"] == "sk-real"

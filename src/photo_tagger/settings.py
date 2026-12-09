@@ -263,11 +263,19 @@ def merge_env_overrides(
     Gives uniform ``CLI > env > config > built-in`` precedence for both CLI parsing and the GUI.
     """
     raw_provider = table_entries(file_config, "provider").get("provider_name")
-    effective_provider = (
-        cli_provider
-        or (raw_provider if isinstance(raw_provider, str) else None)
-        or ProviderSettings.provider_name
-    )
+    file_provider = (
+        raw_provider if isinstance(raw_provider, str) else None
+    ) or ProviderSettings.provider_name
+    effective_provider = cli_provider or file_provider
+    if effective_provider != file_provider:
+        # The file's URL and key belong to its own provider. Kept under another one, an OpenAI key
+        # went to the LAN address saved for LM Studio, or a saved OpenAI key went to Ollama.
+        provider_table = {
+            key: value
+            for key, value in table_entries(file_config, "provider").items()
+            if key not in {"api_base_url", "api_key"}
+        }
+        file_config = {**file_config, "provider": provider_table}
     env_tables = env_config_overrides(provider_name=effective_provider)
     if not env_tables:
         return file_config
