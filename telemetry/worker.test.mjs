@@ -228,6 +228,14 @@ test("an install id that is no UUID is refused from every schema version", async
   }
 });
 
+test("a negative Content-Length is refused, and a 405 names the method allowed", async () => {
+  const { env, ctx } = fakeEnv();
+  const negative = beacon(RUN, { headers: { "content-length": "-5" } });
+  assert.equal((await worker.fetch(negative, env, ctx)).status, 400);
+  const get = new Request("https://telemetry.tagger.photo/", { method: "GET" });
+  assert.equal((await worker.fetch(get, env, ctx)).headers.get("allow"), "POST");
+});
+
 test("an address over the rate limit is turned away before anything is stored", async () => {
   const { env, ctx, points } = fakeEnv();
   const keys = [];

@@ -318,7 +318,7 @@ function isValidBeacon(body) {
 export default {
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
-      return new Response("Method Not Allowed", { status: 405 });
+      return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
     }
     const { pathname } = new URL(request.url);
     if (pathname !== "/") {
@@ -344,7 +344,10 @@ export default {
       return new Response("Unsupported Media Type", { status: 415 });
     }
     const length = Number(request.headers.get("content-length") ?? 0);
-    if (!Number.isFinite(length) || length > MAX_BODY_BYTES) {
+    if (!Number.isFinite(length) || length < 0) {
+      return new Response("Bad Request", { status: 400 });
+    }
+    if (length > MAX_BODY_BYTES) {
       return new Response("Payload Too Large", { status: 413 });
     }
     const text = await readCapped(request, MAX_BODY_BYTES);

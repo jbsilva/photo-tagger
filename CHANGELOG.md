@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- Telemetry collector: a request with a negative `Content-Length` is refused, and a refused method
+  gets an `Allow: POST` header.
 - Telemetry turned off in the GUI stays off for the CLI. The GUI's disclosure counts as shown only
   once its dialog is closed, and a crash in the GUI follows the toggle as it is in the window, even
   when saving the choice failed. Before, the CLI kept sending, and a crash while the dialog was open
