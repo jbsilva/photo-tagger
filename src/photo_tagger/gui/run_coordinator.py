@@ -294,6 +294,8 @@ class RunCoordinator(QObject):
         self._harmonize_job = WorkerRunner[HarmonizeWorker](self)
         # Distinguishes a harmonization chained after generation from a manual Tools > Harmonize.
         self._harmonize_chained = False
+        # A finished generation owes the run-finished alert, paid where its chain ends.
+        self._alert_owed = False
         # The status line a run owns while it works, restored after every pacing rest.
         self._run_status_text = ""
         # The watch already told that the prompt file cannot be read, so its next batches only
@@ -580,7 +582,9 @@ class RunCoordinator(QObject):
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
             self._host.watch.take_queued()
             return
-        # Same as a finished generation: the alert is for the run nobody was watching.
+        # Same as a finished generation: the alert is for the run nobody was watching. The save's
+        # tally is the one to raise, for the generation that chained it too.
+        self._alert_owed = False
         self._host.settings_menu.notify_run_finished(self._host.status_text())
         self._continue_after_run()
 
@@ -907,10 +911,9 @@ class RunCoordinator(QObject):
         else:
             self.status.emit(self._generation_summary())
             # Only an unattended run is worth an alert: whoever pressed Cancel is already here.
-            # An extra pass or a chained save still to come is part of the same job, so let the
-            # end of that job raise the one alert rather than one per step.
-            if self._next_pass() is None and not self._chained_save_targets():
-                self._host.settings_menu.notify_run_finished(self._host.status_text())
+            # An extra pass, a harmonization, or a save still to come is part of the same job, so
+            # the end of the chain raises the one alert (see _continue_after_run).
+            self._alert_owed = True
         cancelled = self._cancelling
         self._cancelling = False
         self._host.tree.resort()
@@ -974,6 +977,7 @@ class RunCoordinator(QObject):
 
     def _end_chain(self) -> None:
         """Close a chain that Cancel stopped between its steps: no pass, and no chained save."""
+        self._alert_owed = False
         self._chain.end_cancelled_chain()
         self._pass_timer.stop()
         self.set_running(running=False)
@@ -1061,6 +1065,9 @@ class RunCoordinator(QObject):
             # unchecked meanwhile say nothing about it.
             self.status.emit(_(PICK_A_FIELD))
         # Nothing more is chained, so whatever the run was, it is over, and the batch with it.
+        if self._alert_owed:
+            self._alert_owed = False
+            self._host.settings_menu.notify_run_finished(self._host.status_text())
         self._chain.finish()
         self.set_running(running=False)
         self._host.finish_run()

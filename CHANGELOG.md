@@ -73,6 +73,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: with **Harmonize** chained after a run, the run-finished alert comes when harmonization ends.
+  Before, it came when generation ended, before the keywords were harmonized.
 - `--session-gap` reads a capture time corrected in the XMP sidecar, and dates a photo without one
   by its `CreateDate` or `DateCreated`. Before, it read only the photo's own `DateTimeOriginal` and
   fell back to the file time.

@@ -1830,6 +1830,31 @@ def test_a_chained_harmonize_uses_the_gap_its_batch_began_with(
     assert window._items[str(b)].keywords == ["Sunset"]  # noqa: SLF001
 
 
+def test_a_chained_harmonize_raises_the_alert_when_it_ends(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The alert came at the end of generation, before the harmonization it chained had run."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
+    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
+    raised: list[str] = []
+    _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
+    window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
+    window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+    plan = window.runs._generation_plan("prompt", use_cache=True, trigger=TRIGGER_BATCH)  # noqa: SLF001
+    window.runs._chain.begin([], use_cache=True, plan=plan)  # noqa: SLF001
+
+    window.runs._on_generate_finished()  # noqa: SLF001
+    assert raised == []  # the shoot is still to be harmonized
+
+    _drain_harmonize(window)
+    assert len(raised) == 1
+    assert "harmonized" in raised[0]
+
+
 def test_generating_leaves_saving_to_the_user_by_default(
     window: gui.MainWindow,
     tmp_path: Path,
