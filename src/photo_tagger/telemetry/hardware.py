@@ -44,6 +44,10 @@ _PROBE_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
 )
 
 _BYTES_PER_GB = 1024**3
+# How long a probe that found nothing stands. It most likely ran out of time (a slow first boot, a
+# busy machine), so it is tried again; but where the tools always fail, a probe on every beacon
+# would cost up to the whole budget each time.
+_EMPTY_PROBE_MAX_AGE_SECONDS = 24 * 60 * 60
 
 
 @dataclass(slots=True, frozen=True)
@@ -261,13 +265,26 @@ def read_cached_hardware(cache_path: Path | None) -> HardwareInfo | None:
         cached = json.loads(cache_path.read_text(encoding="utf-8"))
         # Valid JSON that is not an object ([] or null) is as corrupt as a broken file.
         if isinstance(cached, dict) and cached.get("version") == _CACHE_VERSION:
-            return HardwareInfo(
+            info = HardwareInfo(
                 cpu=str(cached["cpu"]),
                 gpu=str(cached["gpu"]),
                 cpu_count=int(cached["cpu_count"]),
                 memory_gb=int(cached["memory_gb"]),
             )
+            if _found_something(info) or not _is_stale(cache_path):
+                return info
     return None
+
+
+def _found_something(info: HardwareInfo) -> bool:
+    """Say whether a probe found the CPU or the memory, the two facts every OS can report."""
+    return bool(info.cpu or info.memory_gb)
+
+
+def _is_stale(cache_path: Path) -> bool:
+    """Say whether the cache of an empty probe is old enough to probe again."""
+    age = time.time() - cache_path.stat().st_mtime
+    return age > _EMPTY_PROBE_MAX_AGE_SECONDS
 
 
 def hardware_info(cache_path: Path | None) -> HardwareInfo:
@@ -276,7 +293,8 @@ def hardware_info(cache_path: Path | None) -> HardwareInfo:
 
     Probing shells out to OS tools, so the first call per install pays up to a few seconds (on the
     telemetry thread, never the tagging path) and every later call reads the cache. Pass ``None`` to
-    skip caching. A corrupt or version-mismatched cache is silently re-probed.
+    skip caching. A corrupt or version-mismatched cache is silently re-probed, and so is a probe
+    that found nothing, once it is a day old.
     """
     if (cached := read_cached_hardware(cache_path)) is not None:
         return cached

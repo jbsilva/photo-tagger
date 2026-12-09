@@ -1,6 +1,8 @@
 """Tests for the best-effort hardware probes behind telemetry."""
 
 import json
+import os
+import time
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -138,6 +140,35 @@ def test_hardware_info_caches_the_first_probe(tmp_path: Path) -> None:
     assert first == second == probed
     assert probe.call_count == 1
     assert json.loads(cache.read_text(encoding="utf-8"))["cpu"] == "Apple M3 Pro"
+
+
+def test_a_probe_that_found_nothing_stands_for_a_day(tmp_path: Path) -> None:
+    """A probe that timed out is tried again, but not on every beacon where the tools fail."""
+    cache = tmp_path / "hardware.json"
+    empty = HardwareInfo(cpu="", gpu="", cpu_count=8, memory_gb=0)
+
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=empty) as probe:
+        assert hardware_info(cache) == empty
+        assert hardware_info(cache) == empty
+        assert probe.call_count == 1
+
+        a_day_ago = time.time() - 24 * 60 * 60 - 60
+        os.utime(cache, (a_day_ago, a_day_ago))
+        assert hardware_info(cache) == empty
+        assert probe.call_count == 2  # noqa: PLR2004 - probed again, once the day passed
+
+
+def test_a_probe_that_found_something_stands_for_good(tmp_path: Path) -> None:
+    """Hardware rarely changes, so only an empty probe expires."""
+    cache = tmp_path / "hardware.json"
+    probed = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
+
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed) as probe:
+        hardware_info(cache)
+        os.utime(cache, (0, 0))
+        hardware_info(cache)
+
+    assert probe.call_count == 1
 
 
 def test_hardware_info_reprobes_on_corrupt_or_stale_cache(tmp_path: Path) -> None:
