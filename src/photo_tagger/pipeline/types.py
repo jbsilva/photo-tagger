@@ -201,6 +201,8 @@ class PhotoAnalysis:
     vocabulary_mapped: int
     vocabulary_dropped: list[str]
     foreign_terms: list[str]
+    # The keywords no vocabulary term matched, kept or dropped, for the run's near-match report.
+    vocabulary_unmatched: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -235,6 +237,8 @@ class BatchTotals:
     # terms strict mode rejected (with how often), so the summary file names the gaps to fill.
     vocabulary_mapped: int = 0
     vocabulary_dropped: dict[str, int] = field(default_factory=dict)
+    # Unmatched keywords that are close to a term ("Ospray" to "Osprey"): the synonyms to add.
+    vocabulary_near: dict[str, str] = field(default_factory=dict)
     # Photos whose generated text mixes writing systems (see photo_tagger.script_guard). They were
     # written like any other; the list is what to go back and read. Any that --repair-language
     # rewrote are already gone from it; language_repairs counts the repair calls that answered,

@@ -47,6 +47,7 @@ class UsageAccumulator:
     failure_types: dict[str, int] = field(default_factory=dict)
     vocabulary_mapped: int = 0
     vocabulary_dropped: dict[str, int] = field(default_factory=dict)
+    vocabulary_unmatched: dict[str, int] = field(default_factory=dict)
     flagged_for_review: set[Path] = field(default_factory=set)
     language_repairs: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -103,17 +104,25 @@ class UsageAccumulator:
         with self._lock:
             self.language_repairs += 1
 
-    def add_vocabulary(self, *, mapped: int, dropped: Iterable[str]) -> None:
+    def add_vocabulary(
+        self,
+        *,
+        mapped: int,
+        dropped: Iterable[str],
+        unmatched: Iterable[str] = (),
+    ) -> None:
         """
         Fold one photo's vocabulary rewrites and rejections into the running totals.
 
         The dropped-term tally is what a user acts on after a strict run (these are the concepts the
         catalog has no name for yet), so it is kept per term rather than as a bare count, and capped
-        (see :func:`~photo_tagger.vocabulary.record_dropped_terms`).
+        (see :func:`~photo_tagger.vocabulary.record_dropped_terms`). The unmatched keywords are
+        tallied the same way, for the near-match report at the end of the run.
         """
         with self._lock:
             self.vocabulary_mapped += mapped
             record_dropped_terms(self.vocabulary_dropped, dropped)
+            record_dropped_terms(self.vocabulary_unmatched, unmatched)
 
 
 @dataclass(slots=True)

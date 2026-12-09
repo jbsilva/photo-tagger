@@ -75,7 +75,7 @@ def _as_written(
     file_name: str,
 ) -> InferenceResult:
     """Return *inference* with only the keywords the vocabulary and the cap will keep."""
-    kept, _mapped, _dropped = _apply_vocabulary_and_cap(
+    kept, _mapped, _dropped, _unmatched = _apply_vocabulary_and_cap(
         inference.keywords,
         config,
         file_name=file_name,
@@ -416,21 +416,24 @@ def _apply_vocabulary_and_cap(
     *,
     file_name: str,
     log: bool = True,
-) -> tuple[list[str], int, list[str]]:
+) -> tuple[list[str], int, list[str], list[str]]:
     """
     Snap *raw_keywords* against the controlled vocabulary (when set) and enforce max_new.
 
     The vocabulary runs before the cap so the cap counts keywords that will actually be written: in
-    strict mode it would otherwise be spent on terms about to be dropped.
+    strict mode it would otherwise be spent on terms about to be dropped. Returns the keywords,
+    how many were rewritten, the ones strict mode dropped, and the ones no term matched.
     """
     keywords = list(raw_keywords)
     mapped = 0
     dropped: list[str] = []
+    unmatched: list[str] = []
     if config.vocabulary:
         snapped = config.vocabulary.snap(keywords, strict=config.vocabulary_strict)
         keywords = snapped.keywords
         mapped = len(snapped.mapped)
         dropped = list(snapped.dropped)
+        unmatched = list(snapped.unmatched)
         if log and (snapped.mapped or snapped.dropped):
             logger.info(
                 "vocabulary_applied",
@@ -446,7 +449,7 @@ def _apply_vocabulary_and_cap(
                 cap=config.max_new_keywords,
             )
         keywords = keywords[: config.max_new_keywords]
-    return keywords, mapped, dropped
+    return keywords, mapped, dropped, unmatched
 
 
 def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.
@@ -508,7 +511,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             )
             foreign_terms = list(finding.terms)
 
-        keywords, mapped, dropped = _apply_vocabulary_and_cap(
+        keywords, mapped, dropped, unmatched = _apply_vocabulary_and_cap(
             inference.keywords,
             config,
             file_name=image_path.name,
@@ -523,4 +526,5 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             vocabulary_mapped=mapped,
             vocabulary_dropped=dropped,
             foreign_terms=foreign_terms,
+            vocabulary_unmatched=unmatched,
         )

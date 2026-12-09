@@ -8,6 +8,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- With `--vocabulary`, the end of a run names the unmatched keywords that are close to a term
+  (`Ospray` to `Osprey`), in the log and in the summary's `vocabulary_near` field, so you can add
+  them as synonyms.
 - `--config PATH` on any command reads that configuration file, as `PHOTO_TAGGER_CONFIG` does.
   `photo-tagger config` prints each setting and where its value came from (the file, the
   environment, or the default), and `config path` prints the path of the file.

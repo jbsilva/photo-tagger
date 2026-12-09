@@ -131,10 +131,11 @@ def _process_photo(
         if analysis.foreign_terms:
             ctx.usage.add_review(image_path)
             record.foreign_terms = list(analysis.foreign_terms)
-        if analysis.vocabulary_mapped or analysis.vocabulary_dropped:
+        if analysis.vocabulary_mapped or analysis.vocabulary_unmatched:
             ctx.usage.add_vocabulary(
                 mapped=analysis.vocabulary_mapped,
                 dropped=analysis.vocabulary_dropped,
+                unmatched=analysis.vocabulary_unmatched,
             )
 
         keywords = _apply_session_vocabulary(analysis.keywords, ctx, image_path)

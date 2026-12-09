@@ -9,6 +9,7 @@ from loguru import logger
 from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
+from photo_tagger.vocabulary import near_matches
 
 
 if TYPE_CHECKING:
@@ -118,6 +119,13 @@ def _log_totals(totals: BatchTotals, *, workers: int) -> None:
             mapped=totals.vocabulary_mapped,
             dropped_terms=len(totals.vocabulary_dropped),
             dropped=totals.vocabulary_dropped,
+        )
+    if totals.vocabulary_near:
+        logger.info(
+            "vocabulary_near_matches",
+            near=totals.vocabulary_near,
+            hint="where a keyword names the same thing as its term, add it to the vocabulary "
+            "file as a {synonym} of that term",
         )
     if totals.language_repairs:
         logger.info("language_repairs", calls=totals.language_repairs)
@@ -353,6 +361,11 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         failure_types=dict(usage.failure_types),
         vocabulary_mapped=usage.vocabulary_mapped,
         vocabulary_dropped=dict(usage.vocabulary_dropped),
+        vocabulary_near=(
+            near_matches(options.vocabulary, usage.vocabulary_unmatched)
+            if options.vocabulary
+            else {}
+        ),
         flagged_files=sorted(str(path) for path in usage.flagged_for_review),
         language_repairs=usage.language_repairs,
         rested_seconds=rested_seconds,

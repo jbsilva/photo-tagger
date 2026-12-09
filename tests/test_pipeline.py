@@ -2120,6 +2120,30 @@ def test_run_batch_reports_what_the_vocabulary_changed(
     assert totals.vocabulary_dropped == {"Golden Hour": 1}
 
 
+def test_run_batch_names_the_unmatched_keywords_close_to_a_term(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A typo the matcher will not snap is named with its term, so the user can add a synonym."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="T",
+        description="D",
+        keywords=["Ospray", "Tractor", "Osprey"],
+    )
+
+    totals = run_batch(
+        [image],
+        agent=_FAKE_AGENT,
+        options=ProcessingOptions(vocabulary=Vocabulary.from_entries(["Animal|Bird|Osprey"])),
+    )
+
+    assert totals.vocabulary_near == {"Ospray": "Osprey"}
+    written = patched_pipeline["write"].call_args.args[1]
+    assert "Ospray" in written.subject, "a near match is reported, never written as the term"
+
+
 def test_run_batch_leaves_the_vocabulary_totals_at_zero_when_nothing_changed(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
@@ -2141,6 +2165,7 @@ def test_run_batch_leaves_the_vocabulary_totals_at_zero_when_nothing_changed(
 
     assert totals.vocabulary_mapped == 0
     assert totals.vocabulary_dropped == {}
+    assert totals.vocabulary_near == {}
 
 
 def test_run_batch_session_with_no_usable_analysis_writes_nothing(tmp_path: Path) -> None:

@@ -189,6 +189,12 @@ takes the tree that the model's own parents point to. With no parents, it takes 
 run summary's `vocabulary_dropped` field names every rejected term and how often it came up: that is
 the list to check as you grow the vocabulary. `vocabulary_mapped` counts the rewrites.
 
+photo-tagger never snaps a keyword to a term only because the spellings are close: `Bride` is not
+`Bridge`. Instead, the end of the run names up to 20 unmatched keywords that are close to a term, in
+the log line `vocabulary_near_matches` and in the summary's `vocabulary_near` field (`Ospray` to
+`Osprey`). Where a pair names the same thing, add the keyword as a synonym of the term:
+`Osprey {Ospray}`.
+
 #### Languages other than English
 
 Write the vocabulary in the same language you generate in ([`--output-language`](#inference)). A

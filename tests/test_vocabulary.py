@@ -14,6 +14,8 @@ from photo_tagger.vocabulary import (
     fuzzy_key_match,
     load_vocabulary,
     loose_key,
+    matcher,
+    near_matches,
     parse_keyword_lines,
     record_dropped_terms,
 )
@@ -834,3 +836,35 @@ def test_an_accent_folds_in_english_with_its_plural() -> None:
     """Both rules apply together: "Cafes" is the plural of "Café" without the accent."""
     vocab = Vocabulary.from_entries(["Food|Café"])
     assert vocab.match("Cafes") == "Café"
+
+
+def test_snap_names_every_unmatched_keyword_kept_or_dropped() -> None:
+    """The near-match report needs the misses of a run that is not strict as well."""
+    vocab = Vocabulary.from_entries(["Animal|Bird"])
+
+    loose = vocab.snap(["Bird", "Ospray<Bird"])
+    strict = vocab.snap(["Bird", "Ospray<Bird", "Tractor"], strict=True)
+
+    assert loose.unmatched == ["Ospray<Bird"]
+    # Strict mode keeps the parent of "Ospray<Bird", but the leaf still had no term.
+    assert strict.unmatched == ["Ospray<Bird", "Tractor"]
+    assert strict.dropped == ["Tractor"]
+
+
+def test_near_matches_takes_the_busiest_keywords_first_and_stops_at_the_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One lookup per distinct keyword, the most frequent first, and a bounded report."""
+    # cspell:ignore Herron Pelikan - the typos the report is for.
+    monkeypatch.setattr(matcher, "MAX_REPORTED_NEAR_MATCHES", 2)
+    vocab = Vocabulary.from_entries(["Osprey", "Heron", "Pelican"])
+
+    found = near_matches(vocab, {"Ospray": 1, "Herron": 5, "Tractor": 9, "Pelikan": 3})
+
+    assert found == {"Herron": "Heron", "Pelikan": "Pelican"}
+
+
+def test_near_match_skips_a_keyword_the_vocabulary_matches() -> None:
+    """A keyword that snaps is no gap in the catalog."""
+    assert Vocabulary.from_entries(["Osprey"]).near_match("ospreys") is None
+    assert Vocabulary.from_entries(["Osprey"]).near_match("") is None

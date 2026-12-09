@@ -112,6 +112,11 @@ def fuzzy_key_match(key: str, candidates: Iterable[str]) -> str | None:
     return close[0] if close else None
 
 
+# How alike an unmatched keyword and a term must be for the run to name the pair. Loose on
+# purpose: it only feeds a report that a person reads, and a typo of a short word (Ospray, 0.83)
+# scores lower than many pairs of real words.
+_NEAR_MATCH_CUTOFF = 0.8
+
 # How alike a word and its two-letter-longer form must be to count as one word. "Landschaft" and
 # "Landschaften" (0.91) are; "Architekt" and "Architektur" (0.90), and "Fotograf" and "Fotografie"
 # (0.89), are two words that happen to share a stem.
@@ -490,11 +495,14 @@ class SnapResult:
     ``keywords`` is the list to feed the merge step, in the same flat-or-``Leaf<Parent`` language
     the model emits. ``mapped`` records the rewrites (original to canonical) and ``dropped`` the
     terms strict mode discarded, so the run can report both instead of silently changing the output.
+    ``unmatched`` names every keyword whose leaf the vocabulary has no term for, kept or dropped,
+    for the run's report of near matches (see :meth:`Vocabulary.near_match`).
     """
 
     keywords: list[str] = field(default_factory=list)
     mapped: dict[str, str] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)
+    unmatched: list[str] = field(default_factory=list)
 
 
 def _add_placement(found: list[list[str]], chain: list[str]) -> None:
@@ -773,13 +781,12 @@ class Vocabulary:
         seen: set[str] = set()
         mapped: dict[str, str] = {}
         dropped: list[str] = []
+        unmatched: list[str] = []
         for keyword in keywords:
             original = keyword.strip()
             if not original:
                 continue
-            snapped = self._snap_one(original)
-            if snapped is None and strict:
-                snapped = self._snap_to_parent(original)
+            snapped = self._snap_or_keep(original, strict=strict, unmatched=unmatched)
             if snapped is None:
                 dropped.append(original)
                 continue
@@ -788,7 +795,50 @@ class Vocabulary:
             if (key := snapped.casefold()) not in seen:
                 seen.add(key)
                 out.append(snapped)
-        return SnapResult(keywords=out, mapped=mapped, dropped=dropped)
+        return SnapResult(keywords=out, mapped=mapped, dropped=dropped, unmatched=unmatched)
+
+    def _snap_or_keep(
+        self,
+        original: str,
+        *,
+        strict: bool,
+        unmatched: list[str],
+    ) -> str | None:
+        """
+        Return the term for *original*, *original* itself, or None when strict drops it.
+
+        A keyword with no match goes on *unmatched* first, then (when strict) is tried against the
+        parents of a hierarchical keyword before it is dropped.
+        """
+        snapped = self._snap_one(original)
+        if snapped is not None:
+            return snapped
+        unmatched.append(original)
+        if not strict:
+            return original
+        return self._snap_to_parent(original)
+
+    def near_match(self, keyword: str) -> str | None:
+        """
+        Return the term an unmatched *keyword* is close to, for a report only, or None.
+
+        :meth:`match` never snaps by edit distance, because no cutoff tells a typo ("Ospray") from
+        another word ("Bride" is not "Bridge"). A person can tell, so the run lists these pairs,
+        and the user adds the ones that name the same thing as ``{synonyms}`` in the file.
+
+        Examples:
+            >>> vocab = Vocabulary.from_entries(["Animal|Bird|Osprey"])
+            >>> vocab.near_match("Ospray<Bird")
+            'Osprey'
+            >>> vocab.near_match("Tractor") is None
+            True
+        """
+        _, parts = parse_hierarchical_keyword(keyword)
+        if not parts or self.match(parts[-1]) is not None:
+            return None
+        key = loose_key(parts[-1], fold_plurals=self.fold_plurals)
+        close = difflib.get_close_matches(key, self.loose, n=1, cutoff=_NEAR_MATCH_CUTOFF)
+        return self.loose[close[0]] if close else None
 
     def _chains_of(self, term: str) -> list[list[str]]:
         """Return every chain *term* is the leaf of: one, or more for a homonym."""
@@ -871,6 +921,26 @@ def record_dropped_terms(tally: dict[str, int], dropped: Iterable[str]) -> None:
             tally[term] += 1
         elif len(tally) < MAX_TRACKED_DROPPED_TERMS:
             tally[term] = 1
+
+
+# How many near matches a run names: the busiest first, enough to act on in one edit of the file.
+MAX_REPORTED_NEAR_MATCHES = 20
+
+
+def near_matches(vocabulary: Vocabulary, unmatched: dict[str, int]) -> dict[str, str]:
+    """
+    Pair the run's most frequent unmatched keywords with the term each is close to.
+
+    *unmatched* is the run's tally (keyword to how often it came up). One lookup per distinct
+    keyword, at the end of the run, so a large catalog costs nothing per photo.
+    """
+    found: dict[str, str] = {}
+    for keyword, _count in sorted(unmatched.items(), key=lambda item: (-item[1], item[0])):
+        if (term := vocabulary.near_match(keyword)) is not None:
+            found[keyword] = term
+            if len(found) == MAX_REPORTED_NEAR_MATCHES:
+                break
+    return found
 
 
 def prompt_with_vocabulary(base_prompt: str, vocabulary: Vocabulary | None) -> str:
