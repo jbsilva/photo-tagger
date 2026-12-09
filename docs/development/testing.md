@@ -182,5 +182,6 @@ type checker and static analyzer.
 ## Coverage target
 
 Aim for 90%+ coverage. Each time you change behavior, add or update tests. This keeps the suite in
-line with what the code actually does. For the lint, type-check, and analysis steps that run
+line with what the code actually does. The CI test job fails below 90% (`--cov-fail-under=90`). A
+local run of a few tests has no floor. For the lint, type-check, and analysis steps that run
 together with the tests, see [Code quality](code-quality.md).

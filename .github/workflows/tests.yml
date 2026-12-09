@@ -55,7 +55,9 @@ jobs:
         env:
           # A missing ExifTool fails the run instead of quietly skipping the real-binary tests.
           PHOTO_TAGGER_REQUIRE_EXIFTOOL: "1"
-        run: uv run --locked --no-build --no-binary-package photo-tagger pytest
+        # The coverage floor lives here, not in [tool.coverage.report]: there it would also fail
+        # every local run of a single test.
+        run: uv run --locked --no-build --no-binary-package photo-tagger pytest --cov-fail-under=90
 
       - name: Upload coverage to Codecov
         # Upload even when a test fails: pytest-cov still writes the report at session end.
