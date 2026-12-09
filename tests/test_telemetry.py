@@ -299,6 +299,17 @@ def test_gui_choice_follows_the_config_and_marks_a_hand_check_as_opt_in() -> Non
     assert telemetry.gui_choice(config_enabled=True) == (False, False)
 
 
+def test_an_opt_out_in_the_window_holds_for_the_cli_too() -> None:
+    """Turned off in the window, telemetry went on sending from the CLI, which never read it."""
+    assert telemetry.resolve_consent(enabled=True).send is True
+    telemetry.write_gui_pref(enabled=False)
+    consent = telemetry.resolve_consent(enabled=True)
+    assert consent.send is False
+    assert consent.reason == telemetry.CONSENT_SETTING_OFF
+    telemetry.write_gui_pref(enabled=True)
+    assert telemetry.resolve_consent(enabled=True).send is True
+
+
 def test_gui_choice_lets_a_hand_check_beat_the_config_opt_out() -> None:
     """
     A toggle checked by hand beats ``enabled = false`` in the config file.

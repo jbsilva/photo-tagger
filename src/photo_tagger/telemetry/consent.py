@@ -84,14 +84,17 @@ def resolve_consent(*, enabled: bool, opted_in: bool = False) -> Consent:
     Decide whether to send, and say why.
 
     *enabled* is the flag/config (CLI) or toggle (GUI) choice; *opted_in* means the GUI toggle was
-    turned on by hand. Any opt-out beats any opt-in, and an opt-in for this tool beats the
-    cross-tool ``DO_NOT_TRACK``. The config file's ``enabled = true`` is not an opt-in: it is the
-    default, and the GUI writes it on every save.
+    turned on by hand. A toggle cleared in the window turns telemetry off for the CLI as well. Any
+    opt-out beats any opt-in, and an opt-in for this tool beats the cross-tool ``DO_NOT_TRACK``.
+    The config file's ``enabled = true`` is not an opt-in: it is the default, and the GUI writes it
+    on every save.
     """
     switch = os.getenv(_ENV_SWITCH)
     if _is_opt_out(switch) or _is_truthy(os.getenv(_ENV_LEGACY_OPT_OUT)):
         return Consent(send=False, reason=CONSENT_ENV_OPT_OUT)
-    if not enabled:
+    if not enabled or _read_gui_pref_text() == _GUI_PREF_OFF:
+        # The window's cleared toggle speaks for the CLI too: someone who turned telemetry off in
+        # the window and then ran the CLI kept sending.
         return Consent(send=False, reason=CONSENT_SETTING_OFF)
     if _is_truthy(switch):
         return Consent(send=True, reason=CONSENT_ENV_OPT_IN)

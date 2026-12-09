@@ -295,7 +295,7 @@ Any one of these turns telemetry off:
 - Put `enabled = false` under `[telemetry]` in your
     [configuration file](getting-started/configuration.md).
 - In the desktop GUI, clear **Settings > Send Anonymous Telemetry**. The GUI keeps the choice for
-    the next launch.
+    the next launch, and the CLI follows it too.
 
 An opt-out in the environment wins over every opt-in, so exporting `PHOTO_TAGGER_TELEMETRY=0` once
 disables telemetry everywhere, including the GUI. Any value other than `1`, `true`, `yes`, or `on`
