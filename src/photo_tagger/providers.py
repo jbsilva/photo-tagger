@@ -158,7 +158,7 @@ def _fetch_listing(
         body = _truncate_for_log(_redact_secret(response.text, api_key))
         logger.error(f"{event_prefix}_failed", status=response.status_code, url=safe_url, body=body)
         msg = f"HTTP {response.status_code} from {safe_url}: {body}"
-        raise ProviderError(msg)
+        raise ProviderError(msg, status=response.status_code)
 
     try:
         data = response.json()
@@ -306,8 +306,16 @@ class ProviderBackend:
 
     def validate_model(self, base_url: str, model_name: str, api_key: str | None) -> None:
         """Fail fast with :class:`ProviderError` when *model_name* is not available."""
-        models = self.list_models(base_url, api_key)
-        if model_name not in models:
+        try:
+            models = self.list_models(base_url, api_key)
+        except ProviderError as exc:
+            if not self.lists_no_models(base_url, exc):
+                raise
+            # Many OpenAI-compatible gateways serve /chat/completions only. A 404 there says
+            # nothing about the model, so the run goes on, and the first request will tell.
+            logger.warning(f"{self.name}_model_listing_not_found", url=redact_url(base_url))
+            return
+        if not self.serves(model_name, models):
             msg = f"Model {model_name!r} not available in {self.name} (available: {models})"
             logger.error(
                 f"{self.name}_model_not_available",
@@ -316,6 +324,27 @@ class ProviderBackend:
             )
             raise ProviderError(msg)
         logger.debug(f"{self.name}_model_validated", model=model_name)
+
+    def lists_no_models(self, base_url: str, exc: ProviderError) -> bool:
+        """
+        Say whether *exc* is a custom OpenAI gateway that has no model listing at all.
+
+        Only a 404 on a URL other than OpenAI's own: a 401 or 403 is a real auth problem.
+        """
+        custom = base_url.rstrip("/") != self.builtin_base_url.rstrip("/")
+        return self.name == "openai" and custom and exc.status == HTTPStatus.NOT_FOUND
+
+    def serves(self, model_name: str, models: list[str]) -> bool:
+        """
+        Say whether *model_name* is among the listed *models*, under any spelling the server takes.
+
+        Ollama lists every model with its tag (``llava:latest``) but takes the bare name as that
+        tag, so ``--model llava`` was refused although Ollama serves it. Shared with ``doctor`` and
+        the GUI's connection test, so all three agree.
+        """
+        if model_name in models:
+            return True
+        return self.name == "ollama" and ":" not in model_name and f"{model_name}:latest" in models
 
     def build_provider(self, base_url: str, api_key: str | None) -> ChatProvider:
         """Construct the pydantic-ai provider for this backend."""

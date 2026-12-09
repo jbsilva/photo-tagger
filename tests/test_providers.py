@@ -321,5 +321,38 @@ def test_listing_urls_keep_a_gateway_s_query_string() -> None:
 @pytest.mark.parametrize("url", ["http://[::1/v1", "http://localhost:badport/v1"])
 def test_a_malformed_url_is_a_provider_error_not_a_traceback(url: str) -> None:
     """Both used to escape as ValueError or httpx2.InvalidURL and crash the CLI."""
+    backend = get_backend("lmstudio")
     with pytest.raises(ProviderError):
-        get_backend("lmstudio").list_models(url, None)
+        backend.list_models(url, None)
+
+
+def test_ollama_takes_a_model_name_without_its_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ollama lists llava:latest and serves it as llava, so --model llava must pass the check."""
+    monkeypatch.setattr(
+        "photo_tagger.providers.httpx2.get",
+        lambda *_a, **_k: _DummyResponse(200, {"models": [{"name": "llava:latest"}]}),
+    )
+    backend = get_backend("ollama")
+    backend.validate_model("http://localhost:11434/v1", "llava", None)
+    with pytest.raises(ProviderError):
+        backend.validate_model("http://localhost:11434/v1", "qwen", None)
+
+
+@pytest.mark.parametrize(("status", "passes"), [(404, True), (403, False)])
+def test_a_custom_openai_gateway_without_a_model_list_is_let_through(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    *,
+    passes: bool,
+) -> None:
+    """Many gateways serve chat only; a 404 on /models says nothing, a 403 is a real problem."""
+    monkeypatch.setattr(
+        "photo_tagger.providers.httpx2.get",
+        lambda *_a, **_k: _DummyResponse(status, {"error": "no"}),
+    )
+    check = lambda: get_backend("openai").validate_model("https://gw.example.com/v1", "m", "k")  # noqa: E731
+    if passes:
+        check()
+    else:
+        with pytest.raises(ProviderError):
+            check()

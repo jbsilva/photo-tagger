@@ -124,13 +124,20 @@ def check_provider(
     try:
         models = backend.list_models(base_url, resolved_key)
     except ProviderError as exc:
+        if backend.lists_no_models(base_url, exc):
+            # A tagging run goes on here too: the first request tells whether the model is served.
+            return CheckResult(
+                label,
+                ok=True,
+                detail=f"{safe_url} lists no models; the first request checks this one",
+            )
         return CheckResult(
             label,
             ok=False,
             detail=f"{safe_url} unreachable: {exc}",
             problem=PROBLEM_UNREACHABLE,
         )
-    if model_name not in models:
+    if not backend.serves(model_name, models):
         return CheckResult(
             label,
             ok=False,

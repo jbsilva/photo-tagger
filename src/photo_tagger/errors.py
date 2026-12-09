@@ -14,6 +14,11 @@ class PhotoTaggerError(Exception):
 class ProviderError(PhotoTaggerError):
     """A provider validation or connectivity check failed."""
 
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        """Keep the HTTP status of the failed request, when there was one."""
+        super().__init__(message)
+        self.status = status
+
 
 class DiscoveryError(PhotoTaggerError):
     """File discovery or skip-list loading failed."""

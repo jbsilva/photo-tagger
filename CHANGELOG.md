@@ -49,6 +49,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Ollama accepts a model name without its tag (`llava` for `llava:latest`), as Ollama itself does. A
+  custom OpenAI-compatible gateway that has no model list (404) no longer stops the run.
 - A provider URL with a query string keeps it, and a malformed URL or port gives a clear error
   instead of a traceback. `OTEL_EXPORTER_OTLP_ENDPOINT` keeps its query string too.
 - A `--provider` that differs from the one in `config.toml` no longer takes that file's URL or API

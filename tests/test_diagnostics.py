@@ -141,6 +141,29 @@ def test_check_provider_fails_when_model_missing(monkeypatch: pytest.MonkeyPatch
     assert result.problem == diagnostics.PROBLEM_MODEL_MISSING
 
 
+def test_check_provider_takes_ollama_s_bare_name_as_a_tagging_run_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ollama serves llava:latest as llava; doctor failed what a run accepted."""
+    _patch_listing(monkeypatch, {"models": [{"name": "llava:latest"}]})
+    result = check_provider("ollama", "llava", api_base_url=None, api_key=None)
+    assert result.ok is True
+
+
+def test_check_provider_passes_a_gateway_with_no_model_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A custom gateway that answers 404 on /models works in a run, so doctor passes it too."""
+
+    def not_found(url: str, *, headers: dict[str, str], timeout: float) -> _DummyResponse:
+        return _DummyResponse(HTTPStatus.NOT_FOUND, {})
+
+    monkeypatch.setattr(httpx2, "get", not_found)
+    result = check_provider("openai", "gpt", api_base_url="https://gw.example/v1", api_key="sk-x")
+    assert result.ok is True
+    assert "lists no models" in result.detail
+
+
 def test_check_provider_fails_when_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
     """A connection error is reported, not raised."""
 
