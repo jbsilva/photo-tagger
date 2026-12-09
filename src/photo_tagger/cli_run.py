@@ -56,8 +56,8 @@ from photo_tagger.pacing import Pacer, build_pacer
 from photo_tagger.pipeline import BatchTotals, ImageOutcome, ProcessingOptions, run_batch
 from photo_tagger.progress import batch_progress
 from photo_tagger.prompt_context import prompt_with_hint
-from photo_tagger.sessions import plan_sessions
 from photo_tagger.vocabulary import load_vocabulary, prompt_with_vocabulary
+from photo_tagger.vocabulary.sessions import plan_sessions
 
 
 if TYPE_CHECKING:

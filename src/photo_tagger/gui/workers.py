@@ -57,7 +57,7 @@ from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
 from photo_tagger.script_guard import find_in_result
 from photo_tagger.vocabulary import prompt_with_vocabulary
-from photo_tagger.vocabulary_build import (
+from photo_tagger.vocabulary.build import (
     KeywordCensus,
     TrimRules,
     census_from_export,
@@ -67,7 +67,7 @@ from photo_tagger.vocabulary_build import (
     trim,
     vocabulary_header,
 )
-from photo_tagger.vocabulary_organize import organize
+from photo_tagger.vocabulary.organize import organize
 from photo_tagger.watch import watch_batches
 
 
@@ -83,8 +83,8 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import InferenceResult
     from photo_tagger.providers import ProviderName
-    from photo_tagger.vocabulary_build import TrimResult
-    from photo_tagger.vocabulary_organize import OrganizeStats
+    from photo_tagger.vocabulary.build import TrimResult
+    from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 _THUMB_MAX = 200  # pixels for the grid thumbnails the model never sees

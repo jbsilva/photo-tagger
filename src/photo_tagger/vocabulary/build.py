@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
     # Annotation only: vocabulary_organize imports this module, so the runtime dependency has to
     # stay one-way. Python 3.14 evaluates annotations lazily, so the name is never needed at import.
-    from photo_tagger.vocabulary_organize import OrganizeStats
+    from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 # Photos read per exiftool call. Large enough that the IPC cost disappears into the read, small

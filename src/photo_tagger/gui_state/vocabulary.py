@@ -7,12 +7,12 @@ from photo_tagger.config import (
     DEFAULT_OUTPUT_LANGUAGE,
 )
 from photo_tagger.i18n import _, ngettext
-from photo_tagger.sessions import build_session_vocabulary, plan_sessions
 from photo_tagger.vocabulary import (
     Vocabulary,
     VocabularyError,
     load_vocabulary,
 )
+from photo_tagger.vocabulary.sessions import build_session_vocabulary, plan_sessions
 
 
 if TYPE_CHECKING:

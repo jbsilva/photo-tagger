@@ -22,7 +22,7 @@ from photo_tagger.errors import (
     DiscoveryError,
     PhotoTaggerError,
 )
-from photo_tagger.vocabulary_build import (
+from photo_tagger.vocabulary.build import (
     KeywordCensus,
     census_from_export,
     census_from_photos,
@@ -31,7 +31,7 @@ from photo_tagger.vocabulary_build import (
     trim,
     vocabulary_header,
 )
-from photo_tagger.vocabulary_organize import OrganizeStats, organize
+from photo_tagger.vocabulary.organize import OrganizeStats, organize
 
 
 def _census_source(inputs: list[Path] | None, from_export: Path | None) -> str:

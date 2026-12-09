@@ -8,7 +8,7 @@ import pytest
 from photo_tagger.errors import DiscoveryError
 from photo_tagger.models import KeywordSet
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
-from photo_tagger.vocabulary_build import (
+from photo_tagger.vocabulary.build import (
     DROP_DIGITS,
     DROP_OVER_LIMIT,
     DROP_PUNCTUATION,
@@ -25,7 +25,7 @@ from photo_tagger.vocabulary_build import (
     trim,
     vocabulary_header,
 )
-from photo_tagger.vocabulary_organize import OrganizeStats
+from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 def _census(**uses: int) -> KeywordCensus:
@@ -67,7 +67,7 @@ def test_census_from_photos_counts_one_vote_per_photo(monkeypatch: pytest.Monkey
     def fake_read(paths: Any, **_: Any) -> dict[Path, KeywordSet]:  # noqa: ANN401
         return {path: photos[path] for path in paths}
 
-    monkeypatch.setattr("photo_tagger.vocabulary_build.read_keyword_sets", fake_read)
+    monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", fake_read)
     census = census_from_photos(list(photos))
 
     assert census.photos == len(photos)
@@ -89,7 +89,7 @@ def test_census_from_photos_reports_a_failed_read_instead_of_zero(
     def failed_read(_paths: Any, **_: Any) -> dict[Path, KeywordSet]:  # noqa: ANN401
         return {}
 
-    monkeypatch.setattr("photo_tagger.vocabulary_build.read_keyword_sets", failed_read)
+    monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", failed_read)
 
     with pytest.raises(DiscoveryError, match="exiftool"):
         census_from_photos([Path("a.jpg")])

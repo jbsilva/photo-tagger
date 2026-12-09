@@ -5,13 +5,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from photo_tagger.sessions import (
+from photo_tagger.vocabulary import Vocabulary
+from photo_tagger.vocabulary.sessions import (
     SessionPlan,
     _most_common_chain,
     build_session_vocabulary,
     plan_sessions,
 )
-from photo_tagger.vocabulary import Vocabulary
 
 
 # EXIF capture times are camera clock readings, so every timestamp here is naive on purpose.
@@ -47,7 +47,7 @@ def test_plan_sessions_splits_on_a_capture_time_gap(tmp_path: Path) -> None:
     third = _touch(tmp_path / "c.cr3")
     times = {first: _at(0), second: _at(5), third: _at(120)}
 
-    with patch("photo_tagger.sessions.read_capture_times", return_value=times):
+    with patch("photo_tagger.vocabulary.sessions.read_capture_times", return_value=times):
         plan = plan_sessions([first, second, third], gap_minutes=30)
 
     assert plan is not None
@@ -61,7 +61,7 @@ def test_plan_sessions_orders_photos_by_capture_time(tmp_path: Path) -> None:
     early = _touch(tmp_path / "early.cr3")
     times = {late: _at(10), early: _at(1)}
 
-    with patch("photo_tagger.sessions.read_capture_times", return_value=times):
+    with patch("photo_tagger.vocabulary.sessions.read_capture_times", return_value=times):
         plan = plan_sessions([late, early], gap_minutes=30)
 
     assert plan is not None
@@ -73,7 +73,7 @@ def test_plan_sessions_falls_back_to_file_mtime(tmp_path: Path) -> None:
     scanned = _touch(tmp_path / "scan.jpg", mtime=_at(0))
     later = _touch(tmp_path / "later.jpg", mtime=_at(180))
 
-    with patch("photo_tagger.sessions.read_capture_times", return_value={}):
+    with patch("photo_tagger.vocabulary.sessions.read_capture_times", return_value={}):
         plan = plan_sessions([scanned, later], gap_minutes=30)
 
     assert plan is not None
@@ -85,7 +85,7 @@ def test_plan_sessions_isolates_photos_with_no_readable_timestamp(tmp_path: Path
     real = _touch(tmp_path / "real.cr3", mtime=_at(0))
     missing = tmp_path / "gone.cr3"
 
-    with patch("photo_tagger.sessions.read_capture_times", return_value={}):
+    with patch("photo_tagger.vocabulary.sessions.read_capture_times", return_value={}):
         plan = plan_sessions([real, missing], gap_minutes=30)
 
     assert plan is not None

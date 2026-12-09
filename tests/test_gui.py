@@ -102,8 +102,8 @@ from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
 from photo_tagger.vocabulary import Vocabulary
-from photo_tagger.vocabulary_build import KeywordCensus, TrimRules
-from photo_tagger.vocabulary_organize import OrganizeStats
+from photo_tagger.vocabulary.build import KeywordCensus, TrimRules
+from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 def _gui_modules() -> list[ModuleType]:
@@ -5147,7 +5147,7 @@ def test_harmonizing_makes_a_shoot_agree_with_itself(
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
     window._items[str(a)].keywords = ["Osprey"]  # noqa: SLF001
     window._items[str(b)].keywords = ["Ospreys"]  # noqa: SLF001
-    monkeypatch.setattr("photo_tagger.sessions.read_capture_times", lambda *_a, **_k: {})
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
 
     assert window._start_harmonize() is True  # noqa: SLF001
@@ -5184,7 +5184,7 @@ def test_a_finished_run_harmonizes_when_a_gap_is_set(
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
     window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
     window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
-    monkeypatch.setattr("photo_tagger.sessions.read_capture_times", lambda *_a, **_k: {})
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
 
     window._after_generation()  # noqa: SLF001

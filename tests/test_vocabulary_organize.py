@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
-from photo_tagger.vocabulary_build import (
+from photo_tagger.vocabulary.build import (
     DROP_SYNONYM,
     KeywordCensus,
     TrimResult,
@@ -17,7 +17,7 @@ from photo_tagger.vocabulary_build import (
     render_vocabulary,
     trim,
 )
-from photo_tagger.vocabulary_organize import (
+from photo_tagger.vocabulary.organize import (
     _MAX_CATEGORIES,
     CategoryList,
     KeywordGroup,
@@ -49,7 +49,7 @@ def _fake_replies(categories: list[str], groups: list[KeywordGroup]) -> Any:  # 
         return OrganizedChunk(groups=groups)
 
     run.calls = 0  # type: ignore[attr-defined]
-    return patch("photo_tagger.vocabulary_organize._request", side_effect=run)
+    return patch("photo_tagger.vocabulary.organize._request", side_effect=run)
 
 
 def _stub_model() -> Any:  # noqa: ANN401
@@ -59,7 +59,7 @@ def _stub_model() -> Any:  # noqa: ANN401
 
 def _no_provider() -> Any:  # noqa: ANN401
     """Stub out the provider handshake; these tests never reach a real model."""
-    return patch("photo_tagger.vocabulary_organize.build_chat_model", return_value=object())
+    return patch("photo_tagger.vocabulary.organize.build_chat_model", return_value=object())
 
 
 def test_chunks_split_the_same_way_every_time() -> None:
@@ -159,7 +159,7 @@ def test_apply_groups_does_not_file_a_category_under_itself() -> None:
 def test_choose_categories_dedups_and_cleans_the_reply() -> None:
     """Categories arrive as prose sometimes; they are normalized before anything uses them."""
     with patch(
-        "photo_tagger.vocabulary_organize._request",
+        "photo_tagger.vocabulary.organize._request",
         return_value=CategoryList(categories=["Animal", "animal!", "  ", "Landscape."]),
     ):
         assert choose_categories(_stub_model(), ["Bird"]) == ["Animal", "Landscape"]
@@ -167,7 +167,7 @@ def test_choose_categories_dedups_and_cleans_the_reply() -> None:
 
 def test_choose_categories_survives_a_failed_call() -> None:
     """No categories is a usable answer: the pass then only folds synonyms."""
-    with patch("photo_tagger.vocabulary_organize._request", return_value=None):
+    with patch("photo_tagger.vocabulary.organize._request", return_value=None):
         assert choose_categories(_stub_model(), ["Bird"]) == []
 
 
@@ -214,7 +214,7 @@ def test_organize_reports_each_fold_in_the_drop_report() -> None:
 
 def test_organize_leaves_the_list_alone_when_the_model_fails() -> None:
     """A provider that errors costs the organizing, not the keywords."""
-    with _no_provider(), patch("photo_tagger.vocabulary_organize._request", return_value=None):
+    with _no_provider(), patch("photo_tagger.vocabulary.organize._request", return_value=None):
         result, stats = organize(
             _result("Bird", "Osprey"),
             provider_name="lmstudio",
@@ -251,7 +251,7 @@ def test_a_chunk_the_model_answered_with_no_groups_is_not_a_failure() -> None:
 
 def test_organize_with_nothing_to_organize_does_not_call_the_model() -> None:
     """An empty list short-circuits before the provider handshake."""
-    with patch("photo_tagger.vocabulary_organize.build_chat_model") as build:
+    with patch("photo_tagger.vocabulary.organize.build_chat_model") as build:
         result, stats = organize(
             TrimResult(),
             provider_name="lmstudio",
@@ -287,7 +287,7 @@ def test_request_returns_the_models_output() -> None:
     agent = MagicMock()
     agent.run_sync.return_value = MagicMock(output=CategoryList(categories=["Animal"]))
 
-    with patch("photo_tagger.vocabulary_organize.Agent", return_value=agent):
+    with patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
         output = _request(_stub_model(), CategoryList, "system", "prompt")
 
     assert output == CategoryList(categories=["Animal"])
@@ -300,7 +300,7 @@ def test_request_swallows_a_provider_failure() -> None:
     agent = MagicMock()
     agent.run_sync.side_effect = RuntimeError("connection refused")
 
-    with patch("photo_tagger.vocabulary_organize.Agent", return_value=agent):
+    with patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
         assert _request(_stub_model(), CategoryList, "system", "prompt") is None
 
 
@@ -395,14 +395,14 @@ def test_apply_groups_still_takes_a_synonym_set_of_a_believable_size() -> None:
 def test_choose_categories_refuses_a_reply_that_echoes_the_keyword_list() -> None:
     """A model ignoring "6 to 20" echoes the list; 20 of those are noise, not a tree."""
     echoed = CategoryList(categories=[f"Keyword {index}" for index in range(60)])
-    with patch("photo_tagger.vocabulary_organize._request", return_value=echoed):
+    with patch("photo_tagger.vocabulary.organize._request", return_value=echoed):
         assert choose_categories(_stub_model(), ["Bird"]) == []
 
 
 def test_choose_categories_keeps_a_reply_that_merely_runs_over() -> None:
     """A few too many is a long answer, not a broken one: it is trimmed, not thrown away."""
     over = CategoryList(categories=[f"Category {index}" for index in range(25)])
-    with patch("photo_tagger.vocabulary_organize._request", return_value=over):
+    with patch("photo_tagger.vocabulary.organize._request", return_value=over):
         categories = choose_categories(_stub_model(), ["Bird"])
     assert len(categories) == _MAX_CATEGORIES
 
@@ -412,7 +412,7 @@ def test_request_asks_for_no_reasoning() -> None:
     agent = MagicMock()
     agent.run_sync.return_value = MagicMock(output=CategoryList(categories=["Animal"]))
 
-    with patch("photo_tagger.vocabulary_organize.Agent", return_value=agent):
+    with patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
         _request(_stub_model(), CategoryList, "system", "prompt")
 
     assert agent.run_sync.call_args.kwargs["model_settings"]["openai_reasoning_effort"] == "none"

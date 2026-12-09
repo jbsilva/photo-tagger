@@ -45,8 +45,8 @@ from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.prompt_context import build_contextual_prompt
 from photo_tagger.script_guard import find_in_result
-from photo_tagger.sessions import build_session_vocabulary
 from photo_tagger.vocabulary import record_dropped_terms
+from photo_tagger.vocabulary.sessions import build_session_vocabulary
 
 
 if TYPE_CHECKING:
@@ -60,8 +60,8 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.pacing import Pacer
-    from photo_tagger.sessions import SessionPlan
     from photo_tagger.vocabulary import Vocabulary
+    from photo_tagger.vocabulary.sessions import SessionPlan
 
     OnSuccess = Callable[[Path], None]
     ProgressCallback = Callable[[Path, bool], None]
@@ -1516,9 +1516,10 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     photo boundaries only, and ``rested_seconds`` in the totals says how much time they cost.
 
     With a *session_plan*, the batch is processed one shoot at a time: every photo in a session is
-    analyzed first, the session's keywords are harmonized (see :mod:`photo_tagger.sessions`), and
-    only then is anything written. Progress and the *on_success* callback still fire once per photo,
-    the latter after its write rather than after its analysis.
+    analyzed first, the session's keywords are harmonized (see
+    :mod:`photo_tagger.vocabulary.sessions`), and only then is anything written. Progress and the
+    *on_success* callback still fire once per photo, the latter after its write rather than after
+    its analysis.
 
     Raises:
         BatchError: when any photo failed, or Ctrl-C interrupted the batch. It carries the totals,

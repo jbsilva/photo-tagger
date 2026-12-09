@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     from photo_tagger.cli_options import ConfigFileSource, Invocation, RunOptions
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
-    from photo_tagger.sessions import SessionPlan
+    from photo_tagger.vocabulary.sessions import SessionPlan
 
 
 def show_notice_if_due(*, enabled: bool) -> None:

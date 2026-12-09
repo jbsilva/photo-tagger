@@ -1,7 +1,7 @@
 """
 The optional model pass over a trimmed keyword list: synonyms and a hierarchy.
 
-:mod:`photo_tagger.vocabulary_build` decides which keywords survive, and counting settles that
+:mod:`photo_tagger.vocabulary.build` decides which keywords survive, and counting settles that
 better than a model could. What counting cannot settle is meaning. Two questions are left over:
 
 * Are "Golden Light" and "Golden Hour" one keyword or two? Loose matching folds case, punctuation,
@@ -44,7 +44,7 @@ from pydantic_ai.models.openai import OpenAIChatModelSettings
 
 from photo_tagger.ai import build_chat_model
 from photo_tagger.vocabulary import loose_key
-from photo_tagger.vocabulary_build import DROP_SYNONYM, Dropped, TrimResult
+from photo_tagger.vocabulary.build import DROP_SYNONYM, Dropped, TrimResult
 
 
 if TYPE_CHECKING:

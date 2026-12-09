@@ -7,8 +7,8 @@ the terms that are allowed: every generated keyword is matched against it and ei
 the catalog's own spelling or, in strict mode, dropped.
 
 Two things build a :class:`Vocabulary`: :func:`load_vocabulary` reads the user's keyword file, and
-:mod:`photo_tagger.sessions` derives one from a shoot's own output so photos of the same subject
-agree with each other. Both then run through the same matcher.
+:mod:`photo_tagger.vocabulary.sessions` derives one from a shoot's own output so photos of the same
+subject agree with each other. Both then run through the same matcher.
 
 Matching is deliberately layered, cheapest first: exact (case-insensitive), then a loose key that
 ignores punctuation and spacing, then a bounded fuzzy pass for typos and small variants. Only the

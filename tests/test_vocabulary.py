@@ -9,16 +9,18 @@ from photo_tagger.vocabulary import (
     MAX_TRACKED_DROPPED_TERMS,
     Vocabulary,
     VocabularyError,
-    _explicit_chain,
-    _flag_prefix_len,
-    _lightroom_csv_keywords,
-    _singularize,
     folds_plurals,
     fuzzy_key_match,
     load_vocabulary,
     loose_key,
     parse_keyword_lines,
     record_dropped_terms,
+)
+from photo_tagger.vocabulary.matcher import (
+    _explicit_chain,
+    _flag_prefix_len,
+    _lightroom_csv_keywords,
+    _singularize,
 )
 
 
@@ -174,7 +176,7 @@ def test_match_skips_the_fuzzy_pass_on_a_huge_vocabulary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Past the size limit only the dict lookups run, so a typo no longer resolves."""
-    monkeypatch.setattr("photo_tagger.vocabulary._FUZZY_MAX_TERMS", 1)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._FUZZY_MAX_TERMS", 1)
     vocab = Vocabulary.from_entries(["Osprey", "Mallard"])
     assert vocab.match("Osprey") == "Osprey"
     assert vocab.match("Ospray") is None
@@ -322,7 +324,7 @@ def test_load_vocabulary_warns_when_the_catalog_outgrows_fuzzy_matching(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Past the fuzzy limit the vocabulary quietly does less, so say so once at load time."""
-    monkeypatch.setattr("photo_tagger.vocabulary._FUZZY_MAX_TERMS", 2)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._FUZZY_MAX_TERMS", 2)
     path = tmp_path / "keywords.txt"
     path.write_text("Animal\nBird\nOsprey\n", encoding="utf-8")
 
@@ -363,7 +365,7 @@ def test_load_vocabulary_rejects_an_oversized_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A wrong (huge) file is refused before it is indexed."""
-    monkeypatch.setattr("photo_tagger.vocabulary._MAX_FILE_CHARS", 10)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._MAX_FILE_CHARS", 10)
     path = tmp_path / "big.txt"
     path.write_text("Animal\nBird\nOsprey\nMallard\n", encoding="utf-8")
     with pytest.raises(VocabularyError, match="larger than"):
@@ -375,7 +377,7 @@ def test_load_vocabulary_refuses_a_huge_file_without_reading_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The limit exists so the wrong file never reaches memory, so check the size first."""
-    monkeypatch.setattr("photo_tagger.vocabulary._MAX_FILE_CHARS", 10)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._MAX_FILE_CHARS", 10)
     path = tmp_path / "disk-image.bin"
     path.write_bytes(b"x" * 500)
 
@@ -623,7 +625,7 @@ def test_a_synonym_matches_loosely() -> None:
 
 def test_fuzzy_matching_still_runs_at_the_term_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """The limit is the largest size that still fuzzes, not the first size that does not."""
-    monkeypatch.setattr("photo_tagger.vocabulary._FUZZY_MAX_TERMS", 2)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._FUZZY_MAX_TERMS", 2)
     vocabulary = Vocabulary.from_entries(["Landscape", "Portrait"])
 
     assert vocabulary.match("Landscaped") == "Landscape"
@@ -642,7 +644,7 @@ def test_a_file_at_the_size_limit_loads(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     Ten four-byte characters are 40 bytes and 10 characters: exactly at both limits.
     """
-    monkeypatch.setattr("photo_tagger.vocabulary._MAX_FILE_CHARS", 10)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._MAX_FILE_CHARS", 10)
     path = tmp_path / "vocabulary.txt"
     path.write_text("\U0001d11e" * 10, encoding="utf-8")
 

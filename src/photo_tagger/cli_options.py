@@ -64,7 +64,7 @@ from photo_tagger.pipeline import ProcessingOptions
 from photo_tagger.providers import ProviderName, get_backend
 from photo_tagger.telemetry_facts import endpoint_kind, extension_list, marked_label
 from photo_tagger.vocabulary import folds_plurals
-from photo_tagger.vocabulary_build import TrimRules
+from photo_tagger.vocabulary.build import TrimRules
 
 
 if TYPE_CHECKING:
