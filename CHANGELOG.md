@@ -97,7 +97,8 @@ This file lists all notable changes to this project. The format follows the
 - `photo-tagger vocabulary --from-export` keeps each `{synonym}` of the export on its keyword in the
   file it writes. Before, every synonym became a keyword of its own.
 - `--vocabulary` and `--session-gap` match `Lens` to `Lenses` and `Gas` to `Gases`. Before, the
-  plural rules read `Lens` as a plural of `Len`.
+  plural rules read `Lens` as a plural of `Len`. They also match common irregular plurals: `Leaves`
+  to `Leaf`, `Wolves` to `Wolf`, `Mice` to `Mouse`, `Volcanoes` to `Volcano`.
 - `--vocabulary` files the parents of a one-line path under their own chain: `Bird` in
   `Animal|Bird|Osprey` lands as `Bird<Animal`. It also matches a decomposed accent, counts a tab as
   4 columns of indent, and no longer folds `glasses` into `glass` or `news` into `new`. Cached

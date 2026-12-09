@@ -454,6 +454,14 @@ def test_load_vocabulary_refuses_a_huge_file_without_reading_it(
         ("movies", "movie"),
         ("news", "news"),
         ("buses", "bus"),
+        ("autumn leaves", "autumn leaf"),
+        ("leaf", "leaf"),
+        ("wolves", "wolf"),
+        ("knives", "knife"),
+        ("children", "child"),
+        ("mice", "mouse"),
+        ("cacti", "cactus"),
+        ("volcanoes", "volcano"),
     ],
 )
 def test_singularize_handles_common_endings(plural: str, expected: str) -> None:
