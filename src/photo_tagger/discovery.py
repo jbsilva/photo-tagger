@@ -47,15 +47,18 @@ def _iter_directory_matches(
     pathlib.Path.glob is case-sensitive on Linux and APFS-case-sensitive volumes, so matching
     ``--ext cr3`` against ``IMG_0001.CR3`` used to silently return nothing on those filesystems.
     Walking the directory once and comparing ``suffix.casefold()`` gives us the case-insensitive
-    behavior the ``--ext`` help text has always advertised.
+    behavior the ``--ext`` help text has always advertised. The suffix is checked first: it costs no
+    system call, where ``is_file`` is a stat per entry, slow on a network share.
     """
     for path in _directory_entries(directory, recursive=recursive):
+        if path.suffix.casefold() not in casefolded_exts:
+            continue
         try:
             is_file = path.is_file()
         except OSError as exc:
             logger.warning("directory_entry_stat_failed", path=str(path), error=str(exc))
             continue
-        if is_file and path.suffix.casefold() in casefolded_exts:
+        if is_file:
             yield path
 
 

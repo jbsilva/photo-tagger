@@ -670,3 +670,23 @@ def test_a_hidden_file_named_on_the_command_line_is_still_used(tmp_path: Path) -
     hidden = tmp_path / ".private.jpg"
     hidden.write_bytes(b"x")
     assert resolve_image_files([hidden], {".jpg"}, recursive=False) == [hidden.resolve()]
+
+
+def test_a_folder_scan_stats_only_the_files_with_a_wanted_suffix(tmp_path: Path) -> None:
+    """The suffix is checked before is_file: a stat per entry is slow on a network share."""
+    (tmp_path / "a.cr3").write_text("x")
+    (tmp_path / "b.txt").write_text("x")
+    (tmp_path / "c.mov").write_text("x")
+    stats: list[str] = []
+    real_is_file = Path.is_file
+
+    def counting_is_file(path: Path) -> bool:
+        stats.append(path.name)
+        return real_is_file(path)
+
+    with patch.object(Path, "is_file", counting_is_file):
+        found = resolve_image_files([tmp_path], {".cr3"}, recursive=True)
+
+    assert [path.name for path in found] == ["a.cr3"]
+    assert "b.txt" not in stats
+    assert "c.mov" not in stats
