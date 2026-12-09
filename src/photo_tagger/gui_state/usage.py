@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from photo_tagger import telemetry
-from photo_tagger.gui_state import DEFAULT_GUI_EXTENSIONS, FAILED
+from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
+from photo_tagger.gui_state.items import FAILED
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label, quantile
 
 
@@ -22,7 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from photo_tagger.fields import ExtraFields
-    from photo_tagger.gui_state import GuiConfigValues, PhotoItem, Proposal
+    from photo_tagger.gui_state.items import PhotoItem, Proposal
+    from photo_tagger.gui_state.settings_file import GuiConfigValues
 
 
 # Each click or key press counts the next minute as time in use.

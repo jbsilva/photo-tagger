@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QMenu, QWidget
 
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.selection import (
     FILTER_FAILED,
     FILTER_GENERATED,
     FILTER_MIXED_SCRIPT,
@@ -22,8 +22,8 @@ from photo_tagger.gui_state import (
     extension_counts,
     matches_extension,
     photo_matches_filter,
-    tooltip,
 )
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable, Iterable
 
-    from photo_tagger.gui_state import PhotoItem
+    from photo_tagger.gui_state.items import PhotoItem
 
 
 # The field-aware "deselect already-tagged" menu, mirroring the CLI's --skip-tagged but letting

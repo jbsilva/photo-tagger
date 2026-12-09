@@ -25,7 +25,7 @@ from photo_tagger.gui.common import CLOSE_LABEL, DEFAULT_VOCABULARY_FILE
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import blurb, button_row, hint_label, path_row
 from photo_tagger.gui.workers import VocabularyBuildWorker
-from photo_tagger.gui_state import tooltip
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.vocabulary import folds_plurals
 from photo_tagger.vocabulary.trim import TrimRules
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable
 
-    from photo_tagger.gui_state import Connection
+    from photo_tagger.gui_state.connection import Connection
 
 
 # How long closing the window waits for a build before detaching it. A build has no stop hook at

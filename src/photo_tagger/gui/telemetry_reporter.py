@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from photo_tagger import i18n, telemetry
 from photo_tagger.config_file import config_file_kind
 from photo_tagger.gui.common import VIEW_LIST, VIEW_TREE
-from photo_tagger.gui_state import WatchSettings
+from photo_tagger.gui_state.runs import WatchSettings
 from photo_tagger.gui_state.usage import (
     GUI_BASELINE,
     JOB_GENERATE,
@@ -36,7 +36,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from photo_tagger.fields import ExtraFields
-    from photo_tagger.gui_state import Connection, GuiConfigValues, PhotoItem
+    from photo_tagger.gui_state.connection import Connection
+    from photo_tagger.gui_state.items import PhotoItem
+    from photo_tagger.gui_state.settings_file import GuiConfigValues
     from photo_tagger.settings import Defaults
 
 

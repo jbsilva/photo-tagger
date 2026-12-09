@@ -19,21 +19,18 @@ from photo_tagger.gui.common import (
     STATUS_RANK_ROLE,
 )
 from photo_tagger.gui.widgets import SortableTreeItem, check_state, safe_tooltip
-from photo_tagger.gui_state import (
-    FAILED,
-    SAVED,
-    build_tree,
-    file_type_label,
-    flat_labels,
-    foreign_terms_note,
+from photo_tagger.gui_state.columns import (
     status_label,
     status_sort_rank,
     tagged_legend,
     tagged_summary,
     tagged_tooltip,
-    tooltip,
-    wrap_tooltip,
 )
+from photo_tagger.gui_state.files import file_type_label
+from photo_tagger.gui_state.items import FAILED, SAVED
+from photo_tagger.gui_state.navigation import build_tree, flat_labels
+from photo_tagger.gui_state.review import foreign_terms_note
+from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _
 
 
@@ -41,7 +38,8 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from pathlib import Path
 
-    from photo_tagger.gui_state import FolderNode, Location, PhotoItem
+    from photo_tagger.gui_state.items import PhotoItem
+    from photo_tagger.gui_state.navigation import FolderNode, Location
 
 
 # Status colors: failures pop red, saved photos settle green; other states use the palette.

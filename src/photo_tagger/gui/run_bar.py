@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photo_tagger.gui_state import progress_timing_text, tooltip
+from photo_tagger.gui_state.runs import progress_timing_text
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
 
 

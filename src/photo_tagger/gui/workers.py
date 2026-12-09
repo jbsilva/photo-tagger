@@ -22,17 +22,13 @@ from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
-from photo_tagger.gui_state import (
-    GenerateOptions,
-    HarmonizeResult,
-    OpenNeeds,
-    OpenReads,
-    Proposal,
+from photo_tagger.gui_state.items import Proposal
+from photo_tagger.gui_state.opening import OpenNeeds, OpenReads
+from photo_tagger.gui_state.pacing import pacing_status_text
+from photo_tagger.gui_state.runs import GenerateOptions, WatchSettings
+from photo_tagger.gui_state.saving import (
     SaveJob,
     SaveOptions,
-    WatchSettings,
-    harmonize_sessions,
-    pacing_status_text,
     resolve_extra_tags,
     with_notice_written,
     with_targets_written,
@@ -40,6 +36,7 @@ from photo_tagger.gui_state import (
     writes_nothing,
 )
 from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES
+from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_sessions
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.metadata import (
@@ -87,8 +84,8 @@ class GenerateWorker(QObject):
     Generates AI proposals for a list of photos off the UI thread.
 
     For each photo it reads the existing metadata, builds the same contextual prompt as the CLI,
-    runs the model, and emits a :class:`~photo_tagger.gui_state.Proposal`. All communication with
-    the window is via Qt signals; widgets are never touched here.
+    runs the model, and emits a :class:`~photo_tagger.gui_state.items.Proposal`. All communication
+    with the window is via Qt signals; widgets are never touched here.
     """
 
     started = Signal(int)
@@ -122,7 +119,8 @@ class GenerateWorker(QObject):
         """
         Store the run parameters; nothing happens until :meth:`run`.
 
-        *options* says how the run behaves (see :class:`~photo_tagger.gui_state.GenerateOptions`).
+        *options* says how the run behaves (see
+        :class:`~photo_tagger.gui_state.runs.GenerateOptions`).
         Its *refresh* reads past the cache and stores what comes back, for a run whose whole point
         is that the cached answer is the one it is unhappy with. Its *pacing* is followed per run: a
         window starts with this run and is forgotten when it ends, so a quick Generate on a handful

@@ -23,7 +23,8 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.gui.common import SESSION_NOTE
 from photo_tagger.gui.widgets import blurb, close_row, hint_label, path_row
-from photo_tagger.gui_state import load_vocabulary_file, tooltip, vocabulary_status
+from photo_tagger.gui_state.text import tooltip
+from photo_tagger.gui_state.vocabulary import load_vocabulary_file, vocabulary_status
 from photo_tagger.i18n import _
 
 

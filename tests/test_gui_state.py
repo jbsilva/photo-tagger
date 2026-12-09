@@ -15,9 +15,7 @@ from photo_tagger import telemetry
 from photo_tagger.diagnostics import CheckResult
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.fields import TAG_XMP_RIGHTS, ExtraFields
-from photo_tagger.gui_state import (
-    _MAX_LISTED_DROPPED,
-    ADDED,
+from photo_tagger.gui_state.columns import (
     BADGE_COPYRIGHT,
     BADGE_FAILED,
     BADGE_METADATA,
@@ -25,8 +23,130 @@ from photo_tagger.gui_state import (
     BADGE_SAVED,
     BADGE_SIDECAR,
     BADGE_UNSAVED,
+    SORT_CHOICES,
+    SORT_NAME,
+    SORT_STATUS,
+    SORT_TAGGED,
+    SORT_TYPE,
+    STATUS_SORT_ORDER,
+    photo_sort_key,
+    sort_photos,
+    status_label,
+    status_sort_rank,
+    tagged_legend,
+    tagged_summary,
+    tagged_tooltip,
+    thumb_badges,
+    thumb_tooltip,
+)
+from photo_tagger.gui_state.connection import (
+    OUTPUT_LANGUAGE_SUGGESTIONS,
+    check_results_html,
+    rank_vision_models,
+)
+from photo_tagger.gui_state.copyright import (
+    ascii_warning,
+    build_copyright_fields,
+    capture_year,
+    copyright_summary,
+    field_tags_to_read,
+    keeps_copyright,
+    planned_copyright,
+)
+from photo_tagger.gui_state.environment import ensure_path_dirs, login_shell_path
+from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
+    expand_inputs,
+    file_dialog_name_filters,
+    file_type_label,
+    new_paths,
+    reveal_command,
+    reveal_label,
+)
+from photo_tagger.gui_state.items import (
     FAILED,
+    PENDING,
+    READY,
+    SAVED,
+    WORKING,
+    PhotoItem,
+    Proposal,
+    apply_proposal,
+    mark_working,
+    recheck_foreign_terms,
+    release_working,
+)
+from photo_tagger.gui_state.keyword_view import (
+    ADDED,
+    REMOVED,
+    UNCHANGED,
+    chain_to_display,
+    format_existing_keywords,
+    hierarchy_preview,
+    hierarchy_tree_text,
+    keyword_diff,
+    keyword_diff_html,
+    keyword_lines,
+    keywords_to_save,
+    keywords_to_text,
+    normalize_keyword_lines,
+    parse_keyword_lines,
+)
+from photo_tagger.gui_state.navigation import (
+    FolderNode,
+    Location,
+    NavigationHistory,
+    build_tree,
+    flat_labels,
+    location_crumb,
+    navigation_shortcuts,
+    paths_under,
+    photo_root,
+)
+from photo_tagger.gui_state.pacing import pacing_status_text, pacing_summary
+from photo_tagger.gui_state.review import (
+    caption_source_note,
+    foreign_terms_note,
+    mark_mixed_script,
+    source_label,
+)
+from photo_tagger.gui_state.runs import (
+    RERUN_FAILED,
+    RERUN_MIXED_SCRIPT,
+    WatchSettings,
+    estimate_remaining,
+    extra_pass_status,
+    failed_generations,
+    failure_summary,
+    photos_for_pass,
+    photos_to_write,
+    progress_timing_text,
+    review_summary,
+    save_tally,
+    search_summary,
+    status_summary,
+    watch_status_text,
+)
+from photo_tagger.gui_state.saving import (
+    SaveJob,
+    SaveOptions,
+    apply_write_result,
+    build_save_job,
+    clear_left_in_photo,
+    fields_written,
+    load_sidecar_overrides,
+    photo_item_to_report_row,
+    photos_to_save,
+    reports_status,
+    resolve_extra_tags,
+    save_options_for,
+    sidecar_overrides_summary,
+    with_notice_written,
+    with_targets_written,
+    write_save_job,
+    writes_nothing,
+)
+from photo_tagger.gui_state.selection import (
     FILTER_ALL,
     FILTER_CHOICES,
     FILTER_FAILED,
@@ -37,154 +157,62 @@ from photo_tagger.gui_state import (
     FILTER_SAVED,
     FILTER_SELECTED,
     FILTER_UNTAGGED,
-    MAX_ZOOM,
-    MIN_ZOOM,
-    MIXED_SCRIPT_MARK,
-    OUTPUT_LANGUAGE_SUGGESTIONS,
-    PENDING,
-    READY,
-    REMOVED,
-    RERUN_FAILED,
-    RERUN_MIXED_SCRIPT,
-    SAVED,
     SELECT_CHECK,
     SELECT_ONLY,
     SELECT_UNCHECK,
-    SORT_CHOICES,
-    SORT_NAME,
-    SORT_STATUS,
-    SORT_TAGGED,
-    SORT_TYPE,
-    STATUS_SORT_ORDER,
-    TOOLTIP_WIDTH,
-    UNCHANGED,
-    WORKING,
-    ZOOM_STEP,
-    FolderNode,
-    GuiConfigValues,
-    HarmonizeResult,
-    Location,
-    NavigationHistory,
-    PhotoItem,
-    Proposal,
-    SaveJob,
-    SaveOptions,
     SelectionChange,
     TaggedCriterion,
-    WatchSettings,
-    anchored_scroll,
-    apply_proposal,
     apply_selection,
-    apply_write_result,
-    ascii_warning,
-    build_copyright_fields,
-    build_save_job,
-    build_tree,
-    caption_source_note,
-    capture_year,
-    chain_to_display,
-    check_results_html,
-    clamp_zoom,
-    clear_left_in_photo,
+    deselect_paths,
+    extension_counts,
+    filter_photos,
+    keys_by_check,
+    matches_extension,
+    matches_name_pattern,
+    paths_matching_fields,
+    photo_matches_filter,
+)
+from photo_tagger.gui_state.settings_file import (
+    GuiConfigValues,
     config_text_with_language,
     config_text_with_output_language,
     config_toml_text,
-    copyright_summary,
-    deselect_paths,
-    ensure_path_dirs,
-    estimate_remaining,
-    expand_inputs,
-    extension_counts,
-    extra_pass_status,
-    failed_generations,
-    failure_summary,
-    field_tags_to_read,
-    fields_written,
-    file_dialog_name_filters,
-    file_type_label,
-    filter_photos,
-    fit_zoom,
-    flat_labels,
-    foreign_terms_note,
+    merged_config_text,
+    telemetry_toggle_note,
+)
+from photo_tagger.gui_state.text import (
+    MIXED_SCRIPT_MARK,
+    TOOLTIP_WIDTH,
     format_duration,
-    format_existing_keywords,
-    harmonize_sessions,
-    harmonize_summary,
-    hierarchy_preview,
-    hierarchy_tree_text,
+    tooltip,
+    wrap_tooltip,
+)
+from photo_tagger.gui_state.undo_view import (
     journal_label,
     journal_time,
-    keeps_copyright,
-    keys_by_check,
-    keyword_diff,
-    keyword_diff_html,
-    keyword_lines,
-    keywords_to_save,
-    keywords_to_text,
-    load_sidecar_overrides,
-    load_vocabulary_file,
-    location_crumb,
-    login_shell_path,
-    mark_mixed_script,
-    mark_working,
-    matches_extension,
-    matches_name_pattern,
-    merged_config_text,
-    navigation_shortcuts,
-    new_paths,
-    normalize_keyword_lines,
-    pacing_status_text,
-    pacing_summary,
-    parse_keyword_lines,
-    paths_matching_fields,
-    paths_under,
-    photo_item_to_report_row,
-    photo_matches_filter,
-    photo_root,
-    photo_sort_key,
-    photos_for_pass,
-    photos_to_save,
-    photos_to_write,
-    planned_copyright,
-    progress_timing_text,
-    rank_vision_models,
-    recheck_foreign_terms,
-    release_working,
-    reports_status,
-    resolve_extra_tags,
-    reveal_command,
-    reveal_label,
     reverted_images,
-    review_summary,
-    save_options_for,
-    save_tally,
-    search_summary,
-    sidecar_overrides_summary,
-    sort_photos,
-    source_label,
-    status_label,
-    status_sort_rank,
-    status_summary,
-    step_zoom,
-    tagged_legend,
-    tagged_summary,
-    tagged_tooltip,
-    telemetry_toggle_note,
-    thumb_badges,
-    thumb_tooltip,
-    tooltip,
     undo_action_label,
     undo_details_text,
     undo_summary,
+)
+from photo_tagger.gui_state.viewer import (
+    MAX_ZOOM,
+    MIN_ZOOM,
+    ZOOM_STEP,
+    anchored_scroll,
+    clamp_zoom,
+    fit_zoom,
+    step_zoom,
+    zoom_label,
+)
+from photo_tagger.gui_state.vocabulary import (
+    _MAX_LISTED_DROPPED,
+    HarmonizeResult,
+    harmonize_sessions,
+    harmonize_summary,
+    load_vocabulary_file,
     vocabulary_status,
     vocabulary_summary,
-    watch_status_text,
-    with_notice_written,
-    with_targets_written,
-    wrap_tooltip,
-    write_save_job,
-    writes_nothing,
-    zoom_label,
 )
 from photo_tagger.i18n import activate
 from photo_tagger.metadata import (
@@ -635,7 +663,7 @@ def test_photos_for_pass_skips_permanent_failures() -> None:
 
 def test_batch_chain_state_runs_passes_once_and_scopes_save_targets() -> None:
     """BatchChainState drives failed -> mixed-script -> save once per batch without looping."""
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     a = PhotoItem(path=Path("/a.jpg"), status=FAILED)
     b = PhotoItem(path=Path("/b.jpg"), status=READY, has_proposal=True, foreign_terms=["陶笛"])
@@ -673,7 +701,7 @@ def test_batch_chain_state_runs_passes_once_and_scopes_save_targets() -> None:
 
 def test_batch_chain_state_skips_photos_removed_since_the_batch_began() -> None:
     """A photo taken off the list mid-chain is not retried, saved, or counted."""
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     kept = PhotoItem(path=Path("/a.jpg"), status=FAILED)
     removed = PhotoItem(path=Path("/b.jpg"), status=FAILED)
@@ -687,7 +715,7 @@ def test_batch_chain_state_skips_photos_removed_since_the_batch_began() -> None:
 
 def test_batch_chain_state_has_no_pass_to_take_when_none_is_pending() -> None:
     """The pass timer can fire after Cancel ended the chain; there is then nothing to take."""
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), status=FAILED)
     chain = BatchChainState()
@@ -698,7 +726,7 @@ def test_batch_chain_state_has_no_pass_to_take_when_none_is_pending() -> None:
 
 def test_batch_chain_state_end_cancelled_chain_clears_the_cancel_and_the_pass() -> None:
     """After Cancel the next run starts clean: no stale flag, no pass still owed."""
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), status=FAILED)
     items = {str(item.path): item}
@@ -3330,7 +3358,7 @@ def test_a_finished_chain_leaves_nothing_for_a_later_save_to_write() -> None:
     A manual save ends through the same path. With the old batch kept, turning Save After Generating
     on and then saving a few photos wrote the rest of the batch too, the unchecked ones included.
     """
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     items = {str(item.path): item for item in (_ready("/a.jpg"), _ready("/b.jpg"))}
     chain = BatchChainState()
@@ -3342,7 +3370,7 @@ def test_a_finished_chain_leaves_nothing_for_a_later_save_to_write() -> None:
 
 def test_a_cancelled_chain_forgets_its_batch_too() -> None:
     """Cancel between the steps ends the batch, so no later save picks its photos up."""
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     items = {"/a.jpg": _ready("/a.jpg")}
     chain = BatchChainState()
@@ -3378,7 +3406,7 @@ def test_the_save_a_batch_owes_is_decided_when_it_begins(
 
     Stopping the watch mid-batch then dropped the save its own batch was owed.
     """
-    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     chain = BatchChainState()
     chain.begin([], use_cache=True, autosave=autosave, autosave_by_watch=by_watch)
@@ -3491,7 +3519,7 @@ def test_a_cancelled_run_puts_each_photo_back_where_it_was(
 
 def test_url_carries_credentials_finds_a_user_or_password() -> None:
     """Saving such a URL puts the password in the config file, so the window says so."""
-    from photo_tagger.gui_state import url_carries_credentials  # noqa: PLC0415
+    from photo_tagger.gui_state.connection import url_carries_credentials  # noqa: PLC0415
 
     assert url_carries_credentials("https://user:secret@gw.example/v1")
     assert url_carries_credentials("https://user@gw.example/v1")
@@ -3507,7 +3535,7 @@ def test_url_carries_credentials_finds_a_user_or_password() -> None:
 
 def test_a_photo_an_undo_changed_under_a_hand_edit_counts_as_unsaved() -> None:
     """Until it is read again, the window holds the only copy of that edit; close must ask."""
-    from photo_tagger.gui_state import note_edits_against_file, unsaved_count  # noqa: PLC0415
+    from photo_tagger.gui_state.items import note_edits_against_file, unsaved_count  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", compare_on_load=True)
     assert unsaved_count([item]) == 1
@@ -3517,7 +3545,7 @@ def test_a_photo_an_undo_changed_under_a_hand_edit_counts_as_unsaved() -> None:
 
 def test_a_hand_edit_marks_the_photo_and_a_save_clears_it() -> None:
     """Close asked only about proposals; edits on a photo never generated were lost silently."""
-    from photo_tagger.gui_state import commit_edits, unsaved_count  # noqa: PLC0415
+    from photo_tagger.gui_state.items import commit_edits, unsaved_count  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), title="Old")
     assert not commit_edits(item, title="Old", description="", keywords=[], hint="a note")
@@ -3533,7 +3561,7 @@ def test_a_hand_edit_marks_the_photo_and_a_save_clears_it() -> None:
 
 def test_harmonization_leaves_hand_edits_and_reopens_a_changed_saved_photo() -> None:
     """Harmonized keywords replaced typing, and a SAVED photo kept saying so though it changed."""
-    from photo_tagger.gui_state import apply_harmonized  # noqa: PLC0415
+    from photo_tagger.gui_state.items import apply_harmonized  # noqa: PLC0415
 
     edited = PhotoItem(path=Path("/a.jpg"), keywords=["Mine"], edited_fields={FIELD_KEYWORDS})
     assert not apply_harmonized(edited, ["Shoot"])
@@ -3561,7 +3589,7 @@ def test_saving_settings_keeps_a_portable_vocabulary_path(tmp_path: Path) -> Non
 
 def test_a_save_that_finishes_after_a_newer_edit_leaves_it_unsaved() -> None:
     """A batch save wrote the old title, then cleared the flag of the title typed meanwhile."""
-    from photo_tagger.gui_state import commit_edits, unsaved_count  # noqa: PLC0415
+    from photo_tagger.gui_state.items import commit_edits, unsaved_count  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), title="Old", has_proposal=True, status=READY)
     job = build_save_job(item, SaveOptions())
@@ -3574,7 +3602,7 @@ def test_a_save_that_finishes_after_a_newer_edit_leaves_it_unsaved() -> None:
 
 def test_a_save_without_the_title_leaves_a_title_edit_unsaved() -> None:
     """With Write Title off, the save cleared the flag of a title it never wrote."""
-    from photo_tagger.gui_state import commit_edits, unsaved_count  # noqa: PLC0415
+    from photo_tagger.gui_state.items import commit_edits, unsaved_count  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), keywords=["Bird"])
     commit_edits(item, title="New", description="", keywords=["Bird"], hint="")
@@ -3608,7 +3636,7 @@ def test_returning_to_the_place_left_needs_one_back_not_two() -> None:
 
 def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -> None:
     """A CRLF caption read as edited once viewed; an undo marked all three fields edited."""
-    from photo_tagger.gui_state import commit_edits, normalized_text, note_edits_against_file  # noqa: PLC0415
+    from photo_tagger.gui_state.items import commit_edits, normalized_text, note_edits_against_file  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), description=normalized_text("a\r\nb"))
     assert not commit_edits(item, title="", description="a\nb", keywords=[], hint="")
@@ -3621,7 +3649,8 @@ def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -
 
 def test_a_generation_plan_gives_each_pass_its_own_hints_and_cache_rule() -> None:
     """A pass changes only what is its own; the rest is what the batch began with."""
-    from photo_tagger.gui_state import Connection, GenerateOptions, GenerationPlan  # noqa: PLC0415
+    from photo_tagger.gui_state.connection import Connection  # noqa: PLC0415
+    from photo_tagger.gui_state.runs import GenerateOptions, GenerationPlan  # noqa: PLC0415
     from photo_tagger.vocabulary import Vocabulary  # noqa: PLC0415
     from photo_tagger.vocabulary.matcher import parse_keyword_lines  # noqa: PLC0415
 
@@ -3642,12 +3671,9 @@ def test_a_generation_plan_gives_each_pass_its_own_hints_and_cache_rule() -> Non
 
 def test_a_finished_chain_forgets_its_plan() -> None:
     """The next batch reads the window afresh rather than reuse the plan of the last one."""
-    from photo_tagger.gui_state import (  # noqa: PLC0415
-        BatchChainState,
-        Connection,
-        GenerateOptions,
-        GenerationPlan,
-    )
+    from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
+    from photo_tagger.gui_state.connection import Connection  # noqa: PLC0415
+    from photo_tagger.gui_state.runs import GenerateOptions, GenerationPlan  # noqa: PLC0415
 
     plan = GenerationPlan(Connection("openai", "m"), GenerateOptions())
     chain = BatchChainState()
@@ -3671,7 +3697,8 @@ def _captions(title: str) -> dict[str, list[CaptionValue]]:
 
 def test_open_needs_names_the_reads_a_photo_still_owes() -> None:
     """A new photo owes every read; one read before owes none, until its file changes."""
-    from photo_tagger.gui_state import mark_for_reread, open_needs  # noqa: PLC0415
+    from photo_tagger.gui_state.items import mark_for_reread  # noqa: PLC0415
+    from photo_tagger.gui_state.opening import open_needs  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"))
     assert open_needs(item).any
@@ -3686,7 +3713,8 @@ def test_open_needs_names_the_reads_a_photo_still_owes() -> None:
 
 def test_apply_open_reads_seeds_the_working_copy_once() -> None:
     """The first read seeds the fields to edit; a reread after a save leaves edits alone."""
-    from photo_tagger.gui_state import OpenReads, apply_open_reads, mark_for_reread  # noqa: PLC0415
+    from photo_tagger.gui_state.items import mark_for_reread  # noqa: PLC0415
+    from photo_tagger.gui_state.opening import OpenReads, apply_open_reads  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"))
     reads = OpenReads(context=_context(["Beach"]), captions=_captions(" Old Title "), sources=["x"])
@@ -3706,7 +3734,7 @@ def test_apply_open_reads_seeds_the_working_copy_once() -> None:
 
 def test_apply_open_reads_holds_saving_back_for_an_unreadable_photo() -> None:
     """A strict read that failed, or ExifTool that failed, marks the photo; it stays unloaded."""
-    from photo_tagger.gui_state import OpenReads, apply_open_reads  # noqa: PLC0415
+    from photo_tagger.gui_state.opening import OpenReads, apply_open_reads  # noqa: PLC0415
 
     unreadable = PhotoItem(path=Path("/a.jpg"))
     apply_open_reads(unreadable, OpenReads(unreadable="bad file"))
@@ -3724,7 +3752,7 @@ def test_apply_open_reads_holds_saving_back_for_an_unreadable_photo() -> None:
 
 def test_apply_open_reads_keeps_what_the_photo_already_has() -> None:
     """A late result changes nothing that another path read meanwhile."""
-    from photo_tagger.gui_state import OpenReads, apply_open_reads  # noqa: PLC0415
+    from photo_tagger.gui_state.opening import OpenReads, apply_open_reads  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"), sources_read=True, existing_sources=["kept"])
     item.caption_sources_read = True

@@ -22,10 +22,10 @@ from photo_tagger.gui.common import CLOSE_LABEL, PATH_ROLE, show_warning
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import blurb, button_row, readonly_box
 from photo_tagger.gui.workers import UndoWorker
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.text import tooltip
+from photo_tagger.gui_state.undo_view import (
     journal_label,
     reverted_images,
-    tooltip,
     undo_details_text,
     undo_summary,
 )

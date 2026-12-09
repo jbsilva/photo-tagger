@@ -13,14 +13,13 @@ from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.gui.common import CONFIG_SAVE_ERROR_TITLE, config_target, show_warning
-from photo_tagger.gui_state import (
-    OUTPUT_LANGUAGE_SUGGESTIONS,
+from photo_tagger.gui_state.connection import OUTPUT_LANGUAGE_SUGGESTIONS
+from photo_tagger.gui_state.settings_file import (
     config_text_with_language,
     config_text_with_output_language,
     telemetry_toggle_note,
-    tooltip,
-    wrap_tooltip,
 )
+from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.notify import APP_NAME, notify
 from photo_tagger.settings import resolve_notify

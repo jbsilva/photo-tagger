@@ -21,7 +21,8 @@ from photo_tagger.diagnostics import run_checks
 from photo_tagger.errors import ProviderError
 from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.widgets import busy_cursor, close_row
-from photo_tagger.gui_state import Connection, check_results_html, rank_vision_models, tooltip
+from photo_tagger.gui_state.connection import Connection, check_results_html, rank_vision_models
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES, ProviderName, get_backend
 

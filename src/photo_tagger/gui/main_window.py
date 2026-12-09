@@ -99,73 +99,80 @@ from photo_tagger.gui.workers import (
     OpenReadWorker,
     SaveWorker,
 )
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.batch_chain import BatchChainState
+from photo_tagger.gui_state.connection import url_carries_credentials
+from photo_tagger.gui_state.copyright import capture_year, field_tags_to_read
+from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
+    expand_inputs,
+    file_dialog_name_filters,
+    new_paths,
+    reveal_command,
+)
+from photo_tagger.gui_state.items import (
     FAILED,
-    FILTER_ALL,
     PENDING,
     READY,
-    RERUN_FAILED,
-    RERUN_MIXED_SCRIPT,
-    SCAN_FILTERS,
-    BatchChainState,
-    GenerateOptions,
-    GenerationPlan,
-    GuiConfigValues,
-    HarmonizeResult,
-    Location,
-    NavigationHistory,
-    OpenReads,
     PhotoItem,
     Proposal,
-    SaveJob,
-    SaveOptions,
-    SelectionChange,
-    TaggedCriterion,
     apply_harmonized,
-    apply_open_reads,
     apply_proposal,
-    apply_selection,
-    apply_write_result,
-    build_save_job,
-    capture_year,
-    clear_left_in_photo,
-    config_toml_text,
-    deselect_paths,
-    expand_inputs,
-    extra_pass_status,
-    failed_generations,
-    field_tags_to_read,
-    file_dialog_name_filters,
     forget_field_sources,
-    harmonize_summary,
     hold_edits_after_undo,
-    keys_by_check,
-    load_sidecar_overrides,
-    location_crumb,
     mark_for_reread,
     mark_working,
-    matches_name_pattern,
-    merged_config_text,
-    navigation_shortcuts,
-    new_paths,
-    open_needs,
-    paths_under,
-    photo_item_to_report_row,
-    photo_root,
-    photos_to_save,
     recheck_foreign_terms,
     release_working,
-    reports_status,
-    reveal_command,
-    save_options_for,
+    unsaved_count,
+)
+from photo_tagger.gui_state.navigation import (
+    Location,
+    NavigationHistory,
+    location_crumb,
+    navigation_shortcuts,
+    paths_under,
+    photo_root,
+)
+from photo_tagger.gui_state.opening import OpenReads, apply_open_reads, open_needs
+from photo_tagger.gui_state.runs import (
+    RERUN_FAILED,
+    RERUN_MIXED_SCRIPT,
+    GenerateOptions,
+    GenerationPlan,
+    extra_pass_status,
+    failed_generations,
     save_tally,
     search_summary,
     status_summary,
-    tooltip,
-    unsaved_count,
-    url_carries_credentials,
 )
+from photo_tagger.gui_state.saving import (
+    SaveJob,
+    SaveOptions,
+    apply_write_result,
+    build_save_job,
+    clear_left_in_photo,
+    load_sidecar_overrides,
+    photo_item_to_report_row,
+    photos_to_save,
+    reports_status,
+    save_options_for,
+)
+from photo_tagger.gui_state.selection import (
+    FILTER_ALL,
+    SCAN_FILTERS,
+    SelectionChange,
+    TaggedCriterion,
+    apply_selection,
+    deselect_paths,
+    keys_by_check,
+    matches_name_pattern,
+)
+from photo_tagger.gui_state.settings_file import (
+    GuiConfigValues,
+    config_toml_text,
+    merged_config_text,
+)
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import (
     JOB_GENERATE,
     JOB_SAVE,
@@ -177,6 +184,7 @@ from photo_tagger.gui_state.usage import (
     GuiUsage,
     gui_retries,
 )
+from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_summary
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.metadata import (
     FIELD_KEYWORDS,

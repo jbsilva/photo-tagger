@@ -62,41 +62,43 @@ from photo_tagger.gui import (
 )
 from photo_tagger.gui.common import COL_STATUS, COL_TAGGED, COL_TYPE, IS_DIR_ROLE, PATH_ROLE
 from photo_tagger.gui.scan_controller import ScanController
-from photo_tagger.gui_state import (
-    DEFAULT_GUI_EXTENSIONS,
-    EXTRA_PASSES,
+from photo_tagger.gui_state.columns import SORT_STATUS
+from photo_tagger.gui_state.copyright import build_copyright_fields
+from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
+from photo_tagger.gui_state.items import (
     FAILED,
+    PENDING,
+    READY,
+    SAVED,
+    WORKING,
+    PhotoItem,
+    Proposal,
+)
+from photo_tagger.gui_state.navigation import Location
+from photo_tagger.gui_state.opening import OpenReads
+from photo_tagger.gui_state.runs import (
+    EXTRA_PASSES,
+    RERUN_FAILED,
+    RERUN_MIXED_SCRIPT,
+    GenerateOptions,
+    WatchSettings,
+)
+from photo_tagger.gui_state.saving import SaveJob, SaveOptions
+from photo_tagger.gui_state.selection import (
     FILTER_FAILED,
     FILTER_MIXED_SCRIPT,
     FILTER_NO_COPYRIGHT,
     FILTER_SAVED,
     FILTER_UNTAGGED,
-    MAX_ZOOM,
-    MIXED_SCRIPT_MARK,
-    PENDING,
-    READY,
-    RERUN_FAILED,
-    RERUN_MIXED_SCRIPT,
-    SAVED,
     SELECT_CHECK,
     SELECT_UNCHECK,
-    SORT_STATUS,
-    TOOLTIP_WIDTH,
-    WORKING,
-    GenerateOptions,
-    HarmonizeResult,
-    Location,
-    OpenReads,
-    PhotoItem,
-    Proposal,
-    SaveJob,
-    SaveOptions,
     TaggedCriterion,
-    WatchSettings,
-    build_copyright_fields,
     photo_matches_filter,
 )
+from photo_tagger.gui_state.text import MIXED_SCRIPT_MARK, TOOLTIP_WIDTH
 from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES, TRIGGER_BATCH, TRIGGER_WATCH
+from photo_tagger.gui_state.viewer import MAX_ZOOM
+from photo_tagger.gui_state.vocabulary import HarmonizeResult
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     FIELD_DESCRIPTION,
@@ -5296,7 +5298,7 @@ def test_context_menu_on_failed_photo_offers_retry(
     """Right-clicking a failed photo leads with Retry, plus reveal and remove actions."""
     import sys as sys_module  # noqa: PLC0415 - platform-dependent expected label.
 
-    from photo_tagger.gui_state import reveal_label  # noqa: PLC0415
+    from photo_tagger.gui_state.files import reveal_label  # noqa: PLC0415
 
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})

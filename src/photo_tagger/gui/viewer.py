@@ -29,12 +29,12 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.common import CLOSE_LABEL
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.text import tooltip
+from photo_tagger.gui_state.viewer import (
     anchored_scroll,
     clamp_zoom,
     fit_zoom,
     step_zoom,
-    tooltip,
     zoom_label,
 )
 from photo_tagger.i18n import _

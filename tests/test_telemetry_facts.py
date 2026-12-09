@@ -289,7 +289,7 @@ def test_language_label_names_only_known_languages(language: str, expected: str)
 
 def test_every_language_the_gui_offers_is_known() -> None:
     """The Metadata Language menu's own choices must never be reported as "other"."""
-    from photo_tagger.gui_state import OUTPUT_LANGUAGE_SUGGESTIONS  # noqa: PLC0415
+    from photo_tagger.gui_state.connection import OUTPUT_LANGUAGE_SUGGESTIONS  # noqa: PLC0415
 
     assert all(facts.language_label(name) == name for name in OUTPUT_LANGUAGE_SUGGESTIONS)
 

@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.widgets import blurb, close_row, hint_label
-from photo_tagger.gui_state import pacing_summary, tooltip
+from photo_tagger.gui_state.pacing import pacing_summary
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, SECONDS_PER_MINUTE, PacingPlan
 

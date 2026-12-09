@@ -23,12 +23,12 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.gui.common import SESSION_NOTE
 from photo_tagger.gui.widgets import blurb, close_row, fit_text_height, hint_label, readonly_box
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.copyright import (
     ascii_warning,
     build_copyright_fields,
     copyright_summary,
-    tooltip,
 )
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
 
 

@@ -35,25 +35,21 @@ from photo_tagger.gui.widgets import (
     readonly_box,
 )
 from photo_tagger.gui.workers import ThumbnailWorker
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.copyright import keeps_copyright, planned_copyright
+from photo_tagger.gui_state.items import FAILED, commit_edits
+from photo_tagger.gui_state.keyword_view import (
     ADDED,
-    FAILED,
     REMOVED,
-    caption_source_note,
-    commit_edits,
-    foreign_terms_note,
     format_existing_keywords,
     hierarchy_preview,
-    keeps_copyright,
     keyword_diff,
     keyword_diff_html,
     keywords_to_text,
     parse_keyword_lines,
-    planned_copyright,
-    save_targets,
-    source_label,
-    tooltip,
 )
+from photo_tagger.gui_state.review import caption_source_note, foreign_terms_note, source_label
+from photo_tagger.gui_state.saving import save_targets
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_HINT, TRIGGER_SINGLE
 from photo_tagger.i18n import _
 from photo_tagger.image_io import prepare_image_for_agent
@@ -67,7 +63,8 @@ if TYPE_CHECKING:
 
     from PySide6.QtGui import QAction
 
-    from photo_tagger.gui_state import PhotoItem, SaveOptions
+    from photo_tagger.gui_state.items import PhotoItem
+    from photo_tagger.gui_state.saving import SaveOptions
 
 
 # The on-screen preview in the detail pane. Not what the model sees: that is

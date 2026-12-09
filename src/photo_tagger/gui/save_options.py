@@ -9,7 +9,8 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QWidget
 
 from photo_tagger.config import DEFAULT_SIDECAR_MODE, SidecarMode
-from photo_tagger.gui_state import SaveOptions, sidecar_overrides_summary, tooltip
+from photo_tagger.gui_state.saving import SaveOptions, sidecar_overrides_summary
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
 from photo_tagger.settings import resolve_sidecar_mode

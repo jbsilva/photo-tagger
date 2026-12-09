@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
 from photo_tagger.config import DEFAULT_INTERVAL_SECONDS, DEFAULT_SETTLE_SECONDS
 from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.widgets import blurb, button_row, path_row
-from photo_tagger.gui_state import WatchSettings, tooltip
+from photo_tagger.gui_state.runs import WatchSettings
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
 
 

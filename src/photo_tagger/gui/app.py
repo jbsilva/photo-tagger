@@ -23,7 +23,7 @@ from photo_tagger.gui.common import LOG_FOLDER
 from photo_tagger.gui.main_window import MainWindow
 from photo_tagger.gui.style import app_icon, stylesheet
 from photo_tagger.gui.threads import drain_detached_threads
-from photo_tagger.gui_state import ensure_path_dirs, login_shell_path
+from photo_tagger.gui_state.environment import ensure_path_dirs, login_shell_path
 from photo_tagger.logging_setup import setup_logging
 from photo_tagger.observability import configure_tracing
 from photo_tagger.settings import load_defaults

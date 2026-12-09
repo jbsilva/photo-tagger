@@ -13,7 +13,8 @@ import pytest
 
 from photo_tagger import telemetry
 from photo_tagger.fields import ExtraFields
-from photo_tagger.gui_state import FAILED, READY, GuiConfigValues, PhotoItem, Proposal
+from photo_tagger.gui_state.items import FAILED, READY, PhotoItem, Proposal
+from photo_tagger.gui_state.settings_file import GuiConfigValues
 from photo_tagger.gui_state.usage import (
     ENGAGED_GRACE_SECONDS,
     GUI_BASELINE,

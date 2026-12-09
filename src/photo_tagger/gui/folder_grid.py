@@ -29,7 +29,7 @@ from photo_tagger.gui.widgets import (
     selection_modifiers_active,
 )
 from photo_tagger.gui.workers import ThumbnailWorker
-from photo_tagger.gui_state import (
+from photo_tagger.gui_state.columns import (
     BADGE_COPYRIGHT,
     BADGE_FAILED,
     BADGE_METADATA,
@@ -37,17 +37,15 @@ from photo_tagger.gui_state import (
     BADGE_SAVED,
     BADGE_SIDECAR,
     BADGE_UNSAVED,
-    FILTER_ALL,
-    FILTER_CHOICES,
     SORT_CHOICES,
     SORT_NAME,
-    filter_photos,
-    paths_under,
     sort_photos,
     thumb_badges,
     thumb_tooltip,
-    tooltip,
 )
+from photo_tagger.gui_state.navigation import paths_under
+from photo_tagger.gui_state.selection import FILTER_ALL, FILTER_CHOICES, filter_photos
+from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata.write_plan import existing_sidecar
 
@@ -56,7 +54,7 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from pathlib import Path
 
-    from photo_tagger.gui_state import PhotoItem
+    from photo_tagger.gui_state.items import PhotoItem
 
 
 _THUMB_SIZE = 160  # icon box in the grid
