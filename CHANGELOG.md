@@ -59,6 +59,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A save keeps the top-level keywords Lightroom writes without a `|` (such as `Places`). Before,
+  they were dropped from `HierarchicalSubject`. A keyword like `Animal<Animal` is one level.
 - Undo of a RAW+JPEG pair that `--workers` saved at the same time no longer leaves an
   `IMG.xmp_original` behind.
 - A `--newer-than` or `--older-than` that is no ISO 8601 date is a usage error (exit 2) that names

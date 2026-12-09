@@ -77,7 +77,7 @@ def test_the_merge_never_changes_its_input(existing: KeywordSet, new: list[str])
 def test_the_photo_keeps_what_it_had(existing: KeywordSet, new: list[str]) -> None:
     """The merge only appends: the old subject, weighted, and path lists lead the new ones."""
     merged = merge_keywords(existing, new)
-    old_paths = [path for path in existing.hierarchical if "|" in path]
+    old_paths = list(existing.hierarchical)
 
     assert merged.subject[: len(existing.subject)] == existing.subject
     assert merged.weighted[: len(existing.weighted)] == existing.weighted
@@ -88,7 +88,7 @@ def test_the_photo_keeps_what_it_had(existing: KeywordSet, new: list[str]) -> No
 def test_the_merge_adds_no_duplicate(existing: KeywordSet, new: list[str]) -> None:
     """What the merge appends to a view is new to that view, and new only once."""
     merged = merge_keywords(existing, new)
-    old_paths = [path for path in existing.hierarchical if "|" in path]
+    old_paths = list(existing.hierarchical)
 
     for old, out in [
         (existing.subject, merged.subject),

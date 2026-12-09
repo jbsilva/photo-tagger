@@ -166,7 +166,8 @@ def test_merge_keywords_preserves_existing_and_adds_hierarchies() -> None:
 
     assert merged.subject == ["Beach", "Animal", "Bird", "Duck", "Cloud"]
     assert merged.weighted == ["Beach", "Animal", "Bird", "Duck", "Cloud"]
-    assert merged.hierarchical == ["Animal|Bird", "Animal|Bird|Duck"]
+    # A root-level entry stays: Lightroom writes its top keywords that way.
+    assert merged.hierarchical == ["Duck", "Animal|Bird", "Animal|Bird|Duck"]
 
 
 def test_merge_keywords_dedupes_hierarchies_case_insensitively() -> None:
@@ -327,7 +328,7 @@ def test_keep_current_keywords_adds_what_another_writer_put_there() -> None:
 
     assert kept == KeywordSet(
         subject=["A", "B", "C"],
-        hierarchical=["X|Y", "X|Z"],
+        hierarchical=["X|Y", "X|Z", "Flat"],  # a root-level entry is kept too
         weighted=["A", "B", "C"],
     )
     assert planned.subject == ["A", "B"]
@@ -348,3 +349,17 @@ def test_merge_keywords_keeps_verbatim_spelling_in_existing_hierarchies() -> Non
     merged = merge_keywords(existing, ["baum"], verbatim=verbatim)
 
     assert merged.hierarchical == ["landschaft|gegenlicht|baum", "landschaft|gegenlicht"]
+
+
+def test_a_level_named_twice_is_one_level() -> None:
+    """A chain such as Animal<Animal became Animal|Animal, a keyword that is its own parent."""
+    assert parse_hierarchical_keyword("Animal<Animal") == ("Animal", ["Animal"])
+    assert parse_hierarchical_keyword("Duck<Bird<Bird<Animal") == (
+        "Animal|Bird|Duck",
+        ["Animal", "Bird", "Duck"],
+    )
+
+
+def test_a_repeated_level_leaves_the_leaf_last() -> None:
+    """Kept from the root, "Osprey<Bird<Osprey" became "Osprey|Bird", a bird filed under osprey."""
+    assert parse_hierarchical_keyword("Osprey<Bird<Osprey") == ("Bird|Osprey", ["Bird", "Osprey"])

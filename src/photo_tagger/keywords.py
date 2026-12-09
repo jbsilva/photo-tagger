@@ -40,6 +40,8 @@ def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:
         ('Landscape', ['Landscape'])
         >>> parse_hierarchical_keyword("Duck<Animal|Bird")
         ('Animal|Bird|Duck', ['Animal', 'Bird', 'Duck'])
+        >>> parse_hierarchical_keyword("Animal<Animal")
+        ('Animal', ['Animal'])
     """
     keyword = keyword.strip()
     # The model occasionally flips the bracket and emits "Leaf>Parent" chains, or even mixes both
@@ -53,12 +55,22 @@ def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:
     # Reverse so we emit Lightroom's root-to-leaf order. A level may itself be a Lightroom path,
     # root first, so it expands in place. Kept whole, its '|' would turn up in the written path as
     # levels with no parent path of their own, and the next run would add that parent path.
-    levels = [
-        segment.strip()
+    names = [
+        name
         for part in reversed(sanitized.split("<"))
         for segment in part.split("|")
-        if segment.strip()
+        if (name := segment.strip())
     ]
+    # A level named twice ("Animal<Animal") is one level: a chain never holds its own parent, and
+    # "Animal|Animal" would show as a child of itself in Lightroom. The last of the repeats stays,
+    # so "Osprey<Bird<Osprey" still ends on its leaf, "Osprey", and not on "Bird".
+    levels: list[str] = []
+    seen: set[str] = set()
+    for name in reversed(names):
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            levels.append(name)
+    levels.reverse()
     return ("|".join(levels), levels)
 
 
@@ -309,7 +321,9 @@ def merge_keywords(
     """
     # Copy caller-owned lists so this stays a pure function from the caller's perspective.
     flat = _FlatKeywords(subject=list(existing_kw.subject), weighted=list(existing_kw.weighted))
-    existing_hierarchical = [kw for kw in existing_kw.hierarchical if "|" in kw]
+    # A root-level entry (no "|") is a top keyword Lightroom wrote, such as "Places": kept, not
+    # dropped, or the next save would remove it from the photo.
+    existing_hierarchical = list(existing_kw.hierarchical)
     hierarchical_seen = {kw.casefold() for kw in existing_hierarchical}
 
     chain_registry = _seed_longest_from_existing(existing_hierarchical, verbatim=verbatim)
@@ -358,13 +372,9 @@ def keep_current_keywords(planned: KeywordSet, current: KeywordSet) -> KeywordSe
     sidecar are analyzed side by side, so the other photo may have written the sidecar since. The
     writer calls this with what the file holds now, so that write is kept and not replaced.
     *planned* comes first: when nothing changed, the result equals it and the file stays untouched.
-    Flat entries in the hierarchical list are left out, as :func:`merge_keywords` leaves them out.
     """
     return KeywordSet(
         subject=_with_missing(planned.subject, current.subject),
-        hierarchical=_with_missing(
-            planned.hierarchical,
-            (kw for kw in current.hierarchical if "|" in kw),
-        ),
+        hierarchical=_with_missing(planned.hierarchical, current.hierarchical),
         weighted=_with_missing(planned.weighted, current.weighted),
     )
