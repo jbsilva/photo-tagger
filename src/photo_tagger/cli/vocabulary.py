@@ -144,6 +144,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         api_base_url=provider.api_base_url,
         api_key=provider.api_key,
         retries=provider.retries,
+        output_language=build.output_language,
     )
     try:
         outcome = build_vocabulary(

@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from photo_tagger import atomic
-from photo_tagger.config import DEFAULT_RETRIES
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.keywords import parse_hierarchical_keyword
@@ -547,6 +547,8 @@ class VocabularyBuildRequest:
     api_base_url: str | None = None
     api_key: str | None = None
     retries: int = DEFAULT_RETRIES
+    # The language the keywords are in, which the organize pass names its categories in.
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE
 
 
 @dataclass(slots=True, frozen=True)
@@ -653,6 +655,7 @@ def build_vocabulary(
                 api_key=request.api_key,
                 workers=request.organize_workers,
                 retries=request.retries,
+                output_language=request.output_language,
             )
         except OSError as exc:
             # A socket error from the model call is an OSError too; left as is, the caller would

@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, Signal
 
 from photo_tagger.ai import client_of_agent, close_on_current_loop, close_thread_loop, create_agent
 from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
-from photo_tagger.config import DEFAULT_RETRIES
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 from photo_tagger.gui_state import (
@@ -715,6 +715,7 @@ class VocabularyBuildWorker(QObject):
         api_base_url: str | None = None,
         api_key: str | None = None,
         retries: int = DEFAULT_RETRIES,
+        output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     ) -> None:
         """Store what to read, how to trim it, and where to write it; nothing runs until run."""
         super().__init__()
@@ -731,6 +732,7 @@ class VocabularyBuildWorker(QObject):
             api_base_url=api_base_url,
             api_key=api_key,
             retries=retries,
+            output_language=output_language,
         )
 
     def _key(self) -> str | None:

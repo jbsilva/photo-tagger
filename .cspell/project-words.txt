@@ -336,6 +336,7 @@ usefixtures
 venv
 viewmode
 viewports
+Vogel
 weur
 WinRT
 workpath

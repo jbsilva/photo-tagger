@@ -312,6 +312,7 @@ class VocabularyBuilderDialog(QDialog):
             api_base_url=connection.api_base_url,
             api_key=connection.api_key,
             retries=self._retries,
+            output_language=self._output_language(),
         )
         self._worker.progress.connect(self._on_progress)
         self._worker.done.connect(self._on_done)

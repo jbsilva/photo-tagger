@@ -247,6 +247,33 @@ def test_organize_stops_when_every_request_fails() -> None:
         )
 
 
+def test_the_prompts_name_the_catalog_s_language() -> None:
+    """A German catalog came back under English categories."""
+    prompts: list[str] = []
+
+    def answer(_model: object, kind: type, _system: str, prompt: str, **_k: object) -> object:
+        prompts.append(prompt)
+        return CategoryList(categories=["Tier"]) if kind is CategoryList else None
+
+    catalog = _result("Vogel")
+    with (
+        _no_provider(),
+        patch("photo_tagger.vocabulary.organize._request", side_effect=answer),
+        pytest.raises(ProviderError),
+    ):
+        organize(
+            catalog,
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+            output_language="German",
+        )
+
+    assert prompts
+    assert all("in German" in prompt for prompt in prompts)
+
+
 def test_a_chunk_the_model_answered_with_no_groups_is_not_a_failure() -> None:
     """
     Nothing to group is a result, not an error.

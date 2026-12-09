@@ -49,6 +49,7 @@ from photo_tagger.ai import (
     client_of_model,
     close_on_current_loop,
 )
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
@@ -269,6 +270,7 @@ def choose_categories(
     *,
     fold_plurals: bool = True,
     retries: int = 2,
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> list[str]:
     """
     Ask once for the library's top-level categories, and sanity-check the answer.
@@ -281,6 +283,7 @@ def choose_categories(
         f"These are the {len(sample)} most-used keywords in the library, most used first:\n"
         + ", ".join(sample)
         + f"\n\nName between {_MIN_CATEGORIES} and {_MAX_CATEGORIES} top-level categories."
+        + _language_line(output_language)
     )
     output = _request(chat_model, CategoryList, _CATEGORY_SYSTEM_PROMPT, prompt, retries=retries)
     if output is None:
@@ -312,12 +315,22 @@ def choose_categories(
     return categories
 
 
+def _language_line(output_language: str) -> str:
+    """
+    Tell the model which language the catalog is in, so the names it makes up are in it too.
+
+    Without it, a German or Portuguese catalog came back under English categories ("Animals").
+    """
+    return f"\n\nThe keywords are in {output_language}. Write every name you make up in it."
+
+
 def _organize_chunk(
     chat_model: OpenAIChatModel,
     chunk: Sequence[str],
     categories: Sequence[str],
     *,
     retries: int = 2,
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> OrganizedChunk | None:
     """Ask the model to group one chunk of keywords under the fixed categories."""
     prompt = (
@@ -325,6 +338,7 @@ def _organize_chunk(
         + (", ".join(categories) if categories else "(none)")
         + "\n\nKeywords:\n"
         + "\n".join(f"- {term}" for term in chunk)
+        + _language_line(output_language)
     )
     return _request(chat_model, OrganizedChunk, _ORGANIZE_SYSTEM_PROMPT, prompt, retries=retries)
 
@@ -470,6 +484,7 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
     api_key: str | None,
     workers: int = 1,
     retries: int = 2,
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> tuple[TrimResult, OrganizeStats]:
     """
     Fold synonyms together and give the kept keywords a hierarchy, using the model.
@@ -509,7 +524,13 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
         return chat_model if threading.get_ident() == owner else per_thread.get()
 
     def run_chunk(chunk: list[str]) -> _Applied:
-        replies = _organize_chunk(model_for_thread(), chunk, categories, retries=retries)
+        replies = _organize_chunk(
+            model_for_thread(),
+            chunk,
+            categories,
+            retries=retries,
+            output_language=output_language,
+        )
         if replies is None:
             return _Applied(failed=True)
         return _apply_groups(replies.groups, chunk, categories, fold_plurals=result.fold_plurals)
@@ -521,6 +542,7 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
             result.kept,
             fold_plurals=result.fold_plurals,
             retries=retries,
+            output_language=output_language,
         )
         chunks = _chunks(result.kept)
         logger.info("vocabulary_organize_started", chunks=len(chunks), terms=len(result.kept))
