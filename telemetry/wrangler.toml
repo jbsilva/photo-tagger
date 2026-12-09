@@ -7,6 +7,8 @@
 name = "photo-tagger-telemetry"
 main = "worker.js"
 compatibility_date = "2025-06-01"
+workers_dev = false
+preview_urls = false
 
 # The Analytics Engine dataset the Worker writes to. `binding` is the name exposed to the Worker
 # as env.TELEMETRY; `dataset` is what queries.sql selects FROM.

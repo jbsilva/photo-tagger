@@ -1,0 +1,43 @@
+{
+  "dataset": "photo_tagger_telemetry",
+  "json_blob": 19,
+  "blobs": [
+    "app_version",
+    "interface",
+    "provider",
+    "model",
+    "arch",
+    "os",
+    "os_release",
+    "python_version",
+    "output_language",
+    "ui_language",
+    "file_types",
+    "event",
+    "cpu",
+    "gpu",
+    "exception_type",
+    "crash_location",
+    "crash_frames",
+    "failure_kinds"
+  ],
+  "doubles": [
+    "schema_version",
+    "batch_size",
+    "duration_seconds",
+    "success_count",
+    "failure_count",
+    "cache_hits",
+    "retry_successes",
+    "workers",
+    "total_tokens",
+    "inference_seconds",
+    "cpu_count",
+    "memory_gb",
+    "dry_run"
+  ],
+  "float_doubles": [
+    "duration_seconds",
+    "inference_seconds"
+  ]
+}

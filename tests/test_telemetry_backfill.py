@@ -7,10 +7,12 @@ from beacons anyone can send, so these load them into SQLite through the real mi
 
 import importlib.util
 import json
+import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -100,3 +102,49 @@ def test_hostile_text_stays_inside_its_literal(
     assert install_id == "x'); DROP TABLE events; --"
     assert interface == "gui"
     assert json.loads(payload)["model"] == "it's"
+
+
+def _reply(body: Mapping[str, object], status: int = 200) -> SimpleNamespace:
+    """Fake an httpx2 response with *body* as its JSON."""
+    return SimpleNamespace(status_code=status, json=lambda: body, text=json.dumps(body))
+
+
+def test_the_cutoff_is_the_whole_second_of_the_first_d1_row(
+    backfill: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D1 keeps milliseconds and AE whole seconds: the copy stops before that second starts."""
+    reply = {"success": True, "result": [{"results": [{"first": "2026-09-23T10:00:05.750Z"}]}]}
+    monkeypatch.setattr(backfill.httpx2, "post", lambda *_a, **_k: _reply(reply))
+    first = backfill.first_d1_event("acct", "tok", "db")
+    assert first == datetime(2026, 9, 23, 10, 0, 5, 750_000, tzinfo=UTC)
+
+    sql = backfill.ae_query(first)
+    cutoff = int(datetime(2026, 9, 23, 10, 0, 5, tzinfo=UTC).timestamp())
+    # Strictly before 10:00:05: an AE row at 10:00:05 may be the first D1 row itself.
+    assert f"toUnixTimestamp(timestamp) < {cutoff} " in sql
+
+
+def test_ae_query_selects_every_slot_that_schema_json_names(backfill: ModuleType) -> None:
+    """The column list comes from schema.json: every blob up to the JSON one, every double."""
+    schema = json.loads((_TELEMETRY / "schema.json").read_text(encoding="utf-8"))
+    sql = backfill.ae_query(datetime(2026, 9, 23, tzinfo=UTC))
+    slots = set(re.findall(r"\b(blob\d+|double\d+)\b", sql))
+    expected = {f"blob{i}" for i in range(1, schema["json_blob"] + 1)}
+    expected |= {f"double{i}" for i in range(1, len(schema["doubles"]) + 1)}
+    assert slots == expected
+
+
+def test_a_d1_reply_that_reports_failure_stops_the_backfill(
+    backfill: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HTTP 200 with success=false is a failure: the script stops instead of reading no rows."""
+    reply = {"success": False, "errors": [{"message": "bad token"}]}
+    monkeypatch.setattr(backfill.httpx2, "post", lambda *_a, **_k: _reply(reply))
+    with pytest.raises(SystemExit, match="reported failure"):
+        backfill.first_d1_event("acct", "tok", "db")
+
+    monkeypatch.setattr(backfill.httpx2, "post", lambda *_a, **_k: _reply({}, status=403))
+    with pytest.raises(SystemExit, match="403"):
+        backfill.first_d1_event("acct", "tok", "db")

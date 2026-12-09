@@ -69,6 +69,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- The telemetry collector accepts only the fields photo-tagger sends, so a client can no longer set
+  its own sample weight. It refuses a request that is not JSON before it reads the body, and an
+  install id that is not a UUID.
 - Crash beacons hide the function name of a frame whose module they cannot name, such as your own
   script, as they already hid its module.
 - Logs, `doctor`, and error messages hide the user name, password, query values, and fragment of

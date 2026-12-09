@@ -8,9 +8,10 @@ Copy the events Analytics Engine still holds into the D1 table, as SQL for wrang
 AE keeps three months; D1 keeps everything. Run it once, after the Worker starts writing to D1:
 "Copy the Analytics Engine history into D1" in README.md has the two commands.
 
-Only rows older than the first D1 row are copied, so no event is stored twice and a second run
-copies nothing. Needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (Account Analytics: Read and D1:
-Read), and CLOUDFLARE_D1_DATABASE_ID. Pass --before ISO_TIMESTAMP to pick the cutoff yourself.
+Only rows from before the second of the first D1 row are copied, so no event is stored twice and a
+second run copies nothing. An event that only AE has and that arrived in that same second is
+skipped. Needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (Account Analytics: Read and D1: Read),
+and CLOUDFLARE_D1_DATABASE_ID. Pass --before ISO_TIMESTAMP to pick the cutoff yourself.
 """
 
 import argparse
@@ -18,52 +19,25 @@ import json
 import os
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import cast
 
 import httpx2
 
 
 _API = "https://api.cloudflare.com/client/v4/accounts/{account}"
-_DATASET = "photo_tagger_telemetry"
 _TIMEOUT_SECONDS = 60.0
 
-# The AE column layout (see worker.js and queries.sql), mapped back to beacon field names.
-_BLOBS = (
-    "app_version",
-    "interface",
-    "provider",
-    "model",
-    "arch",
-    "os",
-    "os_release",
-    "python_version",
-    "output_language",
-    "ui_language",
-    "file_types",
-    "event",
-    "cpu",
-    "gpu",
-    "exception_type",
-    "crash_location",
-    "crash_frames",
-    "failure_kinds",
+# Load the canonical AE column layout from schema.json so worker.js, backfill.py, and the dashboard
+# never drift apart.
+_SCHEMA = json.loads((Path(__file__).resolve().parent / "schema.json").read_text(encoding="utf-8"))
+_DATASET: str = str(_SCHEMA["dataset"])
+_JSON_BLOB: int = int(_SCHEMA["json_blob"])
+_BLOBS: tuple[str, ...] = tuple(str(name) for name in _SCHEMA["blobs"])
+_DOUBLES: tuple[str, ...] = tuple(str(name) for name in _SCHEMA["doubles"])
+_INT_DOUBLES: frozenset[str] = frozenset(_DOUBLES) - frozenset(
+    str(name) for name in _SCHEMA["float_doubles"]
 )
-_DOUBLES = (
-    "schema_version",
-    "batch_size",
-    "duration_seconds",
-    "success_count",
-    "failure_count",
-    "cache_hits",
-    "retry_successes",
-    "workers",
-    "total_tokens",
-    "inference_seconds",
-    "cpu_count",
-    "memory_gb",
-    "dry_run",
-)
-_INT_DOUBLES = frozenset(_DOUBLES) - {"duration_seconds", "inference_seconds"}
 
 
 def _env(name: str) -> str:
@@ -83,6 +57,8 @@ def _post(url: str, token: str, *, sql: str, as_json: bool) -> dict[str, object]
     if response.status_code != httpx2.codes.OK:
         sys.exit(f"{url} returned {response.status_code}: {response.text[:500]}")
     reply: dict[str, object] = response.json()
+    if as_json and reply.get("success") is False:
+        sys.exit(f"{url} reported failure: {reply.get('errors', reply)}")
     return reply
 
 
@@ -95,24 +71,32 @@ def first_d1_event(account: str, token: str, database: str) -> datetime | None:
     return parse_time(first) if first else None
 
 
-def ae_rows(account: str, token: str, before: datetime) -> list[dict[str, object]]:
-    """Fetch every AE data point older than *before*, oldest first."""
+def ae_query(before: datetime) -> str:
+    """Return the AE statement that selects every slot of the rows older than *before*."""
     columns = ", ".join(
         [
             "timestamp",
             "index1",
             "_sample_interval",
-            *(f"blob{i}" for i in range(1, 20)),
-            *(f"double{i}" for i in range(1, 14)),
+            *(f"blob{i}" for i in range(1, _JSON_BLOB + 1)),
+            *(f"double{i}" for i in range(1, len(_DOUBLES) + 1)),
         ],
     )
-    sql = (
+    # AE keeps whole seconds and D1 keeps milliseconds. Cutting at the start of the second of the
+    # first D1 row means no event is copied twice, but an event that only AE has and that landed in
+    # that same second is skipped.
+    return (
         f"SELECT {columns} FROM {_DATASET} "  # noqa: S608 - no user input; the cutoff is an int.
         f"WHERE toUnixTimestamp(timestamp) < {int(before.timestamp())} "
         "ORDER BY timestamp FORMAT JSON"
     )
+
+
+def ae_rows(account: str, token: str, before: datetime) -> list[dict[str, object]]:
+    """Fetch every AE data point older than *before*, oldest first."""
     url = f"{_API.format(account=account)}/analytics_engine/sql"
-    return cast("list[dict[str, object]]", _post(url, token, sql=sql, as_json=False)["data"])
+    reply = _post(url, token, sql=ae_query(before), as_json=False)
+    return cast("list[dict[str, object]]", reply["data"])
 
 
 def parse_time(text: str) -> datetime:
@@ -122,9 +106,9 @@ def parse_time(text: str) -> datetime:
 
 
 def _json_copy(row: dict[str, object]) -> dict[str, object] | None:
-    """Return the beacon AE kept as JSON in blob19 (v3 on), or None when there is none."""
+    """Return the beacon AE kept as JSON in its JSON blob (v3 on), or None when there is none."""
     try:
-        copy = json.loads(str(row.get("blob19") or ""))
+        copy = json.loads(str(row.get(f"blob{_JSON_BLOB}") or ""))
     except ValueError:
         return None
     return cast("dict[str, object]", copy) if isinstance(copy, dict) else None
@@ -195,6 +179,8 @@ def main() -> None:
         first = first_d1_event(account, token, _env("CLOUDFLARE_D1_DATABASE_ID"))
         before = first or datetime.now(tz=UTC)
     rows = ae_rows(account, token, before)
+    # D1 rejects explicit BEGIN/COMMIT statements in `wrangler d1 execute --file`; emit plain
+    # INSERT lines that wrangler batches automatically.
     sys.stdout.writelines(insert_statement(row) + "\n" for row in rows)
     sys.stderr.write(f"{len(rows)} event(s) older than {before.isoformat()}.\n")
 

@@ -15,6 +15,7 @@ make it send, and the ways to turn it off. The client code is in
 | [`worker.js`](worker.js)             | The Worker. It checks and cleans a beacon, then stores it.         |
 | [`worker.test.mjs`](worker.test.mjs) | Tests for the Worker (`uv run poe test-worker`, needs Node).       |
 | [`wrangler.toml`](wrangler.toml)     | The Worker's configuration: its name, bindings, and custom domain. |
+| [`schema.json`](schema.json)         | The Analytics Engine column layout that every tool here shares.    |
 | [`migrations/`](migrations/)         | The schema of the D1 table that the Worker writes to.              |
 | [`infra/`](infra/)                   | OpenTofu configuration for the Cloudflare resources.               |
 | [`backfill.py`](backfill.py)         | Copies the events that Analytics Engine still holds into D1.       |
@@ -25,21 +26,35 @@ make it send, and the ways to turn it off. The client code is in
 
 Each beacon is one event: `run`, `crash`, `session`, `command`, or `launch`.
 [docs/telemetry.md](../docs/telemetry.md) lists the fields. The Worker stores every event in two
-places. Analytics Engine (AE) keeps it for three months, in one shared column layout. The map of the
-columns is in [`queries.sql`](queries.sql). Column `blob19` holds the whole beacon as JSON when it
-fits in the 16 KB that AE allows for a row. Otherwise `blob19` is empty. D1 keeps it with no expiry
-date, as one row of the `events` table, with the same JSON in the `payload` column. The dashboard
-reads D1, so it can look back further than three months.
+places. Analytics Engine (AE) keeps it for three months, in one shared column layout.
+[`schema.json`](schema.json) defines that layout for the Worker and the Python tools, and
+[`queries.sql`](queries.sql) repeats the map of the columns. The last blob column (`blob19`) holds
+the whole beacon as JSON when it fits in the 16 KB that AE allows for a row. Otherwise it is empty.
+D1 keeps it with no expiry date, as one row of the `events` table, with the same JSON in the
+`payload` column. The dashboard reads D1, so it can look back further than three months.
 
-Before it stores a beacon, the Worker removes each key that is not `snake_case` and each list. It
-also removes each object nested more than one level deep, and it cuts every string to a fixed
-length. Thus a hostile client cannot make a row bigger or change its shape. Older clients still send
-schema v1 or v2, and the Worker accepts both.
+Before it stores a beacon, the Worker keeps only the top-level keys on a closed allowlist
+(`ALLOWED_TOP_LEVEL_KEYS` in [`worker.js`](worker.js)) and drops every other key. `sample_weight` is
+not on the list: only the backfill sets it, for a sampled AE row. Only the groups on a second
+allowlist (`settings`, `setup`, `gui`, `review`, `display`, `features`, `details`) may hold an
+object, and that object may hold plain values only. The Worker drops each list and each deeper
+object, caps the number of keys, and cuts every string to a fixed length without splitting a
+character. Thus a hostile client cannot make a row bigger or change its shape. Older clients still
+send schema v1 or v2, and the Worker accepts both.
 
-The Worker refuses a body over 32 KB, however it is sent, and more than 60 beacons a minute from one
-address (`429 Too Many Requests`). The rate limiter uses the address as its key and stores nothing.
-The Worker does not store IP addresses, set cookies, or send data back. The endpoint accepts writes
-only, and it replies `204 No Content`.
+The Worker refuses a request that it cannot store:
+
+- `404 Not Found` for a path other than `/`, and `405 Method Not Allowed` for a method other than
+  `POST`.
+- `415 Unsupported Media Type` for a body that is not `application/json`.
+- `400 Bad Request` for a body that is not JSON, or not a beacon it knows: an unknown schema
+  version, event, or interface, or a v3 install id that is not a UUID.
+- `413 Payload Too Large` for a body over 32 KB, however it is sent.
+- `429 Too Many Requests` for more than 60 beacons a minute from one address.
+
+The rate limiter uses the address as its key and stores nothing. The Worker does not store IP
+addresses, set cookies, or send data back. The endpoint accepts writes only, and it replies
+`204 No Content`.
 
 ## Infrastructure
 
@@ -133,9 +148,10 @@ uv run backfill.py > backfill.sql
 npx wrangler d1 execute DB --remote --file backfill.sql
 ```
 
-The backfill copies only the AE rows that are older than the first D1 row. Thus no event is stored
-twice, and no event goes missing. The script also needs `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_D1_DATABASE_ID`. The current database got its history on 2026-09-23.
+The backfill copies only the AE rows from before the second of the first D1 row. AE keeps whole
+seconds and D1 keeps milliseconds, so this cut stores no event twice. But an event that only AE has
+and that arrived in that same second is not copied. The script also needs `CLOUDFLARE_ACCOUNT_ID`
+and `CLOUDFLARE_D1_DATABASE_ID`. The current database got its history on 2026-09-23.
 
 ## Query
 
