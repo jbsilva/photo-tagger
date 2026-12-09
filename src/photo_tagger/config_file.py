@@ -16,8 +16,10 @@ inside an untrusted folder (an unpacked archive, a cloned repo) must never silen
 """
 
 import contextlib
+import copy
 import functools
 import os
+import threading
 import tomllib
 import types
 import typing
@@ -96,21 +98,54 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     """
     Read the TOML config file and return its contents as a nested dict.
 
-    Returns an empty dict when *path* is None or the file cannot be read.
+    Returns an empty dict when *path* is None or the file cannot be read. Each caller gets a copy of
+    its own, so a change one makes never reaches another.
     """
     if path is None:
         path = find_config_file()
     if path is None:
         return {}
-    try:
-        with path.open("rb") as fh:
-            data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        logger.warning("config_file_load_failed", path=str(path), error=str(exc))
+    data, problem = _parse(path)
+    if data is None:
+        logger.warning("config_file_load_failed", path=str(path), error=problem)
         return {}
     logger.debug("config_file_loaded", path=str(path))
     # Absolute, so a relative PHOTO_TAGGER_CONFIG still anchors its paths to a real folder.
-    return resolve_config_paths(data, path.parent.absolute())
+    return resolve_config_paths(copy.deepcopy(data), path.parent.absolute())
+
+
+# The last file parsed, keyed by its path and what stat says of it. One command reads the config
+# from several places (options, settings, telemetry, the exiftool path); each read parsed the file
+# again. A changed file has another stat signature, so it is parsed again.
+_PARSED: dict[tuple[str, int, int, int], tuple[dict[str, Any] | None, str | None]] = {}
+_PARSED_LOCK = threading.Lock()
+
+
+def _parse(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Return the parsed TOML of *path* and None, or None and what went wrong with it."""
+    try:
+        stat = path.stat()
+    except OSError as exc:
+        return None, f"the configuration file {path} cannot be read: {exc.strerror or exc}"
+    key = (str(path.absolute()), stat.st_mtime_ns, stat.st_size, stat.st_ino)
+    # Locked: when the file changes while two threads read it, one thread's clear() could fall
+    # between the other's store and its lookup, which raised KeyError.
+    with _PARSED_LOCK:
+        if key not in _PARSED:
+            _PARSED.clear()  # one config per process: only the last file is worth keeping
+            _PARSED[key] = _parse_uncached(path)
+        return _PARSED[key]
+
+
+def _parse_uncached(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Parse *path*, naming the problem when it is not valid TOML or cannot be read."""
+    try:
+        with path.open("rb") as fh:
+            return tomllib.load(fh), None
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        return None, f"the configuration file {path} is not valid TOML: {exc}"
+    except OSError as exc:
+        return None, f"the configuration file {path} cannot be read: {exc.strerror or exc}"
 
 
 # The keys that hold a file or folder, by table ("" is the top level). A test keeps this list in
@@ -200,14 +235,7 @@ def config_file_problem(path: Path | None = None) -> str | None:
             return f"PHOTO_TAGGER_CONFIG names {named}, which is not a file"
     if path is None:
         return None
-    try:
-        with path.open("rb") as fh:
-            tomllib.load(fh)
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        return f"the configuration file {path} is not valid TOML: {exc}"
-    except OSError as exc:
-        return f"the configuration file {path} cannot be read: {exc.strerror or exc}"
-    return None
+    return _parse(path)[1]
 
 
 _TRUE_WORDS = frozenset({"true", "1", "yes", "on"})

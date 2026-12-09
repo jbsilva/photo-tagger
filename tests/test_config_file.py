@@ -8,6 +8,7 @@ from typing import Annotated
 import pytest
 from loguru import logger
 
+from photo_tagger import config_file
 from photo_tagger.config_file import (
     apply_overrides,
     config_file_kind,
@@ -438,6 +439,38 @@ def test_a_config_value_of_the_wrong_kind_keeps_the_default() -> None:
     assert defaults.output.sidecar_mode == OutputSettings().sidecar_mode
     assert defaults.output.backup_xmp == OutputSettings().backup_xmp
     assert defaults.provider.model_name == "llava"  # the good values still apply
+
+
+# Two values of one key: the file as written first, and after an edit.
+_FIRST, _CHANGED = 5, 12
+
+
+def test_a_config_file_is_parsed_once_until_it_changes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One command reads the config from several places; the file is parsed once for all."""
+    config = tmp_path / "config.toml"
+    config.write_text(f"[output]\nmax_keywords = {_FIRST}\n", encoding="utf-8")
+    parses: list[Path] = []
+    real = config_file._parse_uncached  # noqa: SLF001
+
+    def counting(path: Path) -> object:
+        parses.append(path)
+        return real(path)
+
+    monkeypatch.setattr(config_file, "_parse_uncached", counting)
+
+    first = config_file.load_config(config)
+    first["output"]["max_keywords"] = 99  # a caller's change stays its own
+    second = config_file.load_config(config)
+    assert config_file.config_file_problem(config) is None
+
+    assert parses == [config]
+    assert second["output"]["max_keywords"] == _FIRST
+    config.write_text(f"[output]\nmax_keywords = {_CHANGED}\n", encoding="utf-8")
+    assert config_file.load_config(config)["output"]["max_keywords"] == _CHANGED
+    assert parses == [config, config]
 
 
 def test_container_element_types_are_validated() -> None:
