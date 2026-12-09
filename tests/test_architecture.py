@@ -91,9 +91,10 @@ def test_pure_modules_do_not_import_io_at_runtime() -> None:
     forbidden = pure_contract["forbidden_modules"]
     assert isinstance(sources, list)
     assert isinstance(forbidden, list)
-    # Importing telemetry.events runs the telemetry package first, which loads state eagerly: it
-    # only imports os, loguru, and config. The static contract still keeps events from using it.
-    loaded_by_parent = {"photo_tagger.telemetry.state"}
+    # Importing telemetry.events runs the telemetry package first, which loads state eagerly (and
+    # state its atomic writer). Neither does I/O on import, and neither loads httpx2, which this
+    # still checks. The static contract keeps events itself from using them.
+    loaded_by_parent = {"photo_tagger.telemetry.state", "photo_tagger.atomic"}
     script = (
         "import importlib, sys\n"
         f"sources = {sources!r}\n"

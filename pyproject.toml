@@ -518,9 +518,13 @@ source_modules = [
     "photo_tagger.vocabulary.trim",
 ]
 forbidden_modules = [
+    "PIL",
     "exiftool",
     "httpx2",
     "openai",
+    "photo_tagger.atomic",
+    "photo_tagger.cache",
+    "photo_tagger.image_io",
     "photo_tagger.metadata.exiftool_io",
     "photo_tagger.metadata.read",
     "photo_tagger.metadata.scan",
@@ -529,6 +533,8 @@ forbidden_modules = [
     "photo_tagger.telemetry.hardware",
     "photo_tagger.telemetry.state",
     "pydantic_ai",
+    "rawpy",
+    "sqlite3",
 ]
 
 [[tool.importlinter.contracts]]
