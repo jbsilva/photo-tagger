@@ -32,6 +32,7 @@ from photo_tagger.telemetry.facts import (
     changed_settings,
     config_key_names,
     env_var_names,
+    exception_name,
     joined,
 )
 
@@ -212,7 +213,7 @@ class Beacons:
                 outcome=(
                     telemetry.OUTCOME_INTERRUPTED if interrupted else telemetry.OUTCOME_SETUP_FAILED
                 ),
-                error_kind="" if interrupted else type(cause).__name__,
+                error_kind="" if interrupted else exception_name(type(cause)),
             ),
         )
 
@@ -448,6 +449,7 @@ class CommandReporter:
                 return
             show_notice_if_due(enabled=enabled)
             failed = error is not None and not isinstance(error, KeyboardInterrupt)
+            error_kind = exception_name(type(error)) if failed and error is not None else ""
             # Avoid shelling out to OS hardware probes on fast informational commands like --help
             # or --version (cached hardware facts are still included if already on disk).
             probe_hardware = command not in {"help", "version"}
@@ -457,7 +459,7 @@ class CommandReporter:
                     outcome=_command_outcome(exit_code, error),
                     exit_code=exit_code,
                     duration_seconds=time.monotonic() - self.started,
-                    error_kind=type(error).__name__ if failed else "",
+                    error_kind=error_kind,
                     setup=invocation_setup(self.source.invocation),
                     details=telemetry.command_notes(),
                 ),

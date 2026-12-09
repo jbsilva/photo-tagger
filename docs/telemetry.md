@@ -100,7 +100,7 @@ beacon of a `show` command and sends nothing.
 | `job`                                                         | `tag`                   | `tag` for a CLI batch, `generate` or `save` for a GUI run.                                                                                                       |
 | `trigger`                                                     | `batch`                 | What started the run. In the GUI: `batch`, `single`, `hint`, `retry`, or `watch`. In the CLI: `watch` for a `watch` batch, empty for `tag`.                      |
 | `outcome`                                                     | `ok`                    | `ok`, `partial`, `failed`, `cancelled`, `interrupted`, `empty`, or `setup-failed`.                                                                               |
-| `error_kind`                                                  | `ProviderError`         | The error class that stopped a run before its first photo.                                                                                                       |
+| `error_kind`                                                  | `ProviderError`         | The error class that stopped a run before its first photo. `?` for your own code.                                                                                |
 | `provider`, `model`                                           | `lmstudio`              | The backend and the model name. A path keeps only its file name, and a fine-tuned id only its base model. A name that looks like a key or a login is `redacted`. |
 | `batch_size`                                                  | `42`                    | The number of photos in the run.                                                                                                                                 |
 | `duration_seconds`                                            | `183.5`                 | The run from start to end.                                                                                                                                       |
@@ -112,7 +112,7 @@ beacon of a `show` command and sends nothing.
 | `inference_calls`, `inference_seconds`                        | `33`, `120.2`           | The model calls, and the time inside them.                                                                                                                       |
 | `dry_run`                                                     | `0`                     | `1` for a run that wrote nothing.                                                                                                                                |
 | `failure_kinds`                                               | `timeout:3`             | Fixed failure categories, never error text.                                                                                                                      |
-| `failure_types`                                               | `ModelHTTPError(404):3` | The error class behind each failure, with the status of an HTTP error.                                                                                           |
+| `failure_types`                                               | `ModelHTTPError(404):3` | The error class behind each failure, with an HTTP status. `?` for your own code.                                                                                 |
 | `language_repairs`, `flagged`                                 | `1`, `2`                | Extra calls for text in mixed writing systems, and photos still flagged.                                                                                         |
 | `vocabulary_mapped`, `vocabulary_dropped`                     | `12`, `3`               | Keywords the vocabulary rewrote, and distinct terms it dropped.                                                                                                  |
 | `rested_seconds`, `rests_taken`                               | `600`, `2`              | Pacing rests.                                                                                                                                                    |
@@ -145,7 +145,7 @@ beacon of a `show` command and sends nothing.
 | `outcome`          | `ok`             | `ok`, `failed`, `usage-error`, or `interrupted`.                                            |
 | `exit_code`        | `0`              | The exit status of the command.                                                             |
 | `duration_seconds` | `1.2`            | The time the command took.                                                                  |
-| `error_kind`       | `DiscoveryError` | The error class that stopped the command.                                                   |
+| `error_kind`       | `DiscoveryError` | The error class that stopped the command. `?` for a class of your own code.                 |
 | `details`          | `photos: 12`     | A few counts from a fixed list of names. `problems` holds fixed codes, such as `not-found`. |
 | `setup`            |                  | See [Setup](#setup).                                                                        |
 

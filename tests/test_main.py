@@ -3500,6 +3500,30 @@ def test_run_beacon_reports_a_run_that_never_started(
     assert (run.outcome, run.error_kind) == (telemetry.OUTCOME_SETUP_FAILED, "ProviderError")
 
 
+def test_run_beacon_names_no_class_of_the_users_own_code(
+    tmp_path: Path,
+    beacons: list[object],
+) -> None:
+    """A class from a script or a plugin of the user's names their code; a beacon says "?"."""
+
+    class AcmeStudioPluginError(Exception):
+        pass
+
+    def stop(*_args: object, **_kwargs: object) -> None:
+        raise SystemExit(1) from AcmeStudioPluginError("down")
+
+    image = _make_jpeg(tmp_path / "img.cr3")
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=stop),
+        pytest.raises(SystemExit),
+    ):
+        main_module.main(["--input", str(image)])
+
+    runs = [event for event in beacons if isinstance(event, telemetry.RunInfo)]
+    assert [run.error_kind for run in runs] == ["?"]
+
+
 def test_a_telemetry_snapshot_that_raises_does_not_stop_the_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

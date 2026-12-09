@@ -62,7 +62,8 @@ def test_failure_type_adds_the_http_status_when_there_is_one() -> None:
     on_response = _exception_like("HTTPStatusError", "httpx2")
     on_response.response = _Response()  # type: ignore[attr-defined]
     assert failure_type(on_response) == "HTTPStatusError(503)"
-    assert failure_type(_BrokenResponseError()) == "_BrokenResponseError"
+    # Defined here, outside any library: a class of the user's own code, named "?".
+    assert failure_type(_BrokenResponseError()) == "?"
     flagged = _exception_like("Weird")
     flagged.status_code = True  # type: ignore[attr-defined]
     assert failure_type(flagged) == "Weird"

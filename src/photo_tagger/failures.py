@@ -17,6 +17,7 @@ from pydantic_ai.exceptions import (
 )
 
 from photo_tagger.errors import DngDecodeError, ImageDecodeError, MetadataReadError
+from photo_tagger.telemetry.facts import exception_name
 
 
 # The coarse failure buckets; they answer "why do photos fail" without carrying any message text.
@@ -82,9 +83,10 @@ def failure_type(exc: BaseException) -> str:
 
     ``ModelHTTPError(404)`` tells a missing model from a rejected key, where the bucket only says
     "model-api". A class name and a status code are facts about the code and the server, never text
-    from the photo or the server's reply.
+    from the photo or the server's reply. A class from the user's own code is ``?``, as in a crash
+    report: its name is theirs.
     """
-    name = type(exc).__name__
+    name = exception_name(type(exc))
     status = _status_code(exc)
     return f"{name}({status})" if status is not None else name
 
