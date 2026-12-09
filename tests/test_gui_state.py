@@ -3536,6 +3536,18 @@ def test_a_sidecar_clear_on_a_photo_never_read_keeps_it_tagged() -> None:
     assert FIELD_KEYWORDS in (item.known_fields or set())
 
 
+def test_returning_to_the_place_left_needs_one_back_not_two() -> None:
+    """Leave() then visit() of the same place parked it twice, so Back first went nowhere."""
+    history = NavigationHistory()
+    first = Location(path=Path("/a.jpg"), is_dir=False)
+    second = Location(path=Path("/b.jpg"), is_dir=False)
+    history.visit(first)
+    history.visit(second)
+    history.leave()
+    history.visit(second)
+    assert history.back() == first
+
+
 def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -> None:
     """A CRLF caption read as edited once viewed; an undo marked all three fields edited."""
     from photo_tagger.gui_state import commit_edits, normalized_text, note_edits_against_file  # noqa: PLC0415

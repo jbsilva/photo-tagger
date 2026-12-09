@@ -157,7 +157,11 @@ class NavigationHistory:
         """Record *location* as the place now shown, ending the forward trail."""
         if location == self._current:
             return
-        if self._current is not None:
+        if self._current is None and self._back and self._back[-1] == location:
+            # Back from the empty pane: leave() parked this very place, and keeping it would make
+            # the first Back a step to where the pane already is.
+            self._back.pop()
+        elif self._current is not None:
             self._back.append(self._current)
             if len(self._back) > self._limit:
                 del self._back[0]  # one place at a time, so dropping the oldest is enough
