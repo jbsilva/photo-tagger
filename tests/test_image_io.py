@@ -2,6 +2,7 @@
 
 import struct
 import sys
+import warnings
 import zlib
 from io import BytesIO
 from types import SimpleNamespace
@@ -482,6 +483,25 @@ def test_a_heif_library_that_will_not_load_costs_only_heic(monkeypatch: pytest.M
     assert _register_heif() is False
     monkeypatch.undo()
     assert _register_heif() is True
+
+
+def test_an_image_under_twice_the_cap_opens_without_pillow_s_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 300 MP panorama printed a DecompressionBombWarning on stderr; the log names it instead."""
+    from photo_tagger import image_io  # noqa: PLC0415
+
+    path = tmp_path / "wide.png"
+    Image.new("RGB", (15, 10), "blue").save(path)
+    # 150 pixels: over a cap of 100, under the refusal at 200, as 300 MP is to the real 250 MP cap.
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    monkeypatch.setattr(image_io, "MAX_PIXELS", 100)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        image_io._quiet_decompression_bomb_warning()  # noqa: SLF001 - what the import runs
+        image_io.prepare_image_for_agent(path, max_size=8)
+    assert not [w for w in caught if issubclass(w.category, Image.DecompressionBombWarning)]
 
 
 def test_a_heif_wheel_without_its_native_module_costs_only_heic(

@@ -1,5 +1,6 @@
 """In-memory image preparation: load (with rawpy fallback), resize, encode JPEG."""
 
+import warnings
 from io import BytesIO
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,8 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
     # when the worker is part of a thread pool. exif_transpose returns a copy
     # with rotation/mirror EXIF applied, so the model sees the image upright.
     with Image.open(image_path) as img:
+        if img.width * img.height > MAX_PIXELS:
+            logger.info("large_image_opened", megapixels=img.width * img.height // 1_000_000)
         # A JPEG can decode at 1/2, 1/4, or 1/8 scale straight from its DCT data, which cut peak
         # memory on a 24 MP photo from about 200 MB to 17 MB. draft() keeps both sides at least the
         # size asked for, so it is asked for the photo's own shape at the size it will be scaled
@@ -143,6 +146,20 @@ _PILLOW_EXTENSIONS = frozenset(Image.registered_extensions()) | NON_RAW_EXTENSIO
 # MP, so a refusal at 179 MP) stops real photos: a 200 MP phone camera or a stitched panorama. The
 # cap is raised to match the DNG decoder's 250 MP, which puts the refusal at 500 MP.
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+
+
+def _quiet_decompression_bomb_warning() -> None:
+    """
+    Keep Pillow from printing a DecompressionBombWarning for an image under twice the cap.
+
+    Pillow opens it, but the warning on stderr reads like an attack for a 300 MP panorama. The open
+    logs a line instead. A filter set once here, not around each open: catch_warnings changes the
+    process-wide filters, and the worker threads open images side by side.
+    """
+    warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
+
+
+_quiet_decompression_bomb_warning()
 
 # Pillow's integer modes for one 16-bit (or wider) channel: 16-bit grayscale PNG and TIFF open as
 # one of these, film scans among them.
