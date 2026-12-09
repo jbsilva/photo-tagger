@@ -9076,3 +9076,22 @@ def test_a_photo_still_opens_when_exiftool_cannot_start(
     assert item.metadata_unreadable
     assert "exiftool not found" in item.error
     assert window._detail._item is item  # noqa: SLF001
+
+
+def test_an_undo_clears_the_tagged_cell_until_the_scan_reads_again(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The Tagged column kept the marks of what the undo had just taken off the file."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    item.known_fields = {FIELD_KEYWORDS}
+    window._refresh_status_cell(item)  # noqa: SLF001
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf.text(COL_TAGGED)
+
+    item.known_fields = None
+    window._refresh_status_cell(item)  # noqa: SLF001
+
+    assert leaf.text(COL_TAGGED) == ""

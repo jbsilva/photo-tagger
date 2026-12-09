@@ -274,3 +274,8 @@ def _render_status_cells(leaf: QTreeWidgetItem, item: PhotoItem) -> None:
     if item.known_fields is not None:
         leaf.setText(COL_TAGGED, tagged_summary(item.known_fields))
         leaf.setToolTip(COL_TAGGED, wrap_tooltip(tagged_tooltip(item.known_fields)))
+    else:
+        # Unknown again (an undo changed the file, and the scan reads it anew): the old marks
+        # would claim what the file no longer holds.
+        leaf.setText(COL_TAGGED, "")
+        leaf.setToolTip(COL_TAGGED, "")
