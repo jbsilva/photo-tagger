@@ -9,12 +9,8 @@ from loguru import logger
 
 from photo_tagger.config import (
     LANG_DEFAULT,
-    TAG_EXIF_IMAGE_DESCRIPTION,
     TAG_GPS_POSITION,
-    TAG_IPTC_CAPTION,
     TAG_IPTC_KEYWORDS,
-    TAG_IPTC_OBJECT_NAME,
-    TAG_XMP_WEIGHTED_FLAT_SUBJECT,
 )
 from photo_tagger.metadata.tags import (
     _BINARY_MARKER,
@@ -30,10 +26,14 @@ from photo_tagger.metadata.tags import (
     _SIDECAR_FAMILIES,
     _TAGGED_INDICATOR_TAGS,
     _UNWRITABLE_GROUPS,
+    DESCRIPTION_FIELD,
+    KEYWORD_VIEWS,
     SOFTWARE_AGENT,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     TAG_EXIF_PROCESSING_SOFTWARE,
+    TITLE_FIELD,
+    MetadataField,
 )
 from photo_tagger.models import KeywordSet
 
@@ -473,6 +473,18 @@ def sidecar_can_hold(tags: Mapping[str, str]) -> bool:
     return bool(_sidecar_writable(tags))
 
 
+def _set_field(
+    payload: dict[str, str | list[str]],
+    spec: MetadataField,
+    value: str | list[str],
+    *,
+    use_sidecar: bool,
+) -> None:
+    """Put *value* in each tag of *spec* the target holds: XMP always, mirrors when embedded."""
+    for tag in spec.xmp_tags if use_sidecar else (*spec.xmp_tags, *spec.embedded_tags):
+        payload[tag] = value
+
+
 def _build_write_payload(
     keywords: KeywordSet,
     description: str | None,
@@ -494,33 +506,13 @@ def _build_write_payload(
     # A replacing set writes every view, an empty one as "" (ExifTool's delete), so nothing of the
     # file's old keywords survives beside the new ones. A merging set writes only what it holds.
     clear: str | list[str] | None = "" if keywords.replace else None
-    if (subjects := keywords.subject or clear) is not None:
-        payload["XMP-dc:Subject"] = subjects
-        if not use_sidecar:
-            # Lightroom prioritizes IPTC:Keywords for JPEGs, so mirror the Subject list there.
-            payload[TAG_IPTC_KEYWORDS] = subjects
-    if (hierarchical := keywords.hierarchical or clear) is not None:
-        payload["XMP-lr:HierarchicalSubject"] = hierarchical
-    if (weighted := keywords.weighted or clear) is not None:
-        payload[TAG_XMP_WEIGHTED_FLAT_SUBJECT] = weighted
+    for view in KEYWORD_VIEWS:
+        if (values := getattr(keywords, view.name) or clear) is not None:
+            _set_field(payload, view, values, use_sidecar=use_sidecar)
     # "" clears the field, as ExifTool deletes a tag set to ""; None leaves it alone.
-    if description is not None:
-        payload[f"XMP-dc:Description{LANG_DEFAULT}"] = description
-        # ImageDescription lives in the XMP *tiff* namespace (exiftool rejects XMP-exif for it,
-        # silently: a warning plus exit 0). exiftool maps it back to IFD0 ImageDescription when a
-        # sidecar is folded into the image.
-        payload[f"XMP-tiff:ImageDescription{LANG_DEFAULT}"] = description
-        if not use_sidecar:
-            # The real IFD0 tag: the XMP mirror above does not touch it on a direct write, so a
-            # camera-written description (some write a placeholder) would survive every save.
-            payload[TAG_EXIF_IMAGE_DESCRIPTION] = description
-            # And the IPTC caption, as the title goes to IPTC:ObjectName: a photo whose old caption
-            # lived only here kept it beside the new one, and IPTC readers showed the old one.
-            payload[TAG_IPTC_CAPTION] = description
-    if title is not None:
-        payload[f"XMP-dc:Title{LANG_DEFAULT}"] = title
-        if not use_sidecar:
-            payload[TAG_IPTC_OBJECT_NAME] = title
+    for spec, value in ((DESCRIPTION_FIELD, description), (TITLE_FIELD, title)):
+        if value is not None:
+            _set_field(payload, spec, value, use_sidecar=use_sidecar)
     if extra:
         named = _sidecar_writable(extra) if use_sidecar else dict(extra)
         # A hand-named tag replaces the generated one it reads back as, whatever its spelling:

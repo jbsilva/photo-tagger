@@ -29,7 +29,7 @@ from photo_tagger.metadata.exiftool_io import (
     _target_lock,
     managed_helper,
 )
-from photo_tagger.metadata.tags import WriteResult
+from photo_tagger.metadata.tags import FOREIGN_KEYWORD_TAGS, WriteResult
 from photo_tagger.metadata.undo import BACKUP_SUFFIX, UndoJournal
 from photo_tagger.metadata.write_plan import WriteTarget, is_raw_file, plan_writes, write_target
 from photo_tagger.models import KeywordSet
@@ -160,15 +160,6 @@ def _target_payload(  # noqa: PLR0913 - the fields of one write as write_metadat
     return payload if use_sidecar else _fit_iptc(_writable_in(target_path, payload))
 
 
-# Keyword lists other catalogs keep in XMP beside dc:subject (Windows, digiKam, ACDSee, MediaPro).
-_FOREIGN_KEYWORD_TAGS = (
-    "XMP-microsoft:LastKeywordXMP",
-    "XMP-digiKam:TagsList",
-    "XMP-acdsee:Categories",
-    "XMP-mediapro:CatalogSets",
-)
-
-
 def _seed_sidecar_from_raw(helper: ExifToolHelper, image_path: Path, sidecar: Path) -> bool:
     """
     Start a new sidecar with the XMP the RAW itself carries; report whether it was made.
@@ -188,7 +179,7 @@ def _seed_sidecar_from_raw(helper: ExifToolHelper, image_path: Path, sidecar: Pa
             "-xmp:all",
             # Other programs' copies of the keyword list: this one never updates them, so in the
             # new sidecar they would hold the old keywords beside the set this write puts there.
-            *(f"--{tag}" for tag in _FOREIGN_KEYWORD_TAGS),
+            *(f"--{tag}" for tag in FOREIGN_KEYWORD_TAGS),
             _safe_exiftool_path(image_path),
             # Bytes, as ExifTool wrote them: no decoding in the platform's code page, and no line
             # endings rewritten on Windows.

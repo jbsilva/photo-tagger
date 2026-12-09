@@ -54,7 +54,12 @@ from photo_tagger.metadata.exiftool_io import (
     check_exiftool_version,
     parse_exiftool_version,
 )
-from photo_tagger.metadata.tags import block_damage
+from photo_tagger.metadata.tags import (
+    _TAGGED_INDICATOR_TAGS,
+    CAPTION_FIELDS,
+    KEYWORD_VIEWS,
+    block_damage,
+)
 from photo_tagger.metadata.write_plan import (
     parse_sidecar_overrides,
     plan_writes,
@@ -297,6 +302,18 @@ def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
     assert "IPTC:Keywords" not in sidecar
     assert "IPTC:ObjectName" not in sidecar
     assert "EXIF:ImageDescription" not in sidecar
+
+
+def test_every_tag_of_the_field_table_is_written_and_read() -> None:
+    """The payload, the presence scan, and the readers take their tags from one table."""
+    keywords = KeywordSet(subject=["a"], hierarchical=["b"], weighted=["c"])
+    embedded = _build_write_payload(keywords, description="d", title="t", use_sidecar=False)
+    sidecar = _build_write_payload(keywords, description="d", title="t", use_sidecar=True)
+    for spec in (*CAPTION_FIELDS, *KEYWORD_VIEWS):
+        assert set(spec.xmp_tags) <= set(sidecar)
+        assert set(spec.xmp_tags) | set(spec.embedded_tags) <= set(embedded)
+        assert not set(spec.embedded_tags) & set(sidecar)
+        assert set(spec.read_tags) <= set(_TAGGED_INDICATOR_TAGS)
 
 
 def test_build_write_payload_skips_blank_values() -> None:

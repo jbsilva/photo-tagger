@@ -1,11 +1,13 @@
 """Tag constants, group tables, IPTC byte limits, and write result codes for metadata."""
 
 import re
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any
 
 from photo_tagger import __version__
 from photo_tagger.config import (
+    LANG_DEFAULT,
     TAG_EXIF_IMAGE_DESCRIPTION,
     TAG_IPTC_CAPTION,
     TAG_IPTC_KEYWORDS,
@@ -30,36 +32,113 @@ _IMAGE_DATA_HASH_TAG = "ImageDataHash"
 _IMAGE_DATA_HASH_KEY = "File:ImageDataHash"
 _IMAGE_HASH_API = ["-api", "ImageHashType=SHA256"]
 
+
+@dataclass(frozen=True, slots=True)
+class MetadataField:
+    """
+    One field photo-tagger reads and writes, and every tag that holds it.
+
+    The one table of these (:data:`CAPTION_FIELDS`, :data:`KEYWORD_VIEWS`) is what the readers, the
+    presence scan, and the write payload all take their tag names from, so a tag added here is read
+    and written alike.
+    """
+
+    name: str
+    # The tags a read looks at, in priority order: the first non-empty one wins.
+    read_tags: tuple[str, ...]
+    # The tags a write sets in any target. A lang-alt tag carries LANG_DEFAULT, so a write replaces
+    # the default entry and a "" clears it.
+    xmp_tags: tuple[str, ...]
+    # The tags a write also sets when it embeds into the photo itself: the EXIF and IPTC mirrors
+    # that a sidecar cannot hold and that other readers prefer.
+    embedded_tags: tuple[str, ...] = ()
+
+
+TITLE_FIELD = MetadataField(
+    name="title",
+    read_tags=(TAG_XMP_TITLE, TAG_IPTC_OBJECT_NAME),
+    xmp_tags=(f"XMP-dc:Title{LANG_DEFAULT}",),
+    embedded_tags=(TAG_IPTC_OBJECT_NAME,),
+)
+DESCRIPTION_FIELD = MetadataField(
+    name="description",
+    # TAG_XMP_IMAGE_DESCRIPTION is the read spelling of XMP-tiff:ImageDescription, the mirror the
+    # write itself produces, so our own sidecars (and other tools' tiff namespace descriptions)
+    # count on re-read. IPTC comes last: older tools and many news and stock workflows keep the
+    # caption only there.
+    read_tags=(
+        TAG_XMP_DESCRIPTION,
+        TAG_XMP_IMAGE_DESCRIPTION,
+        TAG_EXIF_IMAGE_DESCRIPTION,
+        TAG_IPTC_CAPTION,
+    ),
+    # ImageDescription lives in the XMP *tiff* namespace (exiftool rejects XMP-exif for it,
+    # silently: a warning plus exit 0). exiftool maps it back to IFD0 when a sidecar is folded in.
+    xmp_tags=(f"XMP-dc:Description{LANG_DEFAULT}", f"XMP-tiff:ImageDescription{LANG_DEFAULT}"),
+    # The real IFD0 tag, so a camera-written placeholder does not survive every save; and the IPTC
+    # caption, so IPTC readers do not show an old caption beside the new one.
+    embedded_tags=(TAG_EXIF_IMAGE_DESCRIPTION, TAG_IPTC_CAPTION),
+)
+# The caption fields, title first, as the readers and the payload take them.
+CAPTION_FIELDS: tuple[MetadataField, ...] = (TITLE_FIELD, DESCRIPTION_FIELD)
+
+# The three keyword views of a KeywordSet, each named by its attribute. Only the flat subject list
+# has an IPTC mirror: Lightroom prioritizes IPTC:Keywords for JPEGs, and reads it as a fallback.
+KEYWORD_VIEWS: tuple[MetadataField, ...] = (
+    MetadataField(
+        name="subject",
+        read_tags=(TAG_XMP_SUBJECT, TAG_IPTC_KEYWORDS),
+        xmp_tags=("XMP-dc:Subject",),
+        embedded_tags=(TAG_IPTC_KEYWORDS,),
+    ),
+    MetadataField(
+        name="hierarchical",
+        read_tags=(TAG_XMP_HIERARCHICAL_SUBJECT,),
+        xmp_tags=("XMP-lr:HierarchicalSubject",),
+    ),
+    MetadataField(
+        name="weighted",
+        read_tags=(TAG_XMP_WEIGHTED_FLAT_SUBJECT,),
+        xmp_tags=(TAG_XMP_WEIGHTED_FLAT_SUBJECT,),
+    ),
+)
+
+# Keyword lists other catalogs keep in XMP beside dc:subject (Windows, digiKam, ACDSee, MediaPro).
+# photo-tagger never updates them, so a sidecar seeded from a RAW leaves them out: they would hold
+# the old keywords beside the set the write puts there.
+FOREIGN_KEYWORD_TAGS: tuple[str, ...] = (
+    "XMP-microsoft:LastKeywordXMP",
+    "XMP-digiKam:TagsList",
+    "XMP-acdsee:Categories",
+    "XMP-mediapro:CatalogSets",
+)
+
 # Existing title/description tags, in read priority order (first non-empty wins). The GUI
 # surfaces these so a user can see and edit what is already on the photo before saving.
-_TITLE_TAGS: tuple[str, ...] = (TAG_XMP_TITLE, TAG_IPTC_OBJECT_NAME)
-# TAG_XMP_IMAGE_DESCRIPTION is the read spelling of XMP-tiff:ImageDescription, the mirror
-# write_metadata itself produces, so our own sidecars (and other tools' tiff namespace
-# descriptions) count on re-read.
-_DESCRIPTION_TAGS: tuple[str, ...] = (
-    TAG_XMP_DESCRIPTION,
-    TAG_XMP_IMAGE_DESCRIPTION,
-    TAG_EXIF_IMAGE_DESCRIPTION,
-    # Last: older tools and many news and stock workflows keep the caption only here.
-    TAG_IPTC_CAPTION,
+_TITLE_TAGS: tuple[str, ...] = TITLE_FIELD.read_tags
+_DESCRIPTION_TAGS: tuple[str, ...] = DESCRIPTION_FIELD.read_tags
+
+# Tags read from a photo when collecting "existing" keywords, paired with the KeywordSet field they
+# feed. Every view's own XMP tag comes first, so XMP entries arrive before the IPTC fall-back.
+_KEYWORD_TAG_TO_FIELD: tuple[tuple[str, str], ...] = (
+    *((view.read_tags[0], view.name) for view in KEYWORD_VIEWS),
+    *((tag, view.name) for view in KEYWORD_VIEWS for tag in view.read_tags[1:]),
 )
+_KEYWORD_READ_TAGS: tuple[str, ...] = tuple(tag for tag, _ in _KEYWORD_TAG_TO_FIELD)
 
 # Any of these tags being non-empty marks an image as already tagged. Covers the cases
 # where another tool (Lightroom, exiftool by hand, a previous photo-tagger run) wrote
 # keywords, a description, or a title to either the image or its XMP sidecar.
 _TAGGED_INDICATOR_TAGS: tuple[str, ...] = (
-    TAG_XMP_SUBJECT,
-    TAG_XMP_HIERARCHICAL_SUBJECT,
-    TAG_XMP_WEIGHTED_FLAT_SUBJECT,
-    TAG_IPTC_KEYWORDS,
+    *_KEYWORD_READ_TAGS,
     *_DESCRIPTION_TAGS,
     *_TITLE_TAGS,
 )
 
 # Names of the metadata fields a caller can ask about individually (vs the coarse "any
 # indicator" check above). Stable identifiers the GUI's field-aware deselect uses.
-FIELD_TITLE = "title"
-FIELD_DESCRIPTION = "description"
+FIELD_TITLE = TITLE_FIELD.name
+FIELD_DESCRIPTION = DESCRIPTION_FIELD.name
 FIELD_KEYWORDS = "keywords"
 FIELD_COPYRIGHT = "copyright"
 
@@ -72,12 +151,7 @@ TAGGED_FIELDS = frozenset({FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS})
 _FIELD_PRESENCE_TAGS: dict[str, tuple[str, ...]] = {
     FIELD_TITLE: _TITLE_TAGS,
     FIELD_DESCRIPTION: _DESCRIPTION_TAGS,
-    FIELD_KEYWORDS: (
-        TAG_XMP_SUBJECT,
-        TAG_XMP_HIERARCHICAL_SUBJECT,
-        TAG_XMP_WEIGHTED_FLAT_SUBJECT,
-        TAG_IPTC_KEYWORDS,
-    ),
+    FIELD_KEYWORDS: _KEYWORD_READ_TAGS,
     FIELD_COPYRIGHT: COPYRIGHT_READ_TAGS,
 }
 
@@ -87,16 +161,6 @@ _FIELD_PRESENCE_TAGS: dict[str, tuple[str, ...]] = {
 # stays open), which is nothing against a network share where a single file costs a round trip and
 # reading a few thousand of them runs for minutes.
 PRESENCE_BATCH_SIZE = 25
-
-# Tags read from a photo when collecting "existing" keywords, paired with the
-# KeywordSet field they feed. Applied in order, so XMP entries arrive before the
-# IPTC fall-back.
-_KEYWORD_TAG_TO_FIELD: tuple[tuple[str, str], ...] = (
-    (TAG_XMP_SUBJECT, "subject"),
-    (TAG_XMP_HIERARCHICAL_SUBJECT, "hierarchical"),
-    (TAG_XMP_WEIGHTED_FLAT_SUBJECT, "weighted"),
-    (TAG_IPTC_KEYWORDS, "subject"),
-)
 
 # Human-readable labels for where existing metadata lives.
 SOURCE_IMAGE = "image file"
