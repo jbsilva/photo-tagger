@@ -3364,6 +3364,51 @@ def test_on_file_done_applies_proposal_to_item(window: gui.MainWindow, tmp_path:
     assert item.title == "Generated"
 
 
+def test_a_proposal_for_the_open_photo_leaves_its_buttons_off_during_the_run(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The open photo shows its new proposal, but Save and Generate stay off until the run ends."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+    monkeypatch.setattr(window, "_busy", lambda: True)
+    window._set_running(running=True, total=2)  # noqa: SLF001
+
+    window._on_file_done(  # noqa: SLF001
+        Proposal(
+            path=img,
+            existing_title=None,
+            existing_description=None,
+            existing_keywords=KeywordSet(),
+            title="Generated",
+            description="Desc.",
+            keywords=["Eagle"],
+        ),
+    )
+
+    assert window._detail._title.text() == "Generated"  # noqa: SLF001
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+    assert not window._detail.generate_button.isEnabled()  # noqa: SLF001
+
+
+def test_opening_a_photo_during_a_run_leaves_its_buttons_off(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A click on a photo mid-run must not offer a Save or Generate the busy window would ignore."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    monkeypatch.setattr(window, "_busy", lambda: True)
+
+    window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+
+    assert window._detail._title.isEnabled()  # noqa: SLF001
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+
+
 # ---------------------------------------------------------------------------
 # menu bar + telemetry toggle
 # ---------------------------------------------------------------------------

@@ -28,6 +28,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: **Save** and **Generate** stay off for the open photo while a run is in flight.
 - With `--workers`, a RAW and a JPEG that share one sidecar no longer drop each other's keywords.
 - A photo whose metadata cannot be read now fails, in the CLI and the GUI, instead of having its
   keywords and title replaced.

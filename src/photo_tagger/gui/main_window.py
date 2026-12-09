@@ -1586,6 +1586,8 @@ class MainWindow(QMainWindow):
             save_options_menu=self._save_options_menu,
             autosave_action=self._autosave_action,
             save_options=self._save_options,
+            # Looked up on each call, so a test that patches _busy on the window reaches here too.
+            busy=lambda: self._busy(),  # noqa: PLW0108 - a bound method would pin the original.
         )
         pane.generate_requested.connect(
             lambda use_cache, trigger: self._generate_current(use_cache=use_cache, trigger=trigger),
@@ -2510,7 +2512,7 @@ class MainWindow(QMainWindow):
         self._refresh_status_cell(item)
         self._run_bar.advance()
         if self._current is item:
-            self._show_item(item)
+            self._detail.refresh_proposal(item)
         self._update_status()
 
     def _on_file_failed(

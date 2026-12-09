@@ -103,16 +103,19 @@ class DetailPane(QScrollArea):
         save_options_menu: QMenu,
         autosave_action: QAction,
         save_options: Callable[[], SaveOptions],
+        busy: Callable[[], bool],
     ) -> None:
         """
         Build the pane.
 
         *save_options_menu* and *autosave_action* are the window's own, shared with its other Save
         and Generate buttons. *save_options* snapshots what a save would write, which the keyword
-        preview and the Copyright row both describe.
+        preview and the Copyright row both describe. *busy* says whether a run holds the window, so
+        opening a photo then leaves its buttons off.
         """
         super().__init__(parent)
         self._save_options = save_options
+        self._busy = busy
         self._item: PhotoItem | None = None
         # Bounded LRU cache keyed by path: keeps recent previews instant without unbounded RAM.
         self._preview_cache: OrderedDict[str, QPixmap] = OrderedDict()
@@ -377,13 +380,27 @@ class DetailPane(QScrollArea):
         cursor up around the reads and the decode together.
         """
         self._item = item
+        self._fill(item)
+        self._set_enabled(enabled=True)
+
+    def refresh_proposal(self, item: PhotoItem) -> None:
+        """
+        Show the proposal a run just made for the photo on show, leaving the buttons as they are.
+
+        The run that made it still holds the window, so show_photo would turn Save and Generate back
+        on in the middle of it.
+        """
+        if self._item is item:
+            self._fill(item)
+
+    def _fill(self, item: PhotoItem) -> None:
+        """Fill both columns, the review note, and the error banner from *item*."""
         self._fill_existing(item)
         self._title.setText(item.title)
         self._description.setPlainText(item.description)
         self._keywords.setPlainText(keywords_to_text(item.keywords))
         self._hint.setText(item.hint)
         self._review_note.setText(foreign_terms_note(item.foreign_terms))
-        self._set_enabled(enabled=True)
         self.update_error(item)
         self.refresh_derived()
 
@@ -401,18 +418,13 @@ class DetailPane(QScrollArea):
 
     def _set_enabled(self, *, enabled: bool) -> None:
         """Turn the editable fields and the photo's own buttons on or off."""
-        for widget in (
-            self._title,
-            self._description,
-            self._keywords,
-            self._hint,
-            self.save_button,
-            self.generate_button,
-        ):
+        for widget in (self._title, self._description, self._keywords, self._hint):
             widget.setEnabled(enabled)
-        # A photo whose metadata could not be read must not be saved over.
-        if self._item is not None and self._item.metadata_unreadable:
-            self.save_button.setEnabled(False)
+        # A run in flight keeps the buttons off; the window turns them on again when it ends.
+        buttons_on = enabled and not self._busy()
+        unreadable = self._item is not None and self._item.metadata_unreadable
+        self.save_button.setEnabled(buttons_on and not unreadable)
+        self.generate_button.setEnabled(buttons_on)
         if not enabled:
             self._error_banner.hide()
 
