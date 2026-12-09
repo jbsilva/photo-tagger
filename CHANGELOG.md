@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
+  like any other bad value. Before, it passed the check and failed later in the run.
 - A photo with nothing left to write (every field switched off or kept as the photo has it) counts
   as done. Before, it failed, and the retry pass asked the model again.
 - A photo whose XMP sidecar holds keywords is read with the sidecar's keywords only, as Lightroom
@@ -139,6 +141,9 @@ This file lists all notable changes to this project. The format follows the
   read when it was first opened.
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
+- GUI: a configuration value of the wrong kind (`retries = "four"`, an unknown `sidecar_mode`) is
+  ignored with a warning in the log, and the built-in default applies. Before, it crashed a part of
+  the window later.
 - `watch` goes on after a batch that could not run at all (for example, a provider that is down for
   a while), and offers its photos again 5 minutes later. Before, the first such batch ended the
   watch.

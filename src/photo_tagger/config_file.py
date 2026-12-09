@@ -30,6 +30,10 @@ from loguru import logger
 from photo_tagger.config import expand_tilde
 
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable
+
+
 def user_config_path() -> Path:
     """
     Return the XDG-style user config path, honoring ``XDG_CONFIG_HOME``.
@@ -269,6 +273,61 @@ def _coerce_field(annotation: object, value: object) -> object:
     return value
 
 
+# What a raw TOML value must be to stand for a field of each plain type: a string for a Path, an
+# int for a float, and never a bool for a number (TOML's true is no count).
+_SCALAR_FITS: dict[object, Callable[[object], bool]] = {
+    bool: lambda value: isinstance(value, bool),
+    int: lambda value: isinstance(value, int) and not isinstance(value, bool),
+    float: lambda value: isinstance(value, int | float) and not isinstance(value, bool),
+    str: lambda value: isinstance(value, str),
+    Path: lambda value: isinstance(value, str | Path),
+    type(None): lambda value: value is None,
+}
+_CONTAINER_FITS: dict[object, tuple[type, ...]] = {
+    list: (list, tuple),
+    tuple: (list, tuple),
+    set: (list, tuple),
+    frozenset: (list, tuple),
+    dict: (dict,),
+}
+
+
+def _fits(annotation: object, value: object) -> bool:
+    """
+    Say whether a raw TOML *value* can stand for a field typed *annotation*.
+
+    An annotation this does not know passes, so a field of a new kind is never refused by mistake.
+    """
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    origin = get_origin(annotation)
+    if origin in (types.UnionType, typing.Union):
+        return any(_fits(member, value) for member in get_args(annotation))
+    if origin is typing.Literal:
+        return value in get_args(annotation)
+    if (check := _SCALAR_FITS.get(annotation)) is not None:
+        return check(value)
+    if (kinds := _CONTAINER_FITS.get(origin)) is not None:
+        return isinstance(value, kinds) and _items_fit(annotation, value)
+    return True
+
+
+def _items_fit(annotation: object, value: object) -> bool:
+    """
+    Say whether each item of a TOML array or table fits the type its container annotation names.
+
+    ``set_tags = [123, true]`` passed as a ``list[str]`` and failed later, far from the file. A
+    fixed-length tuple is not checked, as an annotation :func:`_fits` does not know.
+    """
+    args = [arg for arg in get_args(annotation) if arg is not Ellipsis]
+    if isinstance(value, dict):
+        key_type, value_type = args if len(args) == 2 else (object, object)  # noqa: PLR2004 - pair
+        return all(_fits(key_type, key) and _fits(value_type, item) for key, item in value.items())
+    if len(args) == 1 and isinstance(value, list | tuple):
+        return all(_fits(args[0], item) for item in value)
+    return True
+
+
 def apply_overrides[T](instance: T, overrides: dict[str, Any]) -> T:
     """
     Return a copy of *instance* with dataclass fields replaced by *overrides*.
@@ -286,5 +345,15 @@ def apply_overrides[T](instance: T, overrides: dict[str, Any]) -> T:
     except NameError, AttributeError, TypeError:
         hints = {}
 
-    coerced = {k: _coerce_field(hints.get(k, type(v)), v) for k, v in applicable.items()}
+    # A value of the wrong kind ("four" workers, sidecar_mode = "bogus") is left out with a warning,
+    # so the built-in default stands: kept, it crashed a widget or a worker long after the read.
+    fitting = {}
+    for key, value in applicable.items():
+        if key in hints and not _fits(hints[key], value):
+            logger.warning("config_value_ignored", key=key, value=repr(value)[:80])
+            continue
+        fitting[key] = value
+    if not fitting:
+        return instance
+    coerced = {k: _coerce_field(hints.get(k, type(v)), v) for k, v in fitting.items()}
     return replace(instance, **coerced)  # type: ignore[misc,no-any-return]

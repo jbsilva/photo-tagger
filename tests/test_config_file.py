@@ -422,3 +422,31 @@ def test_a_relative_or_tilde_config_env_path_anchors_to_a_real_folder(
     monkeypatch.chdir("/")
     monkeypatch.setenv("PHOTO_TAGGER_CONFIG", "~/config.toml")
     assert load_config()["artifacts"]["cache_file"] == str(tmp_path / "c.sqlite")
+
+
+def test_a_config_value_of_the_wrong_kind_keeps_the_default() -> None:
+    """A retry count of "four" or an unknown sidecar mode reached the GUI's widgets, and crashed."""
+    from photo_tagger.settings import OutputSettings, load_defaults  # noqa: PLC0415
+
+    defaults = load_defaults(
+        {
+            "output": {"sidecar_mode": "bogus", "backup_xmp": "maybe"},
+            "provider": {"retries": "four", "model_name": "llava"},
+        },
+    )
+
+    assert defaults.output.sidecar_mode == OutputSettings().sidecar_mode
+    assert defaults.output.backup_xmp == OutputSettings().backup_xmp
+    assert defaults.provider.model_name == "llava"  # the good values still apply
+
+
+def test_container_element_types_are_validated() -> None:
+    """Non-string elements in list[str] TOML values must be rejected by _fits."""
+    from photo_tagger.config_file import _fits  # noqa: PLC0415
+
+    assert _fits(list[str], ["a", "b"])
+    assert not _fits(list[str], [123, True])
+    assert _fits(tuple[str, ...], ["a"])
+    assert not _fits(tuple[str, ...], [1])
+    assert _fits(dict[str, int], {"a": 1})
+    assert not _fits(dict[str, int], {"a": "bad"})
