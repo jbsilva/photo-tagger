@@ -6,6 +6,8 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/jbsilva/photo-tagger/compare/v0.10.1...v0.11.0) - 2026-12-09
+
 ### Added
 
 - `--max-keyword-depth N` (`max_keyword_depth` in `[output]`) limits new keyword hierarchies to N
