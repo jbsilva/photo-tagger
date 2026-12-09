@@ -477,9 +477,9 @@ _REPAIR_PROMPT_TEMPLATE = (
     "\n"
     "Return the same metadata with each of those replaced by its ordinary {language} name (write "
     "'Ocarina' for '陶笛'). Leave everything else exactly as it was. If the photo actually shows "
-    "that text (a sign, a book cover, a printed character), keep the term and put the {language} "
-    "name beside it instead of dropping it. Never leave one word written half in one script and "
-    "half in another."
+    "that text (a sign, a book cover, a printed character), write how it sounds in {language} "
+    "letters, with its meaning, instead of copying the original characters. Never leave one word "
+    "written half in one script and half in another."
 )
 
 
