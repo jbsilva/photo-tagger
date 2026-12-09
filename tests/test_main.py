@@ -3933,6 +3933,57 @@ def test_cli_then_env_then_config_for_a_string_and_a_number(
     assert captured["options"].temperature == pytest.approx(temperature)
 
 
+def test_tag_says_why_it_stops_on_a_template_it_cannot_parse(tmp_path: Path) -> None:
+    """A copyright template with an open quote ended the run with exit 1 and no word about why."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    errors: list[str] = []
+    handler = logger.add(
+        lambda message: errors.append(str(message.record["extra"].get("error", ""))),
+        filter=lambda record: record["message"] == "run_stopped",
+    )
+    try:
+        with patch.object(cli_run, "setup_logging"), pytest.raises(SystemExit) as stopped:
+            main_module.app(["--input", str(image), "--copyright", '{Artist|"x}'])
+    finally:
+        logger.remove(handler)
+    assert stopped.value.code == 1
+    assert any("never closed" in error for error in errors)
+
+
+@pytest.mark.parametrize(("interrupted", "code"), [(True, 130), (False, 1)])
+def test_tag_exits_130_after_a_ctrl_c_and_logs_no_batch_dump(
+    tmp_path: Path,
+    *,
+    interrupted: bool,
+    code: int,
+) -> None:
+    """
+    A Ctrl-C ends tag with 130, as a shell expects.
+
+    A failed batch is already summarized.     So no run_stopped line repeats it with every path in
+    the batch.
+    """
+    image = _make_jpeg(tmp_path / "img.jpg")
+    stopped_lines: list[str] = []
+    handler = logger.add(
+        lambda message: stopped_lines.append(message.record["message"]),
+        filter=lambda record: record["message"] == "run_stopped",
+    )
+    totals = BatchTotals(total_files=1, interrupted=interrupted)
+    try:
+        with (
+            patch.object(cli_run, "setup_logging"),
+            patch.object(cli_run, "create_agent", return_value=object()),
+            patch.object(cli_run, "process_batch", side_effect=BatchError(totals)),
+            pytest.raises(SystemExit) as stopped,
+        ):
+            main_module.app(["--input", str(image)])
+    finally:
+        logger.remove(handler)
+    assert stopped.value.code == code
+    assert stopped_lines == []
+
+
 def test_a_command_line_that_did_not_parse_cannot_turn_telemetry_on(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

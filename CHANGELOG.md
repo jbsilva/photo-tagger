@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `tag` and `watch` say why they stop on an error such as a copyright template that does not parse.
+  Before, they ended with exit 1 and no message.
 - A title or description of only spaces from the model is refused and asked for again, instead of
   being written over the photo's real one.
 - GUI: a save never writes photos of an earlier batch that you left unchecked, and a manual Generate

@@ -132,7 +132,13 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
                     watch_config,
                     beacons,
                 )
+            except BatchError as exc:
+                raise SystemExit(1) from exc  # the batch summary already said what failed
             except PhotoTaggerError as exc:
+                # Some errors are logged where they are raised, but not all (a template that does
+                # not parse, for one), and an exit 1 with no word is a dead end. One more line is
+                # the smaller harm.
+                logger.error("run_stopped", error=str(exc))
                 raise SystemExit(1) from exc
     except (SystemExit, KeyboardInterrupt) as exc:
         beacons.stopped(exc)

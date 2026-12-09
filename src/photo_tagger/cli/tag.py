@@ -36,11 +36,12 @@ from photo_tagger.cli.options import (
     validate_pacing,
 )
 from photo_tagger.cli.telemetry import (
+    INTERRUPTED_EXIT,
     Beacons,
     show_notice_if_due,
 )
 from photo_tagger.discovery import resolve_image_batch
-from photo_tagger.errors import PhotoTaggerError
+from photo_tagger.errors import BatchError, PhotoTaggerError
 
 
 def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
@@ -183,7 +184,15 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
         with cli_run.optional_lock(artifacts.lock_file):
             try:
                 _tag_inside_lock(run, beacons)
+            except BatchError as exc:
+                # The batch summary already said what failed; a Ctrl-C exits like one, with 130.
+                code = INTERRUPTED_EXIT if cli_run.was_interrupted(exc) else 1
+                raise SystemExit(code) from exc
             except PhotoTaggerError as exc:
+                # Some errors are logged where they are raised, but not all (a template that does
+                # not parse, for one), and an exit 1 with no word is a dead end. One more line is
+                # the smaller harm.
+                logger.error("run_stopped", error=str(exc))
                 raise SystemExit(1) from exc
     except (SystemExit, KeyboardInterrupt) as exc:
         # A run that stopped before its first photo (no model, no photos, a held lock) sends no
