@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import rawpy
 from loguru import logger
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 from pydantic_ai import BinaryContent
 
 from photo_tagger.config import DEFAULT_DIMENSIONS, DEFAULT_JPEG_QUALITY, NON_RAW_EXTENSIONS
@@ -162,6 +162,36 @@ def _wide_gray_to_8bit(img: Image.Image) -> Image.Image:
     return Image.fromarray((values >> 8).astype(np.uint8), mode="L")
 
 
+# Modes that carry an alpha band. Not "has a band named A": Lab's bands are L, A, and B, and that A
+# is the green-red axis, so a Lab TIFF went down the alpha path and came out in false colors.
+_ALPHA_MODES = frozenset({"RGBA", "RGBa", "LA", "La", "PA"})
+
+
+def _float_to_8bit(img: Image.Image) -> Image.Image:
+    """
+    Scale a floating-point grayscale image to 8 bits.
+
+    Such files hold 0.0 to 1.0 more often than 0 to 255, and ``convert`` clips rather than scales:
+    every pixel came out 0 or 1, a black image.
+    """
+    # float32 is the type Pillow holds: float64 doubled the memory and changed no 8-bit value.
+    values = np.nan_to_num(np.asarray(img, dtype=np.float32))
+    if values.size and values.max() <= 1.0:
+        values = values * 255.0
+    return Image.fromarray(values.clip(0, 255).astype(np.uint8), mode="L")
+
+
+def _lab_to_rgb(img: Image.Image) -> Image.Image:
+    """Convert a Lab image to sRGB, which Pillow's own ``convert`` cannot do."""
+    transform = ImageCms.buildTransform(
+        ImageCms.createProfile("LAB"),
+        ImageCms.createProfile("sRGB"),
+        "LAB",
+        "RGB",
+    )
+    return ImageCms.applyTransform(img, transform) or img
+
+
 def _to_rgb(img: Image.Image) -> Image.Image:
     """Convert to RGB for the JPEG, compositing any transparency onto white rather than black."""
     if img.mode == "RGB":
@@ -169,8 +199,13 @@ def _to_rgb(img: Image.Image) -> Image.Image:
     if img.mode in _WIDE_GRAY_MODES:
         logger.info("scaling_16_bit_grayscale")
         return _wide_gray_to_8bit(img).convert("RGB")
-    bands = img.getbands()
-    has_alpha = "A" in bands or "a" in bands or (img.mode == "P" and "transparency" in img.info)
+    if img.mode == "F":
+        logger.info("scaling_float_grayscale")
+        return _float_to_8bit(img).convert("RGB")
+    if img.mode == "LAB":
+        logger.info("converting_lab_to_rgb")
+        return _lab_to_rgb(img)
+    has_alpha = img.mode in _ALPHA_MODES or "transparency" in img.info
     if not has_alpha:
         logger.info("converting_image_to_rgb")
         return img.convert("RGB")

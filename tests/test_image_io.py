@@ -292,6 +292,28 @@ def test_an_iphone_heic_photo_is_prepared_for_the_model(tmp_path: Path) -> None:
     assert red > strong > max(green, blue)
 
 
+def test_a_lab_image_is_converted_as_color_not_as_alpha() -> None:
+    """Lab's bands are L, A, and B: read as alpha, a mid-gray Lab image came out in false colors."""
+    from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
+
+    img = Image.new("LAB", (4, 4), (128, 128, 128))  # mid-gray: a and b at their neutral 128
+
+    rgb = _to_rgb(img)
+
+    assert rgb.mode == "RGB"
+    red, green, blue = rgb.getpixel((0, 0))  # type: ignore[misc]
+    assert max(red, green, blue) - min(red, green, blue) < 8  # noqa: PLR2004 - still gray
+
+
+def test_a_float_image_of_zero_to_one_is_not_black() -> None:
+    """Converted by clipping, every pixel of a 0.0 to 1.0 image became 0 or 1."""
+    from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
+
+    img = Image.new("F", (4, 4), 0.5)
+
+    assert _to_rgb(img).getpixel((0, 0)) == (127, 127, 127)
+
+
 def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
     """Asked for a square, the panorama's short side could not be reached, so it decoded in full."""
     src = tmp_path / "panorama.jpg"
