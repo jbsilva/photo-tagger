@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from photo_tagger import telemetry_facts as facts
+from photo_tagger.telemetry import facts
 
 
 @pytest.mark.parametrize(

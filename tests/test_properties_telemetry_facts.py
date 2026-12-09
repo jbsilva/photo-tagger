@@ -13,7 +13,7 @@ from hypothesis import (
     strategies as st,
 )
 
-from photo_tagger.telemetry_facts import (
+from photo_tagger.telemetry.facts import (
     _KNOWN_ENDPOINT_SUFFIXES,
     _LANGUAGE_BY_KEY,
     _PSEUDO_FILE,

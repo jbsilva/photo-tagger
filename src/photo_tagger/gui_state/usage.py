@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from photo_tagger import telemetry
 from photo_tagger.gui_state import DEFAULT_GUI_EXTENSIONS, FAILED
-from photo_tagger.telemetry_facts import endpoint_kind, extension_list, marked_label, quantile
+from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label, quantile
 
 
 if TYPE_CHECKING:

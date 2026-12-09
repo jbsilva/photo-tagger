@@ -32,22 +32,20 @@ The ``session_id`` is a random UUID per process. It is never written to disk, so
 together the beacons one launch of the app sends.
 """
 
+import importlib
 import platform
 import threading
 import time
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-import httpx2
 from loguru import logger
 
 from photo_tagger import __version__
 from photo_tagger.config import (
     state_dir,
 )
-from photo_tagger.hardware import hardware_info
-from photo_tagger.pacing import read_battery
-from photo_tagger.telemetry_consent import (
+from photo_tagger.telemetry.consent import (
     CONSENT_DEFAULT,
     CONSENT_DO_NOT_TRACK,
     CONSENT_ENV_OPT_IN,
@@ -62,7 +60,7 @@ from photo_tagger.telemetry_consent import (
     should_send,
     write_gui_pref,
 )
-from photo_tagger.telemetry_events import (
+from photo_tagger.telemetry.events import (
     COMMAND_DETAILS,
     EVENT_COMMAND,
     EVENT_CRASH,
@@ -93,7 +91,7 @@ from photo_tagger.telemetry_events import (
     file_types_summary,
     outcome_for,
 )
-from photo_tagger.telemetry_facts import (
+from photo_tagger.telemetry.facts import (
     MAX_STACK_FRAMES,
     attached_terminal,
     exception_chain,
@@ -107,7 +105,7 @@ from photo_tagger.telemetry_facts import (
     stack_frames,
     system_locale,
 )
-from photo_tagger.telemetry_state import (
+from photo_tagger.telemetry.state import (
     FIRST_RUN_NOTICE,
     NOTICE_VERSION,
     first_run_notice,
@@ -119,6 +117,37 @@ from photo_tagger.telemetry_state import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
+
+
+# The hardware probes, the battery reader, and httpx2 (imported where a beacon is sent) load on
+# demand, so importing a pure submodule such as telemetry.events probes nothing and pulls in no
+# HTTP client. consent and state only import os, loguru, and config, so they load eagerly.
+_LAZY_MODULES: dict[str, tuple[str, ...]] = {
+    "photo_tagger.telemetry.hardware": ("HardwareInfo", "hardware_info", "read_cached_hardware"),
+    "photo_tagger.pacing": ("read_battery",),
+}
+_LAZY_EXPORTS: dict[str, str] = {
+    "HardwareInfo": "photo_tagger.telemetry.hardware",
+    "hardware_info": "photo_tagger.telemetry.hardware",
+    "read_battery": "photo_tagger.pacing",
+}
+
+
+def __getattr__(name: str) -> Any:  # noqa: ANN401 - PEP 562 lazy re-export returns any symbol.
+    """Resolve the hardware and battery helpers on demand and cache them on the module."""
+    if module_name := _LAZY_EXPORTS.get(name):
+        value = getattr(importlib.import_module(module_name), name)
+        globals()[name] = value
+        return value
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
+
+
+def _lazy(name: str) -> Any:  # noqa: ANN401 - resolves any lazily loaded helper.
+    """Return a lazily-imported module attribute, honoring any test monkeypatch in globals()."""
+    if name in globals():
+        return globals()[name]
+    return __getattr__(name)
 
 
 # The public surface: callers use telemetry.X, whichever module defines X.
@@ -274,7 +303,7 @@ def _state_dir() -> Path:
 
 def _envelope(event: str, *, interface: str, command: str, consent: str) -> dict[str, object]:
     """Collect the facts every beacon carries: identity, version, platform, and environment."""
-    hardware = hardware_info(_state_dir() / _HARDWARE_CACHE_FILE)
+    hardware = _lazy("hardware_info")(_state_dir() / _HARDWARE_CACHE_FILE)
     utc_offset, hour, weekday = local_clock()
     return {
         "schema_version": SCHEMA_VERSION,
@@ -307,7 +336,7 @@ def _envelope(event: str, *, interface: str, command: str, consent: str) -> dict
 
 def _power() -> dict[str, object]:
     """Say whether the machine runs on a charger or its battery, for the pacing feature."""
-    battery = read_battery()
+    battery = _lazy("read_battery")()
     if battery is None:
         return {"power": "none", "battery_percent": -1}
     return {"power": "ac" if battery.on_ac else "battery", "battery_percent": battery.percent}
@@ -370,7 +399,7 @@ def build_crash_payload(
     Build the crash-beacon body: the envelope plus the exception and where it was raised.
 
     The stack names every frame by module, function, and line (never a file path), the deepest
-    :data:`~photo_tagger.telemetry_facts.MAX_STACK_FRAMES` of them. The chain names the exceptions
+    :data:`~photo_tagger.telemetry.facts.MAX_STACK_FRAMES` of them. The chain names the exceptions
     behind this one, and the library versions tell which release of a dependency was running.
     """
     exception_type, location, frames = crash_summary(exc)
@@ -392,6 +421,8 @@ def build_crash_payload(
 def _safe_post(payload: dict[str, object]) -> None:
     """POST *payload* to the collector, swallowing every error (telemetry is never load-bearing)."""
     try:
+        import httpx2  # noqa: PLC0415 - keep pure telemetry submodule imports HTTP-free.
+
         httpx2.post(ENDPOINT, json=payload, timeout=_SEND_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001 - a beacon must never surface a failure to the user.
         logger.debug("telemetry_send_failed", error=str(exc))
@@ -416,9 +447,9 @@ def _dispatch(
     """
     Start the daemon thread that builds *and* sends the payload, optionally waiting for it.
 
-    The builder (which probes hardware on a cache miss, see :mod:`photo_tagger.hardware`) runs
-    inside this thread rather than before it starts: a slow or hung probe must delay the beacon,
-    never the tagging run that is about to exit.
+    The builder (which probes hardware on a cache miss, see :mod:`photo_tagger.telemetry.hardware`)
+    runs inside this thread rather than before it starts: a slow or hung probe must delay the
+    beacon, never the tagging run that is about to exit.
     """
     _mark_sent()
     thread = threading.Thread(

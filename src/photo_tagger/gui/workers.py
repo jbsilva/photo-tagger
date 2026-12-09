@@ -43,7 +43,7 @@ from photo_tagger.gui_state import (
     write_save_job,
     writes_nothing,
 )
-from photo_tagger.gui_usage import GUI_GENERATE_RETRIES
+from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.language_repair import Ask, RepairStatus, repair_mixed_script, repair_replay

@@ -62,7 +62,7 @@ from photo_tagger.pipeline import ProcessingOptions
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
 # below to validate the --provider choices, so the name must exist at class-definition time.
 from photo_tagger.providers import ProviderName, get_backend
-from photo_tagger.telemetry_facts import endpoint_kind, extension_list, marked_label
+from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label
 from photo_tagger.vocabulary import folds_plurals
 from photo_tagger.vocabulary.build import TrimRules
 

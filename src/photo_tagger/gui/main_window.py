@@ -164,7 +164,7 @@ from photo_tagger.gui_state import (
     with_notice_written,
     write_save_job,
 )
-from photo_tagger.gui_usage import (
+from photo_tagger.gui_state.usage import (
     GUI_BASELINE,
     JOB_GENERATE,
     JOB_SAVE,
@@ -195,7 +195,7 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.pacing import SECONDS_PER_MINUTE
 from photo_tagger.providers import get_backend
-from photo_tagger.telemetry_facts import changed_settings, config_key_names, env_var_names
+from photo_tagger.telemetry.facts import changed_settings, config_key_names, env_var_names
 from photo_tagger.vocabulary import record_dropped_terms
 
 

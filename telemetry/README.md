@@ -6,7 +6,7 @@ involved. The code is in the repository, so anyone can read what the collector d
 
 [docs/telemetry.md](../docs/telemetry.md) describes the data that the client sends, the events that
 make it send, and the ways to turn it off. The client code is in
-[`src/photo_tagger/telemetry.py`](../src/photo_tagger/telemetry.py).
+[`src/photo_tagger/telemetry/`](../src/photo_tagger/telemetry/).
 
 ## Files
 

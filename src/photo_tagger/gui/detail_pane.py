@@ -51,7 +51,7 @@ from photo_tagger.gui_state import (
     source_label,
     tooltip,
 )
-from photo_tagger.gui_usage import TRIGGER_HINT, TRIGGER_SINGLE
+from photo_tagger.gui_state.usage import TRIGGER_HINT, TRIGGER_SINGLE
 from photo_tagger.i18n import _
 from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_TITLE

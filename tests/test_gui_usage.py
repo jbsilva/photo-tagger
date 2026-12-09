@@ -14,7 +14,7 @@ import pytest
 from photo_tagger import telemetry
 from photo_tagger.fields import ExtraFields
 from photo_tagger.gui_state import FAILED, READY, GuiConfigValues, PhotoItem, Proposal
-from photo_tagger.gui_usage import (
+from photo_tagger.gui_state.usage import (
     ENGAGED_GRACE_SECONDS,
     GUI_BASELINE,
     JOB_GENERATE,
@@ -393,7 +393,7 @@ def test_a_generate_run_counts_a_failed_chained_save_as_failed() -> None:
 
 def test_window_settings_report_the_retries_a_window_run_uses() -> None:
     """The window retries a photo fewer times than the CLI, and its beacon says how many."""
-    from photo_tagger.gui_usage import GUI_BASELINE, GUI_GENERATE_RETRIES  # noqa: PLC0415
+    from photo_tagger.gui_state.usage import GUI_BASELINE, GUI_GENERATE_RETRIES  # noqa: PLC0415
 
     assert GUI_BASELINE.retries == GUI_GENERATE_RETRIES
 

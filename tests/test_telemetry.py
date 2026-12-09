@@ -21,10 +21,13 @@ from unittest.mock import patch
 import httpx2
 import pytest
 
-from photo_tagger import __version__, telemetry, telemetry_state
-from photo_tagger.hardware import HardwareInfo
+from photo_tagger import __version__, telemetry
 from photo_tagger.pacing import BatteryState
-from photo_tagger.telemetry import RunInfo
+from photo_tagger.telemetry import (
+    RunInfo,
+    state as telemetry_state,
+)
+from photo_tagger.telemetry.hardware import HardwareInfo
 
 
 _FAKE_HARDWARE = HardwareInfo(cpu="Apple M3 Pro", gpu="Apple M3 Pro", cpu_count=12, memory_gb=36)

@@ -85,7 +85,7 @@ from photo_tagger.gui_state import (
     gui_cache_namespace,
     photo_matches_filter,
 )
-from photo_tagger.gui_usage import TRIGGER_BATCH, TRIGGER_WATCH
+from photo_tagger.gui_state.usage import TRIGGER_BATCH, TRIGGER_WATCH
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     FIELD_DESCRIPTION,

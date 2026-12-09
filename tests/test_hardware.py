@@ -4,7 +4,7 @@ import json
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from photo_tagger.hardware import (
+from photo_tagger.telemetry.hardware import (
     HardwareInfo,
     _gpu_from_lspci,
     _gpu_model,
@@ -73,7 +73,7 @@ def test_gpu_from_lspci_picks_display_controller() -> None:
 def test_gpu_model_prefers_nvidia_smi() -> None:
     """When nvidia-smi answers, its name wins on every OS."""
     with patch(
-        "photo_tagger.hardware._run",
+        "photo_tagger.telemetry.hardware._run",
         side_effect=lambda args: "NVIDIA GeForce RTX 4070" if args[0] == "nvidia-smi" else "",
     ):
         assert _gpu_model("Linux", cpu="whatever") == "NVIDIA GeForce RTX 4070"
@@ -81,7 +81,7 @@ def test_gpu_model_prefers_nvidia_smi() -> None:
 
 def test_gpu_model_apple_silicon_reports_the_soc() -> None:
     """On Apple Silicon the chip name is the GPU name; no subprocess beyond nvidia-smi runs."""
-    with patch("photo_tagger.hardware._run", return_value="") as run:
+    with patch("photo_tagger.telemetry.hardware._run", return_value="") as run:
         assert _gpu_model("Darwin", cpu="Apple M3 Pro") == "Apple M3 Pro"
     assert all(call.args[0][0] == "nvidia-smi" for call in run.call_args_list)
 
@@ -95,7 +95,7 @@ def test_run_executes_the_resolved_absolute_path() -> None:
     """
     with (
         patch("photo_tagger.programs.shutil.which", return_value="/usr/bin/lspci"),
-        patch("photo_tagger.hardware.subprocess.run") as run,
+        patch("photo_tagger.telemetry.hardware.subprocess.run") as run,
     ):
         run.return_value.returncode = 0
         run.return_value.stdout = "  output  "
@@ -107,7 +107,7 @@ def test_run_skips_the_spawn_when_the_tool_is_absent() -> None:
     """A tool that is not on PATH costs a lookup, not a failed process spawn."""
     with (
         patch("photo_tagger.programs.shutil.which", return_value=None),
-        patch("photo_tagger.hardware.subprocess.run") as run,
+        patch("photo_tagger.telemetry.hardware.subprocess.run") as run,
     ):
         assert _run(["nvidia-smi"]) == ""
     run.assert_not_called()
@@ -116,10 +116,10 @@ def test_run_skips_the_spawn_when_the_tool_is_absent() -> None:
 def test_probe_hardware_survives_total_probe_failure() -> None:
     """A machine where every probe fails still yields a clean, empty HardwareInfo."""
     with (
-        patch("photo_tagger.hardware._run", return_value=""),
-        patch("photo_tagger.hardware._read_text", return_value=""),
-        patch("photo_tagger.hardware.platform.system", return_value="Linux"),
-        patch("photo_tagger.hardware.os.cpu_count", return_value=None),
+        patch("photo_tagger.telemetry.hardware._run", return_value=""),
+        patch("photo_tagger.telemetry.hardware._read_text", return_value=""),
+        patch("photo_tagger.telemetry.hardware.platform.system", return_value="Linux"),
+        patch("photo_tagger.telemetry.hardware.os.cpu_count", return_value=None),
     ):
         info = probe_hardware()
     assert info == HardwareInfo(cpu="", gpu="", cpu_count=0, memory_gb=0)
@@ -130,7 +130,7 @@ def test_hardware_info_caches_the_first_probe(tmp_path: Path) -> None:
     cache = tmp_path / "hardware.json"
     probed = HardwareInfo(cpu="Apple M3 Pro", gpu="Apple M3 Pro", cpu_count=12, memory_gb=36)
 
-    with patch("photo_tagger.hardware.probe_hardware", return_value=probed) as probe:
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed) as probe:
         first = hardware_info(cache)
         second = hardware_info(cache)
 
@@ -145,24 +145,24 @@ def test_hardware_info_reprobes_on_corrupt_or_stale_cache(tmp_path: Path) -> Non
     cache.write_text("not json", encoding="utf-8")
     probed = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
 
-    with patch("photo_tagger.hardware.probe_hardware", return_value=probed):
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed):
         assert hardware_info(cache) == probed
 
     cache.write_text(json.dumps({"version": -1, "cpu": "old"}), encoding="utf-8")
-    with patch("photo_tagger.hardware.probe_hardware", return_value=probed):
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed):
         assert hardware_info(cache) == probed
 
     # Valid JSON that is not an object used to raise out of every beacon of the install.
     for not_an_object in ("[]", "null"):
         cache.write_text(not_an_object, encoding="utf-8")
-        with patch("photo_tagger.hardware.probe_hardware", return_value=probed):
+        with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed):
             assert hardware_info(cache) == probed
 
 
 def test_hardware_info_without_cache_path_probes_every_time() -> None:
     """cache_path=None skips caching entirely."""
     probed = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
-    with patch("photo_tagger.hardware.probe_hardware", return_value=probed) as probe:
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed) as probe:
         assert hardware_info(None) == probed
         assert hardware_info(None) == probed
     assert probe.call_count == 2  # noqa: PLR2004 - once per call, nothing cached

@@ -13,7 +13,7 @@ from photo_tagger.gui.threads import release_thread, start_in_thread
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
 from photo_tagger.gui_state import PENDING, tooltip, watch_status_text
-from photo_tagger.gui_usage import TRIGGER_WATCH
+from photo_tagger.gui_state.usage import TRIGGER_WATCH
 from photo_tagger.i18n import _
 from photo_tagger.pacing import build_pacer
 

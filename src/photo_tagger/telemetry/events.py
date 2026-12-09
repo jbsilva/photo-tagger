@@ -26,7 +26,7 @@ from photo_tagger.config import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_WORK_MINUTES,
 )
-from photo_tagger.telemetry_facts import (
+from photo_tagger.telemetry.facts import (
     ENDPOINT_LOCALHOST,
     extension_list,
     mean,
@@ -84,7 +84,7 @@ OUTCOME_USAGE_ERROR = "usage-error"  # a bad flag or value on the command line
 _MAX_DETAIL_CHARS = 200
 
 
-# The GUI features a session counts (see gui_usage). Only these names are ever sent.
+# The GUI features a session counts (see gui_state.usage). Only these names are ever sent.
 GUI_FEATURES = frozenset(
     {
         "about",
@@ -176,7 +176,7 @@ class Settings:
     which settings a user changed.
     """
 
-    # The model server: where it runs (see telemetry_facts.endpoint_kind), never its URL.
+    # The model server: where it runs (see telemetry.facts.endpoint_kind), never its URL.
     endpoint: str = ENDPOINT_LOCALHOST
     secure: bool = False  # https
     custom_url: bool = False

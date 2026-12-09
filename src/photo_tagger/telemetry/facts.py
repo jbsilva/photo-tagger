@@ -255,6 +255,14 @@ CRASH_LIBRARIES = (
 _LOCALE_PATTERN = re.compile(r"^([a-z]{2,3})(?:[_-]([a-z]{2}|\d{3}))?\b", re.IGNORECASE)
 
 
+def _locale_match(text: str) -> re.Match[str] | None:
+    """Match *text* as a locale name, followed by nothing, an encoding, or a modifier."""
+    match = _LOCALE_PATTERN.match(text)
+    if match is None or text[match.end() : match.end() + 1] not in {"", ".", "@"}:
+        return None
+    return match
+
+
 def language_label(language: str) -> str:
     """Return *language* as one of the known language names, or ``other``; never what was typed."""
     return _LANGUAGE_BY_KEY.get(language.strip().casefold(), OTHER_LANGUAGE)
@@ -415,7 +423,7 @@ def system_locale(hint: str | None = None) -> str:
         locale.getlocale()[0],
     ]
     for candidate in candidates:
-        if candidate and (match := _LOCALE_PATTERN.match(candidate)):
+        if candidate and (match := _locale_match(candidate)):
             language, region = match.groups()
             return f"{language.lower()}_{region.upper()}" if region else language.lower()
     return ""

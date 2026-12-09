@@ -1,6 +1,8 @@
 """Keep the import-linter contracts in step with the modules they guard."""
 
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -75,3 +77,31 @@ def test_the_frontend_contracts_cover_every_cli_module() -> None:
     assert isinstance(forbidden, list)
     # The GUI reads its defaults from the option schema, so that one module is shared.
     assert {str(name).removeprefix("photo_tagger.") for name in forbidden} == cli - {"cli_options"}
+
+
+def test_pure_modules_do_not_import_io_at_runtime() -> None:
+    """Importing a pure submodule must not pull ExifTool, HTTP, or hardware probes via a package."""
+    pure_contract = _contracts()["The pure modules do no I/O"]
+    sources = pure_contract["source_modules"]
+    forbidden = pure_contract["forbidden_modules"]
+    assert isinstance(sources, list)
+    assert isinstance(forbidden, list)
+    # Importing telemetry.events runs the telemetry package first, which loads state eagerly: it
+    # only imports os, loguru, and config. The static contract still keeps events from using it.
+    loaded_by_parent = {"photo_tagger.telemetry.state"}
+    script = (
+        "import importlib, sys\n"
+        f"sources = {sources!r}\n"
+        f"forbidden = set({forbidden!r}) - {loaded_by_parent!r}\n"
+        "for mod in sources:\n"
+        "    importlib.import_module(mod)\n"
+        "leaked = sorted(m for m in forbidden if m in sys.modules)\n"
+        "assert not leaked, f'Pure modules leaked I/O modules into sys.modules: {leaked}'\n"
+    )
+    proc = subprocess.run(  # noqa: S603 - fixed sys.executable and static import check.
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout

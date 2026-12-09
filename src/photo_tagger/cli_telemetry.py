@@ -1,9 +1,9 @@
 """
 The CLI's telemetry: how a tag or watch run was set up, and what each batch reports.
 
-The counterpart of :mod:`photo_tagger.gui_usage` for the command line. It turns the parsed option
-groups into the settings and setup a beacon carries, and the totals of a finished batch into its run
-beacon, so the commands only say when to send.
+The counterpart of :mod:`photo_tagger.gui_state.usage` for the command line. It turns the parsed
+option groups into the settings and setup a beacon carries, and the totals of a finished batch into
+its run beacon, so the commands only say when to send.
 """
 
 import sys
@@ -21,7 +21,7 @@ from photo_tagger.cli_options import (
     to_telemetry_settings,
 )
 from photo_tagger.config_file import config_file_kind, load_config
-from photo_tagger.telemetry_facts import (
+from photo_tagger.telemetry.facts import (
     changed_settings,
     config_key_names,
     env_var_names,

@@ -45,7 +45,7 @@ from photo_tagger.diagnostics import render_report, run_checks
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
 # on the doctor command to validate the --provider choices, so it must exist at definition time.
 from photo_tagger.providers import ProviderName  # noqa: TC001
-from photo_tagger.telemetry_facts import joined
+from photo_tagger.telemetry.facts import joined
 
 
 app = App(name="photo-tagger", version=__version__, config=CONFIG_SOURCE)

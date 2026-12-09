@@ -7,7 +7,7 @@
  *     the whole sanitized beacon as JSON in blob19. AE keeps data for three months.
  *   - D1, when the DB binding exists: one row per beacon, the same JSON included. D1 keeps
  *     everything, so the dashboard can look back further than three months.
- * The fields come from src/photo_tagger/telemetry.py and are listed in docs/telemetry.md.
+ * The fields come from src/photo_tagger/telemetry/ and are listed in docs/telemetry.md.
  *
  * It is deliberately minimal and privacy-preserving:
  *   - Write-only: it never reads anything back and returns an empty 204.

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 # State files: the install id and the "first-run notice already shown" markers, under
-# config.state_dir() (XDG_STATE_HOME). The GUI's toggle lives beside them (see telemetry_consent).
+# config.state_dir() (XDG_STATE_HOME). The GUI's toggle lives beside them (see telemetry.consent).
 _INSTALL_ID_FILE = "install-id"
 
 
