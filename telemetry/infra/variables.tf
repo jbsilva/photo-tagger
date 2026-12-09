@@ -13,4 +13,9 @@ variable "state_passphrase" {
   description = "The state's passphrase, 16 characters or more. Set TF_VAR_state_passphrase."
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = length(var.state_passphrase) >= 16
+    error_message = "The state passphrase must have 16 characters or more."
+  }
 }
