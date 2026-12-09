@@ -19,7 +19,7 @@ import contextvars
 import json
 import os
 import platform
-import subprocess  # nosec B404 - only used to query fixed, well-known hardware probe tools
+import subprocess  # nosec B404  # only used to query fixed, well-known hardware probe tools
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -82,7 +82,7 @@ def _run(args: list[str]) -> str:
     if program is None:
         return ""
     try:
-        completed = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv from constants below
+        completed = subprocess.run(  # noqa: S603  # nosec B603  # fixed argv from constants below
             [program, *args[1:]],
             capture_output=True,
             text=True,

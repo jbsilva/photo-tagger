@@ -199,6 +199,7 @@ noconfirm
 noheader
 noite
 noqa
+nosec
 NOSONAR
 nosuchuser
 numprocesses

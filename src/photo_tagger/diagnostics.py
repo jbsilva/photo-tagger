@@ -6,7 +6,7 @@ each result. The checks are plain functions that return structured :class:`Check
 instead of printing, so they are easy to unit-test; only :func:`render_report` touches the terminal.
 """
 
-import subprocess  # nosec B404 - only used to ask ExifTool for its version
+import subprocess  # nosec B404  # only used to ask ExifTool for its version
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -74,7 +74,7 @@ def check_exiftool() -> CheckResult:
             problem=PROBLEM_NOT_FOUND,
         )
     try:
-        completed = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv: the binary and -ver
+        completed = subprocess.run(  # noqa: S603  # nosec B603  # fixed argv: the binary and -ver
             [path, "-ver"],
             capture_output=True,
             text=True,

@@ -16,7 +16,7 @@ abandoned thread would lose the alert); the GUI does not, so its window never fr
 """
 
 import os
-import subprocess  # nosec B404 - only used to run the OS's own notifier and sound player
+import subprocess  # nosec B404  # only used to run the OS's own notifier and sound player
 import sys
 import threading
 from dataclasses import dataclass, field
@@ -228,7 +228,7 @@ def _run(alert: Alert) -> bool:
     Never raises.
     """
     try:
-        result = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv; only the text varies
+        result = subprocess.run(  # noqa: S603  # nosec B603  # fixed argv; only the text varies
             alert.argv,
             env={**os.environ, **alert.env} if alert.env else None,
             capture_output=True,

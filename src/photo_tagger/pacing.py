@@ -28,7 +28,7 @@ cannot read, simply never rests for battery reasons; the duty cycle still applie
 
 import platform
 import re
-import subprocess  # nosec B404 - only used to ask macOS for the battery charge
+import subprocess  # nosec B404  # only used to ask macOS for the battery charge
 import threading
 import time
 from dataclasses import dataclass
@@ -155,7 +155,7 @@ def _run_probe(args: list[str]) -> str:
     if program is None:
         return ""
     try:
-        completed = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv from constants above
+        completed = subprocess.run(  # noqa: S603  # nosec B603  # fixed argv from constants above
             [program, *args[1:]],
             capture_output=True,
             text=True,

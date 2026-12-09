@@ -1,7 +1,7 @@
 """The PATH a GUI app started from the desktop needs to find ExifTool."""
 
 import os
-import subprocess  # nosec B404 - only used to read the user's own login-shell PATH (see below)
+import subprocess  # nosec B404  # only used to read the user's own login-shell PATH (see below)
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -52,7 +52,7 @@ def login_shell_path() -> list[str]:
     if not shell:
         return []
     try:
-        result = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, trusted $SHELL
+        result = subprocess.run(  # noqa: S603  # nosec B603  # fixed argv, trusted $SHELL
             [shell, "-l", "-c", _shell_path_command(shell)],
             capture_output=True,
             text=True,

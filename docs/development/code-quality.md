@@ -90,9 +90,16 @@ does.
 ### bandit
 
 `bandit` scans the source for common security problems (for example, unsafe subprocess use or hard
-coded secrets). It runs as a pre-commit hook. In CI, it only writes a report for SonarCloud
-(`--exit-zero`), so a bandit finding does not fail the CI run. The pre-commit hook and CodeQL are
-the gates for security.
+coded secrets). It runs as a pre-commit hook, and in the CI lint job, where a finding fails the run.
+The sonarcloud job also writes a report for SonarCloud.
+
+```bash
+uv run poe security
+```
+
+To silence a finding, name the test and give the reason after a second `#`:
+`# nosec B603  # fixed argv`. Without that `#`, bandit reads every word of the reason as a test name
+and prints a warning for each.
 
 ### zizmor
 

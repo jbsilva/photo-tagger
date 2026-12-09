@@ -155,6 +155,10 @@ jobs:
         # The contracts under [tool.importlinter]; like pycroscope, a hookless fork PR runs them too.
         run: uv run --locked --no-build --no-binary-package photo-tagger lint-imports
 
+      - name: bandit security scan
+        # The gate: the sonarcloud job runs bandit with --exit-zero, and skips fork and Renovate PRs.
+        run: uv run --locked --no-build --no-binary-package photo-tagger bandit -q -c pyproject.toml -r src
+
       - name: Check version sync
         # Invoke via `python` so uv runs this in the project env, not PEP 723 script mode, where
         # `--locked` would demand a per-script lockfile that does not exist.

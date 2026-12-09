@@ -7,7 +7,7 @@ The main window, laid out along the add -> generate -> review -> save workflow.
 It owns the photo list and wires the widgets, the dialogs, and the background workers together.
 """
 
-import subprocess  # nosec B404 - only used to reveal a photo in the OS file browser
+import subprocess  # nosec B404  # only used to reveal a photo in the OS file browser
 import sys
 import time
 from datetime import UTC, datetime
@@ -1318,7 +1318,7 @@ class MainWindow(QMainWindow):
         argv = reveal_command(path, sys.platform)
         if argv is not None:
             try:
-                subprocess.Popen(argv)  # noqa: S603  # nosec B603 - resolved argv, path from our list
+                subprocess.Popen(argv)  # noqa: S603  # nosec B603  # resolved argv, path from our list
             except OSError as exc:
                 # The browser is there (reveal_command resolved it) but would not start. Fall
                 # through to the folder rather than letting it out of a slot and taking the

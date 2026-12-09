@@ -142,6 +142,10 @@ cmd = "pycroscope --config-file pyproject.toml"
 help = "Check the import layering with import-linter"
 cmd = "lint-imports"
 
+[tool.poe.tasks.security]
+help = "Scan the package for security issues with bandit"
+cmd = "bandit -q -c pyproject.toml -r src"
+
 [tool.poe.tasks.hooks]
 help = "Run every pre-commit hook on all files"
 cmd = "prek run -a"
