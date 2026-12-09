@@ -39,7 +39,7 @@ from photo_tagger.telemetry.facts import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from photo_tagger.cli.options import ConfigFileSource, Invocation
+    from photo_tagger.cli.config_source import ConfigFileSource, Invocation
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
     from photo_tagger.vocabulary.sessions import SessionPlan
 

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Annotated
 from cyclopts import Parameter
 from loguru import logger
 
+from photo_tagger.cli.config_source import CONFIG_SOURCE
 from photo_tagger.cli.options import (
-    CONFIG_SOURCE,
     DEFAULT_ARTIFACTS_OPTIONS,
     DEFAULT_DISPLAY_OPTIONS,
     DEFAULT_EXTENSIONS,

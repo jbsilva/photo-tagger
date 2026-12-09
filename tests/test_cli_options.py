@@ -7,7 +7,10 @@ import typing
 import pytest
 
 from photo_tagger import settings
-from photo_tagger.cli import options as cli_options
+from photo_tagger.cli import (
+    config_source,
+    options as cli_options,
+)
 
 
 def _settings_pairs() -> list[tuple[type, type]]:
@@ -99,8 +102,8 @@ _DELIBERATELY_NOT_FROM_CONFIG = {
 def _config_option_names() -> set[str]:
     """Name every option the config file can fill, by its long flag without the dashes."""
     names = set(settings.TOP_LEVEL_KEYS)
-    for cls in cli_options._CONFIG_TABLES.values():  # noqa: SLF001 - the table under test.
-        names |= set(cli_options._cli_option_names(cls).values())  # noqa: SLF001 - same.
+    for cls in config_source._CONFIG_TABLES.values():  # noqa: SLF001 - the table under test.
+        names |= set(config_source._cli_option_names(cls).values())  # noqa: SLF001 - same.
     return names
 
 
@@ -118,11 +121,11 @@ def _command_flags(command: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "command",
-    sorted(cli_options._COMMAND_ALLOWED_OPTIONS),  # noqa: SLF001 - the table under test.
+    sorted(config_source._COMMAND_ALLOWED_OPTIONS),  # noqa: SLF001 - the table under test.
 )
 def test_each_command_takes_every_config_option_it_has_a_flag_for(command: str) -> None:
     """A new flag on a scoped command reaches its allowlist, or is left out on purpose here."""
-    allowed = cli_options._COMMAND_ALLOWED_OPTIONS[command]  # noqa: SLF001 - the table under test.
+    allowed = config_source._COMMAND_ALLOWED_OPTIONS[command]  # noqa: SLF001 - the table under test.
     flags = _command_flags(command)
     expected = (flags & _config_option_names()) - _DELIBERATELY_NOT_FROM_CONFIG.get(command, set())
 

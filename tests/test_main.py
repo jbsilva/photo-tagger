@@ -26,6 +26,7 @@ from loguru import logger
 from photo_tagger import config_file, diagnostics, telemetry
 from photo_tagger.cli import (
     app as main_module,
+    config_source,
     fields as cli_fields,
     options as cli_options,
     reports as cli_reports,
@@ -34,8 +35,8 @@ from photo_tagger.cli import (
     vocabulary as cli_vocabulary,
     watch as cli_watch,
 )
+from photo_tagger.cli.config_source import ConfigFileSource
 from photo_tagger.cli.options import (
-    ConfigFileSource,
     Defaults,
     RunOptions,
     TelemetryConfig,
@@ -1390,7 +1391,7 @@ def test_cli_flag_overrides_config_file_for_the_same_field(
 
 def test_cli_config_overrides_translates_field_names_to_option_names() -> None:
     """Renamed fields map to their CLI spelling; unknown keys and tables are dropped."""
-    from photo_tagger.cli.options import cli_config_overrides  # noqa: PLC0415
+    from photo_tagger.cli.config_source import cli_config_overrides  # noqa: PLC0415
 
     flat = cli_config_overrides(
         {
@@ -1427,7 +1428,7 @@ def test_cli_config_overrides_reads_telemetry_like_every_frontend(
     expected: bool,
 ) -> None:
     """A top-level opt-out counts for `tag`, and a value that is no clear yes fails closed."""
-    from photo_tagger.cli.options import cli_config_overrides  # noqa: PLC0415
+    from photo_tagger.cli.config_source import cli_config_overrides  # noqa: PLC0415
 
     assert cli_config_overrides({"telemetry": telemetry}, command="tag") == {"telemetry": expected}
 
@@ -3706,7 +3707,7 @@ def test_watch_session_counts_only_the_photos_that_came_out_done(
 def test_config_hook_records_the_command_and_the_typed_flags(tmp_path: Path) -> None:
     """The hook names what was typed, by option name, and never keeps a value."""
     main_module.app.parse_args(["watch", str(tmp_path), "--interval", "5", "-w", "2"])
-    invocation = cli_options.CONFIG_SOURCE.invocation
+    invocation = config_source.CONFIG_SOURCE.invocation
     assert invocation.command == "watch"
     assert invocation.cli_flags == ("--input", "--interval", "--workers")
 
@@ -3772,7 +3773,7 @@ def test_config_hook_reports_an_alias_by_its_option_name(tmp_path: Path) -> None
     main_module.app.parse_args(
         ["-i", str(tmp_path), "--output-language", "German", "--no-backup-xmp"],
     )
-    invocation = cli_options.CONFIG_SOURCE.invocation
+    invocation = config_source.CONFIG_SOURCE.invocation
     assert invocation.cli_flags == ("--input", "--no-backup-xmp", "--output-language")
 
 
@@ -3931,7 +3932,7 @@ def test_otel_endpoint_takes_cli_then_env_then_config(
 
 def test_config_scoping_keeps_dry_run_and_json_out_of_other_commands() -> None:
     """[output] dry_run and [display] json_output do not hijack undo, set, or show."""
-    from photo_tagger.cli.options import cli_config_overrides  # noqa: PLC0415
+    from photo_tagger.cli.config_source import cli_config_overrides  # noqa: PLC0415
 
     cfg = {
         "output": {"dry_run": True, "backup_xmp": False, "sidecar_mode": "raw"},
@@ -4454,7 +4455,7 @@ def test_a_boolean_set_to_false_is_recorded_as_its_negative(
     setup, create_agent, run_batch = _patches(captured)
     with setup, create_agent, run_batch:
         _run_app(["--input", str(image), flag])
-    assert recorded in cli_options.CONFIG_SOURCE.invocation.cli_flags
+    assert recorded in config_source.CONFIG_SOURCE.invocation.cli_flags
 
 
 @pytest.fixture

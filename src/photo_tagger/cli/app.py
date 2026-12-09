@@ -27,9 +27,9 @@ from cyclopts import App
 from loguru import logger
 
 from photo_tagger import __version__, telemetry
+from photo_tagger.cli.config_source import CONFIG_SOURCE
 from photo_tagger.cli.fields import set_fields, show
 from photo_tagger.cli.options import (
-    CONFIG_SOURCE,
     DEFAULT_PROVIDER_OPTIONS,
     DoctorApiKeyFlag,
     DoctorModelFlag,
