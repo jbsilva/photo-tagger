@@ -497,7 +497,11 @@ def filter_batch(
     older_than: datetime | None,
 ) -> list[Path]:
     """Apply the skip list, the date window, and --skip-tagged to a resolved batch."""
-    image_files = apply_skip_file(image_files, run.artifacts.skip_from)
+    image_files = apply_skip_file(
+        image_files,
+        run.artifacts.skip_from,
+        appended_to=run.artifacts.append_to_skip_file,
+    )
     image_files = apply_date_filter(image_files, newer_than=newer_than, older_than=older_than)
     return apply_skip_tagged(image_files, skip_tagged=run.filter_.skip_tagged)
 

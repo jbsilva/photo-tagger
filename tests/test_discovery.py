@@ -3,11 +3,13 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, cast
+from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import pytest
 from filelock import Timeout
+from loguru import logger
 
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -22,10 +24,6 @@ from photo_tagger.discovery import (
     skip_list_matches,
 )
 from photo_tagger.errors import DiscoveryError
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 class _ResolveRaisingPath:
@@ -139,10 +137,11 @@ def test_load_skip_list_warns_when_empty(tmp_path: Path) -> None:
 
 
 def test_load_skip_list_exits_on_io_error(tmp_path: Path) -> None:
-    """A missing skip file is a hard error (we do not silently skip filtering)."""
-    missing = tmp_path / "does-not-exist.txt"
+    """A skip file that exists but cannot be read is a hard error: filtering is never skipped."""
+    unreadable = tmp_path / "a-folder.txt"
+    unreadable.mkdir()
     with pytest.raises(DiscoveryError):
-        load_skip_list(missing)
+        load_skip_list(unreadable)
 
 
 def test_filter_skipped_files_supports_name_and_path(tmp_path: Path) -> None:
@@ -612,3 +611,34 @@ def test_resolve_image_files_skips_an_entry_it_cannot_stat(tmp_path: Path) -> No
         found = resolve_image_files([tmp_path], {".jpg"}, recursive=False)
 
     assert found == [good.resolve()]
+
+
+@pytest.mark.parametrize(
+    ("appended_to", "level"),
+    [("not-yet.txt", "INFO"), ("other.txt", "WARNING"), (None, "WARNING")],
+)
+def test_load_skip_list_reads_a_missing_file_as_empty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    appended_to: str | None,
+    level: str,
+) -> None:
+    """
+    The first run of the resume recipe has no skip file yet; it skips nothing.
+
+    That is only expected when the run is about to create the file. Any other missing file is most
+    likely a typo, which would tag the whole library again, so it is a warning.
+    """
+    monkeypatch.chdir(tmp_path)
+    levels: list[str] = []
+    handler = logger.add(lambda message: levels.append(message.record["level"].name), level="INFO")
+    try:
+        # Relative on one side and absolute on the other: the same file all the same.
+        skipped = load_skip_list(
+            tmp_path / "not-yet.txt",
+            appended_to=Path(appended_to) if appended_to else None,
+        )
+    finally:
+        logger.remove(handler)
+    assert skipped == set()
+    assert levels == [level]

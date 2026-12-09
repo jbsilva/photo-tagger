@@ -143,6 +143,33 @@ def test_cli_creates_appender_when_append_to_skip_file_provided(tmp_path: Path) 
     assert skip_file.read_text(encoding="utf-8").splitlines() == [str(image)]
 
 
+def test_the_resume_recipe_works_on_the_first_run(tmp_path: Path) -> None:
+    """
+    The README passes one path to both skip flags from the first run, before the file exists.
+
+    --skip-from used to refuse a missing file with exit 2, so the documented recipe failed until
+    someone created the file by hand.
+    """
+    image = _make_jpeg(tmp_path / "img.cr3")
+    skip_file = tmp_path / "processed.txt"
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch:
+        _run_app(
+            [
+                "--input",
+                str(image),
+                "--skip-from",
+                str(skip_file),
+                "--append-to-skip-file",
+                str(skip_file),
+            ],
+        )
+
+    assert captured["image_files"] == [image]
+
+
 def test_cli_skip_tagged_filters_before_pipeline(tmp_path: Path) -> None:
     """--skip-tagged removes already-tagged paths before run_batch is even called."""
     keep = _make_jpeg(tmp_path / "keep.cr3")

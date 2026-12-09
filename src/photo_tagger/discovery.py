@@ -168,8 +168,21 @@ def resolve_image_batch(
     return image_files
 
 
-def load_skip_list(skip_file: Path) -> set[str]:
-    """Read a newline-delimited list of names or paths to skip."""
+def load_skip_list(skip_file: Path, *, appended_to: Path | None = None) -> set[str]:
+    """
+    Read a newline-delimited list of names or paths to skip.
+
+    A missing file is an empty list: the resume recipe passes the same path to ``--skip-from`` and
+    ``--append-to-skip-file`` (*appended_to*) from the very first run, before the run has created
+    it. Any other missing file is most likely a typo, which would tag the whole library again, so
+    it gets a warning.
+    """
+    if not skip_file.exists():
+        if appended_to is not None and skip_file.absolute() == appended_to.absolute():
+            logger.info("skip_file_missing_treated_as_empty", file=str(skip_file))
+        else:
+            logger.warning("skip_file_missing_nothing_skipped", file=str(skip_file))
+        return set()
     try:
         # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
         content = skip_file.read_text(encoding="utf-8-sig")
@@ -234,12 +247,17 @@ def filter_skipped_files(
     return kept, len(matched)
 
 
-def apply_skip_file(image_files: list[Path], skip_file: Path | None) -> list[Path]:
-    """Apply a skip-list file to a batch of resolved image paths."""
+def apply_skip_file(
+    image_files: list[Path],
+    skip_file: Path | None,
+    *,
+    appended_to: Path | None = None,
+) -> list[Path]:
+    """Apply a skip-list file to a batch of resolved image paths (see :func:`load_skip_list`)."""
     if not skip_file:
         return image_files
 
-    skip_entries = load_skip_list(skip_file)
+    skip_entries = load_skip_list(skip_file, appended_to=appended_to)
     filtered, skipped = filter_skipped_files(image_files, skip_entries)
     if skipped:
         logger.info(

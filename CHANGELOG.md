@@ -37,6 +37,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--skip-from` accepts a file that does not exist yet and skips nothing, so the documented resume
+  recipe works on the first run. Unless `--append-to-skip-file` names the same file, a missing file
+  draws a warning, since a typo there tags the whole library again.
 - With `--workers` above 1, model calls no longer fail with "bound to a different event loop". About
   a third of the photos failed before. Each worker now has its own connection to the model server.
 - A timed-out model request is sent once more, not twice, so `--timeout-seconds 60` no longer allows

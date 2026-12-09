@@ -742,7 +742,9 @@ class ArtifactConfig(ArtifactSettings):
         Path | None,
         Parameter(
             name=("--skip-from",),
-            validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
+            # No exists=True: a missing file is an empty list, so the resume recipe works on the
+            # first run, when --append-to-skip-file has not created the file yet.
+            validator=validators.Path(file_okay=True, dir_okay=False),
             help=(
                 "Path to a newline-delimited text file that lists the photos to skip: bare "
                 "filenames or full paths, matched case-insensitively"
