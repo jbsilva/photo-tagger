@@ -57,6 +57,9 @@ from photo_tagger.metadata.tags import (
     FIELD_TITLE,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
+    TAG_EXIFTOOL_ERROR,
+    TAG_EXIFTOOL_WARNING,
+    block_damage,
 )
 from photo_tagger.models import KeywordSet
 
@@ -208,10 +211,8 @@ def read_metadata_sources(
     return sources
 
 
-_EXIFTOOL_WARNING = "ExifTool:Warning"
-_EXIFTOOL_ERROR = "ExifTool:Error"
-# Warnings that mean ExifTool could not parse the XMP. Matched in lowercase.
-_DAMAGE_WARNINGS = ("format error", "invalid xmp")
+_EXIFTOOL_WARNING = TAG_EXIFTOOL_WARNING
+_EXIFTOOL_ERROR = TAG_EXIFTOOL_ERROR
 
 
 def _refuse_skipped_targets(paths: list[Path]) -> None:
@@ -231,20 +232,10 @@ def _refuse_skipped_targets(paths: list[Path]) -> None:
 
 
 def _damaged_block(blocks: list[dict[str, Any]]) -> str | None:
-    """
-    Name the first file ExifTool could not parse, or None.
-
-    An error always counts. Of the warnings, only the ones that say the XMP could not be parsed do:
-    ExifTool warns about many harmless things (maker notes it skips), and a truncated sidecar shows
-    up only as "format error", a sidecar of NUL bytes only as "Invalid XMP".
-    """
+    """Name the first file ExifTool could not parse (see :func:`block_damage`), or None."""
     for block in blocks:
-        source = Path(str(block.get("SourceFile", ""))).name
-        if error := block.get(_EXIFTOOL_ERROR):
-            return f"{source}: {error}"
-        warning = str(block.get(_EXIFTOOL_WARNING, ""))
-        if any(marker in warning.casefold() for marker in _DAMAGE_WARNINGS):
-            return f"{source}: {warning}"
+        if (damage := block_damage(block)) is not None:
+            return f"{Path(str(block.get('SourceFile', ''))).name}: {damage}"
     return None
 
 

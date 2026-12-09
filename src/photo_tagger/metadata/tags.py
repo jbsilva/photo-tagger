@@ -1,6 +1,8 @@
 """Tag constants, group tables, IPTC byte limits, and write result codes for metadata."""
 
+import re
 from enum import IntEnum
+from typing import TYPE_CHECKING, Any
 
 from photo_tagger import __version__
 from photo_tagger.config import (
@@ -16,6 +18,10 @@ from photo_tagger.config import (
     TAG_XMP_WEIGHTED_FLAT_SUBJECT,
 )
 from photo_tagger.fields import COPYRIGHT_READ_TAGS
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 # Tag and api option that make exiftool hash the image data only, skipping metadata. The result
@@ -185,6 +191,34 @@ _IPTC_MAX_BYTES = {
     "SupplementalCategories": 32,
     "Writer-Editor": 32,
 }
+# What ExifTool reports about a file it read, as tags of their own: a file it could not parse
+# carries an Error, and a damaged sidecar often only a Warning.
+TAG_EXIFTOOL_ERROR = "ExifTool:Error"
+TAG_EXIFTOOL_WARNING = "ExifTool:Warning"
+# Warnings that mean ExifTool could not parse the XMP, matched in lowercase from the start: a
+# truncated sidecar shows up as "XMP format error (...)", a sidecar of NUL bytes as a bare "Invalid
+# XMP" (with " [x2]" when repeated). Wider matches caught harmless warnings: "Invalid XMP namespace
+# prefix", "Invalid XMP encoding marker", "JPEG format error".
+_FORMAT_ERROR = "xmp format error"
+_BARE_INVALID = re.compile(r"invalid xmp(?: \[x\d+\])?")
+
+
+def block_damage(block: Mapping[str, Any]) -> str | None:
+    """
+    Return what ExifTool said about a file it could not read, or None for a clean block.
+
+    An error always counts. Of the warnings, only the ones that say the XMP could not be parsed do:
+    ExifTool warns about many harmless things (maker notes it skips).
+    """
+    if error := block.get(TAG_EXIFTOOL_ERROR):
+        return str(error)
+    warning = str(block.get(TAG_EXIFTOOL_WARNING, ""))
+    text = warning.strip().casefold()
+    if text.startswith(_FORMAT_ERROR) or _BARE_INVALID.fullmatch(text):
+        return warning
+    return None
+
+
 _IPTC_CHARSET_TAG = "IPTC:CodedCharacterSet"
 # The escape sequence that marks IPTC text as UTF-8, as a read under -n returns it, and its name.
 _IPTC_UTF8_VALUES = frozenset({"\x1b%G", "UTF8"})

@@ -54,6 +54,7 @@ from photo_tagger.metadata.exiftool_io import (
     check_exiftool_version,
     parse_exiftool_version,
 )
+from photo_tagger.metadata.tags import block_damage
 from photo_tagger.metadata.write_plan import (
     parse_sidecar_overrides,
     plan_writes,
@@ -799,12 +800,34 @@ def test_find_field_presence_credits_every_image_sharing_a_sidecar(tmp_path: Pat
     jpg.write_text("x")
     sidecar.write_text("x")
 
-    fake_helper = _fake_helper([{"SourceFile": str(sidecar), "XMP:Title": "T"}])
+    fake_helper = _fake_helper(
+        [
+            {"SourceFile": str(raw)},
+            {"SourceFile": str(jpg)},
+            {"SourceFile": str(sidecar), "XMP:Title": "T"},
+        ],
+    )
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
         presence = find_field_presence([raw, jpg])
 
     assert presence[raw] == {FIELD_TITLE}
     assert presence[jpg] == {FIELD_TITLE}
+
+
+def test_a_photo_with_a_damaged_or_missing_sidecar_block_is_unknown(tmp_path: Path) -> None:
+    """A healthy RAW block made the photo untagged though its sidecar could not be read."""
+    damaged, missing = tmp_path / "A.cr3", tmp_path / "B.cr3"
+    for path in (damaged, missing, tmp_path / "A.xmp", tmp_path / "B.xmp"):
+        path.write_text("x")
+    fake_helper = _fake_helper(
+        [
+            {"SourceFile": str(damaged)},
+            {"SourceFile": str(tmp_path / "A.xmp"), "ExifTool:Warning": "Invalid XMP"},
+            {"SourceFile": str(missing)},  # B.xmp left out, as for a file with no permission
+        ],
+    )
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
+        assert find_field_presence([damaged, missing]) == {}
 
 
 def test_find_field_presence_empty_input_skips_exiftool() -> None:
@@ -934,19 +957,24 @@ def test_batched_get_tags_falls_back_when_nothing_to_salvage(tmp_path: Path) -> 
 
 
 def test_find_field_presence_skips_paths_with_no_targets(tmp_path: Path) -> None:
-    """A path with no readable file or sidecar maps to an empty set and never calls exiftool."""
+    """A path with no readable file or sidecar is left out (unknown), and exiftool is not called."""
     ghost = tmp_path / "missing.cr3"  # never created
     helper = _fake_helper()
     with (
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_field_presence([ghost]) == {ghost: set()}
+        assert find_field_presence([ghost]) == {}
     helper.get_tags.assert_not_called()
 
 
 def test_find_field_presence_ignores_unrecognized_source_file(tmp_path: Path) -> None:
-    """A result block whose SourceFile maps to no input path is ignored, not crashed on."""
+    """
+    A result block whose SourceFile maps to no input path is ignored, not crashed on.
+
+    The input path got no answer of its own, so it is unknown: called untagged, a later save could
+    overwrite what it holds.
+    """
     img = tmp_path / "a.cr3"
     img.write_text("x")
     helper = _fake_helper([{"SourceFile": "/elsewhere/other.cr3", "XMP:Title": "T"}])
@@ -954,7 +982,22 @@ def test_find_field_presence_ignores_unrecognized_source_file(tmp_path: Path) ->
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_field_presence([img]) == {img: set()}
+        assert find_field_presence([img]) == {}
+
+
+def test_find_field_presence_counts_a_clean_file_with_no_tags_as_untagged(tmp_path: Path) -> None:
+    """A block with only SourceFile is a healthy photo with nothing on it; an Error block is not."""
+    clean, broken = tmp_path / "a.cr3", tmp_path / "b.cr3"
+    for path in (clean, broken):
+        path.write_text("x")
+    helper = _fake_helper(
+        [{"SourceFile": str(clean)}, {"SourceFile": str(broken), "ExifTool:Error": "bad"}],
+    )
+    with (
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
+    ):
+        assert find_field_presence([clean, broken]) == {clean: set()}
 
 
 def _presence_images(tmp_path: Path, count: int) -> list[Path]:
@@ -2772,3 +2815,26 @@ def test_a_dash_named_photo_maps_to_its_target_once() -> None:
     with patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(image)]):
         _targets, index = _build_target_index([image])
     assert index == {image: [image]}
+
+
+@pytest.mark.parametrize(
+    ("warning", "damaged"),
+    [
+        ("XMP format error (no closing tag for x:xmpmeta) [x2]", True),
+        ("Invalid XMP", True),
+        ("Invalid XMP [x3]", True),
+        # Harmless warnings that ExifTool 13.60 also prints; the photo reads fine.
+        ("Invalid XMP namespace prefix 'x'", False),
+        ("Invalid XMP encoding marker", False),
+        ("JPEG format error", False),
+        ("Microsoft Xtra format error", False),
+        ("[minor] Unrecognized MakerNotes", False),
+    ],
+)
+def test_block_damage_counts_only_the_warnings_of_unparsable_xmp(
+    warning: str,
+    *,
+    damaged: bool,
+) -> None:
+    """A wide match failed strict reads, and so every save, of photos that read fine."""
+    assert (block_damage({"ExifTool:Warning": warning}) == warning) is damaged

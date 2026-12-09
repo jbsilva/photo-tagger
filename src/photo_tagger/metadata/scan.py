@@ -1,7 +1,8 @@
 """Batched metadata scans: tagged detection, chunked field presence, and keyword census."""
 
 from itertools import batched, chain
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
@@ -24,13 +25,15 @@ from photo_tagger.metadata.tags import (
     _KEYWORD_TAG_TO_FIELD,
     _TAGGED_INDICATOR_TAGS,
     PRESENCE_BATCH_SIZE,
+    TAG_EXIFTOOL_ERROR,
+    TAG_EXIFTOOL_WARNING,
+    block_damage,
 )
 from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
-    from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 
@@ -72,26 +75,61 @@ def find_tagged_images(
     return tagged
 
 
+def _unknown_images(
+    blocks: list[dict[str, Any]],
+    target_to_images: dict[Path, list[Path]],
+) -> set[Path]:
+    """
+    Return the images whose files did not all answer cleanly.
+
+    One missing or damaged block, of the photo or its sidecar, makes what the image holds unknown.
+    """
+    answered: set[Path] = set()
+    unknown: set[Path] = set()
+    for block in blocks:
+        images = _images_for_block(block, target_to_images)
+        if block_damage(block) is not None:
+            unknown.update(images)
+        elif images:
+            answered.add(Path(str(block.get("SourceFile", ""))))
+    for target, images in target_to_images.items():
+        if target not in answered:
+            unknown.update(images)
+    return unknown
+
+
 def _read_field_presence(
     paths: list[Path],
     *,
     tags: list[str],
     et: ExifToolHelper | None,
 ) -> dict[Path, set[str]]:
-    """Read one batch of images; an empty result means exiftool could not be run for it."""
-    presence: dict[Path, set[str]] = {path: set() for path in paths}
+    """
+    Read one batch of images; an empty result means exiftool could not be run for it.
+
+    Only an image ExifTool answered for in full gets an entry: one with a file it skipped (gone, no
+    permission) or could not parse, the photo or its sidecar, is unknown, not untagged. A scan that
+    called it untagged would let a later save overwrite what it holds. A healthy file with no tags
+    still answers, with a block that holds only ``SourceFile``.
+    """
+    presence: dict[Path, set[str]] = {}
     all_targets, target_to_images = _build_target_index(paths)
     if not all_targets:
         return presence
 
     try:
-        blocks = _batched_get_tags(et, files=all_targets, tags=tags)
+        blocks = _batched_get_tags(
+            et,
+            files=all_targets,
+            tags=[*tags, TAG_EXIFTOOL_ERROR, TAG_EXIFTOOL_WARNING],
+        )
     except _EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_open_exiftool_for_field_presence", error=str(exc))
         return {}
 
+    unknown = _unknown_images(blocks, target_to_images)
     for block in blocks:
-        images = _images_for_block(block, target_to_images)
+        images = [i for i in _images_for_block(block, target_to_images) if i not in unknown]
         if not images:
             continue
         present_fields = {
@@ -100,7 +138,7 @@ def _read_field_presence(
             if any(_value_is_present(block.get(tag)) for tag in tags_for_field)
         }
         for image_path in images:
-            presence[image_path].update(present_fields)
+            presence.setdefault(image_path, set()).update(present_fields)
     return presence
 
 
