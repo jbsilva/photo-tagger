@@ -346,7 +346,7 @@ def test_build_vocabulary_creates_nested_report_dir_and_forwards_retries(tmp_pat
     from photo_tagger.vocabulary.organize import OrganizeStats  # noqa: PLC0415
 
     export = tmp_path / "export.txt"
-    export.write_text("Osprey\nOsprey\nFluke\n", encoding="utf-8")
+    export.write_text("Osprey\nOsprey\nIMG 0042\n", encoding="utf-8")
     output = tmp_path / "nested" / "vocab.txt"
     report = tmp_path / "reports" / "sub" / "dropped.csv"
     seen: dict[str, object] = {}
@@ -374,7 +374,7 @@ def test_build_vocabulary_creates_nested_report_dir_and_forwards_retries(tmp_pat
     assert report.is_file()
     assert seen["retries"] == expected_retries
     assert "Osprey" in output.read_text(encoding="utf-8")
-    assert "Fluke,1,rare,used 1x" in report.read_text(encoding="utf-8")
+    assert "IMG 0042,1,digits" in report.read_text(encoding="utf-8")
 
 
 def test_a_network_error_while_organizing_is_a_provider_error(tmp_path: Path) -> None:
@@ -399,3 +399,22 @@ def test_a_network_error_while_organizing_is_a_provider_error(tmp_path: Path) ->
             organize_fn=_unreachable,
         )
     assert not output.exists()
+
+
+def test_a_build_from_an_export_alone_keeps_every_term_it_names(tmp_path: Path) -> None:
+    """An export lists each term once, so "used at least twice" dropped all of a curated tree."""
+    from photo_tagger.vocabulary.build import (  # noqa: PLC0415
+        VocabularyBuildRequest,
+        build_vocabulary,
+    )
+
+    export = tmp_path / "export.txt"
+    export.write_text("Animal\n\tBird\n\t\tOsprey\n", encoding="utf-8")
+    output = tmp_path / "vocab.txt"
+
+    outcome = build_vocabulary(
+        VocabularyBuildRequest(output=output, export_file=export, rules=TrimRules(min_uses=2)),
+    )
+
+    assert outcome.result is not None
+    assert "Osprey" in output.read_text(encoding="utf-8")

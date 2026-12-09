@@ -30,7 +30,7 @@ import csv
 import io
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -578,6 +578,18 @@ def _collect_census(
     return census, " and ".join(sources)
 
 
+def _rules_for(request: VocabularyBuildRequest) -> TrimRules:
+    """
+    Return the trim rules for *request*: a build from an export alone keeps every term it names.
+
+    An export lists the catalog's tree: a term appears once whether it tags one photo or a thousand,
+    so "used at least twice" dropped every term of it.
+    """
+    if request.export_file is not None and not request.photo_paths:
+        return replace(request.rules, min_uses=1)
+    return request.rules
+
+
 def build_vocabulary(
     request: VocabularyBuildRequest,
     *,
@@ -596,7 +608,8 @@ def build_vocabulary(
     if not census.uses:
         return VocabularyBuildOutcome(census=census, source=source)
 
-    result = trim(census, request.rules)
+    rules = _rules_for(request)
+    result = trim(census, rules)
     if cb.on_trimmed is not None:
         cb.on_trimmed(census, result)
 
@@ -624,7 +637,7 @@ def build_vocabulary(
             msg = f"Could not organize the vocabulary with the model: {exc}"
             raise ProviderError(msg) from exc
 
-    header = vocabulary_header(source, len(result.kept), len(result.dropped), request.rules, stats)
+    header = vocabulary_header(source, len(result.kept), len(result.dropped), rules, stats)
     atomic.write_text_atomic(
         request.output,
         render_vocabulary(result, header=header, flat=request.flat),
