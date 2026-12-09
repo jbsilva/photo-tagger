@@ -166,9 +166,21 @@ def _fetch_listing(
 # --- listing-URL builders -----------------------------------------------------------------------
 
 
+def _with_path(base_url: str, path: str) -> str:
+    """
+    Return *base_url* with its path replaced, keeping its query string.
+
+    A gateway can carry a key in the query (``.../v1?api-key=abc``). String joins dropped it, or put
+    the new path after it.
+    """
+    parts = urllib.parse.urlsplit(base_url)
+    return urllib.parse.urlunsplit(parts._replace(path=path, fragment=""))
+
+
 def _openai_listing_url(base_url: str) -> str:
     """OpenAI-compatible servers list models at ``<base>/models``."""
-    return urllib.parse.urljoin(base_url.rstrip("/") + "/", "models")
+    path = urllib.parse.urlsplit(base_url).path
+    return _with_path(base_url, path.rstrip("/") + "/models")
 
 
 def _ollama_listing_url(base_url: str) -> str:
@@ -178,8 +190,8 @@ def _ollama_listing_url(base_url: str) -> str:
     Strip a trailing ``/v1`` from the configured OpenAI-compatible URL first so the same base URL
     works for both inference and the model check.
     """
-    base = base_url.rstrip("/").removesuffix("/v1").rstrip("/")
-    return base + "/api/tags"
+    path = urllib.parse.urlsplit(base_url).path.rstrip("/").removesuffix("/v1").rstrip("/")
+    return _with_path(base_url, path + "/api/tags")
 
 
 # --- listing parsers ----------------------------------------------------------------------------

@@ -307,3 +307,12 @@ def test_a_local_provider_never_sends_the_openai_key(
     backend = get_backend(name)
     provider = backend.make_provider("http://example.invalid/v1", backend.resolve_api_key(None))
     assert provider.client.api_key != "sk-secret"
+
+
+def test_listing_urls_keep_a_gateway_s_query_string() -> None:
+    """A key in the query used to be dropped, or the path was put after it."""
+    from photo_tagger.providers import _ollama_listing_url, _openai_listing_url  # noqa: PLC0415
+
+    url = "https://gw.example.com/v1?api-key=abc"
+    assert _openai_listing_url(url) == "https://gw.example.com/v1/models?api-key=abc"
+    assert _ollama_listing_url(url) == "https://gw.example.com/api/tags?api-key=abc"
