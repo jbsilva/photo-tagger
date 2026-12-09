@@ -286,6 +286,11 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
         return WriteResult.UNCHANGED
 
     try:
+        if target_path.is_symlink():
+            # write_target follows a link to a file that exists, so this one points nowhere, and
+            # ExifTool would create the new sidecar wherever it points.
+            msg = f"the sidecar name is a symlink to nothing: {target_path}"
+            raise FileExistsError(msg)
         safe_target = _safe_exiftool_path(target_path)
         with _target_lock(target_path), managed_helper(et) as helper:
             current = _read_current(helper, target_path, _read_list(payload))

@@ -336,6 +336,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- A new XMP sidecar is never created through a symlink that points nowhere. Before, such a link at
+  the sidecar's name placed the new file wherever it pointed.
 - The telemetry collector refuses a beacon whose session ID is not a UUID, and its replies tell
   browsers not to sniff or cache them.
 - The CLI's log file is owner-only from the moment it exists, in an owner-only folder. Before,

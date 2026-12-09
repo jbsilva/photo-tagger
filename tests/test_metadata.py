@@ -592,6 +592,21 @@ def test_a_sidecar_write_logs_the_save_in_xmp_only(tmp_path: Path) -> None:
     assert kwargs["params"][-1].startswith("-XMP-xmpMM:History+=")
 
 
+def test_a_new_sidecar_is_never_created_through_a_dangling_symlink(tmp_path: Path) -> None:
+    """A link at the sidecar's name that points nowhere would place the new file anywhere."""
+    img = tmp_path / "a.dng"
+    elsewhere = tmp_path / "outside" / "planted.xmp"
+    (tmp_path / "a.xmp").symlink_to(elsewhere)
+    helper = _fake_helper()
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(img, KeywordSet(subject=["Bird"]), use_sidecar=True)
+
+    assert result is WriteResult.FAILED
+    helper.set_tags.assert_not_called()
+    assert not elsewhere.exists()
+
+
 def test_a_set_processing_software_wins_over_the_stamp(tmp_path: Path) -> None:
     """A value the user named by hand stays, even when the file already carries it."""
     img = _jpeg_file(tmp_path / "a.jpg")
