@@ -162,8 +162,8 @@ reports `source`, `keywords_read`, `keywords_kept`, and `keywords_dropped`. `doc
 
 | Field              | Example                                                      | What it is                                                                    |
 | ------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `exception_type`   | `KeyError`                                                   | The class of the error, never its message.                                    |
-| `exception_module` | `builtins`                                                   | The module that defines that class.                                           |
+| `exception_type`   | `KeyError`                                                   | The class of the error, never its message. `?` for a class of your own code.  |
+| `exception_module` | `builtins`                                                   | The module that defines that class, by the same rule.                         |
 | `exception_chain`  | `FieldError<KeyError`                                        | The error and the errors that caused it, the outermost first.                 |
 | `crash_location`   | `pipeline:run_batch:714`                                     | The deepest photo-tagger code location.                                       |
 | `crash_frames`     | `cli.tag:tag:190>...`                                        | The last few photo-tagger code locations.                                     |

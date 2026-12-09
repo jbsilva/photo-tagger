@@ -95,6 +95,8 @@ from photo_tagger.telemetry.facts import (
     MAX_STACK_FRAMES,
     attached_terminal,
     exception_chain,
+    exception_module,
+    exception_name,
     install_method,
     installer,
     language_label,
@@ -411,7 +413,7 @@ def crash_summary(exc: BaseException) -> tuple[str, str, str]:
         if module.startswith("photo_tagger.")
     ]
     kept = frames[-_MAX_CRASH_FRAMES:]
-    return (type(exc).__name__, kept[-1] if kept else "", ">".join(kept))
+    return (exception_name(type(exc)), kept[-1] if kept else "", ">".join(kept))
 
 
 def build_crash_payload(
@@ -443,7 +445,7 @@ def build_crash_payload(
             probe_hardware=False,
         ),
         "exception_type": exception_type,
-        "exception_module": type(exc).__module__,
+        "exception_module": exception_module(type(exc)),
         "exception_chain": exception_chain(exc),
         "crash_location": location,
         "crash_frames": frames,

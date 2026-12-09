@@ -5,9 +5,12 @@ The point of every helper is what it does *not* return: a private hostname, an i
 someone typed into a config file. The tests pin both the categories and those omissions.
 """
 
+import importlib
 import importlib.metadata
 import io
+import json
 import locale
+import os
 import sys
 import sysconfig
 from dataclasses import dataclass
@@ -372,6 +375,36 @@ def test_import_roots_are_only_where_libraries_live(
     assert facts.frame_module(str(mine / "secret_client" / "script.py")) == facts.UNKNOWN_MODULE
 
 
+def test_a_module_reached_through_a_symlinked_root_keeps_its_name(tmp_path: Path) -> None:
+    """On the macOS runner the stdlib root is a symlink, and json.decoder read as user code."""
+    real = tmp_path / "real" / "lib"
+    (real / "json").mkdir(parents=True)
+    (real / "json" / "decoder.py").write_text("", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "real")
+
+    via_link = str(link / "lib" / "json" / "decoder.py")
+    assert facts.frame_module(via_link, [str(real)]) == "json.decoder"
+
+
+def test_import_roots_list_the_real_folder_of_a_symlinked_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A module's file names the real folder, so a symlinked root must be listed by it too."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    monkeypatch.setattr(sysconfig, "get_paths", lambda: {"stdlib": str(link)})
+
+    roots = facts._import_roots()  # noqa: SLF001
+
+    assert str(link) in roots
+    assert os.path.realpath(link) in roots
+    assert facts.frame_module(str(real / "json" / "decoder.py"), roots) == "json.decoder"
+
+
 def _nested_failure() -> BaseException:
     def inner() -> None:
         msg = "/Users/someone/IMG_0001.CR3"
@@ -472,6 +505,46 @@ def test_exception_chain_follows_causes_and_stops() -> None:
         outer.__cause__ = chained
         chained = outer
     assert facts.exception_chain(chained).count("<") == facts.MAX_CHAINED_EXCEPTIONS - 1
+
+
+def _user_exception(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[Exception]:
+    """Define an exception class in a module of a user's own folder, as a plugin would."""
+    (tmp_path / "acme_secret_plugin.py").write_text(
+        "class InvoiceSyncFailed(Exception):\n    pass\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    module = importlib.import_module("acme_secret_plugin")
+    monkeypatch.delitem(sys.modules, "acme_secret_plugin")
+    monkeypatch.setitem(sys.modules, "acme_secret_plugin", module)
+    cls = module.InvoiceSyncFailed
+    assert isinstance(cls, type)
+    assert issubclass(cls, Exception)
+    return cls
+
+
+def test_a_user_s_own_exception_class_is_not_named(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plugin's class and module would name the user's work, as its stack frames would."""
+    cls = _user_exception(tmp_path, monkeypatch)
+    assert facts.exception_name(cls) == facts.UNKNOWN_MODULE
+    assert facts.exception_module(cls) == facts.UNKNOWN_MODULE
+    error = cls()
+    error.__cause__ = KeyError()
+    assert facts.exception_chain(error) == "?<KeyError"
+
+
+def test_library_and_own_exception_classes_keep_their_names() -> None:
+    """The standard library's, a library's, and photo-tagger's classes are what a crash needs."""
+    from photo_tagger.errors import PhotoTaggerError  # noqa: PLC0415
+
+    assert facts.exception_name(KeyError) == "KeyError"
+    assert facts.exception_module(KeyError) == "builtins"
+    assert facts.exception_name(json.JSONDecodeError) == "JSONDecodeError"
+    assert facts.exception_name(pytest.UsageError) == "UsageError"
+    assert facts.exception_module(PhotoTaggerError) == "photo_tagger.errors"
 
 
 def test_library_versions_name_installed_ones_only() -> None:

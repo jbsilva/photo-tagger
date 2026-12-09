@@ -655,13 +655,22 @@ def frame_module(filename: str, roots: Sequence[str] | None = None) -> str:
     if not path.is_absolute():
         # A script run by a relative path is the user's own file, in a folder of theirs.
         return UNKNOWN_MODULE
-    # The longest root first, so site-packages wins over the Python directory that holds it.
-    for root in sorted(_import_roots() if roots is None else roots, key=len, reverse=True):
-        if path.is_relative_to(root):
+    roots = _import_roots() if roots is None else roots
+    # A file reached through a symlink lies below its root only by its real path.
+    for candidate in dict.fromkeys([path, Path(os.path.realpath(path))]):
+        if (below := _below_root(candidate, roots)) is not None:
             # The root itself is "." below the root, which has no name either.
-            below = path.relative_to(root)
             return _dotted(below.with_suffix("").parts) if below.name else UNKNOWN_MODULE
     return UNKNOWN_MODULE
+
+
+def _below_root(path: Path, roots: Sequence[str]) -> Path | None:
+    """Return *path* relative to the longest root that holds it, or None."""
+    # The longest root first, so site-packages wins over the Python directory that holds it.
+    for root in sorted(roots, key=len, reverse=True):
+        if path.is_relative_to(root):
+            return path.relative_to(root)
+    return None
 
 
 def _dotted(parts: Sequence[str]) -> str:
@@ -687,7 +696,10 @@ def _import_roots() -> list[str]:
         roots.append(user_site)
     if bundle := getattr(sys, "_MEIPASS", None):
         roots.append(str(bundle))  # the PyInstaller app, whose modules live under its own folder
-    return [root for root in dict.fromkeys(roots) if Path(root).is_absolute()]
+    absolute = [root for root in dict.fromkeys(roots) if Path(root).is_absolute()]
+    # A root can be a symlink (the macOS runner's tool cache is one), and a module's file then names
+    # the real folder: list both, or the standard library itself reads as the user's own code.
+    return list(dict.fromkeys([*absolute, *(os.path.realpath(root) for root in absolute)]))
 
 
 def stack_frames(tb: TracebackType | None) -> list[tuple[str, str, int]]:
@@ -707,19 +719,46 @@ def stack_frames(tb: TracebackType | None) -> list[tuple[str, str, int]]:
     return out
 
 
+def _known_module(name: str, roots: Sequence[str]) -> bool:
+    """
+    Say whether module *name* is photo-tagger's, the standard library's, or a library's.
+
+    A class defined in a user's own script or plugin would name it, as a stack frame there would. So
+    the module counts only when its file lies under an import root, the rule of
+    :func:`frame_module`.
+    """
+    if name == "builtins" or name in sys.builtin_module_names:
+        return True
+    file = getattr(sys.modules.get(name), "__file__", None)
+    return isinstance(file, str) and frame_module(file, roots) != UNKNOWN_MODULE
+
+
+def exception_name(cls: type[BaseException], roots: Sequence[str] | None = None) -> str:
+    """Name the class *cls*, or :data:`UNKNOWN_MODULE` when it comes from a user's own code."""
+    known = _known_module(cls.__module__, _import_roots() if roots is None else roots)
+    return cls.__name__ if known else UNKNOWN_MODULE
+
+
+def exception_module(cls: type[BaseException], roots: Sequence[str] | None = None) -> str:
+    """Name the module that defines *cls*, by the rule of :func:`exception_name`."""
+    known = _known_module(cls.__module__, _import_roots() if roots is None else roots)
+    return cls.__module__ if known else UNKNOWN_MODULE
+
+
 def exception_chain(exc: BaseException) -> str:
     """
     Name *exc* and the exceptions behind it, outermost first: ``"FieldError<KeyError"``.
 
     It follows ``raise ... from`` and the implicit context the way a traceback prints them, and
-    stops at :data:`MAX_CHAINED_EXCEPTIONS` names or at a loop.
+    stops at :data:`MAX_CHAINED_EXCEPTIONS` names or at a loop. A user's own class is ``?``.
     """
+    roots = _import_roots()
     names: list[str] = []
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen and len(names) < MAX_CHAINED_EXCEPTIONS:
         seen.add(id(current))
-        names.append(type(current).__name__)
+        names.append(exception_name(type(current), roots))
         implicit = None if current.__suppress_context__ else current.__context__
         current = current.__cause__ or implicit
     return "<".join(names)

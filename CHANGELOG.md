@@ -376,6 +376,8 @@ This file lists all notable changes to this project. The format follows the
   install id that is not a UUID.
 - Crash beacons hide the function name of a frame whose module they cannot name, such as your own
   script, as they already hid its module.
+- Crash beacons send `?` for an exception class that your own script or plugin defines, and for its
+  module. Before, both names were sent as they were.
 - Logs, `doctor`, and error messages hide the user name, password, query values, and fragment of
   provider and OpenTelemetry URLs.
 - GUI: **Save Settings as Defaults** no longer writes `OPENAI_API_KEY` or `OPENAI_BASE_URL` from the
