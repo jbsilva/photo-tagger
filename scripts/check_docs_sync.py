@@ -98,7 +98,7 @@ def _missing_commands(commands: set[str]) -> list[str]:
     """Report subcommands that a page listing the commands never mentions."""
     problems = []
     for page in COMMAND_PAGES:
-        text = (ROOT / page).read_text()
+        text = (ROOT / page).read_text(encoding="utf-8")
         problems.extend(
             f"{page}: subcommand 'photo-tagger {command}' is not documented"
             for command in sorted(commands)
@@ -109,7 +109,7 @@ def _missing_commands(commands: set[str]) -> list[str]:
 
 def _missing_flags(parameters: list[tuple[str, ...]]) -> list[str]:
     """Report parameters the flag reference documents under none of their names."""
-    text = (ROOT / FLAG_REFERENCE).read_text()
+    text = (ROOT / FLAG_REFERENCE).read_text(encoding="utf-8")
     return [
         f"{FLAG_REFERENCE}: {names[0]} is not documented"
         for names in parameters
@@ -123,7 +123,7 @@ def _stale_flags(known: set[str]) -> list[str]:
     """Report flag-shaped tokens in the user-facing docs that the CLI no longer accepts."""
     problems = []
     for path in _doc_paths():
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             if _FOREIGN_COMMAND_RE.search(line) and "photo-tagger" not in line:
                 continue
             for token in sorted(set(_FLAG_RE.findall(line)) - known):

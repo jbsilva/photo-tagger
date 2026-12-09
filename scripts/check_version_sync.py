@@ -23,7 +23,7 @@ _CANONICAL = "pyproject.toml"
 def _read(rel_path: str) -> str | None:
     """Read a file under ROOT, returning None if it is missing or unreadable."""
     try:
-        return (ROOT / rel_path).read_text()
+        return (ROOT / rel_path).read_text(encoding="utf-8")
     except OSError:
         return None
 
