@@ -26,7 +26,7 @@ from photo_tagger.metadata.exiftool_io import (
     MINIMUM_EXIFTOOL_VERSION,
     parse_exiftool_version,
 )
-from photo_tagger.programs import find_program
+from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
 from photo_tagger.settings import describe_ignored_key, ignored_config_keys
 
@@ -83,6 +83,7 @@ def check_exiftool() -> CheckResult:
             text=True,
             timeout=_VERSION_TIMEOUT_SECONDS,
             check=True,
+            creationflags=NO_CONSOLE_WINDOW,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return CheckResult(

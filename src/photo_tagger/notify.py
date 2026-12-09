@@ -24,7 +24,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from photo_tagger.programs import find_program
+from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 
 
 # What the notification calls itself. Not translated: it is the application's name.
@@ -235,7 +235,7 @@ def _run(alert: Alert) -> bool:
             timeout=_COMMAND_TIMEOUT_SECONDS,
             check=False,
             # On Windows, PowerShell would otherwise flash a console window over the desktop.
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=NO_CONSOLE_WINDOW,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         logger.debug("notify_command_failed", program=alert.argv[0], error=str(exc))

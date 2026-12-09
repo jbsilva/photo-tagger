@@ -10,6 +10,7 @@ here, to an absolute path, from the absolute PATH entries only.
 
 import os
 import shutil
+import subprocess  # nosec B404  # only for the CREATE_NO_WINDOW flag; nothing runs here
 import sys
 from pathlib import Path
 
@@ -20,6 +21,10 @@ if sys.platform == "win32":
     # The switch Windows itself reads (NeedCurrentDirectoryForExePath) to leave the current
     # directory out of a program search. shutil.which honors it; so do cmd.exe and child processes.
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
+# The creationflags for every helper run: on Windows, a console program started from the GUI
+# (pythonw, no console of its own) flashes a console window unless it is told not to open one.
+NO_CONSOLE_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def is_relative_with_folder(name: str) -> bool:

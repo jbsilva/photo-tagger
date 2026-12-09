@@ -20,6 +20,7 @@ from photo_tagger.diagnostics import (
     render_report,
     run_checks,
 )
+from photo_tagger.programs import NO_CONSOLE_WINDOW
 
 
 class _DummyResponse:
@@ -67,6 +68,20 @@ def test_check_exiftool_reports_path_when_present(monkeypatch: pytest.MonkeyPatc
     assert result.ok is True
     assert result.detail == "/usr/bin/exiftool (version 13.64)"
     assert calls == [["/usr/bin/exiftool", "-ver"]]
+
+
+def test_check_exiftool_opens_no_console_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The GUI runs this check too, where a console program would flash a window on Windows."""
+    monkeypatch.setattr(shutil, "which", lambda _name, **_kwargs: "/usr/bin/exiftool")
+    seen: dict[str, object] = {}
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout="13.64\n", stderr="")
+
+    monkeypatch.setattr("photo_tagger.diagnostics.subprocess.run", fake_run)
+    check_exiftool()
+    assert seen["creationflags"] == NO_CONSOLE_WINDOW
 
 
 def test_check_exiftool_fails_an_exiftool_older_than_the_minimum(

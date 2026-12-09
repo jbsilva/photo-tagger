@@ -28,7 +28,7 @@ from typing import Any
 from loguru import logger
 
 from photo_tagger.atomic import write_text_atomic
-from photo_tagger.programs import find_program
+from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 
 
 # Bumped when probes improve, so stale cached values get re-probed after an upgrade.
@@ -93,7 +93,7 @@ def _run(args: list[str]) -> str:
             timeout=timeout,
             check=False,
             # On Windows, nvidia-smi and PowerShell would flash a console over the window.
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=NO_CONSOLE_WINDOW,
         )
     except OSError, subprocess.SubprocessError:
         return ""
