@@ -45,6 +45,9 @@ for _dist in CRASH_LIBRARIES:
 _HIDDEN = collect_submodules(
     "photo_tagger", filter=lambda name: not name.startswith("photo_tagger.cli")
 )
+# Qt's qsvg image plugin draws the app icon and the toolbar icons, and it needs the QtSvg library,
+# which no module imports by name.
+_HIDDEN.append("PySide6.QtSvg")
 
 a = Analysis(  # noqa: F821
     [str(_HERE / "photo_tagger_gui.py")],

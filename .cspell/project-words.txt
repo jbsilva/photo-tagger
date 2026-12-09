@@ -148,6 +148,7 @@ Landschaft
 Landschaften
 libc
 libegl
+libheif
 libimage
 libnotify
 libopengl
@@ -256,6 +257,7 @@ pythonw
 pyupgrade
 Pássaro
 qapp
+qsvg
 qtbase
 qwen
 ratelimits

@@ -50,12 +50,35 @@ def main() -> int:
             sys.stderr.write("selftest failed: compiled .mo locale catalogs not bundled\n")
             return 1
 
+        if problem := _codec_problem(pkg_dir / "resources" / "icon.svg"):
+            sys.stderr.write(f"selftest failed: {problem}\n")
+            return 1
+
         sys.stdout.write(f"selftest ok ({photo_tagger.__version__})\n")
         return 0
 
     from photo_tagger.gui import launch
 
     return launch()
+
+
+def _codec_problem(icon: object) -> str | None:
+    """
+    Decode the SVG icon with Qt and check the HEIF codec, or name what is missing.
+
+    An icon file that is present proves nothing when the qsvg plugin is not bundled, and HEIC photos
+    need libheif, a native library inside pillow_heif.
+    """
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import pillow_heif
+    from PySide6.QtGui import QGuiApplication, QImage
+
+    _app = QGuiApplication.instance() or QGuiApplication([])
+    if QImage(str(icon)).isNull():
+        return "the SVG icon does not decode (is the qsvg plugin bundled?)"
+    if not pillow_heif.libheif_version():
+        return "pillow_heif has no libheif"
+    return None
 
 
 if __name__ == "__main__":
