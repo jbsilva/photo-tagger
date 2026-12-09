@@ -215,6 +215,7 @@ prek
 primarysplit
 processingsoftware
 procfs
+proxieddb
 próprio
 psutil
 purelib
