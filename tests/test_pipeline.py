@@ -754,7 +754,7 @@ def _resolve_for_ctx(
     contextual_prompt: str,
     content_key: str,
 ) -> tuple[InferenceResult, bool]:
-    inference, from_cache, _replayed, _repaired = _resolve_photo_inference(
+    resolution = _resolve_photo_inference(
         path,
         ctx.agent,
         ctx.options.analysis_config(ctx.user_prompt),
@@ -769,7 +769,7 @@ def _resolve_for_ctx(
             on_repair=ctx.usage.add_repair,
         ),
     )
-    return inference, from_cache
+    return resolution.inference, resolution.from_cache
 
 
 def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None:

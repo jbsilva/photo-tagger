@@ -1,7 +1,7 @@
 """Analyze one photo: its prompt, the model call, the cache, the repair, and the vocabulary."""
 
 import threading
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -162,6 +162,23 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
     return result, status.answered
 
 
+@dataclass(frozen=True, slots=True)
+class _Resolution:
+    """
+    A photo's answer, and where it came from.
+
+    ``replayed`` says the cache held an answer for these pixels; ``from_cache`` that it settled the
+    photo with no model call (a replay the repair had to redo is not one); ``repaired`` that a
+    mixed-script answer was asked again. Named fields, where a 4-tuple of booleans was easy to
+    unpack in the wrong order.
+    """
+
+    inference: InferenceResult
+    from_cache: bool = False
+    replayed: bool = False
+    repaired: bool = False
+
+
 def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
     image_path: Path,
     agent: Agent[None, GeneratedMetadata],
@@ -172,7 +189,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
     content_key: str,
     inflight: tuple[dict[str, threading.Event], threading.Lock],
     callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool, bool, bool]:
+) -> _Resolution:
     """Coordinate concurrent workers hashing to the same pixels so only one calls the model."""
     inflight_map, inflight_lock = inflight
     with inflight_lock:
@@ -190,7 +207,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             logger.info("cache_hit", file=image_path.name)
             if callbacks.on_cache_hit is not None:
                 callbacks.on_cache_hit()
-            return cached, True, True, False
+            return _Resolution(cached, from_cache=True, replayed=True)
         # The leader failed or could not cache; pay our own call rather than give up, and cache it
         # like a leader would, so the next photo with these pixels need not pay again.
         inference, repaired = _run_model_for_photo(
@@ -201,7 +218,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             callbacks,
         )
         safe_cache_put(cache, content_key, inference, file_name=image_path.name)
-        return inference, False, False, repaired
+        return _Resolution(inference, repaired=repaired)
     try:
         inference, repaired = _run_model_for_photo(
             image_path,
@@ -211,7 +228,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             callbacks,
         )
         safe_cache_put(cache, content_key, inference, file_name=image_path.name)
-        return inference, False, False, repaired
+        return _Resolution(inference, repaired=repaired)
     finally:
         # Wake the waiters whether we succeeded or raised; they re-check the cache either way.
         with inflight_lock:
@@ -230,9 +247,9 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
     content_key: str | None,
     inflight: tuple[dict[str, threading.Event], threading.Lock] | None,
     callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool, bool, bool]:
+) -> _Resolution:
     """
-    Resolve ``(inference, from_cache, replayed, repaired)`` for *image_path*.
+    Resolve the answer for *image_path* and where it came from (see :class:`_Resolution`).
 
     Coordinates cache lookups, optional per-content-key concurrent deduplication (*inflight*), cache
     refresh bypasses, and mixed-script repair before caching.
@@ -248,7 +265,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
             contextual_prompt,
             callbacks,
         )
-        return inference, False, False, repaired
+        return _Resolution(inference, repaired=repaired)
 
     if not config.bypass_cache_read:
         cached = safe_cache_get(cache, content_key, file_name=image_path.name)
@@ -267,7 +284,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
             # counting it as both made the summary's hits and calls add up to more than the photos.
             if not repaired and callbacks.on_cache_hit is not None:
                 callbacks.on_cache_hit()
-            return result, not repaired, True, repaired
+            return _Resolution(result, from_cache=not repaired, replayed=True, repaired=repaired)
         if inflight is not None:
             return _resolve_inflight_miss(
                 image_path,
@@ -288,7 +305,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
         callbacks,
     )
     safe_cache_put(cache, content_key, inference, file_name=image_path.name)
-    return inference, False, False, repaired
+    return _Resolution(inference, repaired=repaired)
 
 
 def _build_analysis_prompt(config: AnalysisConfig, context: ImageContext) -> str:
@@ -385,7 +402,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
 
         contextual_prompt = _build_analysis_prompt(config, context)
         content_key = content_cache_key(image_path, context.content_hash) if use_cache else None
-        inference, from_cache, replayed, repaired = _resolve_photo_inference(
+        resolution = _resolve_photo_inference(
             image_path,
             agent,
             config,
@@ -395,6 +412,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             inflight=inflight,
             callbacks=cb,
         )
+        inference = resolution.inference
 
         finding = find_in_result(_as_written(inference, config, image_path.name))
         foreign_terms: list[str] = []
@@ -416,9 +434,9 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             context=context,
             inference=inference,
             keywords=keywords,
-            from_cache=from_cache,
-            replayed=replayed,
-            repaired=repaired,
+            from_cache=resolution.from_cache,
+            replayed=resolution.replayed,
+            repaired=resolution.repaired,
             vocabulary_mapped=mapped,
             vocabulary_dropped=dropped,
             foreign_terms=foreign_terms,
