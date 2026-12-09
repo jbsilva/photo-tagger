@@ -95,6 +95,7 @@ from photo_tagger.gui_state import (
     expand_inputs,
     extension_counts,
     extra_pass_status,
+    failed_generations,
     failure_summary,
     field_tags_to_read,
     fields_written,
@@ -1228,6 +1229,8 @@ def test_thumb_tooltip_ends_a_failed_photo_on_its_error() -> None:
     failed = PhotoItem(path=Path("/d/a.jpg"), status=FAILED, error="model timed out")
     assert thumb_tooltip(failed, [BADGE_FAILED]) == "a.jpg\ngeneration failed\nmodel timed out"
     assert "model timed out" not in thumb_tooltip(replace(failed, status=READY), [])
+    unsaved = replace(failed, save_failed=True, error="Could not save")
+    assert thumb_tooltip(unsaved, [BADGE_FAILED]) == "a.jpg\nsave failed\nCould not save"
 
 
 def test_thumb_badges_lifecycle_and_info_markers() -> None:
@@ -3312,3 +3315,38 @@ def test_a_clear_that_left_keywords_somewhere_keeps_the_photo_tagged(
     apply_write_result(item, with_targets_written(job, targets), ok=True)
     assert FIELD_KEYWORDS in (item.known_fields or set())
     assert item.existing_keywords.subject == ["Old"]
+
+
+def test_a_proposal_clears_an_earlier_unreadable_mark() -> None:
+    """The strict read behind a proposal proves the photo readable, so Save comes back on."""
+    item = PhotoItem(path=Path("/a.jpg"), metadata_unreadable=True, error="NAS dropped")
+    proposal = Proposal(
+        path=Path("/a.jpg"),
+        existing_title=None,
+        existing_description=None,
+        existing_keywords=KeywordSet(),
+        title="T",
+        description="D",
+        keywords=[],
+    )
+    apply_proposal(item, proposal)
+    assert item.metadata_unreadable is False
+    assert item.error == ""
+
+
+def test_a_failed_save_is_not_a_failed_generation() -> None:
+    """
+    A failed save turned the photo FAILED with no reason, like a failed generation.
+
+    Retry Failed then generated it again and replaced the user's edits with a new proposal.
+    """
+    item = PhotoItem(path=Path("/a.jpg"), status=READY, has_proposal=True, title="Edited")
+    job = build_save_job(item, SaveOptions())
+    apply_write_result(item, job, ok=False)
+    assert item.status == FAILED
+    assert item.save_failed is True
+    assert item.error
+    assert failed_generations([item]) == []
+    assert photos_for_pass(RERUN_FAILED, [item]) == []
+    apply_write_result(item, job, ok=True)
+    assert item.save_failed is False

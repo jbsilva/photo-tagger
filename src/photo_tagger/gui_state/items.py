@@ -59,6 +59,10 @@ class PhotoItem:
     status: str = PENDING
     error: str = ""
     permanent_failure: bool = False
+    # The photo's save failed, not its generation: the proposal (and any hand edits) are still
+    # there to save again. Retry Failed regenerates, so it leaves these photos alone; asking the
+    # model again would replace the user's edits.
+    save_failed: bool = False
     hint: str = ""
     loaded: bool = False
     # The photo's own metadata could not be read. A save would then replace what the file holds
@@ -168,6 +172,12 @@ def apply_proposal(
     item.existing_keywords = proposal.existing_keywords
     item.existing_copyright = proposal.existing_copyright
     item.loaded = True
+    # Generation reads the photo strictly, so a proposal proves the metadata is readable now. A
+    # failed read when the photo was first opened (a NAS that dropped for a moment) left Save off
+    # for good, and a chained save skipped the photo without a word.
+    item.metadata_unreadable = False
+    item.error = ""
+    item.save_failed = False
     item.title = proposal.title
     item.description = proposal.description
     item.keywords = normalize_keyword_lines(list(proposal.keywords), verbatim=verbatim)

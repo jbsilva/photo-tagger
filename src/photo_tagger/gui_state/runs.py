@@ -187,8 +187,18 @@ def photos_for_pass(name: str, items: Iterable[PhotoItem]) -> list[PhotoItem]:
     second attempt often succeeds.
     """
     if name == RERUN_FAILED:
-        return [item for item in items if item.status == FAILED and not item.permanent_failure]
+        return [item for item in failed_generations(items) if not item.permanent_failure]
     return [item for item in items if item.foreign_terms]
+
+
+def failed_generations(items: Iterable[PhotoItem]) -> list[PhotoItem]:
+    """
+    Return the photos whose generation failed, the ones asking the model again can help.
+
+    A failed save is FAILED too, but its proposal and the user's edits are still there; a new
+    generation would replace them, so those photos are left out.
+    """
+    return [item for item in items if item.status == FAILED and not item.save_failed]
 
 
 def extra_pass_status(name: str, count: int) -> str:

@@ -241,6 +241,12 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
     """
     if reports_status(item, job):
         item.status = SAVED if ok else FAILED
+        item.save_failed = not ok
+        item.error = ""
+        if not ok:
+            # Shown in the pane and the row, as a failed generation's reason is. Without it the
+            # photo read as a failed generation, and Retry Failed regenerated it over the edits.
+            item.error = _("Could not save this photo. The log says why. Save it again to retry.")
     if ok:
         if job.title is not None:
             item.existing_title = job.title

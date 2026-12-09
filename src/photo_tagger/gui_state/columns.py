@@ -267,13 +267,18 @@ _BADGE_NOTES = {
 }
 
 
+# The failed badge on a photo whose generation worked but whose save did not.
+_SAVE_FAILED_NOTE = gettext_noop("save failed")
+
+
 def thumb_tooltip(item: PhotoItem, badges: Iterable[str]) -> str:
     """
     Build a thumbnail's tooltip: the file name, then one line per badge from :func:`thumb_badges`.
 
     A failed photo adds its error last, so the reason can be read without opening the photo.
     """
-    lines = [item.path.name, *(_(_BADGE_NOTES[name]) for name in badges)]
+    notes = {**_BADGE_NOTES, BADGE_FAILED: _SAVE_FAILED_NOTE} if item.save_failed else _BADGE_NOTES
+    lines = [item.path.name, *(_(notes[name]) for name in badges)]
     if item.status == FAILED and item.error:
         lines.append(item.error)
     return "\n".join(lines)

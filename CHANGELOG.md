@@ -44,6 +44,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: a photo whose save failed says so, and Retry Failed leaves it alone instead of generating it
+  again over your edits. A successful generation turns Save back on for a photo that could not be
+  read when it was first opened.
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
 - A photo with a damaged XMP sidecar, or one that vanished, fails instead of being written as if it

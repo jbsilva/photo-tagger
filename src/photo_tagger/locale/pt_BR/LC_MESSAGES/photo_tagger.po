@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:42+0100\n"
+"POT-Creation-Date: 2026-12-06 20:43+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -505,6 +505,11 @@ msgstr ""
 
 msgid "Could not save the config file"
 msgstr "Não foi possível salvar o arquivo de configuração"
+
+msgid "Could not save this photo. The log says why. Save it again to retry."
+msgstr ""
+"Não foi possível salvar esta foto. O log diz o motivo. Salve de novo para"
+" tentar outra vez."
 
 msgid "Could not write the CSV"
 msgstr "Não foi possível gravar o CSV"
@@ -2370,6 +2375,9 @@ msgstr "pronto (em cache)"
 
 msgid "restored"
 msgstr "restaurado"
+
+msgid "save failed"
+msgstr "falha ao salvar"
 
 msgid "saved"
 msgstr "salva"

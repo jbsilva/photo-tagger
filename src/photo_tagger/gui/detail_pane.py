@@ -409,6 +409,8 @@ class DetailPane(QScrollArea):
         if self._item is not item:
             return
         self._fill_existing(item)
+        # A photo that failed to save before and saved now must lose its red banner.
+        self.update_error(item)
         self.refresh_derived()
 
     def close_photo(self) -> None:
@@ -468,6 +470,10 @@ class DetailPane(QScrollArea):
                     "can be read. Help > Open Logs has the details.",
                 ).format(error=item.error),
             )
+            self._error_banner.show()
+        elif item.status == FAILED and item.save_failed:
+            # The error already says to save again; "Retry Failed" leaves save failures out.
+            self._error_banner.setText(item.error)
             self._error_banner.show()
         elif item.status == FAILED and item.error:
             self._error_banner.setText(

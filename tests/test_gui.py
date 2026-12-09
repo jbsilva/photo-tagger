@@ -85,6 +85,7 @@ from photo_tagger.gui_state import (
     GenerateOptions,
     HarmonizeResult,
     Location,
+    PhotoItem,
     Proposal,
     SaveJob,
     SaveOptions,
@@ -4732,6 +4733,12 @@ def test_context_menu_on_failed_photo_offers_retry(
     assert reveal_label(sys_module.platform) in texts
     assert "Remove From List" in texts
 
+    window._items[str(img)].save_failed = True  # noqa: SLF001
+    menu = window._build_tree_context_menu(window._tree.leaf_for(img))  # noqa: SLF001
+    assert menu is not None
+    # A photo whose save failed has a good proposal: it needs a save, not a retry.
+    assert next(action.text() for action in menu.actions() if action.text()) == "Generate"
+
 
 def test_context_menu_on_folder_skips_generate_actions(
     window: gui.MainWindow,
@@ -8565,6 +8572,46 @@ def test_background_save_done_preserves_user_edits_in_open_detail_pane(
     assert window._detail._title.text() == "User Typing New Title"  # noqa: SLF001
     assert window._detail._description.toPlainText() == "User Typing Description"  # noqa: SLF001
     assert window._detail._hint.text() == "User Hint"  # noqa: SLF001
+
+
+def test_a_failed_save_shows_its_own_banner_until_a_save_works(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The banner called a failed save a failed generation, and pointed at Retry Failed.
+
+    It also never came up on a failed save, and stayed after the next save worked.
+    """
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf is not None
+    _select(window, leaf)
+    item = window._items[str(img)]  # noqa: SLF001
+    item.has_proposal = True
+    job = SaveJob(path=img, keywords=KeywordSet(subject=["Tag"]), title="T", description=None)
+    banner = window._detail._error_banner  # noqa: SLF001
+
+    window._apply_write_result(item, job, ok=False)  # noqa: SLF001
+    assert not banner.isHidden()
+    assert "Could not save" in banner.text()
+    assert "Retry Failed" not in banner.text()
+
+    window._apply_write_result(item, job, ok=True)  # noqa: SLF001
+    assert banner.isHidden()
+
+
+def test_a_failed_generation_after_a_failed_save_is_retried(window: gui.MainWindow) -> None:
+    """A save failure left save_failed set, which kept a later failed generation out of Retry."""
+    item = PhotoItem(path=Path("/a.jpg"), status=FAILED, save_failed=True)
+    window._items[str(item.path)] = item  # noqa: SLF001
+
+    window._on_file_failed(str(item.path), "model timed out")  # noqa: SLF001
+
+    assert item.save_failed is False
 
 
 def test_gui_missing_prompt_file_warns_and_aborts_generation(

@@ -264,6 +264,9 @@ def test_batch_outcome_counts_proposals_and_failures(tmp_path: Path) -> None:
         PhotoItem(path=tmp_path / "c.jpg"),
     ]
     assert batch_outcome(items) == (1, 1)
+    # A failed chained save is the save tally's failure, not the generation's.
+    unsaved = replace(_generated(tmp_path / "d.jpg"), status=FAILED, save_failed=True)
+    assert batch_outcome([*items, unsaved]) == (2, 1)
 
 
 # --- the session ---------------------------------------------------------------------------------

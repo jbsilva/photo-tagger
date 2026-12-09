@@ -128,6 +128,7 @@ from photo_tagger.gui_state import (
     deselect_paths,
     expand_inputs,
     extra_pass_status,
+    failed_generations,
     field_tags_to_read,
     file_dialog_name_filters,
     harmonize_summary,
@@ -2064,6 +2065,8 @@ class MainWindow(QMainWindow):
             # What is on the file changed under us, so everything read from it is stale: the
             # proposal is still worth keeping, the file's own metadata is not.
             item.status = READY if item.has_proposal else PENDING
+            item.save_failed = False
+            item.error = ""
             item.known_fields = None
             self._scan.reread(key)  # the file changed, so read it again
             item.loaded = False
@@ -2169,10 +2172,14 @@ class MainWindow(QMainWindow):
         """Fold one finished write into its item: the status word, Type, Tagged, and open pane."""
         apply_write_result(item, job, ok=ok)
         self._refresh_status_cell(item)
-        if ok and self._current is item:
+        if self._current is not item:
+            return
+        if ok:
             # Refresh only the Existing column and derived views so background saves never wipe
             # edits the user is actively typing into the New column.
             self._detail.refresh_after_save(item)
+        else:
+            self._detail.update_error(item)
 
     def _save_current(self) -> None:
         self._count("save_one")
@@ -2352,7 +2359,7 @@ class MainWindow(QMainWindow):
 
     def _retry_failed(self) -> None:
         self._count("retry_failed")
-        failed = [item for item in self._items.values() if item.status == FAILED]
+        failed = failed_generations(self._items.values())
         if not failed:
             self._status.setText(_("No failed photos to retry."))
             return
@@ -2541,6 +2548,8 @@ class MainWindow(QMainWindow):
             return
         item.status = FAILED
         item.error = message
+        # A generation failed now, whatever an earlier save did: Retry Failed must offer it.
+        item.save_failed = False
         item.permanent_failure = permanent
         self._refresh_status_cell(item)
         self._run_bar.advance()
@@ -2781,8 +2790,8 @@ class MainWindow(QMainWindow):
         )
 
     def _has_failures(self) -> bool:
-        """Report whether any photo is currently in the failed state."""
-        return any(item.status == FAILED for item in self._items.values())
+        """Report whether any photo's generation failed (a failed save is retried by saving)."""
+        return bool(failed_generations(self._items.values()))
 
     def _set_running(self, *, running: bool, total: int = 0) -> None:
         """Switch the window between idle and busy: buttons, progress bar, and the clock."""

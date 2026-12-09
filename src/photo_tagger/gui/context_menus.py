@@ -34,8 +34,10 @@ def build_single_context_menu(  # noqa: PLR0913 - a callback per action keeps th
     """Build the right-click context menu for one file row or one folder row."""
     menu = QMenu(parent)
     if not is_dir and item is not None:
-        label = _("Retry Generation") if item.status == FAILED else _("Generate")
-        trigger = TRIGGER_RETRY if item.status == FAILED else TRIGGER_SINGLE
+        # A photo whose save failed has a proposal worth keeping: it needs a save, not a retry.
+        failed_generation = item.status == FAILED and not item.save_failed
+        label = _("Retry Generation") if failed_generation else _("Generate")
+        trigger = TRIGGER_RETRY if failed_generation else TRIGGER_SINGLE
         generate = menu.addAction(
             label,
             lambda: on_generate([item], True, trigger),  # noqa: FBT003 - use_cache flag

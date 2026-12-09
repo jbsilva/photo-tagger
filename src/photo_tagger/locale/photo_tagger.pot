@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:42+0100\n"
+"POT-Creation-Date: 2026-12-06 20:43+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -442,6 +442,9 @@ msgid ""
 msgstr ""
 
 msgid "Could not save the config file"
+msgstr ""
+
+msgid "Could not save this photo. The log says why. Save it again to retry."
 msgstr ""
 
 msgid "Could not write the CSV"
@@ -2042,6 +2045,9 @@ msgid "ready (cached)"
 msgstr ""
 
 msgid "restored"
+msgstr ""
+
+msgid "save failed"
 msgstr ""
 
 msgid "saved"

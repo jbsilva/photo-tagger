@@ -482,10 +482,14 @@ def run_info(tally: RunTally, end: RunEnd) -> telemetry.RunInfo:
 
 
 def batch_outcome(items: Iterable[PhotoItem]) -> tuple[int, int]:
-    """Count a batch's photos that ended with a proposal, and the ones that ended failed."""
+    """
+    Count a batch's photos that ended with a proposal, and the ones whose generation failed.
+
+    A photo whose chained save failed was generated fine: the save tally counts that failure.
+    """
     succeeded = failed = 0
     for item in items:
-        if item.status == FAILED:
+        if item.status == FAILED and not item.save_failed:
             failed += 1
         elif item.has_proposal:
             succeeded += 1
