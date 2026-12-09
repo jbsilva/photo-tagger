@@ -8,7 +8,7 @@ exclude = "^(\\.beads|\\.cursor|\\.agents)/"
 
 [[repos]]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
-rev = "v6.0.0"
+rev = "3e8a8703264a2f4a69428a0aa4dcb512790b2c8c"  # v6.0.0
 hooks = [
   { id = "check-added-large-files" },
   { id = "check-toml" },
@@ -21,7 +21,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/astral-sh/uv-pre-commit"
-rev = "0.13.5"
+rev = "a4082238db3c89d91d857df2399780762c2cdf73"  # 0.13.13
 hooks = [{ id = "uv-lock" }]
 
 # Docformatter: format docstrings and make sure we use 100 columns.
@@ -34,7 +34,7 @@ hooks = [{ id = "uv-lock" }]
 #     treats those markdown strings as docstrings and reflows them destructively. Ruff formats it.
 [[repos]]
 repo = "https://github.com/PyCQA/docformatter"
-rev = "v1.7.8"
+rev = "0032269a0e65c068af9cd86c9a8859a0ddd568d6"  # v1.7.8
 hooks = [
   { id = "docformatter", args = [
     "--in-place",
@@ -45,7 +45,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/astral-sh/ruff-pre-commit"
-rev = "v0.17.2"
+rev = "9026c9127e153371d7a78dfcb0c45ae2046a3d10"  # v0.17.6
 hooks = [
   { id = "ruff-check", args = ["--fix"] },
   { id = "ruff-format" },
@@ -55,7 +55,7 @@ hooks = [
 # mdformat-frontmatter keeps both from mangling YAML front matter blocks.
 [[repos]]
 repo = "https://github.com/hukkin/mdformat"
-rev = "1.0.0"
+rev = "82912cdaea4fb830f751504486a7879c70526547"  # 1.0.0
 hooks = [
   # exclude docs/: the mkdocs flavor below handles it.
   { id = "mdformat", exclude = "^docs/", additional_dependencies = [
@@ -71,7 +71,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/PyCQA/bandit"
-rev = "1.9.4"
+rev = "92ae8b82fb422a639f0ed8d99e96cea769594e08"  # 1.9.4
 hooks = [
   { id = "bandit", args = [
     "-c",
@@ -81,12 +81,12 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/asottile/pyupgrade"
-rev = "v3.22.0"
+rev = "f22ea0651f4355c655cc581f67813c991c74a312"  # v3.22.0
 hooks = [{ id = "pyupgrade", args = ["--py314-plus"] }]
 
 [[repos]]
 repo = "https://github.com/streetsidesoftware/cspell-cli"
-rev = "v10.4.0"
+rev = "30de585c7ffa37640fa93b739f9cb442bbaad235"  # v10.5.0
 hooks = [
   # Spell check changed files.
   { id = "cspell" },
@@ -102,20 +102,20 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/crate-ci/typos"
-rev = "v1.51.1"
+rev = "530a344fe896d73d3051f14d9985d10463c95fba"  # v1.53.0
 hooks = [{ id = "typos" }]
 
 # Renovate config validator. Catches a typo in renovate.json5 before it silently breaks updates.
 [[repos]]
 repo = "https://github.com/renovatebot/pre-commit-hooks"
-rev = "44.182.2"
+rev = "47e151e8339032a7ccf64454308158041e5516a7"  # 45.20.1
 hooks = [{ id = "renovate-config-validator", args = ["--strict"] }]
 
 # Static analysis for the GitHub Actions workflows. Same tool as the zizmor.yml workflow, so a
 # finding shows up here first instead of on a red CI run.
 [[repos]]
 repo = "https://github.com/zizmorcore/zizmor-pre-commit"
-rev = "v1.31.1"
+rev = "c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8"  # v1.33.1
 hooks = [{ id = "zizmor" }]
 
 # Local hooks run the tool already installed in the project venv, so the hook, CI, and the commands

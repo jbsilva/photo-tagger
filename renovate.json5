@@ -60,11 +60,13 @@
       customType: "regex",
       description: "prek hook revs in prek.toml",
       managerFilePatterns: ["/(^|/)prek\\.toml$/"],
-      // Captures the owner/repo slug and the rev that follows it. "[^\\[]*?" tolerates comments or
-      // blank lines between the two keys while refusing to cross into the next "[[repos]]" table,
-      // so a rev is never paired with the wrong repo. The local hooks have no rev and never match.
+      // Captures the owner/repo slug, the commit the rev pins, and the tag in the comment after it
+      // (rev = "<sha>"  # v1.2.3). "[^\\[]*?" tolerates comments or blank lines between the two keys
+      // while refusing to cross into the next "[[repos]]" table, so a rev is never paired with the
+      // wrong repo. The local hooks have no rev and never match. A pinned commit, not a tag: a tag
+      // can be moved to other code, and every hook runs on each commit.
       matchStrings: [
-        "repo\\s*=\\s*[\"']https://github\\.com/(?<packageName>[^\"'\\s]+?)(?:\\.git)?[\"'][^\\[]*?rev\\s*=\\s*[\"'](?<currentValue>[^\"']+)[\"']",
+        "repo\\s*=\\s*[\"']https://github\\.com/(?<packageName>[^\"'\\s]+?)(?:\\.git)?[\"'][^\\[]*?rev\\s*=\\s*[\"'](?<currentDigest>[0-9a-f]{40})[\"']\\s*#\\s*(?<currentValue>\\S+)",
       ],
       // The slug is both what github-tags queries and what the packageRules below match on.
       datasourceTemplate: "github-tags",
