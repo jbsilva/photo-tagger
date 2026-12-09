@@ -401,6 +401,13 @@ def test_window_settings_report_the_retries_a_window_run_uses() -> None:
     assert GUI_BASELINE.retries == GUI_GENERATE_RETRIES
 
 
+def test_window_settings_report_tracing_from_the_log_table() -> None:
+    """The window traces when [log] otel is on; its beacon said off whatever the config held."""
+    facts = replace(_FACTS, otel=True, otel_content=True)
+    settings = window_settings(_config_values(), facts)
+    assert (settings.otel, settings.otel_content) == (True, True)
+
+
 def test_a_stamp_counts_as_copyright_only_not_as_a_plain_edit(tmp_path: Path) -> None:
     """Stamping a notice on photos never generated is a feature of its own in the review tally."""
     tally = ReviewTally()

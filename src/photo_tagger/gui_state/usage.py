@@ -683,6 +683,10 @@ class WindowFacts:
     jpeg_quality: int = GUI_BASELINE.jpeg_quality
     max_keywords: int = 0
     custom_prompt: bool = False
+    # [log] tracing. The log levels are fixed in the window (a DEBUG file, no console), so only
+    # these two say anything.
+    otel: bool = False
+    otel_content: bool = False
 
 
 def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Settings:
@@ -703,6 +707,8 @@ def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Se
         jpeg_quality=facts.jpeg_quality,
         max_keywords=facts.max_keywords,
         custom_prompt=facts.custom_prompt,
+        otel=facts.otel,
+        otel_content=facts.otel_content,
         repair_language=values.repair_language,
         cache=facts.cache,
         vocabulary=values.vocabulary is not None,

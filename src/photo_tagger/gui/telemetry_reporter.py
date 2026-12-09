@@ -167,6 +167,8 @@ class GuiTelemetryReporter:
                 jpeg_quality=inference.jpeg_quality,
                 max_keywords=self._defaults.output.max_keywords or 0,
                 custom_prompt=self._defaults.artifacts.prompt_file is not None,
+                otel=self._defaults.log.otel,
+                otel_content=self._defaults.log.otel_content,
             ),
         )
 
