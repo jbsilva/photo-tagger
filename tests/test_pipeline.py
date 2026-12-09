@@ -1533,7 +1533,7 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
         from_cache=True,
         context=ImageContext(
             existing_keywords=KeywordSet(subject=["Old"]),
-            location_tags={"XMP-photoshop:City": "Hamburg"},
+            location_tags={"XMP:City": "Hamburg"},
             gps_position="53 N, 9 E",
             camera_info={"EXIF:Model": "Canon EOS R5"},
         ),
@@ -1547,7 +1547,7 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
     assert outcome.hierarchical_keywords == ["Nature|Beach"]
     assert outcome.existing_keywords == ["Old"]
     assert outcome.camera_info == {"EXIF:Model": "Canon EOS R5"}
-    assert outcome.location_tags == {"XMP-photoshop:City": "Hamburg"}
+    assert outcome.location_tags == {"XMP:City": "Hamburg"}
     assert outcome.gps_position == "53 N, 9 E"
     assert outcome.from_cache is True
 

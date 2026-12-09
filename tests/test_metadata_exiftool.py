@@ -816,3 +816,24 @@ def test_a_save_keeps_the_other_languages_of_a_caption_and_a_notice(tmp_path: Pa
     assert block["XMP:Description-de"] == "A bird (de)"
     assert block["XMP:Rights"] == "© Ada"
     assert block["XMP:Rights-de"] == "© Ada (de)"
+
+
+def test_xmp_city_and_country_reach_the_prompt_context_and_show(tmp_path: Path) -> None:
+    """
+    ExifTool reports XMP-photoshop:City under the key XMP:City.
+
+    The lookups used the namespace name, so every XMP city and country was silently dropped from the
+    prompt, ``show``, the CSV, and the window.
+    """
+    img = _write_jpeg(tmp_path / "place.jpg")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            files=[str(img)],
+            tags={"XMP-photoshop:City": "Lisbon", "XMP-photoshop:Country": "Portugal"},
+            params=["-overwrite_original"],
+        )
+    location = read_image_context(img).location_tags
+    assert location == {"XMP:City": "Lisbon", "XMP:Country": "Portugal"}
+    shown = {reading.label: reading.value for reading in read_fields(img, SHOWN_FIELDS)}
+    assert shown["City"] == "Lisbon"
+    assert shown["Country"] == "Portugal"

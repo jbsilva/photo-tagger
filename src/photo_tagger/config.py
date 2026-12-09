@@ -336,8 +336,10 @@ def exiftool_executable() -> str | None:
 
 # XMP-photoshop and IPTC each define their own place fields, so every reader takes both and uses
 # the first one that answers.
-COUNTRY_TAGS = ("XMP-photoshop:Country", "IPTC:Country-PrimaryLocationName")
-CITY_TAGS = ("XMP-photoshop:City", "IPTC:City")
+# Read spelling: ExifTool reports the family-0 group ("XMP:City") even when asked for the
+# namespace ("XMP-photoshop:City"), so a lookup by the namespace name never finds the value.
+COUNTRY_TAGS = ("XMP:Country", "IPTC:Country-PrimaryLocationName")
+CITY_TAGS = ("XMP:City", "IPTC:City")
 LOCATION_TAGS = (*COUNTRY_TAGS, *CITY_TAGS)
 
 # When the shutter fired. Read as prompt context, and on its own when grouping a batch into shoots.

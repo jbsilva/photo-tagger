@@ -193,8 +193,8 @@ def test_build_contextual_prompt_includes_metadata_and_truncates_keywords() -> N
         "Analyze the scene.",
         ["Beach", "Sunset", "Travel", "Landscape", "Vacation"],
         {
-            "XMP-photoshop:Country": "Portugal",
-            "XMP-photoshop:City": "Lisbon",
+            "XMP:Country": "Portugal",
+            "XMP:City": "Lisbon",
         },
         {"position": "38.7 N, 9.1 W"},
         max_prompt_flat_keywords=3,
@@ -286,7 +286,7 @@ def test_build_contextual_prompt_writes_the_whole_metadata_block() -> None:
     prompt = build_contextual_prompt(
         "Analyze the scene.",
         ["Beach", "Sunset"],
-        {"XMP-photoshop:City": "Lisbon"},
+        {"XMP:City": "Lisbon"},
         {"position": "38.7 N, 9.1 W"},
     )
 

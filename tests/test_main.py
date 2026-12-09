@@ -324,7 +324,7 @@ def _rich_outcome(file: Path) -> ImageOutcome:
         hierarchical_keywords=["Nature|Beach"],
         existing_keywords=["Old"],
         camera_info={"EXIF:Model": "Canon EOS R5", "EXIF:LensModel": "RF 100mm"},
-        location_tags={"XMP-photoshop:City": "Hamburg", "XMP-photoshop:Country": "Germany"},
+        location_tags={"XMP:City": "Hamburg", "XMP:Country": "Germany"},
         gps_position="53 N, 9 E",
     )
 
