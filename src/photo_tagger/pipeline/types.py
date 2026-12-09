@@ -117,6 +117,31 @@ class ProcessingOptions:
     # (and an empty one) means the run touches only what the model produced.
     extra_fields: ExtraFields | None = None
 
+    @property
+    def field_tags(self) -> tuple[str, ...]:
+        """Name the tags the copyright templates read, for the photo's one context read."""
+        fields = self.extra_fields
+        return fields.source_tags if fields is not None and not fields.is_empty else ()
+
+    def analysis_config(self, user_prompt: str) -> AnalysisConfig:
+        """Return the per-photo analysis settings these options ask for, with *user_prompt*."""
+        return AnalysisConfig(
+            user_prompt=user_prompt,
+            output_language=self.output_language,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            timeout_seconds=self.timeout_seconds,
+            frequency_penalty=self.frequency_penalty,
+            jpeg_dimensions=self.jpeg_dimensions,
+            jpeg_quality=self.jpeg_quality,
+            retries=self.retries,
+            repair_language=self.repair_language,
+            vocabulary=self.vocabulary,
+            vocabulary_strict=self.vocabulary_strict,
+            max_new_keywords=self.max_new_keywords,
+            field_tags=self.field_tags,
+        )
+
 
 @dataclass(slots=True, frozen=True)
 class AnalysisConfig:

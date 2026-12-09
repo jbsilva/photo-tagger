@@ -59,7 +59,6 @@ if TYPE_CHECKING:
 from photo_tagger.pipeline.analysis import analyze_photo
 from photo_tagger.pipeline.types import (
     AnalysisCallbacks,
-    AnalysisConfig,
     BatchTotals,
     ImageOutcome,
     ProcessingOptions,
@@ -335,33 +334,6 @@ def _resolve_extra_tags(
     )
 
 
-def _field_tags(options: ProcessingOptions) -> tuple[str, ...]:
-    """Name the tags the copyright templates read, for the photo's one context read."""
-    fields = options.extra_fields
-    return fields.source_tags if fields is not None and not fields.is_empty else ()
-
-
-def _analysis_config(ctx: _BatchContext) -> AnalysisConfig:
-    """Build an :class:`AnalysisConfig` from a batch context."""
-    options = ctx.options
-    return AnalysisConfig(
-        user_prompt=ctx.user_prompt,
-        output_language=options.output_language,
-        temperature=options.temperature,
-        max_tokens=options.max_tokens,
-        timeout_seconds=options.timeout_seconds,
-        frequency_penalty=options.frequency_penalty,
-        jpeg_dimensions=options.jpeg_dimensions,
-        jpeg_quality=options.jpeg_quality,
-        retries=options.retries,
-        repair_language=options.repair_language,
-        vocabulary=options.vocabulary,
-        vocabulary_strict=options.vocabulary_strict,
-        max_new_keywords=options.max_new_keywords,
-        field_tags=_field_tags(options),
-    )
-
-
 def process_photo(
     image_path: Path,
     ctx: _BatchContext,
@@ -405,7 +377,7 @@ def process_photo(
         analysis = analyze_photo(
             image_path,
             ctx.thread_agent(),
-            _analysis_config(ctx),
+            ctx.options.analysis_config(ctx.user_prompt),
             et=helper,
             cache=ctx.cache,
             inflight=(ctx.inflight, ctx.inflight_lock),

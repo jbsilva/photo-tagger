@@ -35,7 +35,6 @@ from photo_tagger.pipeline import (
 )
 from photo_tagger.pipeline.analysis import _resolve_photo_inference
 from photo_tagger.pipeline.batch import (
-    _analysis_config,
     _BatchContext,
     _drain_after_interrupt,
     _emit_outcome,
@@ -758,7 +757,7 @@ def _resolve_for_ctx(
     inference, from_cache, _replayed, _repaired = _resolve_photo_inference(
         path,
         ctx.agent,
-        _analysis_config(ctx),
+        ctx.options.analysis_config(ctx.user_prompt),
         contextual_prompt=contextual_prompt,
         cache=ctx.cache,
         content_key=content_key,
@@ -3347,6 +3346,20 @@ def test_a_failure_text_hides_the_key_the_agent_sends(tmp_path: Path) -> None:
     _record_processing_exception(tmp_path / "a.cr3", ctx, record, exc, retry=False)
 
     assert record.error == "401 from proxy: Authorization: Bearer [REDACTED]"
+
+
+def test_processing_options_build_the_analysis_config_they_ask_for() -> None:
+    """Every analysis knob comes from the options, and the prompt from the caller."""
+    options = ProcessingOptions(temperature=0.3, jpeg_quality=70, retries=4, repair_language=True)
+
+    config = options.analysis_config("Describe it.")
+
+    assert (config.user_prompt, config.temperature, config.jpeg_quality) == (
+        "Describe it.",
+        0.3,
+        70,
+    )
+    assert (config.retries, config.repair_language, config.field_tags) == (4, True, ())
 
 
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(
