@@ -35,8 +35,9 @@ if TYPE_CHECKING:
 _HASH_DIGEST_BYTES = 16  # 128-bit BLAKE2b; collisions are not a realistic concern here.
 _CONFIG_DIGEST_BYTES = 8  # short fingerprint, plenty for distinguishing configs.
 
-# Entries untouched for this long are deleted when the cache opens. Every settings change writes
-# to a fresh namespace and orphans the old rows, so without pruning the file only ever grows.
+# Entries written longer ago than this are deleted when the cache opens; a hit does not renew one.
+# Every settings change writes to a fresh namespace and orphans the old rows, so without pruning
+# the file only ever grows.
 CACHE_RETENTION_DAYS = 180
 
 
