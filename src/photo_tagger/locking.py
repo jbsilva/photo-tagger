@@ -8,6 +8,7 @@ leave a stale lock behind.
 """
 
 import os
+import sys
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Self
 
@@ -63,7 +64,9 @@ class FileLock(AbstractContextManager["FileLock"]):
         try:
             self._path.write_text(f"{os.getpid()}\n", encoding="utf-8")
         except OSError as exc:
-            logger.warning("lock_pid_write_failed", file=str(self._path), error=str(exc))
+            # Expected on Windows (see above), so not worth a warning there.
+            log = logger.debug if sys.platform == "win32" else logger.warning
+            log("lock_pid_write_failed", file=str(self._path), error=str(exc))
         logger.debug("lock_acquired", file=str(self._path), pid=os.getpid())
         return self
 
