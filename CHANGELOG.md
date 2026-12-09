@@ -139,6 +139,9 @@ This file lists all notable changes to this project. The format follows the
   read when it was first opened.
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
+- `watch` waits until a photo that arrives during the watch has held still for the settle time.
+  Before, a copy that kept the camera's old file time could be tagged while it was still being
+  written.
 - `vocabulary --organize` names its categories in the catalog's language (`--output-language`, or
   the GUI's metadata language), and stops with exit 1 when every request to the model fails. Before,
   a German catalog got English categories, and a failed run wrote an unorganized file.

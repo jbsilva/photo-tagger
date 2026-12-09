@@ -45,6 +45,8 @@ class _TrackedFile:
 
     fingerprint: _Fingerprint
     unchanged_since: float
+    # Already there when the watch started: its mtime's age may count (see _has_settled).
+    preexisting: bool = True
 
 
 @dataclass(slots=True)
@@ -53,6 +55,8 @@ class _PollState:
 
     seen: set[Path] = field(default_factory=set)
     fingerprints: dict[Path, _TrackedFile] = field(default_factory=dict)
+    # How many polls have run: only the first meets the files that were there before the watch.
+    polls: int = 0
 
 
 def _fingerprint(path: Path) -> _Fingerprint | None:
@@ -66,23 +70,25 @@ def _fingerprint(path: Path) -> _Fingerprint | None:
 
 
 def _has_settled(
-    mtime: float,
-    unchanged_since: float,
+    tracked: _TrackedFile,
     now: float,
+    clock: float,
     settle_seconds: float,
 ) -> bool:
     """
     Report whether a file has stayed unchanged long enough to call it finished.
 
-    When the file's mtime is in the past, its age tells us whether it already settled before the
-    watch started. When a camera or NAS clock stamps mtime in the future (``now - mtime < 0``), we
-    fall back to how long the fingerprint itself has been observed unchanged instead of bypassing
-    *settle_seconds* immediately.
+    A file that was there when the watch started may count the age of its mtime: it settled before
+    the watch began. One that arrived later must be seen unchanged for *settle_seconds* (on the
+    monotonic *clock*): a copy keeps the camera's mtime, hours old, while it is still being
+    written, and a stalled copy holds still between two polls. A future mtime (a camera or NAS
+    clock running fast) falls back to the same rule.
     """
-    age = now - mtime
-    if age < 0:
-        return (now - unchanged_since) >= settle_seconds
-    return age >= settle_seconds
+    unchanged = (clock - tracked.unchanged_since) >= settle_seconds
+    age = now - tracked.fingerprint.mtime
+    if tracked.preexisting and age >= 0:
+        return age >= settle_seconds or unchanged
+    return unchanged
 
 
 def _settled_files(
@@ -91,6 +97,7 @@ def _settled_files(
     *,
     settle_seconds: float,
     now: float,
+    clock: float | None = None,
 ) -> list[Path]:
     """
     Return the candidates that have finished being written, updating *state*.
@@ -99,6 +106,9 @@ def _settled_files(
     at least *settle_seconds* old or (for future-stamped clocks) its fingerprint has stayed
     unchanged for at least *settle_seconds*.
     """
+    clock = now if clock is None else clock
+    first_poll = state.polls == 0
+    state.polls += 1
     ready: list[Path] = []
     current: dict[Path, _TrackedFile] = {}
     for path in candidates:
@@ -108,10 +118,13 @@ def _settled_files(
         previous = state.fingerprints.get(path)
         if previous is not None and previous.fingerprint == fingerprint:
             tracked = previous
-            if _has_settled(fingerprint.mtime, tracked.unchanged_since, now, settle_seconds):
+            if _has_settled(tracked, now, clock, settle_seconds):
                 ready.append(path)
         else:
-            tracked = _TrackedFile(fingerprint, unchanged_since=now)
+            # A file first met in a later poll arrived during the watch, and one seen changing
+            # is being written: either waits out settle_seconds.
+            preexisting = first_poll and previous is None
+            tracked = _TrackedFile(fingerprint, unchanged_since=clock, preexisting=preexisting)
         current[path] = tracked
     # Keep only what is still pending: anything yielded is now the caller's problem, and anything
     # that vanished between polls should not be remembered either.
@@ -177,6 +190,7 @@ def watch_batches(  # noqa: PLR0913 - every kwarg is one independent knob.
             state,
             settle_seconds=settle_seconds,
             now=time.time(),
+            clock=time.monotonic(),
         )
         if ready:
             logger.info("watch_batch_ready", files=len(ready), waiting=len(state.fingerprints))

@@ -2280,6 +2280,8 @@ def _bounded_watch(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passthro
     from photo_tagger.watch import watch_batches as real_watch  # noqa: PLC0415
 
     kwargs["interval_seconds"] = 0
+    # A photo that lands during the watch must hold still for settle_seconds of real time.
+    kwargs["settle_seconds"] = 0
     return real_watch(*args, max_polls=4, **kwargs)
 
 

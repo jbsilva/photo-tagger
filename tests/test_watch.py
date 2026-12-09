@@ -33,7 +33,13 @@ def test_watch_yields_each_photo_once(tmp_path: Path) -> None:
     new_photo: list[Path] = []
 
     seen: list[list[Path]] = []
-    for batch in watch_batches([tmp_path], "jpg", interval_seconds=0, max_polls=4):
+    for batch in watch_batches(
+        [tmp_path],
+        "jpg",
+        interval_seconds=0,
+        settle_seconds=0,
+        max_polls=4,
+    ):
         seen.append(batch)
         if not new_photo:
             new_photo.append(_make_photo(tmp_path / "b.jpg"))
@@ -53,8 +59,22 @@ def test_watch_waits_for_a_file_to_stop_changing(tmp_path: Path) -> None:
     _make_photo(growing, content="partial plus more")
     assert _settled_files([growing], state, settle_seconds=1.0, now=now) == []
 
-    # Unchanged since the previous poll: now it is a finished file.
-    assert _settled_files([growing], state, settle_seconds=1.0, now=now) == [growing]
+    # Seen changing, it is being written: an old mtime proves nothing, so it holds still first.
+    assert _settled_files([growing], state, settle_seconds=1.0, now=now) == []
+    assert _settled_files([growing], state, settle_seconds=1.0, now=now + 1.0) == [growing]
+
+
+def test_a_photo_copied_in_during_the_watch_waits_however_old_its_mtime(tmp_path: Path) -> None:
+    """A copy keeps the camera's mtime, hours old, while it is still being written."""
+    copied = _make_photo(tmp_path / "copied.jpg", age_seconds=3600.0)
+    state = _PollState()
+    clock = 100.0
+
+    assert _settled_files([], state, settle_seconds=5.0, now=time.time(), clock=clock) == []
+    now = time.time()
+    assert _settled_files([copied], state, settle_seconds=5.0, now=now, clock=clock + 1) == []
+    assert _settled_files([copied], state, settle_seconds=5.0, now=now, clock=clock + 2) == []
+    assert _settled_files([copied], state, settle_seconds=5.0, now=now, clock=clock + 6) == [copied]
 
 
 def test_watch_waits_for_a_freshly_written_file_to_age(tmp_path: Path) -> None:
