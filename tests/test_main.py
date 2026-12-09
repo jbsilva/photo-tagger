@@ -1334,7 +1334,7 @@ def test_config_file_sets_a_flag_a_command_shares_its_name_with(
     _point_config_at(
         tmp_path,
         monkeypatch,
-        f'[output]\nvocabulary = "{listing.as_posix()}"\nmax_keywords = 7\n',
+        f'[output]\nvocabulary = "{listing.as_posix()}"\nmax_keywords = 7\nmax_keyword_depth = 2\n',
     )
     image = _make_jpeg(tmp_path / "img.cr3")
     captured: dict[str, Any] = {}
@@ -1347,6 +1347,7 @@ def test_config_file_sets_a_flag_a_command_shares_its_name_with(
     assert vocabulary is not None
     assert vocabulary.match("ospreys") == "Osprey"
     assert captured["options"].max_new_keywords == 7  # noqa: PLR2004 - the key next to it
+    assert captured["options"].max_keyword_depth == 2  # noqa: PLR2004 - the key next to it
 
 
 def test_cli_flag_beats_a_config_key_a_command_shares_its_name_with(

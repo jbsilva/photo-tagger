@@ -101,6 +101,8 @@ class ProcessingOptions:
     jpeg_dimensions: int = DEFAULT_DIMENSIONS
     jpeg_quality: int = DEFAULT_JPEG_QUALITY
     max_new_keywords: int | None = None
+    # The most levels a written keyword hierarchy keeps; 1 writes flat keywords, None any depth.
+    max_keyword_depth: int | None = None
     # Terms the generated keywords are snapped onto (see photo_tagger.vocabulary). None leaves the
     # model's own wording alone; vocabulary_strict additionally drops what the vocabulary lacks.
     vocabulary: Vocabulary | None = None
@@ -139,6 +141,7 @@ class ProcessingOptions:
             vocabulary=self.vocabulary,
             vocabulary_strict=self.vocabulary_strict,
             max_new_keywords=self.max_new_keywords,
+            max_keyword_depth=self.max_keyword_depth,
             field_tags=self.field_tags,
         )
 
@@ -169,6 +172,7 @@ class AnalysisConfig:
     vocabulary: Vocabulary | None = None
     vocabulary_strict: bool = False
     max_new_keywords: int | None = None
+    max_keyword_depth: int | None = None
     field_tags: tuple[str, ...] = ()
     hint: str = ""
     # GUI refresh: skip reading the cache so a bad cached answer is replaced, but still write back.

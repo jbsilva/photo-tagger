@@ -75,6 +75,7 @@ class GenerateOptions:
     user_prompt: str = DEFAULT_USER_PROMPT
     retries: int | None = None
     max_new_keywords: int | None = None
+    max_keyword_depth: int | None = None
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
 

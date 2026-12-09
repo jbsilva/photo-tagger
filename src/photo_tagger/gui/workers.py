@@ -149,6 +149,7 @@ class GenerateWorker(QObject):
         self._frequency_penalty = options.frequency_penalty
         self._retries = GUI_GENERATE_RETRIES if options.retries is None else options.retries
         self._max_new_keywords = options.max_new_keywords
+        self._max_keyword_depth = options.max_keyword_depth
         self._base_prompt = options.user_prompt
         # The vocabulary listing rides in the user prompt (so the model prefers those terms in the
         # first place), which also puts it in the cache namespace below: swapping vocabularies
@@ -352,6 +353,7 @@ class GenerateWorker(QObject):
             vocabulary=self._vocabulary,
             vocabulary_strict=self._vocabulary_strict,
             max_new_keywords=self._max_new_keywords,
+            max_keyword_depth=self._max_keyword_depth,
             hint=hint,
             bypass_cache_read=self._refresh,
             bypass_cache_all=bool(hint),

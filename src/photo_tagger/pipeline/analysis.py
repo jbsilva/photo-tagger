@@ -14,6 +14,7 @@ from photo_tagger.ai import (
 )
 from photo_tagger.cache import InferenceCache, content_cache_key, safe_cache_get, safe_cache_put
 from photo_tagger.image_io import prepare_image_for_agent
+from photo_tagger.keywords import limit_keyword_depth
 from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
 from photo_tagger.metadata import (
     ImageContext,
@@ -479,7 +480,7 @@ def _apply_vocabulary_and_cap(
     log: bool = True,
 ) -> tuple[list[str], int, list[str], list[str]]:
     """
-    Snap *raw_keywords* against the controlled vocabulary (when set) and enforce max_new.
+    Snap *raw_keywords* to the vocabulary, enforce max_new, and cut chains to max_keyword_depth.
 
     The vocabulary runs before the cap so the cap counts keywords that will actually be written: in
     strict mode it would otherwise be spent on terms about to be dropped. Returns the keywords,
@@ -510,6 +511,9 @@ def _apply_vocabulary_and_cap(
                 cap=config.max_new_keywords,
             )
         keywords = keywords[: config.max_new_keywords]
+    # After the cap, so the cap still counts what the model said: a chain that turns into flat
+    # keywords at depth 1 does not crowd the other keywords out.
+    keywords = limit_keyword_depth(keywords, config.max_keyword_depth)
     return keywords, mapped, dropped, unmatched
 
 

@@ -165,6 +165,7 @@ sidecar_mode = "all"      # "none" embeds; "raw" is a sidecar for RAW only; "bot
 # sidecar_overrides = ["dng=photo"]  # Per file type, wins over sidecar_mode (Lightroom: DNG).
 dry_run = false           # Run the model and log results, but write nothing.
 # max_keywords = 10       # Cap AI keywords kept per photo (omit to keep all).
+# max_keyword_depth = 2   # Most hierarchy levels a new keyword keeps; 1 is flat.
 # vocabulary = "~/keywords.txt"  # Restrict keywords to the terms in this file.
 # vocabulary_strict = false      # Drop keywords the vocabulary does not cover.
 # session_gap_minutes = 60       # Group photos into shoots and harmonize each shoot.

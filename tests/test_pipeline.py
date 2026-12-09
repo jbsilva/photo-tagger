@@ -1504,6 +1504,27 @@ def test_process_photo_caps_ai_keywords_before_merging(
     assert written.subject == expected_subjects
 
 
+def test_process_photo_cuts_hierarchies_to_the_depth_limit(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """max_keyword_depth reaches the write: a 3-level chain is written with 2 levels."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="T",
+        description="D",
+        keywords=["Duck<Bird<Animal", "Pond"],
+    )
+
+    options = ProcessingOptions(max_keyword_depth=2)
+    assert _process_photo(image, _ctx(options=options)) is True
+
+    written = patched_pipeline["write"].call_args.args[1]
+    assert written.hierarchical == ["Animal|Duck"]
+    assert written.subject == ["Animal", "Duck", "Pond"]
+
+
 def test_process_photo_snaps_keywords_onto_the_vocabulary(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

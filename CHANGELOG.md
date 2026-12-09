@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `--max-keyword-depth N` (`max_keyword_depth` in `[output]`) limits new keyword hierarchies to N
+  levels. `1` writes flat keywords only. `2` writes `Animal|Bird|Duck` as `Animal|Duck`.
 - `undo` works on the second run over a file too. A run that finds an `*_original` from an earlier
   run copies the file next to its journal first (up to 2 GiB per run, kept for the 5 newest runs),
   and its undo restores from that copy.

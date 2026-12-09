@@ -125,6 +125,7 @@ WORK_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
 MAX_PAUSE_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
 # Settings with a floor and no ceiling.
 MAX_KEYWORDS_BOUNDS = Bounds(1, math.inf)
+MAX_KEYWORD_DEPTH_BOUNDS = Bounds(1, math.inf)
 SESSION_GAP_BOUNDS = Bounds(0.0, math.inf)
 INTERVAL_BOUNDS = Bounds(0.0, math.inf, above_low=True)
 SETTLE_BOUNDS = Bounds(0.0, math.inf)

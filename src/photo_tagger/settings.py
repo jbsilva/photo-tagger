@@ -41,6 +41,7 @@ from photo_tagger.config import (
     INTERVAL_BOUNDS,
     JPEG_DIMENSIONS_BOUNDS,
     JPEG_QUALITY_BOUNDS,
+    MAX_KEYWORD_DEPTH_BOUNDS,
     MAX_KEYWORDS_BOUNDS,
     MAX_PAUSE_MINUTES_BOUNDS,
     MAX_TERMS_BOUNDS,
@@ -150,6 +151,7 @@ class OutputSettings(CopyrightSettings):
     sidecar_overrides: list[str] | None = None
     dry_run: bool = False
     max_keywords: Annotated[int | None, MAX_KEYWORDS_BOUNDS] = None
+    max_keyword_depth: Annotated[int | None, MAX_KEYWORD_DEPTH_BOUNDS] = None
     vocabulary: Path | None = None
     vocabulary_strict: bool = False
     session_gap_minutes: Annotated[float, SESSION_GAP_BOUNDS] = 0.0
@@ -439,6 +441,7 @@ def to_processing_options(
         jpeg_dimensions=inference.jpeg_dimensions,
         jpeg_quality=inference.jpeg_quality,
         max_new_keywords=output.max_keywords,
+        max_keyword_depth=output.max_keyword_depth,
         vocabulary=vocabulary,
         vocabulary_strict=output.vocabulary_strict,
         output_language=inference.output_language,

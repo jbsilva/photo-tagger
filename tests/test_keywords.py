@@ -11,6 +11,7 @@ from photo_tagger.keywords import (
     _register_chain,
     dedupe_keywords,
     keep_current_keywords,
+    limit_keyword_depth,
     merge_keywords,
     parse_hierarchical_keyword,
 )
@@ -385,3 +386,42 @@ def test_a_level_named_twice_is_one_level() -> None:
 def test_a_repeated_level_leaves_the_leaf_last() -> None:
     """Kept from the root, "Osprey<Bird<Osprey" became "Osprey|Bird", a bird filed under osprey."""
     assert parse_hierarchical_keyword("Osprey<Bird<Osprey") == ("Bird|Osprey", ["Bird", "Osprey"])
+
+
+@pytest.mark.parametrize(
+    ("depth", "expected"),
+    [
+        (None, ["Eagle<Raptor<Bird<Animal", "Sky"]),
+        (1, ["Animal", "Bird", "Raptor", "Eagle", "Sky"]),
+        (2, ["Eagle<Animal", "Sky"]),
+        (3, ["Eagle<Bird<Animal", "Sky"]),
+        (4, ["Eagle<Raptor<Bird<Animal", "Sky"]),
+        (9, ["Eagle<Raptor<Bird<Animal", "Sky"]),
+    ],
+)
+def test_limit_keyword_depth_keeps_the_root_and_the_leaf(
+    depth: int | None,
+    expected: list[str],
+) -> None:
+    """A cut drops the middle levels; depth 1 turns each level into a flat keyword."""
+    assert limit_keyword_depth(["Eagle<Raptor<Bird<Animal", "Sky"], depth) == expected
+
+
+def test_limit_keyword_depth_reads_a_lightroom_path_and_drops_repeats() -> None:
+    """A vocabulary hands back root-first paths; a level two chains share is written once."""
+    limited = limit_keyword_depth(["Animal|Bird|Duck", "Swan<Bird<Animal", ""], 1)
+    assert limited == ["Animal", "Bird", "Duck", "Swan"]
+
+
+def test_a_depth_limited_chain_merges_into_a_two_level_hierarchy() -> None:
+    """At depth 2 the photo gets Animal and Animal|Eagle, and no stray middle keyword."""
+    merged = merge_keywords(KeywordSet(), limit_keyword_depth(["Eagle<Raptor<Bird<Animal"], 2))
+    assert merged.hierarchical == ["Animal|Eagle"]
+    assert merged.subject == ["Animal", "Eagle"]
+
+
+def test_a_flat_depth_writes_no_hierarchy() -> None:
+    """Depth 1 leaves HierarchicalSubject empty and keeps every level searchable."""
+    merged = merge_keywords(KeywordSet(), limit_keyword_depth(["Duck<Bird<Animal"], 1))
+    assert merged.hierarchical == []
+    assert merged.subject == ["Animal", "Bird", "Duck"]

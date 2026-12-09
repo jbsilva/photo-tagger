@@ -58,6 +58,7 @@ from photo_tagger.config import (
     INTERVAL_BOUNDS,
     JPEG_DIMENSIONS_BOUNDS,
     JPEG_QUALITY_BOUNDS,
+    MAX_KEYWORD_DEPTH_BOUNDS,
     MAX_KEYWORDS_BOUNDS,
     MAX_PAUSE_MINUTES_BOUNDS,
     MAX_TERMS_BOUNDS,
@@ -583,6 +584,19 @@ class OutputConfig(OutputSettings, CopyrightConfig):
                 "Cap the number of AI-generated keywords kept per photo before merging with "
                 "existing tags. Lightroom users with already-curated catalogs typically want a "
                 "lower cap (e.g. 10) so the merged keyword cloud stays readable"
+            ),
+        ),
+    ] = None
+    max_keyword_depth: Annotated[
+        int | None,
+        Parameter(
+            name=("--max-keyword-depth",),
+            validator=validators.Number(**MAX_KEYWORD_DEPTH_BOUNDS.validator_kwargs()),
+            help=(
+                "Most levels a new keyword hierarchy keeps. 1 writes flat keywords only. 2 or "
+                "more keeps the top level and the keyword itself, and drops levels in between "
+                "(2 turns Animal|Bird|Duck into Animal|Duck). Hierarchies already on the photo "
+                "stay as they are"
             ),
         ),
     ] = None

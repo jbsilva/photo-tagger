@@ -74,6 +74,39 @@ def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:
     return ("|".join(levels), levels)
 
 
+def limit_keyword_depth(keywords: Iterable[str], max_depth: int | None) -> list[str]:
+    """
+    Cut each hierarchy chain in *keywords* down to *max_depth* levels; None leaves them alone.
+
+    A depth of 1 writes no hierarchy: each chain becomes its levels as flat keywords. A longer
+    limit keeps the root, the levels right under it, and the leaf, and drops the middle. Keeping
+    the leaf keeps the keyword the model chose in the tree; keeping the root keeps the tree's top
+    level the same for every photo. A dropped middle level is not kept as a flat keyword, since
+    Lightroom would then show it as a stray top-level keyword.
+
+    Examples:
+        >>> limit_keyword_depth(["Eagle<Raptor<Bird<Animal", "Sky"], 2)
+        ['Eagle<Animal', 'Sky']
+        >>> limit_keyword_depth(["Eagle<Raptor<Bird<Animal"], 3)
+        ['Eagle<Bird<Animal']
+        >>> limit_keyword_depth(["Duck<Bird<Animal", "Bird"], 1)
+        ['Animal', 'Bird', 'Duck']
+    """
+    if max_depth is None:
+        return list(keywords)
+    limited: list[str] = []
+    for keyword in keywords:
+        _, levels = parse_hierarchical_keyword(keyword)
+        if max_depth == 1:
+            limited.extend(levels)
+        elif len(levels) > max_depth:
+            kept = [*levels[: max_depth - 1], levels[-1]]
+            limited.append("<".join(reversed(kept)))
+        elif levels:
+            limited.append("<".join(reversed(levels)))
+    return dedupe_keywords(limited)
+
+
 def dedupe_keywords(keywords: Iterable[str]) -> list[str]:
     """
     Drop blank entries and case-insensitive duplicates, keeping first-occurrence order.

@@ -203,6 +203,7 @@ def test_a_bad_numeric_env_var_says_what_happens_instead(
         ("pacing", "duty", 101),
         ("pacing", "work_minutes", 0),
         ("output", "max_keywords", 0),
+        ("output", "max_keyword_depth", 0),
     ],
 )
 def test_a_config_number_out_of_range_keeps_the_default(table: str, key: str, value: float) -> None:

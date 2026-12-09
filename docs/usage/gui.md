@@ -688,6 +688,7 @@ the same way the CLI does:
     for **Build Vocabulary**. If the configuration does not set it, the window tries again 2 times.
     That is less than the CLI, because a person is there to press **Retry Failed**.
 - `max_keywords` in `[output]`: the most AI keywords that one photo keeps.
+- `max_keyword_depth` in `[output]`: the most levels a new keyword hierarchy keeps. `1` is flat.
 - `prompt_file` in `[artifacts]`: a prompt of your own instead of the built-in one. If the window
     cannot read the file, it does not generate, and it tells you why.
 
