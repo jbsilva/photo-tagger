@@ -50,7 +50,14 @@ from photo_tagger.gui_state.files import (
     new_paths,
     reveal_command,
 )
-from photo_tagger.gui_state.items import PhotoItem, unsaved_count
+from photo_tagger.gui_state.items import (
+    PENDING,
+    READY,
+    PhotoItem,
+    hold_edits_after_undo,
+    mark_for_reread,
+    unsaved_count,
+)
 from photo_tagger.gui_state.saving import photo_item_to_report_row
 from photo_tagger.gui_state.selection import (
     SCAN_FILTERS,
@@ -1039,3 +1046,33 @@ class LibraryPanel(QWidget):
             self.tree.sync_ancestors(leaf)
         self.syncing = False
         self._host.update_status()
+
+    def reread_undone(self, images: list[str]) -> bool:
+        """
+        Put the photos an undo reverted back to their state before the save, and read them again.
+
+        Return whether any of *images* is in the list. What is on the file changed under the window,
+        so everything read from it is stale: the proposal is still worth keeping, the file's own
+        metadata is not.
+        """
+        touched = False
+        for key in images:
+            item = self._host.items.get(key)
+            if item is None:
+                continue
+            item.status = READY if item.has_proposal else PENDING
+            if item.working_seeded and not item.has_proposal:
+                # A hand edit this undo took off the file may be only in the window now: held as
+                # an edit, and the next read keeps only the fields the file does not hold.
+                hold_edits_after_undo(item)
+            item.save_failed = False
+            item.error = ""
+            item.known_fields = None
+            self.scan.reread(key)  # the file changed, so read it again
+            mark_for_reread(item)
+            item.metadata_unreadable = False
+            self._host.refresh_status_cell(item)
+            touched = True
+        if touched:
+            self.scan.start()
+        return touched

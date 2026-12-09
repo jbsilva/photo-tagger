@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt
 
 # QCloseEvent, QDragEnterEvent and QDropEvent are used only in annotations, but they are imported
 # here at runtime on purpose: see the note above closeEvent. Moving them into the TYPE_CHECKING
@@ -20,15 +20,12 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
-    QDesktopServices,
     QDragEnterEvent,
     QDropEvent,
-    QKeySequence,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
-    QMenuBar,
     QMessageBox,
     QSplitter,
     QVBoxLayout,
@@ -36,20 +33,12 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import __version__, telemetry
-from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config_file import load_config
-from photo_tagger.errors import ConfigFileError
 from photo_tagger.gui.common import (
-    CONFIG_SAVE_ERROR_TITLE,
     DEFAULT_CACHE_FILE,
-    DOCS_URL,
-    LOG_FOLDER,
     PICK_A_FIELD,
-    VIEW_LIST,
-    VIEW_TREE,
-    config_target,
-    show_warning,
 )
+from photo_tagger.gui.config_saver import ConfigSaver
 from photo_tagger.gui.connection import ConnectionBar
 from photo_tagger.gui.copyright import CopyrightDialog
 from photo_tagger.gui.keyword_rules import KeywordRulesDialog
@@ -58,6 +47,7 @@ from photo_tagger.gui.pacing import PacingDialog
 from photo_tagger.gui.review_controller import ReviewController
 from photo_tagger.gui.run_bar import RunBar
 from photo_tagger.gui.run_coordinator import RunCoordinator
+from photo_tagger.gui.save_labels import refresh_save_labels
 from photo_tagger.gui.save_options import SaveOptionsMenu
 from photo_tagger.gui.settings_menu import SettingsMenu
 from photo_tagger.gui.style import app_icon
@@ -66,14 +56,10 @@ from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
 from photo_tagger.gui.widgets import InputWatcher
-from photo_tagger.gui_state.connection import url_carries_credentials
+from photo_tagger.gui.window_menus import MenuParts, build_window_menus
 from photo_tagger.gui_state.copyright import capture_year
 from photo_tagger.gui_state.items import (
-    PENDING,
-    READY,
     PhotoItem,
-    hold_edits_after_undo,
-    mark_for_reread,
     unsaved_count,
 )
 from photo_tagger.gui_state.runs import (
@@ -86,15 +72,13 @@ from photo_tagger.gui_state.saving import (
 )
 from photo_tagger.gui_state.settings_file import (
     GuiConfigValues,
-    config_toml_text,
-    merged_config_text,
 )
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import (
     TRIGGER_WATCH,
     GuiUsage,
 )
-from photo_tagger.i18n import _, gettext_noop
+from photo_tagger.i18n import _
 from photo_tagger.pacing import SECONDS_PER_MINUTE
 from photo_tagger.settings import load_defaults, to_pacing_plan
 
@@ -107,55 +91,6 @@ if TYPE_CHECKING:
     from photo_tagger.gui.folder_grid import FolderGrid
     from photo_tagger.gui.photo_tree import PhotoTree
     from photo_tagger.settings import Defaults
-
-
-_PAGE_EMPTY = 0  # right-pane stack index for the idle "add or pick a photo" placeholder
-_PAGE_DETAIL = 1  # right-pane stack index for one photo's detail
-_PAGE_GRID = 2  # right-pane stack index for a folder's thumbnail grid
-
-# Right-pane placeholder copy. It adapts to the list: a getting-started nudge while empty, and a
-# "pick a photo" nudge once photos are loaded but none is open. This is what fills the right pane
-# when there is nothing to inspect, instead of an empty (and confusing) detail form.
-_EMPTY_START = gettext_noop(
-    "Add photos to get started.\n\n"
-    "Drag photos or folders onto the window, or use the Add Photos button.",
-)
-_EMPTY_PICK = gettext_noop(
-    "Select a photo to review it.\n\n"
-    "Generate proposes a title, description, and keywords you can edit before saving.",
-)
-
-# Edge of the small drawn icons in the row above the photo list, in pixels.
-_TOOLBAR_ICON = 14
-
-# How long the search box waits after a keystroke before it re-filters the list. Long enough that
-# typing a word rebuilds the tree once rather than once per letter, short enough to feel live.
-_SEARCH_DEBOUNCE_MS = 150
-# A run changes the status of many photos in a row: the grid's filter is applied once after them.
-_GRID_REFILTER_DELAY_MS = 200
-
-# How the photo list is laid out, picked from the small view button above it. Each entry is
-# (mode, menu label, tooltip). The wording follows what file browsers call these, rather than
-# inventing our own.
-_VIEW_MODES: tuple[tuple[str, str, str], ...] = (
-    (
-        VIEW_TREE,
-        gettext_noop("View as Tree"),
-        gettext_noop("Group each photo under the folder it came from."),
-    ),
-    (
-        VIEW_LIST,
-        gettext_noop("View as List"),
-        gettext_noop(
-            "List every photo at one level, so clicking Status or Type sorts the whole list "
-            "rather than each folder on its own. Folder rows (and their checkboxes) are gone "
-            "while it is on; a photo's folder still opens from Go > Enclosing Folder.",
-        ),
-    ),
-)
-
-# How long a closing window waits for the read of the photo just opened before it lets it go.
-_OPEN_READ_STOP_TIMEOUT_MS = 250
 
 
 class MainWindow(QMainWindow):
@@ -246,7 +181,30 @@ class MainWindow(QMainWindow):
                 flat_list=self._library.flat_list,
             ),
         )
-        self._build_menus()
+        self._config_saver = ConfigSaver(
+            self,
+            values=self._current_config_values,
+            templates_usable=lambda: self._copyright_dialog.fields is not None,
+        )
+        self._config_saver.status.connect(self._status.setText)
+        self._config_saver.used.connect(self._count)
+        self._menus = build_window_menus(
+            self,
+            MenuParts(
+                library=self._library,
+                review=self._review,
+                runs=self._runs,
+                watch=self._watch,
+                settings_menu=self._settings_menu,
+                connection_bar=self._connection_bar,
+                show_vocabulary_builder=self._show_vocabulary_builder,
+                show_undo_dialog=self._show_undo_dialog,
+                count=self._count,
+            ),
+        )
+        self._test_action = self._menus.test_action
+        self._harmonize_action = self._menus.harmonize_action
+        self._wire_settings_menu()
         self._refresh_save_tooltips()
         self.show_empty()
         self._watch_activity()
@@ -517,102 +475,6 @@ class MainWindow(QMainWindow):
 
     # --- menus: File, Go, Tools, and Help, and the Settings menu's requests -----------------------
 
-    def _build_menus(self) -> None:
-        """Build the menu bar: File actions, the Tools jobs, the Settings toggles, and Help."""
-        menubar = self.menuBar()
-
-        # Kept on self: QAction.menu() hands out a transient wrapper that shiboken may delete,
-        # so tests (and future code) need a stable reference to the menu itself.
-        file_menu = self._file_menu = menubar.addMenu(_("File"))
-        file_menu.addAction(_("Add Photos..."), self._library.choose_files)
-        file_menu.addAction(_("Add Folder..."), self._library.choose_folder)
-        file_menu.addSeparator()
-        export_action = file_menu.addAction(_("Export CSV Report..."), self._library.export_csv)
-        export_action.setToolTip(
-            tooltip(
-                "Save a CSV report of every photo: generated and existing metadata, EXIF, and "
-                "token usage.",
-            ),
-        )
-        file_menu.addSeparator()
-        file_menu.addAction(_("Clear List"), self._library.clear)
-        file_menu.addSeparator()
-        quit_action = file_menu.addAction(_("Quit"), self.close)
-        quit_action.setShortcut(QKeySequence.StandardKey.Quit)
-        quit_action.setMenuRole(QAction.MenuRole.QuitRole)
-
-        self._build_go_menu(menubar)
-        self._build_tools_menu(menubar)
-        menubar.addMenu(self._settings_menu)
-        self._wire_settings_menu()
-
-        help_menu = self._help_menu = menubar.addMenu(_("Help"))
-        help_menu.addAction(_("Documentation"), self._open_docs)
-        help_menu.addSeparator()
-        # Held back during a run, with the Test button: a second model request beside the run's
-        # competes for a local server, and its modal answer covers the window mid-run.
-        self._test_action = help_menu.addAction(
-            _("Test Connection"),
-            self._connection_bar.test_connection,
-        )
-        help_menu.addAction(_("Open Logs"), self._open_logs)
-        help_menu.addSeparator()
-        about_action = help_menu.addAction(_("About Photo Tagger"), self._show_about)
-        about_action.setMenuRole(QAction.MenuRole.AboutRole)
-
-    def _open_docs(self) -> None:
-        """Open the online documentation, counting the visit."""
-        self._count("docs")
-        QDesktopServices.openUrl(QUrl(DOCS_URL))
-
-    def _build_go_menu(self, menubar: QMenuBar) -> None:
-        """
-        Build the Go menu: the Back/Forward trail plus the jump up to the enclosing folder.
-
-        The actions themselves were built in ``_init_navigation`` and are already on the nav row
-        above the pane; adding them to a menu is what arms their keyboard shortcuts.
-        """
-        menu = self._go_menu = menubar.addMenu(_("Go"))
-        menu.setToolTipsVisible(True)
-        menu.addAction(self._review.back_action)
-        menu.addAction(self._review.forward_action)
-        menu.addSeparator()
-        self._review.up_action.setToolTip(
-            tooltip("Show the thumbnail grid of the folder holding the open photo."),
-        )
-        menu.addAction(self._review.up_action)
-
-    def _build_tools_menu(self, menubar: QMenuBar) -> None:
-        """Build the Tools menu: the jobs that act on a whole library rather than one photo."""
-        menu = self._tools_menu = menubar.addMenu(_("Tools"))
-        menu.setToolTipsVisible(True)
-
-        build = menu.addAction(_("Build Vocabulary..."), self._show_vocabulary_builder)
-        build.setToolTip(
-            tooltip(
-                "Write a keyword file out of the keywords your photos already carry, which is what "
-                "the strict vocabulary needs to enforce.",
-            ),
-        )
-        self._harmonize_action = menu.addAction(_("Harmonize Shoots Now"), self._runs.harmonize_now)
-        self._harmonize_action.setToolTip(
-            tooltip(
-                "Make the keywords of each shoot agree with each other: the spelling and the "
-                "hierarchy most of the shoot used win for all of it. Runs automatically after "
-                "every generation once a session gap is set (Settings > Keyword Rules).",
-            ),
-        )
-        menu.addSeparator()
-        menu.addAction(self._watch.action)
-        menu.addSeparator()
-        undo = menu.addAction(_("Undo Writes..."), self._show_undo_dialog)
-        undo.setToolTip(
-            tooltip(
-                "Put back what a recorded run wrote: sidecars it created are deleted, files it "
-                "overwrote are restored from the ExifTool backup. Covers CLI runs too.",
-            ),
-        )
-
     def _wire_settings_menu(self) -> None:
         """Answer the Settings menu's requests: its dialogs, the config file, a new language."""
         menu = self._settings_menu
@@ -622,8 +484,8 @@ class MainWindow(QMainWindow):
         menu.keyword_rules_requested.connect(self._show_keyword_rules)
         menu.copyright_requested.connect(self._show_copyright)
         menu.pacing_requested.connect(self._show_pacing)
-        menu.save_defaults_requested.connect(self._save_config)
-        menu.edit_config_requested.connect(self._edit_config)
+        menu.save_defaults_requested.connect(self._config_saver.save)
+        menu.edit_config_requested.connect(self._config_saver.edit)
 
     def _on_output_language_changed(self, _language: str) -> None:
         """Rebuild the vocabulary for a new metadata language."""
@@ -657,92 +519,7 @@ class MainWindow(QMainWindow):
             max_pause_minutes=pacing.max_pause_seconds / SECONDS_PER_MINUTE,
         )
 
-    def _save_config(self) -> None:
-        """
-        Persist the GUI's current choices into the config file.
-
-        An existing file is merged, not replaced: only the GUI-managed keys change, and comments,
-        ordering, and every other setting survive. A missing file is created from a template.
-        """
-        self._count("save_defaults")
-        if self._copyright_dialog.fields is None:
-            # The CLI checks the templates when it starts, so a broken one saved here would stop
-            # every later run, a scheduled watch included.
-            show_warning(
-                self,
-                _(CONFIG_SAVE_ERROR_TITLE),
-                _(
-                    "Settings > Copyright holds a template with an error, so nothing was saved. "
-                    "Fix it there first.",
-                ),
-            )
-            return
-        target = config_target()
-        values = self._current_config_values()
-        if url_carries_credentials(values.api_base_url) and not self._confirm_secret_in(target):
-            self._status.setText(_("Nothing was saved."))
-            return
-        try:
-            if target.exists():
-                text = merged_config_text(
-                    target.read_text(encoding="utf-8"),
-                    values,
-                    config_folder=target.parent.absolute(),
-                )
-                note = _("Updated {target} (other settings and comments preserved).")
-            else:
-                text = config_toml_text(values)
-                note = _("Saved defaults to {target}.")
-            write_text_atomic(target, text, follow_symlink=True)
-        except (OSError, ConfigFileError) as exc:
-            # ConfigFileError: the file on disk is not TOML we can rewrite in place. Reporting it
-            # is the whole point of the dialog; letting it out of a Qt slot crashed the window.
-            show_warning(self, _(CONFIG_SAVE_ERROR_TITLE), str(exc))
-            return
-        self._status.setText(note.format(target=target))
-
-    def _confirm_secret_in(self, target: Path) -> bool:
-        """Ask before a base URL that holds a secret goes into the config file as plain text."""
-        reply = QMessageBox.question(
-            self,
-            _("Save a password in the configuration file?"),
-            _(
-                "The base URL holds a user name, a password, or a key. Saved, it is plain text in "
-                "{target}, and anyone who can read that file can read it. Save anyway?",
-            ).format(target=target),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return reply == QMessageBox.StandardButton.Yes
-
-    def _edit_config(self) -> None:
-        """Open the config file in the user's editor, creating it first if it does not exist."""
-        self._count("edit_config")
-        target = config_target()
-        if not target.exists():
-            self._save_config()
-        if target.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
-
-    def _show_about(self) -> None:
-        """Show a small About dialog with the version and project link."""
-        self._count("about")
-        QMessageBox.about(
-            self,
-            _("About Photo Tagger"),
-            f"<b>Photo Tagger {__version__}</b><br><br>"
-            + _("Describe photos and add keywords with a vision-language model.")
-            + "<br><br>"
-            '<a href="https://github.com/jbsilva/photo-tagger">github.com/jbsilva/photo-tagger</a>',
-        )
-
-    def _open_logs(self) -> None:
-        """Reveal the log folder in the OS file browser so the user can read the run logs."""
-        self._count("open_logs")
-        LOG_FOLDER.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FOLDER)))
-
-    # --- the photo list: its panel, the search, the view, and bulk selection ----------------------
+    # --- the status line, and photos dropped on the window ----------------------------------------
 
     def update_status(self) -> None:
         """Write the photo counts to the status line, and offer Retry when something failed."""
@@ -757,10 +534,6 @@ class MainWindow(QMainWindow):
         if not self._runs.busy():
             self._run_bar.retry_button.setEnabled(self._runs.has_failures())
 
-    # --- right-click menus, in the list and in the grid -------------------------------------------
-
-    # --- adding, removing, and unchecking photos --------------------------------------------------
-
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt override.
         """Accept a drag that carries file/folder URLs."""
         if event.mimeData().hasUrls():
@@ -772,12 +545,6 @@ class MainWindow(QMainWindow):
         dropped = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.toLocalFile()]
         if dropped:
             self._library.add_inputs(dropped)
-
-    # --- background metadata scan (the Tagged column) ---------------------------------------------
-
-    # --- the right-hand pane: what is open, the folder grid, and the detail pane ------------------
-
-    # --- back, forward, and up --------------------------------------------------------------------
 
     # --- what a save writes, and the dialogs the menus open ---------------------------------------
 
@@ -797,23 +564,13 @@ class MainWindow(QMainWindow):
         return self._save_options_menu.write_copyright.isChecked() and self._copyright_dialog.usable
 
     def _refresh_save_tooltips(self) -> None:
-        """Keep both Save buttons' tooltips describing the currently chosen options."""
-        summary = _("Currently writes {options}.").format(options=self._save_options_summary())
-        self._detail.save_button.setToolTip(
-            tooltip(
-                "Write this photo. {summary} Change what is written with the arrow.",
-                summary=summary,
-            ),
+        """Keep the Save and Generate buttons describing the options now chosen."""
+        refresh_save_labels(
+            detail=self._detail,
+            run_bar=self._run_bar,
+            options=self._save_options_summary(),
+            autosave=self._autosave_action.isChecked(),
         )
-        self._run_bar.save_button.setToolTip(
-            tooltip(
-                "Write the checked photos that have a generated proposal. With a copyright set, "
-                "also stamp it on the other checked photos, leaving their text alone. {summary} "
-                "Change what is written with the arrow.",
-                summary=summary,
-            ),
-        )
-        self._refresh_generate_labels()
 
     def _build_autosave_action(self) -> QAction:
         """
@@ -841,43 +598,9 @@ class MainWindow(QMainWindow):
     def _on_autosave_toggled(self, enabled: bool) -> None:  # noqa: FBT001 - Qt toggled(bool) slot.
         """Follow the toggle: the buttons now promise a write, and must be able to make one."""
         self._count("autosave")
-        self._refresh_generate_labels()
+        self._refresh_save_tooltips()
         if enabled and not self.write_fields_chosen():
             self._status.setText(_(PICK_A_FIELD))
-
-    def _refresh_generate_labels(self) -> None:
-        """Keep both Generate buttons saying whether the run writes when it is done, and what."""
-        if not self._autosave_action.isChecked():
-            self._run_bar.generate_button.setText(_("Generate Selected"))
-            self._run_bar.generate_button.setToolTip(
-                tooltip("Run the model on the checked photos."),
-            )
-            self._detail.generate_button.setText(_("Generate This Photo"))
-            self._detail.generate_button.setToolTip(
-                tooltip(
-                    "Run the model on just this photo, regardless of which photos are checked.",
-                ),
-            )
-            return
-        summary = _("Currently writes {options}.").format(options=self._save_options_summary())
-        self._run_bar.generate_button.setText(_("Generate and Save Selected"))
-        self._run_bar.generate_button.setToolTip(
-            tooltip(
-                "Run the model on the checked photos, then write them with no review, exactly as "
-                "Save Selected would. {summary} Change that under Save Options, in this button's "
-                "menu.",
-                summary=summary,
-            ),
-        )
-        self._detail.generate_button.setText(_("Generate and Save This Photo"))
-        self._detail.generate_button.setToolTip(
-            tooltip(
-                "Run the model on just this photo, then write it with no review, exactly as Save "
-                "This Photo would. {summary} Change that under Save Options, in this button's "
-                "menu.",
-                summary=summary,
-            ),
-        )
 
     def save_options(self) -> SaveOptions:
         """Snapshot the save toggles, so a background write never has to read a widget."""
@@ -966,32 +689,12 @@ class MainWindow(QMainWindow):
         self._runs.forget_session_journal()
         # Typing in the open photo is kept: committed now, it survives the reload below.
         self.commit_current()
-        touched = False
-        for key in images:
-            item = self._items.get(key)
-            if item is None:
-                continue
-            # What is on the file changed under us, so everything read from it is stale: the
-            # proposal is still worth keeping, the file's own metadata is not.
-            item.status = READY if item.has_proposal else PENDING
-            if item.working_seeded and not item.has_proposal:
-                # A hand edit this undo took off the file may be only in the window now: held as
-                # an edit, and the next read keeps only the fields the file does not hold.
-                hold_edits_after_undo(item)
-            item.save_failed = False
-            item.error = ""
-            item.known_fields = None
-            self._scan.reread(key)  # the file changed, so read it again
-            mark_for_reread(item)
-            item.metadata_unreadable = False
-            self.refresh_status_cell(item)
-            touched = True
-        if not touched:
+        if not self._library.reread_undone(images):
             return
-        self._scan.start()
-        if self._review.current is not None and str(self._review.current.path) in images:
+        current = self._review.current
+        if current is not None and str(current.path) in images:
             # Only a photo the undo changed needs its Existing column read again.
-            self._review.show_item(self._review.current)
+            self._review.show_item(current)
 
     def _on_undo_idle(self) -> None:
         """Give back what an undo held: the photo's buttons, Retry, and a queued watch batch."""

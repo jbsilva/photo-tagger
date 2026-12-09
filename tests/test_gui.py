@@ -54,15 +54,25 @@ from photo_tagger.gui import (
     app as gui_app,
     detail_pane,
     main_window,
+    review_controller,
     select_menu,
     threads,
     viewer,
     widgets,
     workers,
 )
-from photo_tagger.gui.common import COL_STATUS, COL_TAGGED, COL_TYPE, IS_DIR_ROLE, PATH_ROLE
+from photo_tagger.gui.common import (
+    COL_STATUS,
+    COL_TAGGED,
+    COL_TYPE,
+    IS_DIR_ROLE,
+    PATH_ROLE,
+    VIEW_LIST,
+    VIEW_TREE,
+)
 from photo_tagger.gui.run_coordinator import RunCoordinator
 from photo_tagger.gui.scan_controller import ScanController
+from photo_tagger.gui.window_menus import open_logs
 from photo_tagger.gui_state.columns import SORT_STATUS
 from photo_tagger.gui_state.copyright import build_copyright_fields
 from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
@@ -1294,7 +1304,7 @@ def test_search_narrows_the_flat_list_too(window: gui.MainWindow, tmp_path: Path
     other = tmp_path / "shoot1" / "sunset.jpg"
     _jpeg(other)
     window.library.add_inputs([other])
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
 
     _search(window, "DSC")
 
@@ -1340,15 +1350,15 @@ def test_view_button_offers_the_two_layouts_with_tree_active(window: gui.MainWin
     labels = [action.text() for action in window.library.view_menu.actions()]
     assert labels == ["View as Tree", "View as List"]
     assert all(action.isCheckable() for action in window.library.view_menu.actions())
-    assert window.library.view_actions[main_window.VIEW_TREE].isChecked()
+    assert window.library.view_actions[VIEW_TREE].isChecked()
     assert window.library.flat_list() is False
     # The button says nothing on its face, so the tooltip has to name the active layout.
     assert "View as Tree" in _unwrapped(window.library.view_button.toolTip())
 
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
 
     # Picking one mode drops the other: the two are one exclusive group.
-    assert window.library.view_actions[main_window.VIEW_TREE].isChecked() is False
+    assert window.library.view_actions[VIEW_TREE].isChecked() is False
     assert window.library.flat_list() is True
     assert "View as List" in _unwrapped(window.library.view_button.toolTip())
 
@@ -1362,7 +1372,7 @@ def test_flat_list_puts_every_photo_at_one_level(window: gui.MainWindow, tmp_pat
     """
     _add_two_shoots(window, tmp_path)
 
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
 
     rows = _top_rows(window)
     assert all(row.data(0, IS_DIR_ROLE) is None for row in rows)
@@ -1376,14 +1386,14 @@ def test_flat_list_puts_every_photo_at_one_level(window: gui.MainWindow, tmp_pat
 def test_flat_list_toggles_back_to_the_folder_tree(window: gui.MainWindow, tmp_path: Path) -> None:
     """Switching back restores the grouping, and a checkbox changed while flat survives it."""
     first, _second = _add_two_shoots(window, tmp_path)
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
 
     leaf = window._tree.leaf_for(first)  # noqa: SLF001
     assert leaf is not None
     leaf.setCheckState(0, Qt.CheckState.Unchecked)
     assert window._items[str(first)].selected is False  # noqa: SLF001
 
-    window.library.view_actions[main_window.VIEW_TREE].setChecked(True)
+    window.library.view_actions[VIEW_TREE].setChecked(True)
 
     assert _check_state(window, first) == Qt.CheckState.Unchecked
     # The folder rows are back, and the one holding the unchecked photo says so.
@@ -1396,7 +1406,7 @@ def test_flat_list_keeps_the_open_photo_selected(window: gui.MainWindow, tmp_pat
     first, _second = _add_two_shoots(window, tmp_path)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
 
     assert window.review.current is not None
     assert window.review.current.path == first
@@ -1406,13 +1416,13 @@ def test_flat_list_keeps_the_open_photo_selected(window: gui.MainWindow, tmp_pat
 def test_flat_list_still_opens_the_enclosing_folder(window: gui.MainWindow, tmp_path: Path) -> None:
     """With no folder rows to click, Go > Enclosing Folder still reaches the thumbnail grid."""
     first, _second = _add_two_shoots(window, tmp_path)
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
     window.review._go_up()  # noqa: SLF001
 
     assert window._folder_grid.folder == first.parent  # noqa: SLF001
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
 
 
 def test_flat_list_up_stops_at_the_folder_the_photos_share(
@@ -1421,7 +1431,7 @@ def test_flat_list_up_stops_at_the_folder_the_photos_share(
 ) -> None:
     """Up climbed past every photo to the drive's root, through grids that showed nothing."""
     first, _second = _add_two_shoots(window, tmp_path)
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
     window.review._go_up()  # noqa: SLF001 - the shoot's folder
     window.review._go_up()  # noqa: SLF001 - the folder both shoots share
@@ -1442,11 +1452,11 @@ def test_history_survives_the_switch_to_the_flat_list(
     _select(window, window._tree._folder_rows[str(first.parent)])  # noqa: SLF001 - opens the grid
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
-    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
     window.review._go_back()  # noqa: SLF001
 
     assert window._folder_grid.folder == first.parent  # noqa: SLF001
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
     # Nothing in the flat list stands for a folder, so no row is left highlighted.
     assert window._tree.currentItem() is None  # noqa: SLF001
 
@@ -1950,7 +1960,7 @@ def test_selecting_shows_metadata_source(
 
 def test_empty_state_is_shown_at_startup(window: gui.MainWindow) -> None:
     """A fresh window shows the placeholder page, not an empty detail form."""
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
     assert "Add photos" in window.review._empty_message.text()  # noqa: SLF001
 
 
@@ -1962,7 +1972,7 @@ def test_empty_state_nudges_to_pick_a_photo_once_loaded(
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     window.review.on_current_changed(None, None)
 
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
     assert "Select a photo" in window.review._empty_message.text()  # noqa: SLF001
 
 
@@ -1971,7 +1981,7 @@ def test_clear_returns_to_the_empty_state(window: gui.MainWindow, tmp_path: Path
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     window.library.clear()
 
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
     assert "Add photos" in window.review._empty_message.text()  # noqa: SLF001
 
 
@@ -1985,13 +1995,13 @@ def test_removing_the_open_photo_returns_to_the_empty_state(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001 - open it -> detail page
-    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
 
     window._tree.setCurrentItem(window._tree.leaf_for(img))  # noqa: SLF001
     window.library._remove_selected()  # noqa: SLF001
 
     assert window.review.current is None
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
 
 
 # ---------------------------------------------------------------------------
@@ -2680,7 +2690,7 @@ def test_open_logs_creates_the_folder_and_reveals_it(
         "QDesktopServices",
         SimpleNamespace(openUrl=lambda url: opened.append(url.toLocalFile()) or True),
     )
-    window._open_logs()  # noqa: SLF001
+    open_logs(window._count)  # noqa: SLF001
     assert folder.is_dir()
     assert opened == [str(folder)]
 
@@ -2734,7 +2744,7 @@ def test_selecting_a_folder_shows_the_thumbnail_grid(
     _add_dir(window, {"a": a, "b": b})
     _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - the folder node
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
     assert window._folder_grid._list.count() == 2  # noqa: SLF001, PLR2004 - two photos in the folder
 
 
@@ -2753,7 +2763,7 @@ def test_clicking_a_thumbnail_opens_the_detail(
 
     window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
     assert window.review.current is window._items[str(a)]  # noqa: SLF001
 
 
@@ -2772,7 +2782,7 @@ def test_a_thumbnail_the_search_hides_in_the_list_still_opens(
 
     window.review._on_grid_photo_activated(str(b))  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
     assert window.review.current is window._items[str(b)]  # noqa: SLF001
 
 
@@ -3191,11 +3201,11 @@ def test_back_returns_from_a_photo_to_the_grid_it_was_opened_from(
     files = _open_grid(window, tmp_path, monkeypatch)
 
     window._folder_grid._on_thumb_activated(window._folder_grid._cells[str(files["a.jpg"])])  # noqa: SLF001
-    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
 
     window.review._go_back()  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
     assert window._folder_grid.folder == tmp_path  # noqa: SLF001
     current = window._tree.currentItem()  # noqa: SLF001
     assert current is not None
@@ -3299,11 +3309,11 @@ def test_removing_the_open_photo_leaves_back_pointing_at_it_no_more(
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
 
     window.library.remove_items([str(files["a.jpg"])])
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
 
     window.review._go_back()  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
 
 
 def test_clearing_the_list_empties_the_trail(
@@ -3327,7 +3337,7 @@ def test_back_on_an_empty_trail_does_nothing(window: gui.MainWindow) -> None:
     window.review._go_back()  # noqa: SLF001
     window.review._go_forward()  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
 
 
 def test_enclosing_folder_opens_the_grid_of_the_open_photo(
@@ -3341,7 +3351,7 @@ def test_enclosing_folder_opens_the_grid_of_the_open_photo(
 
     window.review._go_up()  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
     assert window._folder_grid.folder == tmp_path  # noqa: SLF001
 
 
@@ -3355,7 +3365,7 @@ def test_enclosing_folder_at_the_top_says_so(
 
     window.review._go_up()  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001 - stayed put
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001 - stayed put
     assert window._status.text() != ""  # noqa: SLF001
 
 
@@ -3363,12 +3373,12 @@ def test_enclosing_folder_with_nothing_open_is_a_no_op(window: gui.MainWindow) -
     """Nothing is open, so there is no enclosing folder to show."""
     window.review._go_up()  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
 
 
 def test_go_menu_holds_the_navigation_actions(window: gui.MainWindow) -> None:
     """The three moves are in the menu bar, which is also what arms their shortcuts."""
-    actions = [action for action in window._go_menu.actions() if not action.isSeparator()]  # noqa: SLF001
+    actions = [action for action in window._menus.go.actions() if not action.isSeparator()]  # noqa: SLF001
     assert actions == [
         window.review.back_action,
         window.review.forward_action,
@@ -3842,7 +3852,7 @@ def test_menu_bar_has_file_tools_settings_help(window: gui.MainWindow) -> None:
 
 def test_tools_menu_offers_every_library_job(window: gui.MainWindow) -> None:
     """Building, harmonizing, watching, and undoing all live one click away."""
-    entries = [action.text() for action in window._tools_menu.actions()]  # noqa: SLF001
+    entries = [action.text() for action in window._menus.tools.actions()]  # noqa: SLF001
     assert entries == [
         "Build Vocabulary...",
         "Harmonize Shoots Now",
@@ -4425,7 +4435,7 @@ def test_save_options_default_to_writing_all_fields(window: gui.MainWindow) -> N
 
 def test_file_menu_offers_csv_export(window: gui.MainWindow) -> None:
     """The CSV export moved off the toolbar and lives in the File menu."""
-    texts = [action.text() for action in window._file_menu.actions()]  # noqa: SLF001
+    texts = [action.text() for action in window._menus.file.actions()]  # noqa: SLF001
     assert "Export CSV Report..." in texts
 
 
@@ -4512,7 +4522,7 @@ def test_enter_on_a_thumbnail_opens_it_and_icon_buttons_have_names(
 
 def test_help_menu_links_the_documentation(window: gui.MainWindow) -> None:
     """Help offers a Documentation entry pointing at the hosted docs."""
-    texts = [action.text() for action in window._help_menu.actions()]  # noqa: SLF001
+    texts = [action.text() for action in window._menus.help.actions()]  # noqa: SLF001
     assert "Documentation" in texts
 
 
@@ -4625,10 +4635,10 @@ def test_grid_checkbox_click_does_not_open_the_photo(
     grid_item.setCheckState(Qt.CheckState.Unchecked)  # the toggle half of the click
     window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001 - the click half
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001 - stayed in the grid
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001 - stayed in the grid
 
     window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001 - a later plain click
-    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
 
 
 def test_modifier_click_on_thumbnail_keeps_the_grid(
@@ -4645,7 +4655,7 @@ def test_modifier_click_on_thumbnail_keeps_the_grid(
 
     window._folder_grid._on_thumb_activated(window._folder_grid._cells[str(img)])  # noqa: SLF001
 
-    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
 
 
 def test_bulk_context_menu_checks_unchecks_and_removes(
@@ -5673,7 +5683,7 @@ def test_a_secret_in_the_base_url_is_asked_about_before_it_is_saved(
     monkeypatch.setattr(QMessageBox, "question", ask)
     window._connection_bar._url.setText("https://gw.example/v1?api-key=hunter2")  # noqa: SLF001
 
-    window._save_config()  # noqa: SLF001
+    window._config_saver.save()  # noqa: SLF001
 
     assert asked == ["asked"]
     assert target.exists() is (answer == "Yes")
@@ -5697,7 +5707,7 @@ def test_save_config_writes_the_gui_choices(
     window._save_options_menu.sidecar_actions["raw"].setChecked(True)  # noqa: SLF001
     window._save_options_menu.backup.setChecked(False)  # noqa: SLF001
 
-    window._save_config()  # noqa: SLF001
+    window._config_saver.save()  # noqa: SLF001
 
     text = target.read_text(encoding="utf-8")
     assert "sk-secret" not in text
@@ -5728,7 +5738,7 @@ def test_save_config_refuses_a_copyright_template_with_an_error(
     _fill_copyright(window, notice="Copyright (c) {shot_at}")
     assert window._copyright_dialog.fields is None  # noqa: SLF001 - the dialog shows the error
 
-    window._save_config()  # noqa: SLF001
+    window._config_saver.save()  # noqa: SLF001
 
     assert warned
     assert not target.exists()
@@ -5750,7 +5760,7 @@ def test_save_config_merges_into_the_config_in_effect(
     _patch_gui(monkeypatch, "find_config_file", lambda: target)
     window.library.extensions.setText("jpg")
 
-    window._save_config()  # noqa: SLF001
+    window._config_saver.save()  # noqa: SLF001
 
     text = target.read_text(encoding="utf-8")
     assert "# hands off" in text
@@ -8356,7 +8366,7 @@ def test_saving_settings_persists_the_copyright(
     _fill_copyright(window, rights="© {year} {artist}")
     window._copyright_dialog._preserve_copyright_box.setChecked(False)  # noqa: SLF001
 
-    window._save_config()  # noqa: SLF001
+    window._config_saver.save()  # noqa: SLF001
 
     import tomllib  # noqa: PLC0415 - test-local parser.
 
