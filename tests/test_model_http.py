@@ -1,9 +1,9 @@
 """
-Model calls against a real local HTTP/1.1 server: worker threads and keep-alive.
+Model calls against a real local HTTP/1.1 server: worker threads, keep-alive, and SDK retries.
 
 The other tests stub the model call. These drive the real pydantic-ai agent and OpenAI SDK through a
-socket, because the bug here lives in the HTTP layer: a connection pool shared between threads'
-event loops.
+socket, because both bugs here live in the HTTP layer: a connection pool shared between threads'
+event loops, and retries the SDK sends on its own.
 """
 
 import base64
@@ -21,6 +21,7 @@ from pydantic_ai import BinaryContent
 
 from photo_tagger.ai import analyze_image_with_ai, client_of_agent, create_agent
 from photo_tagger.pipeline import ProcessingOptions, _BatchContext, _UsageAccumulator
+from photo_tagger.providers import SDK_MAX_RETRIES
 
 
 _ANSWER = json.dumps(
@@ -166,3 +167,17 @@ def test_the_main_thread_keeps_the_agent_it_was_given(server: _Server) -> None:
         agent_factory=lambda: pytest.fail("a serial run must not build an agent"),
     )
     assert ctx.thread_agent() is agent
+
+
+def test_a_timed_out_call_is_sent_again_only_as_often_as_we_say(server: _Server) -> None:
+    """
+    The OpenAI SDK retries a timeout twice by default, each try with the full timeout.
+
+    So --timeout-seconds 60 really allowed about three minutes, and a hosted API billed calls no one
+    counted. The SDK now retries SDK_MAX_RETRIES times.
+    """
+    server.delay = 1.0
+    agent = create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
+    with pytest.raises(Exception):  # noqa: B017, PT011 - pydantic-ai wraps the timeout its own way.
+        analyze_image_with_ai(_PIXEL, agent, timeout_seconds=0.2)
+    assert server.posts == 1 + SDK_MAX_RETRIES

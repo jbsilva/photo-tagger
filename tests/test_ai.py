@@ -472,7 +472,7 @@ def test_analyze_image_does_not_retry_an_unrelated_failure() -> None:
 
 def test_requests_per_photo_counts_retries_and_length_attempts() -> None:
     """Five retries per attempt, three attempts: eighteen requests at most."""
-    assert ai_module.requests_per_photo(5) == 18  # noqa: PLR2004 - (5 + 1) x (2 + 1)
+    assert ai_module.requests_per_photo(5) == 36  # noqa: PLR2004 - (5 + 1) x (2 + 1) x (1 + 1)
 
 
 def test_a_run_is_not_capped_by_pydantic_ai_request_limit() -> None:

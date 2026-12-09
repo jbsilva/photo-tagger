@@ -251,7 +251,10 @@ class InferenceConfig(InferenceSettings):
         Parameter(
             name=("--timeout-seconds",),
             validator=validators.Number(**TIMEOUT_SECONDS_BOUNDS.validator_kwargs()),
-            help="Timeout of one model request, in seconds; aborts it and lets the retries step in",
+            help=(
+                "Timeout of one model request, in seconds. A timed-out request is sent once more, "
+                "then the photo waits for the retry pass"
+            ),
         ),
     ] = DEFAULT_TIMEOUT_SECONDS
     frequency_penalty: Annotated[

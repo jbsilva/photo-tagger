@@ -209,6 +209,13 @@ def _ollama_model_names(listing: Mapping[str, object]) -> list[str]:
 _NO_API_KEY = "api-key-not-set"
 
 
+# How often the OpenAI SDK sends a request again after a timeout, a lost connection, a 429, or a
+# 5xx. Its own default is 2, and each try gets the full --timeout-seconds, so a 60 s timeout really
+# meant about 3 minutes, and a hosted API billed the tries nobody counted. One quiet retry covers a
+# dropped keep-alive connection; anything more is the pipeline's retry pass, which is visible.
+SDK_MAX_RETRIES = 1
+
+
 def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
     """
     Build the SDK client one provider talks through, with its own connection pool.
@@ -220,6 +227,7 @@ def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
     return AsyncOpenAI(
         base_url=base_url,
         api_key=api_key or _NO_API_KEY,
+        max_retries=SDK_MAX_RETRIES,
     )
 
 

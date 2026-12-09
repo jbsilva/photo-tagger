@@ -39,6 +39,8 @@ This file lists all notable changes to this project. The format follows the
 
 - With `--workers` above 1, model calls no longer fail with "bound to a different event loop". About
   a third of the photos failed before. Each worker now has its own connection to the model server.
+- A timed-out model request is sent once more, not twice, so `--timeout-seconds 60` no longer allows
+  about three minutes per request.
 - LM Studio and llama.cpp no longer receive `OPENAI_API_KEY` when they have no key of their own. The
   OpenAI SDK read it by itself and sent it to their URL.
 - An XMP city and country are read again: they reach the prompt, `show`, the CSV report, and the

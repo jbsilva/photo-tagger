@@ -25,7 +25,7 @@ from photo_tagger.config import (
 from photo_tagger.errors import ProviderError
 from photo_tagger.keywords import dedupe_keywords
 from photo_tagger.models import GeneratedMetadata, InferenceResult
-from photo_tagger.providers import ProviderName, get_backend, redact_url
+from photo_tagger.providers import SDK_MAX_RETRIES, ProviderName, get_backend, redact_url
 
 
 if TYPE_CHECKING:
@@ -292,10 +292,11 @@ def requests_per_photo(retries: int) -> int:
     """
     Return the most model requests one photo can take.
 
-    Each attempt retries a bad answer *retries* times, and a photo that ran past the token limit
-    gets :data:`_LENGTH_RETRIES` more attempts.
+    Each attempt retries a bad answer *retries* times, a photo that ran past the token limit gets
+    :data:`_LENGTH_RETRIES` more attempts, and the OpenAI SDK sends each request up to
+    :data:`~photo_tagger.providers.SDK_MAX_RETRIES` more times after a timeout or a lost connection.
     """
-    return (retries + 1) * (_LENGTH_RETRIES + 1)
+    return (retries + 1) * (_LENGTH_RETRIES + 1) * (SDK_MAX_RETRIES + 1)
 
 
 def _is_token_limit_failure(exc: BaseException) -> bool:
