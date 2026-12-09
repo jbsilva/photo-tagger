@@ -294,6 +294,11 @@ def test_parse_sidecar_overrides_normalizes_the_extension() -> None:
     assert parse_sidecar_overrides(None) == {}
 
 
+def test_parse_sidecar_overrides_keeps_an_extension_that_starts_with_x() -> None:
+    """Only dots are stripped from the front: Sigma's X3F keeps its X."""
+    assert parse_sidecar_overrides(["X3F=sidecar"]) == {".x3f": "sidecar"}
+
+
 @pytest.mark.parametrize("entry", ["dng", "dng=embed", "=photo", ".=photo", "dng="])
 def test_parse_sidecar_overrides_refuses_a_malformed_entry(entry: str) -> None:
     """A typo must stop the run: the default would silently write sidecars the catalog ignores."""

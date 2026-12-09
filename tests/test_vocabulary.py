@@ -9,6 +9,8 @@ from photo_tagger.vocabulary import (
     MAX_TRACKED_DROPPED_TERMS,
     Vocabulary,
     VocabularyError,
+    _explicit_chain,
+    _flag_prefix_len,
     _lightroom_csv_keywords,
     _singularize,
     folds_plurals,
@@ -402,6 +404,12 @@ def test_load_vocabulary_refuses_a_huge_file_without_reading_it(
         ("as", "as"),
         ("bird s", "bird s"),
         ("s", "s"),
+        ("ads", "ad"),
+        ("ties", "tie"),
+        ("flies", "fly"),
+        ("dishes", "dish"),
+        ("glasses", "glass"),
+        ("buzzes", "buzz"),
     ],
 )
 def test_singularize_handles_common_endings(plural: str, expected: str) -> None:
@@ -521,3 +529,139 @@ def test_record_dropped_terms_counts_and_stops_at_the_cap() -> None:
     # A term already counted still counts, cap or no cap.
     record_dropped_terms(tally, ["Tractor"])
     assert tally["Tractor"] == 3  # noqa: PLR2004 - two, then one more
+
+
+def test_fuzzy_match_refuses_a_pair_below_the_cutoff() -> None:
+    """The pair "sunset" and "sunrise" shares a start and scores 0.77: two different scenes."""
+    assert fuzzy_key_match("sunset", ["sunrise"]) is None
+
+
+def test_folds_plurals_reads_the_three_letter_code_in_any_case() -> None:
+    """--output-language is free text, so "ENG" means English too."""
+    assert folds_plurals("ENG")
+
+
+def test_a_lone_bracket_is_part_of_the_term() -> None:
+    """Only a matched pair marks a "do not export" keyword."""
+    vocabulary = Vocabulary.from_entries(["[Private", "Draft]"])
+
+    assert vocabulary.terms == ("[Private", "Draft]")
+
+
+def test_a_gt_only_chain_is_a_hierarchy() -> None:
+    """The model's flipped bracket reads as a chain in a vocabulary file too."""
+    assert _explicit_chain("Osprey>Bird>Animal") == ["Animal", "Bird", "Osprey"]
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        (["Y", "Y", "A"], 2),  # The last field is the keyword, even with one letter.
+        (["Y", "NY", "x"], 1),  # Two letters are a keyword, not a flag.
+        (["Y", "Osprey"], 1),
+    ],
+)
+def test_flag_prefix_len_counts_single_letter_columns(row: list[str], expected: int) -> None:
+    """Lightroom's option columns are one letter each, and the keyword is always last."""
+    assert _flag_prefix_len(row) == expected
+
+
+def test_a_csv_export_with_one_flag_column_drops_its_header() -> None:
+    """A header row names its columns, so it is no keyword, whatever the number of flags."""
+    assert _lightroom_csv_keywords("Export,Keyword\nY,Osprey\nY,Bird\n") == "Osprey\nBird"
+
+
+def test_a_csv_keyword_with_a_line_break_stays_one_keyword() -> None:
+    """A quoted field can hold a line break; it becomes a space."""
+    text = 'Y,Y,"Sea\nHawk"\nY,Y,Osprey\n'
+
+    assert _lightroom_csv_keywords(text) == "Sea Hawk\nOsprey"
+
+
+def test_a_csv_with_no_keyword_text_is_not_a_lightroom_export() -> None:
+    """Flags with blank keywords leave nothing to read, so the plain parser gets the file."""
+    assert _lightroom_csv_keywords("Y,Y, \nY,Y, \n") is None
+
+
+def test_an_indented_comment_is_skipped() -> None:
+    """A comment can sit under a keyword, indented like a child."""
+    entries = parse_keyword_lines("Animal\n    # birds go here\n    Bird\n")
+
+    assert [entry.chain for entry in entries] == [["Animal"], ["Animal", "Bird"]]
+
+
+def test_a_vocabulary_built_without_plural_folding_keeps_the_plural() -> None:
+    """For German, "Alles" and "Alle" are two words, as a term and as a synonym."""
+    as_term = Vocabulary.from_entries(["Alles"], fold_plurals=False)
+    as_synonym = Vocabulary.from_entries(["Everything {Alles}"], fold_plurals=False)
+
+    assert as_term.match("Alle") is None
+    assert as_synonym.match("Alle") is None
+
+
+def test_the_first_chain_of_equal_length_wins() -> None:
+    """The first spelling seen is canonical, and so is the first hierarchy of a leaf."""
+    vocabulary = Vocabulary.from_entries(["Raptor|Osprey", "Bird|Osprey"])
+
+    assert vocabulary.chain_for("Osprey") == ["Raptor", "Osprey"]
+
+
+def test_a_synonym_wins_over_a_term_with_the_same_loose_key() -> None:
+    """An exact synonym beats a loose match, so "Hawk" is the catalog's Osprey, not "Hawks"."""
+    vocabulary = Vocabulary.from_entries(["Hawks", "Osprey {Hawk}"])
+
+    assert vocabulary.match("hawk") == "Osprey"
+
+
+def test_a_synonym_matches_loosely() -> None:
+    """Punctuation and plurals do not hide a synonym."""
+    vocabulary = Vocabulary.from_entries(["Animal|Osprey {Sea Hawk}", "Heron {Grey Heron}"])
+
+    assert vocabulary.match("sea-hawks") == "Osprey"
+    assert vocabulary.match("Grey Heron") == "Heron"
+
+
+def test_fuzzy_matching_still_runs_at_the_term_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The limit is the largest size that still fuzzes, not the first size that does not."""
+    monkeypatch.setattr("photo_tagger.vocabulary._FUZZY_MAX_TERMS", 2)
+    vocabulary = Vocabulary.from_entries(["Landscape", "Portrait"])
+
+    assert vocabulary.match("Landscaped") == "Landscape"
+
+
+def test_snap_goes_on_after_a_blank_keyword() -> None:
+    """A blank keyword is skipped, not the end of the list."""
+    vocabulary = Vocabulary.from_entries(["Osprey"])
+
+    assert vocabulary.snap(["", "osprey"]).keywords == ["Osprey"]
+
+
+def test_a_file_at_the_size_limit_loads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """
+    The limit counts characters, and a character can take four bytes.
+
+    Ten four-byte characters are 40 bytes and 10 characters: exactly at both limits.
+    """
+    monkeypatch.setattr("photo_tagger.vocabulary._MAX_FILE_CHARS", 10)
+    path = tmp_path / "vocabulary.txt"
+    path.write_text("\U0001d11e" * 10, encoding="utf-8")
+
+    assert load_vocabulary(path).terms == ("\U0001d11e" * 10,)
+
+
+def test_only_the_first_line_decides_a_csv_export() -> None:
+    """A plain list with a comma further down is no CSV: a CSV export has one on every line."""
+    assert _lightroom_csv_keywords("Osprey\nY,Bird\nY,Fish\n") is None
+
+
+def test_a_csv_export_after_a_blank_line_is_still_read() -> None:
+    """Blank lines before the first row do not hide the export."""
+    assert _lightroom_csv_keywords("\n\nY,Y,Osprey\nY,Y,Bird\n") == "Osprey\nBird"
+
+
+def test_an_english_vocabulary_folds_the_plural_of_a_term_and_a_synonym() -> None:
+    """A plural term or synonym in the file still matches the singular the model writes."""
+    vocabulary = Vocabulary.from_entries(["Birds", "Osprey {Hawks}"])
+
+    assert vocabulary.match("bird") == "Birds"
+    assert vocabulary.match("hawk") == "Osprey"

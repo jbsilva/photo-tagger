@@ -157,3 +157,39 @@ def test_a_date_format_strftime_rejects_is_refused_when_parsed() -> None:
         pytest.raises(FieldError, match="strftime does not know: %Q"),
     ):
         parse_template("(c) {EXIF:DateTimeOriginal%Q}", flag="--copyright")
+
+
+def test_a_missing_artist_setting_drops_the_alias() -> None:
+    """With no --artist setting at all, {artist} falls through to the tags and then drops out."""
+    template = parse_template("(c) {artist}", flag="--copyright")
+
+    assert template.render({}, {}) == "(c)"
+
+
+def test_a_dropped_placeholder_takes_only_spaces_with_it() -> None:
+    """The text before a dropped placeholder loses its trailing spaces, not its last letters."""
+    assert _render("Photo by MAX {artist}") == "Photo by MAX"
+
+
+def test_date_tags_skip_a_plain_tag_inside_a_literal() -> None:
+    """A tag in a fallback literal is read as text, so a date preview leaves it alone."""
+    template = parse_template('{EXIF:Artist|"{IPTC:By-line}"}', flag="--copyright")
+
+    assert template.date_tags() == ()
+    assert template.tags() == ("EXIF:Artist", "IPTC:By-line")
+
+
+def test_an_error_inside_a_literal_names_the_flag() -> None:
+    """The message says which option to fix, even when the mistake sits in a fallback."""
+    with pytest.raises(FieldError, match="--credit"):
+        parse_template('{EXIF:Artist|"{bad}"}', flag="--credit")
+
+
+def test_an_unknown_month_still_gives_the_year() -> None:
+    """IPTC writes an unknown month as 00; the year still answers %Y."""
+    assert format_date("2019:00:04", "%Y") == "2019"
+
+
+def test_a_date_without_a_time_is_midnight() -> None:
+    """A date with no clock part formats its hour, minute, and second as zero."""
+    assert format_date("2019:05:04", "%H:%M:%S") == "00:00:00"

@@ -12,7 +12,7 @@ from photo_tagger.keywords import (
     parse_hierarchical_keyword,
 )
 from photo_tagger.models import KeywordSet
-from photo_tagger.prompt_context import build_contextual_prompt
+from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
 
 
 def test_parse_hierarchical_keyword_handles_flat_and_hierarchical() -> None:
@@ -206,6 +206,15 @@ def test_build_contextual_prompt_includes_metadata_and_truncates_keywords() -> N
     assert "- GPS: 38.7 N, 9.1 W" in prompt
 
 
+def test_merge_keywords_keeps_the_longer_chain_the_photo_already_has() -> None:
+    """A shorter generated chain for a leaf the photo already files deeper adds no second path."""
+    existing = KeywordSet(subject=["Duck"], hierarchical=["Animal|Bird", "Animal|Bird|Duck"])
+
+    merged = merge_keywords(existing, ["Duck<Bird"])
+
+    assert merged.hierarchical == ["Animal|Bird", "Animal|Bird|Duck"]
+
+
 def test_merge_keywords_with_all_empty_inputs() -> None:
     """Merging an empty KeywordSet with no new keywords returns an empty KeywordSet."""
     merged = merge_keywords(KeywordSet(), [])
@@ -269,3 +278,36 @@ def test_capitalize_segment_prefers_the_declared_spelling() -> None:
     assert _capitalize_segment("b&w", {"b&w": "b&w"}) == "b&w"
     # Without it, the lowercase rule applies and str.capitalize() lowercases the rest.
     assert _capitalize_segment("b&w") == "B&w"
+
+
+def test_build_contextual_prompt_writes_the_whole_metadata_block() -> None:
+    """The model reads the block as written, so its exact layout is part of the prompt."""
+    prompt = build_contextual_prompt(
+        "Analyze the scene.",
+        ["Beach", "Sunset"],
+        {"XMP-photoshop:City": "Lisbon"},
+        {"position": "38.7 N, 9.1 W"},
+    )
+
+    assert prompt == (
+        "Analyze the scene.\n\nExisting Metadata:\n"
+        "- Existing Keywords: Beach, Sunset\n- Location: Lisbon\n- GPS: 38.7 N, 9.1 W"
+    )
+
+
+def test_build_contextual_prompt_lists_four_keywords_before_it_cuts() -> None:
+    """Four keywords fit in full; a fifth is cut and marked with an ellipsis."""
+    four = build_contextual_prompt("P", ["A", "B", "C", "D"], {}, {})
+    five = build_contextual_prompt("P", ["A", "B", "C", "D", "E"], {}, {})
+
+    assert four.endswith("- Existing Keywords: A, B, C, D")
+    assert five.endswith("- Existing Keywords: A, B, C, D, ...")
+
+
+def test_prompt_with_hint_tells_the_model_to_trust_the_note() -> None:
+    """The note wins over what the model sees, and the prompt says so in these words."""
+    assert prompt_with_hint("Describe it.", " a deer ") == (
+        "Describe it.\n\nPhotographer's note about this photo: a deer\n"
+        "The photographer knows what is in the photo. If this note conflicts with your own "
+        "identification, trust the note."
+    )
