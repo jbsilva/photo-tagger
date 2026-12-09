@@ -2,9 +2,19 @@
 
 from typing import cast
 
+import httpx2
 import pytest
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import (
+    ModelHTTPError,
+    ModelRateLimitError,
+    ModelRequestRejectedError,
+    ModelRequestTimeout,
+    ModelServerError,
+    ModelUnavailableError,
+    UnexpectedModelBehavior,
+)
 
+from photo_tagger.errors import DngDecodeError, MetadataReadError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 
 
@@ -18,9 +28,10 @@ def _exception_like(name: str, module: str = "builtins") -> BaseException:
     ("exc", "bucket"),
     [
         (TimeoutError(), "timeout"),
+        (ModelRequestTimeout("m", 60.0), "timeout"),
         (_exception_like("ReadTimeout", "httpx2"), "timeout"),
         (_exception_like("ConnectError", "httpx2"), "connection"),
-        (_exception_like("UnexpectedModelBehavior", "pydantic_ai"), "model-validation"),
+        (UnexpectedModelBehavior("bad answer"), "model-validation"),
         (_exception_like("ValidationError", "pydantic"), "model-validation"),
         (_exception_like("HTTPStatusError", "httpx2"), "model-api"),
         (_exception_like("LibRawFileUnsupportedError", "rawpy._rawpy"), "image-read"),
@@ -63,3 +74,42 @@ def test_only_a_rejected_credential_is_permanent() -> None:
     assert is_permanent_failure(ModelHTTPError(status_code=403, model_name="m"))
     assert not is_permanent_failure(ModelHTTPError(status_code=503, model_name="m"))
     assert not is_permanent_failure(TimeoutError())
+
+
+@pytest.mark.parametrize(
+    ("category", "status"),
+    [
+        (ModelRequestRejectedError, 401),
+        (ModelRateLimitError, 429),
+        (ModelServerError, 500),
+        (ModelUnavailableError, 503),
+    ],
+    ids=lambda value: value if isinstance(value, int) else value.__name__,
+)
+def test_a_real_provider_http_error_lands_in_model_api(
+    category: type[ModelRateLimitError],
+    status: int,
+) -> None:
+    """
+    Pydantic-ai raises its HTTP errors as subclasses named by category.
+
+    ModelAuthenticationError and its kind hold none of the words the name rules look for, so every
+    real provider error landed in "other". The tests used to pass on hand-made classes.
+    """
+    exc = ModelHTTPError.for_category(category, status_code=status, model_name="m")
+    assert classify_failure(exc) == "model-api"
+
+
+@pytest.mark.parametrize(
+    ("exc", "bucket"),
+    [
+        (httpx2.ReadError("reset"), "connection"),
+        (httpx2.RemoteProtocolError("closed"), "connection"),
+        (DngDecodeError("bad"), "image-read"),
+        (MetadataReadError("unreadable"), "metadata-read"),
+    ],
+    ids=lambda value: value if isinstance(value, str) else type(value).__name__,
+)
+def test_known_classes_land_in_their_bucket(exc: BaseException, bucket: str) -> None:
+    """These used to land in "other": their names matched no rule."""
+    assert classify_failure(exc) == bucket

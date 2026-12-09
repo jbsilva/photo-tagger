@@ -49,6 +49,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Failed photos are sorted into the right category in summaries and telemetry: provider errors,
+  connection drops, and unreadable metadata used to count as "other".
 - Ollama accepts a model name without its tag (`llava` for `llava:latest`), as Ollama itself does. A
   custom OpenAI-compatible gateway that has no model list (404) no longer stops the run.
 - A provider URL with a query string keeps it, and a malformed URL or port gives a clear error

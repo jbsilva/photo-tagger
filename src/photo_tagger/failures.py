@@ -6,36 +6,74 @@ the window, and in telemetry. Classification goes by class name and module, so n
 to be imported to name its errors.
 """
 
-from pydantic_ai.exceptions import ModelHTTPError
+import httpx2
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelRequestTimeout,
+    ModelTimeoutError,
+    UnexpectedModelBehavior,
+)
+
+from photo_tagger.errors import DngDecodeError, MetadataReadError
 
 
-# The coarse failure buckets. Classification is heuristic by exception class name/module so no
-# provider SDK needs importing here; the buckets answer "why do photos fail" without carrying
-# any message text.
+# The coarse failure buckets; they answer "why do photos fail" without carrying any message text.
 FAILURE_TIMEOUT = "timeout"
 FAILURE_CONNECTION = "connection"
 FAILURE_MODEL_VALIDATION = "model-validation"
 FAILURE_MODEL_API = "model-api"
 FAILURE_IMAGE_READ = "image-read"
+FAILURE_METADATA_READ = "metadata-read"
 FAILURE_METADATA_WRITE = "metadata-write"
 FAILURE_OTHER = "other"
 
+# The classes this package can name, most specific first: a ModelTimeoutError is also a
+# ModelConnectionError, and both are ModelAPIErrors. pydantic-ai raises its HTTP errors as private
+# subclasses named by category (ModelAuthenticationError, ModelServerError), whose names hold none
+# of the words the name rules below look for, so every real provider error used to land in "other".
+_BUCKETS: tuple[tuple[tuple[type[BaseException], ...], str], ...] = (
+    # ModelRequestTimeout (the request timeout) is a plain ModelAPIError, so it is named here.
+    (
+        (ModelTimeoutError, ModelRequestTimeout, TimeoutError, httpx2.TimeoutException),
+        FAILURE_TIMEOUT,
+    ),
+    ((ModelConnectionError, ConnectionError, httpx2.TransportError), FAILURE_CONNECTION),
+    ((UnexpectedModelBehavior,), FAILURE_MODEL_VALIDATION),
+    ((ModelAPIError,), FAILURE_MODEL_API),
+    ((DngDecodeError,), FAILURE_IMAGE_READ),
+    ((MetadataReadError,), FAILURE_METADATA_READ),
+)
+
 
 def classify_failure(exc: BaseException) -> str:
-    """Map an exception from one photo's processing to a coarse failure bucket."""
-    name = type(exc).__name__
-    module = type(exc).__module__ or ""
-    if isinstance(exc, TimeoutError) or "Timeout" in name:
-        return FAILURE_TIMEOUT
-    if "Connect" in name or "Network" in name or "Pool" in name:
-        return FAILURE_CONNECTION
-    if "UnexpectedModelBehavior" in name or "Validation" in name:
-        return FAILURE_MODEL_VALIDATION
-    if module.startswith(("rawpy", "PIL")) or "Image" in name:
+    """
+    Map an exception from one photo's processing to a coarse failure bucket.
+
+    The known classes go first, by isinstance. The name rules after them cover SDKs that are not
+    imported here (a rawpy or PIL error, another HTTP client).
+    """
+    for classes, bucket in _BUCKETS:
+        if isinstance(exc, classes):
+            return bucket
+    if (type(exc).__module__ or "").startswith(("rawpy", "PIL")):
         return FAILURE_IMAGE_READ
-    if "Status" in name or "HTTP" in name or "API" in name:
-        return FAILURE_MODEL_API
+    name = type(exc).__name__
+    for words, bucket in _NAME_RULES:
+        if any(word in name for word in words):
+            return bucket
     return FAILURE_OTHER
+
+
+# Words in the class names of SDKs not imported here, in order: the first match names the bucket.
+_NAME_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("Timeout",), FAILURE_TIMEOUT),
+    (("Connect", "Network", "Pool"), FAILURE_CONNECTION),
+    (("Validation",), FAILURE_MODEL_VALIDATION),
+    (("Image",), FAILURE_IMAGE_READ),
+    (("Status", "HTTP", "API"), FAILURE_MODEL_API),
+)
 
 
 def failure_type(exc: BaseException) -> str:

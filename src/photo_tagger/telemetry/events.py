@@ -519,8 +519,8 @@ def failure_kinds_summary(kinds: Mapping[str, int]) -> str:
     Encode per-run failure counts as a compact, sorted string: ``"timeout:3,other:1"``.
 
     The keys are the pipeline's fixed coarse buckets (timeout, connection, model-validation, model-
-    api, image-read, metadata-write, other) or exception class names with an HTTP status, never
-    message text, so nothing user-derived can ride along.
+    api, image-read, metadata-read, metadata-write, other) or exception class names with an HTTP
+    status, never message text, so nothing user-derived can ride along.
     """
     return ",".join(f"{kind}:{count}" for kind, count in sorted(kinds.items()) if count)
 
