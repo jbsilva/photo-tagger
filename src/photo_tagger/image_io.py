@@ -11,7 +11,7 @@ from pydantic_ai import BinaryContent
 
 from photo_tagger.config import DEFAULT_DIMENSIONS, DEFAULT_JPEG_QUALITY, NON_RAW_EXTENSIONS
 from photo_tagger.deflate_dng import MAX_PIXELS, open_deflate_dng
-from photo_tagger.errors import DngDecodeError
+from photo_tagger.errors import DngDecodeError, ImageDecodeError
 
 
 if TYPE_CHECKING:
@@ -28,7 +28,8 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
     smaller image, but never one with a long side below it, unless the photo itself is smaller.
     """
     suffix = image_path.suffix.lower()
-    if suffix in NON_RAW_EXTENSIONS:
+    raw = suffix not in NON_RAW_EXTENSIONS
+    if not raw:
         logger.info("skipping_rawpy_for_known_format", extension=suffix)
     elif (img := _open_raw(image_path, max_size)) is not None:
         return img
@@ -49,7 +50,25 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
         # Typed as returning None, which only happens with in_place=True; the guard is for the
         # type checker.
         transposed = ImageOps.exif_transpose(img)
-        return transposed if transposed is not None else img
+        opened = transposed if transposed is not None else img
+        if raw:
+            _refuse_a_preview(image_path, opened, max_size)
+        return opened
+
+
+# What Pillow finds first in a RAW it can open at all is the camera's preview: 160x120 in a NEF,
+# ARW, or CR2. A photo has a long side of at least this, or the size the model asked for.
+_MIN_RAW_EDGE = 1024
+
+
+def _refuse_a_preview(image_path: Path, img: Image.Image, max_size: int) -> None:
+    """Raise when Pillow, reading a RAW that rawpy could not, found only its small preview."""
+    if max(img.size) < min(max_size, _MIN_RAW_EDGE):
+        msg = (
+            f"{image_path.name}: the RAW data could not be decoded, and its {img.width}x"
+            f"{img.height} preview is too small to describe"
+        )
+        raise ImageDecodeError(msg)
 
 
 def _draft_size(size: tuple[int, int], max_size: int) -> tuple[int, int]:

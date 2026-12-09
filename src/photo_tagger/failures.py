@@ -16,7 +16,7 @@ from pydantic_ai.exceptions import (
     UnexpectedModelBehavior,
 )
 
-from photo_tagger.errors import DngDecodeError, MetadataReadError
+from photo_tagger.errors import DngDecodeError, ImageDecodeError, MetadataReadError
 
 
 # The coarse failure buckets; they answer "why do photos fail" without carrying any message text.
@@ -42,7 +42,7 @@ _BUCKETS: tuple[tuple[tuple[type[BaseException], ...], str], ...] = (
     ((ModelConnectionError, ConnectionError, httpx2.TransportError), FAILURE_CONNECTION),
     ((UnexpectedModelBehavior,), FAILURE_MODEL_VALIDATION),
     ((ModelAPIError,), FAILURE_MODEL_API),
-    ((DngDecodeError,), FAILURE_IMAGE_READ),
+    ((DngDecodeError, ImageDecodeError), FAILURE_IMAGE_READ),
     ((MetadataReadError,), FAILURE_METADATA_READ),
 )
 
@@ -117,7 +117,7 @@ _NON_RETRYABLE_STATUS_CODES = frozenset({401, 403, 422})
 # Local failures a second attempt meets again: the file is not an image the decoders read, or it is
 # gone, or it may not be opened. A NAS that drops for a moment is a ConnectionError or a
 # MetadataReadError, and those stay retryable.
-_PERMANENT_LOCAL = (DngDecodeError, FileNotFoundError, PermissionError)
+_PERMANENT_LOCAL = (DngDecodeError, ImageDecodeError, FileNotFoundError, PermissionError)
 # Pillow's errors, by name so this module does not import Pillow: a file it cannot identify, and
 # one over its pixel limit.
 _PERMANENT_PILLOW = frozenset({"UnidentifiedImageError", "DecompressionBombError"})

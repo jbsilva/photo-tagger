@@ -100,3 +100,7 @@ class ConfigFileError(PhotoTaggerError):
 
 class DngDecodeError(PhotoTaggerError):
     """The Deflate DNG fallback cannot decode a file: another kind of DNG, or a damaged one."""
+
+
+class ImageDecodeError(PhotoTaggerError):
+    """A photo cannot be decoded into an image worth sending to the model."""

@@ -14,6 +14,7 @@ import pytest
 from PIL import ExifTags, Image
 from pydantic_ai import BinaryContent
 
+from photo_tagger.errors import ImageDecodeError
 from photo_tagger.image_io import (
     _open_image,
     _to_rgb,
@@ -158,12 +159,23 @@ def test_a_large_jpeg_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
 def test_open_image_falls_back_to_pil_when_rawpy_fails(tmp_path: Path) -> None:
     """If rawpy fails on a non-known extension, PIL is used as fallback."""
     src = tmp_path / "photo.dng"
-    # Write a real small PNG so PIL can open it (extension doesn't matter for PIL).
-    _save_png(src)
+    # A real PNG so PIL can open it (the extension does not matter to PIL), and a photo's size: a
+    # small one is the RAW's preview, which is refused.
+    _save_png(src, size=(1200, 800))
     with patch("photo_tagger.image_io.rawpy") as mock_rawpy:
         mock_rawpy.imread.side_effect = Exception("unsupported format")
         img = _open_image(src)
     assert img.mode in {"RGB", "RGBA"}
+
+
+def test_a_raw_rawpy_cannot_read_is_not_sent_as_its_tiny_preview(tmp_path: Path) -> None:
+    """Pillow found the 160x120 preview inside the RAW, and the model described a postage stamp."""
+    src = tmp_path / "photo.nef"
+    Image.new("RGB", (160, 120), "red").save(src, format="TIFF")
+    with patch("photo_tagger.image_io.rawpy") as mock_rawpy:
+        mock_rawpy.imread.side_effect = Exception("unsupported format")
+        with pytest.raises(ImageDecodeError, match="160x120"):
+            _open_image(src)
 
 
 # ---------------------------------------------------------------------------

@@ -631,7 +631,8 @@ def test_the_image_loader_keeps_other_raw_formats_away_from_the_dng_decoder(
 ) -> None:
     """A RAW file that is not a DNG goes from rawpy straight to PIL."""
     path = tmp_path / "photo.cr3"
-    Image.new("RGB", (4, 4)).save(path, format="PNG")
+    # A photo's size: a small image from a RAW is its preview, which the loader refuses.
+    Image.new("RGB", (1200, 800)).save(path, format="PNG")
 
     with (
         patch("photo_tagger.image_io.rawpy.imread", side_effect=OSError("no")),
@@ -639,7 +640,7 @@ def test_the_image_loader_keeps_other_raw_formats_away_from_the_dng_decoder(
     ):
         img = _open_image(path)
 
-    assert img.size == (4, 4)
+    assert img.size == (1200, 800)
     decoder.assert_not_called()
 
 

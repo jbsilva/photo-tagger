@@ -140,3 +140,12 @@ def test_a_rejected_key_is_permanent_whatever_class_carries_it() -> None:
     )
     assert is_permanent_failure(rejected)
     assert not is_permanent_failure(MetadataReadError("NAS dropped"))
+
+
+def test_a_raw_only_its_preview_could_be_read_of_is_a_lasting_image_failure() -> None:
+    """A retry decodes the same file the same way, so it is not worth a pass."""
+    from photo_tagger.errors import ImageDecodeError  # noqa: PLC0415
+
+    exc = ImageDecodeError("IMG.NEF: its 160x120 preview is too small to describe")
+    assert classify_failure(exc) == "image-read"
+    assert is_permanent_failure(exc)

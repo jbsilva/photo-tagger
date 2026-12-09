@@ -139,6 +139,8 @@ This file lists all notable changes to this project. The format follows the
   read when it was first opened.
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
+- A RAW file that rawpy cannot decode fails with a clear message. Before, the camera's small preview
+  inside it (160x120 in a NEF or ARW) went to the model, which described a blurred stamp.
 - A photo with a damaged XMP sidecar, or one that vanished, fails instead of being written as if it
   had no metadata. `set` writes nothing when it cannot read the notices it must preserve.
 - A value ExifTool refuses to store, such as `--set XMP-xmp:Rating=five`, fails the photo and is
