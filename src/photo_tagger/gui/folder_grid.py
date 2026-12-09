@@ -183,6 +183,8 @@ class FolderGrid(QWidget):
         self._sort_dir.setObjectName("sortdir")
         self._sort_dir.setCheckable(True)
         self._sort_dir.setText("↑")
+        # The arrow glyph alone tells a screen reader nothing.
+        self._sort_dir.setAccessibleName(_("Sort direction"))
         self._sort_dir.setToolTip(tooltip("Ascending. Click to sort descending."))
         row.addWidget(self._sort_dir)
         row.addStretch(1)

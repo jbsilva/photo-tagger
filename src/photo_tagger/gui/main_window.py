@@ -944,6 +944,8 @@ class MainWindow(QMainWindow):
         """
         button = self._view_button = QToolButton()
         button.setObjectName("viewmode")
+        # An icon alone gives a screen reader nothing to say.
+        button.setAccessibleName(_("Photo list layout"))
         button.setIcon(svg_icon("list-view.svg"))
         button.setIconSize(QSize(_TOOLBAR_ICON, _TOOLBAR_ICON))
         # Flat: without this some styles paint a raised button frame around the icon, which is
@@ -1588,8 +1590,8 @@ class MainWindow(QMainWindow):
         """
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        self._back_button = self._nav_button("←", self._go_back)
-        self._forward_button = self._nav_button("→", self._go_forward)
+        self._back_button = self._nav_button("←", self._go_back, _("Back"))
+        self._forward_button = self._nav_button("→", self._go_forward, _("Forward"))
         row.addWidget(self._back_button)
         row.addWidget(self._forward_button)
         row.addSpacing(8)
@@ -1599,11 +1601,13 @@ class MainWindow(QMainWindow):
         row.addWidget(self._crumb, stretch=1)
         return row
 
-    def _nav_button(self, glyph: str, handler: Callable[[], None]) -> QToolButton:
+    def _nav_button(self, glyph: str, handler: Callable[[], None], name: str) -> QToolButton:
         """Build one arrow button; its tooltip and enabled state come from ``_refresh_nav``."""
         button = QToolButton()
         button.setObjectName("navbtn")
         button.setText(glyph)
+        # A screen reader reads the glyph as "left arrow", which names no action.
+        button.setAccessibleName(name)
         button.clicked.connect(handler)
         return button
 

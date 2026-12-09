@@ -4100,8 +4100,10 @@ def test_grid_thumbnails_share_the_context_menu(window: gui.MainWindow) -> None:
     assert policy == Qt.ContextMenuPolicy.CustomContextMenu
 
 
-def test_enter_on_a_thumbnail_opens_it(window: gui.MainWindow) -> None:
-    """Enter on a focused thumbnail did nothing, so the grid needed a mouse."""
+def test_enter_on_a_thumbnail_opens_it_and_icon_buttons_have_names(
+    window: gui.MainWindow,
+) -> None:
+    """Enter on a focused thumbnail did nothing, and screen readers met nameless icons."""
     from PySide6.QtWidgets import QListWidgetItem  # noqa: PLC0415
 
     grid = window._folder_grid  # noqa: SLF001
@@ -4120,6 +4122,11 @@ def test_enter_on_a_thumbnail_opens_it(window: gui.MainWindow) -> None:
     QTest.keyClick(grid._list, Qt.Key.Key_Return)  # noqa: SLF001
     assert opened[-1] == "/a.jpg"
     assert len(opened) >= 2  # noqa: PLR2004 - the signal above, then the key
+    assert grid._sort_dir.accessibleName()  # noqa: SLF001
+
+    assert window._back_button.accessibleName() == "Back"  # noqa: SLF001
+    assert window._forward_button.accessibleName() == "Forward"  # noqa: SLF001
+    assert window._view_button.accessibleName()  # noqa: SLF001
 
 
 def test_help_menu_links_the_documentation(window: gui.MainWindow) -> None:

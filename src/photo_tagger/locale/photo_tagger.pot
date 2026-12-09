@@ -1037,6 +1037,9 @@ msgstr ""
 msgid "Photo Tagger sends anonymous usage stats to guide development."
 msgstr ""
 
+msgid "Photo list layout"
+msgstr ""
+
 msgid "Photos"
 msgstr ""
 
@@ -1453,6 +1456,9 @@ msgid ""
 msgstr ""
 
 msgid "Sort by"
+msgstr ""
+
+msgid "Sort direction"
 msgstr ""
 
 msgid "Spanish"
