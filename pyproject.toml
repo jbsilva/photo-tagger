@@ -586,8 +586,8 @@ suggested_parameter_type = false
 suggested_return_type = false
 
 # The gui package (the Qt shell) is excluded from pycroscope wholesale via a file-level
-# `# static analysis: ignore` header in each of its modules, because the lint job does not install
-# the [gui] extra and pycroscope cannot import PySide6. See the note in gui/__init__.py.
+# `# static analysis: ignore` header in each of its modules: pycroscope imports what it checks, and
+# shiboken makes Qt attributes at runtime, so it misreads the Qt shell. See gui/__init__.py.
 
 [tool.bandit]
 # packaging/ and telemetry/ are dev tooling (like tests/), not shipped app code. packaging/'s only
