@@ -190,7 +190,7 @@ def test_check_provider_flags_missing_api_key(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     result = check_provider("openai", "gpt-4o", api_base_url=None, api_key=None)
     assert result.ok is False
-    assert "API key" in result.detail
+    assert "set OPENAI_API_KEY" in result.detail  # the variable of the provider asked about
     assert result.problem == diagnostics.PROBLEM_NO_API_KEY
 
 

@@ -149,7 +149,8 @@ def test_create_agent_openai_without_key_fails_fast(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(httpx2, "get", explode)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ProviderError):
+    # The message names the variable this backend reads, not one every backend shares.
+    with pytest.raises(ProviderError, match="Set OPENAI_API_KEY"):
         ai_module.create_agent(
             "openai",
             "gpt-4o-mini",

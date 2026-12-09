@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.markup import escape as escape_markup
 
 from photo_tagger import __version__
-from photo_tagger.config import exiftool_executable
+from photo_tagger.config import PROVIDER_API_KEY_ENV, exiftool_executable
 from photo_tagger.config_file import (
     PATH_KEYS,
     config_file_problem,
@@ -123,7 +123,11 @@ def check_provider(
         return CheckResult(
             label,
             ok=False,
-            detail="provider requires an API key; set OPENAI_API_KEY or give a key (--api-key)",
+            detail=(
+                "provider requires an API key; set "
+                f"{PROVIDER_API_KEY_ENV.get(provider_name, 'OPENAI_API_KEY')} or give a key "
+                "(--api-key)"
+            ),
             problem=PROBLEM_NO_API_KEY,
         )
     try:

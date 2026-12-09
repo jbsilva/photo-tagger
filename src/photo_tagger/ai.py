@@ -26,6 +26,7 @@ from photo_tagger.config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
+    PROVIDER_API_KEY_ENV,
     build_system_prompt,
 )
 from photo_tagger.errors import ProviderError
@@ -80,8 +81,9 @@ def build_chat_model(
 
     resolved_api_key = backend.resolve_api_key(api_key)
     if backend.requires_api_key and not resolved_api_key:
+        env_name = PROVIDER_API_KEY_ENV.get(provider_name, "the provider's API key variable")
         msg = (
-            f"Provider {provider_name!r} requires an API key. Set OPENAI_API_KEY, or give a key "
+            f"Provider {provider_name!r} requires an API key. Set {env_name}, or give a key "
             "(--api-key, or the window's API key field)."
         )
         logger.error("provider_api_key_required", provider=provider_name)
