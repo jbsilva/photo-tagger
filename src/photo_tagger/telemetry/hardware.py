@@ -88,6 +88,8 @@ def _run(args: list[str]) -> str:
             text=True,
             timeout=timeout,
             check=False,
+            # On Windows, nvidia-smi and PowerShell would flash a console over the window.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except OSError, subprocess.SubprocessError:
         return ""

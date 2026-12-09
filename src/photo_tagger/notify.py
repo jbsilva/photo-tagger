@@ -234,6 +234,8 @@ def _run(alert: Alert) -> bool:
             capture_output=True,
             timeout=_COMMAND_TIMEOUT_SECONDS,
             check=False,
+            # On Windows, PowerShell would otherwise flash a console window over the desktop.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         logger.debug("notify_command_failed", program=alert.argv[0], error=str(exc))
