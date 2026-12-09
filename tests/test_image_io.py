@@ -168,6 +168,17 @@ def test_open_image_falls_back_to_pil_when_rawpy_fails(tmp_path: Path) -> None:
     assert img.mode in {"RGB", "RGBA"}
 
 
+@pytest.mark.parametrize("suffix", [".tga", ".psd", ".ico"])
+def test_a_format_pillow_reads_never_goes_to_rawpy(tmp_path: Path, suffix: str) -> None:
+    """Pillow's own registry decides: a TGA outside the hand-kept list logged a rawpy failure."""
+    src = tmp_path / f"photo{suffix}"
+    _save_png(src, size=(64, 48))
+    with patch("photo_tagger.image_io.rawpy") as mock_rawpy:
+        img = _open_image(src)
+    mock_rawpy.imread.assert_not_called()
+    assert img.size == (64, 48)
+
+
 def test_a_raw_rawpy_cannot_read_is_not_sent_as_its_tiny_preview(tmp_path: Path) -> None:
     """Pillow found the 160x120 preview inside the RAW, and the model described a postage stamp."""
     src = tmp_path / "photo.nef"

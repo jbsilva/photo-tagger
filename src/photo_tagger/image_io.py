@@ -28,7 +28,7 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
     smaller image, but never one with a long side below it, unless the photo itself is smaller.
     """
     suffix = image_path.suffix.lower()
-    raw = suffix not in NON_RAW_EXTENSIONS
+    raw = suffix not in _PILLOW_EXTENSIONS
     if not raw:
         logger.info("skipping_rawpy_for_known_format", extension=suffix)
     elif (img := _open_raw(image_path, max_size)) is not None:
@@ -133,6 +133,11 @@ def _register_heif() -> bool:
 
 
 _register_heif()
+
+# What Pillow decodes itself, by its own registry (pillow-heif's formats included), and the list the
+# sidecar modes keep. Any other suffix is taken for a RAW and tried with rawpy first: a PSD or a TGA
+# outside the hand-kept list logged a rawpy failure for every photo before Pillow opened it.
+_PILLOW_EXTENSIONS = frozenset(Image.registered_extensions()) | NON_RAW_EXTENSIONS
 
 # Pillow refuses an image over twice MAX_IMAGE_PIXELS as a "decompression bomb". Its default (89
 # MP, so a refusal at 179 MP) stops real photos: a 200 MP phone camera or a stitched panorama. The
