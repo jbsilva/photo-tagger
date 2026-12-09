@@ -94,6 +94,9 @@ def _isolate_telemetry_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr("photo_tagger.telemetry._sent_any", False)
     monkeypatch.setattr("photo_tagger.telemetry._notes", {})
     monkeypatch.setattr("photo_tagger.telemetry._crash_beacons_sent", 0)
+    # Configuring tracing is once per process; a test that turns it on must not decide whether a
+    # later one can.
+    monkeypatch.setattr("photo_tagger.observability._configured", False)
 
 
 @pytest.fixture(autouse=True)
