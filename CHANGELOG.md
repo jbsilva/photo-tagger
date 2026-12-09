@@ -336,6 +336,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- The CLI's log file is owner-only from the moment it exists, in an owner-only folder. Before,
+  another user could open it in the moment before its mode was set and read what came later.
 - Keywords in the prompts of `vocabulary --organize` and of `--repair-language` are flattened to one
   line, as EXIF values already were, so a keyword cannot fake a line of instructions.
 - Undo journals are created readable by their owner alone. A journal names every photo a run wrote,

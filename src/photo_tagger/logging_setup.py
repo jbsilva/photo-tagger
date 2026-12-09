@@ -164,10 +164,20 @@ def setup_logging(
             format=_CONSOLE_FORMAT,
         )
     if file_log_level != "OFF":
-        log_folder.mkdir(parents=True, exist_ok=True)
+        log_folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         prune_logs(log_folder)
         stamp = datetime.now(tz=UTC).strftime("%Y%m%d%H%M%S_%f")
         log_file = log_folder / f"{stamp}-{os.getpid()}{_LOG_SUFFIX}"
+        # DEBUG-level records carry the `extra` context (file paths, provider URLs), so the file is
+        # the owner's alone. It is created so before loguru opens it: a chmod after add() left a
+        # moment in which another user could open the empty file and read, through that handle,
+        # all that came later. A no-op on Windows, which has no POSIX permission bits; a file
+        # rotated at 500 MB does not inherit this. Purely hardening, so a failure (an unsupported
+        # filesystem) must not abort logging setup.
+        try:
+            os.close(os.open(log_file, os.O_CREAT | os.O_WRONLY, 0o600))
+        except OSError as exc:
+            logger.warning("log_file_create_failed", file=str(log_file), error=str(exc))
         logger.add(
             log_file,
             diagnose=False,
@@ -177,13 +187,3 @@ def setup_logging(
             rotation="500 MB",
             compression="zip",
         )
-        # DEBUG-level records carry the `extra` context (file paths, provider URLs); restrict to
-        # the owner so they are not world-readable on a shared multi-user machine. add() opens
-        # (and thus creates) the file immediately, so it exists to chmod by this point. A no-op
-        # on Windows, which has no POSIX permission bits; a rotated file at 500MB does not inherit
-        # this, but this project's logs are nowhere near that size in normal use. Purely
-        # hardening, so a failure (e.g. an unsupported filesystem) must not abort logging setup.
-        try:
-            log_file.chmod(0o600)
-        except OSError as exc:
-            logger.warning("log_file_chmod_failed", file=str(log_file), error=str(exc))

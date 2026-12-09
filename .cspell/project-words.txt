@@ -354,6 +354,7 @@ Vogel
 weur
 WinRT
 workpath
+WRONLY
 xattr
 xdist
 xkbcommon
