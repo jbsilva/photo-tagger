@@ -290,10 +290,12 @@ def state_dir() -> Path:
     Return the directory for photo-tagger's own state, honoring ``XDG_STATE_HOME``.
 
     Falls back to ``~/.local/state/photo-tagger``. This is state the app maintains (the install id,
-    the undo journals), not configuration the user edits, so it lives apart from the TOML file.
+    the undo journals), not configuration the user edits, so it lives apart from the TOML file. A
+    relative ``XDG_STATE_HOME`` is ignored, as the XDG spec says: it would scatter undo journals
+    into whatever folder a run starts in.
     """
     base = os.getenv("XDG_STATE_HOME")
-    root = Path(base) if base else Path.home() / ".local" / "state"
+    root = Path(base) if base and Path(base).is_absolute() else Path.home() / ".local" / "state"
     return root / "photo-tagger"
 
 

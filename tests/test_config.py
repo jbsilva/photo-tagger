@@ -1,5 +1,7 @@
 """Tests for environment-variable parsing helpers and prompts in photo_tagger.config."""
 
+from pathlib import Path
+
 import pytest
 
 from photo_tagger.config import (
@@ -7,6 +9,7 @@ from photo_tagger.config import (
     build_repair_prompt,
     build_system_prompt,
     exiftool_executable,
+    state_dir,
 )
 
 
@@ -179,3 +182,16 @@ def test_load_defaults_ignores_the_environment_even_at_import() -> None:
         env=env,
     )
     assert proc.stdout.split() == ["qwen/qwen3-vl-30b", "0.2", "100", "None"]
+
+
+def test_state_dir_ignores_a_relative_xdg_state_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A relative value would put undo journals in whatever folder a run starts in."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what Windows reads
+    monkeypatch.setenv("XDG_STATE_HOME", "state")
+    assert state_dir() == tmp_path / ".local" / "state" / "photo-tagger"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "abs"))
+    assert state_dir() == tmp_path / "abs" / "photo-tagger"
