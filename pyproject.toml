@@ -609,10 +609,10 @@ addopts = [
     "--cov-report=term-missing",
     "--cov-report=xml:reports/coverage.xml",
     "-m",
-    "not integration and not gui",
+    "not gui",
 ]
 markers = [
-    "integration: marks tests as integration tests; deselect with '-m \"not integration\"'",
+    "integration: drives the real ExifTool binary; part of the default run, `-m integration` alone",
     "gui: the Qt window tests; the default run leaves them out, `poe test-gui` runs them",
 ]
 # Warnings are errors: a new DeprecationWarning from a dependency bump (the exact thing Renovate

@@ -138,8 +138,9 @@ stack trace cannot pass on the copy, so `[tool.mutmut]` in `pyproject.toml` dese
 
 ## Integration tests
 
-Integration tests carry the `integration` marker. The default run deselects them, so they do not run
-during a normal `uv run poe test`. Run them explicitly with `-m`:
+Integration tests carry the `integration` marker: the tests in `tests/test_metadata_exiftool.py`
+drive the real `exiftool` binary. They are part of the default run, and they skip when no `exiftool`
+is on the `PATH`. To run only them, use `-m`:
 
 ```bash
 uv run poe test -m integration
@@ -147,9 +148,9 @@ uv run poe test -m integration
 
 !!! note
 
-    Integration tests can use external dependencies, such as a running model server or the `exiftool`
-    binary. For this reason, the default run leaves them out. See
-    [Installation](../getting-started/installation.md) for the required tools.
+    CI installs ExifTool and sets `PHOTO_TAGGER_REQUIRE_EXIFTOOL=1`, which turns that skip into a
+    failure. A missing binary cannot let them pass unseen there. See
+    [Installation](../getting-started/installation.md) for the tools to install locally.
 
 ## GUI tests
 

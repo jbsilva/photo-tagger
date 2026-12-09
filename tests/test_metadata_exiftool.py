@@ -57,7 +57,10 @@ if _EXIFTOOL_MISSING and os.environ.get("PHOTO_TAGGER_REQUIRE_EXIFTOOL") == "1":
     msg = "PHOTO_TAGGER_REQUIRE_EXIFTOOL=1 but no exiftool binary is on PATH"
     raise RuntimeError(msg)
 
-pytestmark = pytest.mark.skipif(_EXIFTOOL_MISSING, reason="exiftool binary not available on PATH")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(_EXIFTOOL_MISSING, reason="exiftool binary not available on PATH"),
+]
 
 
 def read_caption(path: Path) -> tuple[str | None, str | None]:
