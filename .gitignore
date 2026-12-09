@@ -47,8 +47,10 @@ telemetry/infra/.terraform/
 telemetry/infra/*.tfstate
 telemetry/infra/*.tfstate.*
 telemetry/infra/crash.log
-# Wrangler's local cache, written next to wrangler.toml by any wrangler command.
+# Wrangler's local cache, written next to wrangler.toml by any wrangler command, or in the
+# repository root when wrangler runs from there.
 telemetry/.wrangler/
+/.wrangler/
 # The backfill writes install ids and payloads; they belong in D1, not in git.
 telemetry/backfill.sql
 
