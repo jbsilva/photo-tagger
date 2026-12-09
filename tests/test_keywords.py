@@ -8,6 +8,7 @@ from photo_tagger.keywords import (
     _process_new_keywords,
     _register_chain,
     dedupe_keywords,
+    keep_current_keywords,
     merge_keywords,
     parse_hierarchical_keyword,
 )
@@ -311,6 +312,32 @@ def test_prompt_with_hint_tells_the_model_to_trust_the_note() -> None:
         "The photographer knows what is in the photo. If this note conflicts with your own "
         "identification, trust the note."
     )
+
+
+def test_keep_current_keywords_adds_what_another_writer_put_there() -> None:
+    """The planned list comes first; terms only the file holds follow, without case duplicates."""
+    planned = KeywordSet(subject=["A", "B"], hierarchical=["X|Y"], weighted=["A", "B"])
+    current = KeywordSet(
+        subject=["a", "C"],
+        hierarchical=["X|Y", "X|Z", "Flat"],
+        weighted=["C"],
+    )
+
+    kept = keep_current_keywords(planned, current)
+
+    assert kept == KeywordSet(
+        subject=["A", "B", "C"],
+        hierarchical=["X|Y", "X|Z"],
+        weighted=["A", "B", "C"],
+    )
+    assert planned.subject == ["A", "B"]
+
+
+def test_keep_current_keywords_changes_nothing_when_the_file_holds_no_more() -> None:
+    """With no concurrent write the result equals the plan, so an unchanged file stays untouched."""
+    planned = KeywordSet(subject=["A", "B"], hierarchical=["X|Y"], weighted=["A"])
+
+    assert keep_current_keywords(planned, KeywordSet(subject=["b"])) == planned
 
 
 def test_merge_keywords_keeps_verbatim_spelling_in_existing_hierarchies() -> None:

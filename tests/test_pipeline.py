@@ -136,6 +136,8 @@ def test_process_photo_writes_metadata(
     assert kwargs["description"] == "Description."  # NOSONAR S3415
     assert kwargs["title"] == "Title"
     assert kwargs["use_sidecar"] is True
+    # Preserving keywords also keeps what a photo sharing the sidecar wrote since the read.
+    assert kwargs["keep_current"] is True
     keywords = write_call.args[1]
     assert "Beach" in keywords.subject
 

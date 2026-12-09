@@ -996,6 +996,7 @@ def _write_pending(
         sidecar_mode=options.sidecar_mode,
         sidecar_overrides=options.sidecar_overrides,
         et=et,
+        keep_current=options.preserve_existing_kw,
     )
     if ctx.journal is not None:
         ctx.journal.record_writes(image_path, targets, backup=options.backup_xmp)

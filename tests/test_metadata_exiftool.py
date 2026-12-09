@@ -7,6 +7,7 @@ to real (small) JPEG files in a tmp directory.
 
 import os
 import shutil
+import threading
 from io import BytesIO
 from typing import TYPE_CHECKING
 
@@ -303,6 +304,37 @@ def test_sidecar_write_and_read_round_trip(tmp_path: Path) -> None:
     assert "Beach" in keywords.subject
     assert "Animal|Bird" in keywords.hierarchical
     assert read_caption(img) == ("Sidecar Title", "Sidecar description.")
+
+
+def test_two_photos_saving_one_sidecar_at_once_keep_each_others_keywords(tmp_path: Path) -> None:
+    """
+    A RAW and a JPEG share IMG.xmp; with --workers both were analyzed against the same old read.
+
+    Each plans [A, own keyword]. Without keep_current the second write replaces the first one's.
+    """
+    jpeg = _write_jpeg(tmp_path / "IMG.jpg")
+    raw = tmp_path / "IMG.cr3"
+    raw.write_bytes(b"raw")
+    assert write_metadata(jpeg, KeywordSet(subject=["A"]), backup=False)
+    barrier = threading.Barrier(2)
+    results: list[WriteResult] = []
+
+    def save(photo: Path, keyword: str) -> None:
+        barrier.wait()
+        planned = KeywordSet(subject=["A", keyword])
+        results.append(write_metadata(photo, planned, backup=False, keep_current=True))
+
+    threads = [
+        threading.Thread(target=save, args=(jpeg, "B")),
+        threading.Thread(target=save, args=(raw, "C")),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert results == [WriteResult.WRITTEN, WriteResult.WRITTEN]
+    assert sorted(read_image_context(jpeg).existing_keywords.subject) == ["A", "B", "C"]
 
 
 def test_both_mode_writes_the_photo_and_a_sidecar(tmp_path: Path) -> None:

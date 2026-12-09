@@ -336,3 +336,35 @@ def merge_keywords(
     )
 
     return merged
+
+
+def _with_missing(planned: list[str], current: Iterable[str]) -> list[str]:
+    """Return *planned* followed by the entries of *current* it lacks, compared by casefold."""
+    merged = list(planned)
+    seen = {value.casefold() for value in planned}
+    for value in current:
+        key = value.casefold()
+        if key not in seen:
+            seen.add(key)
+            merged.append(value)
+    return merged
+
+
+def keep_current_keywords(planned: KeywordSet, current: KeywordSet) -> KeywordSet:
+    """
+    Add to *planned* the keywords *current* holds that it lacks.
+
+    *planned* was merged from a read taken before the model ran. A RAW and a JPEG that share one
+    sidecar are analyzed side by side, so the other photo may have written the sidecar since. The
+    writer calls this with what the file holds now, so that write is kept and not replaced.
+    *planned* comes first: when nothing changed, the result equals it and the file stays untouched.
+    Flat entries in the hierarchical list are left out, as :func:`merge_keywords` leaves them out.
+    """
+    return KeywordSet(
+        subject=_with_missing(planned.subject, current.subject),
+        hierarchical=_with_missing(
+            planned.hierarchical,
+            (kw for kw in current.hierarchical if "|" in kw),
+        ),
+        weighted=_with_missing(planned.weighted, current.weighted),
+    )
