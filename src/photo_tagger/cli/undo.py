@@ -12,6 +12,7 @@ from photo_tagger.metadata.undo import (
     RESTORED,
     UndoError,
     UndoResult,
+    count_targets,
     latest_journal,
     list_journals,
     read_journal,
@@ -28,7 +29,7 @@ def _render_journal_list(console: Console) -> None:
     console.print("Recorded runs (newest first):\n")
     for path in journals:
         try:
-            entries = len(read_journal(path))
+            entries = count_targets(read_journal(path))
         except UndoError:  # pragma: no cover - listing must survive one unreadable journal
             entries = 0
         console.print(f"  {path.name}  {entries} file(s)  {path}")

@@ -16,12 +16,14 @@ refused rather than reverted, because that change is the user's later edit, not 
 """
 
 import json
+import math
 import os
+import stat
 import threading
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, TypeIs
 
 from loguru import logger
 
@@ -73,19 +75,49 @@ class WriteRecord:
 
     @classmethod
     def from_json(cls, payload: dict[str, Any]) -> Self | None:
-        """Build a record from one journal line, or None when the line is unusable."""
+        """
+        Build a record from one journal line, or None when the line is unusable.
+
+        Types are checked strictly, not coerced: ``bool("false")`` is True, and a wrong ``created``
+        would make undo delete a file it should restore.
+        """
         image, target = payload.get("image"), payload.get("target")
-        if not isinstance(image, str) or not isinstance(target, str):
+        if not isinstance(image, str) or not isinstance(target, str) or not Path(target).name:
+            return None
+        size, mtime = payload.get("size", 0), payload.get("mtime", 0.0)
+        created = payload.get("created", False)
+        if not _is_int(size) or size < 0 or not _is_finite_number(mtime):
+            return None
+        if not isinstance(created, bool):
             return None
         backup = payload.get("backup")
+        expected_backup = str(Path(target).with_name(Path(target).name + BACKUP_SUFFIX))
+        if backup is not None and backup != expected_backup:
+            return None
         return cls(
             image=image,
             target=target,
-            created=bool(payload.get("created", False)),
-            backup=backup if isinstance(backup, str) else None,
-            size=int(payload.get("size", 0)),
-            mtime=float(payload.get("mtime", 0.0)),
+            created=created,
+            backup=backup,
+            size=size,
+            mtime=float(mtime),
         )
+
+
+def _is_int(value: object) -> TypeIs[int]:
+    """Report whether *value* is a JSON integer (a bool is not one)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value: object) -> TypeIs[int | float]:
+    """Report whether *value* is a JSON number that a float holds, and not NaN or infinite."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        # An int too large for a float.
+        return False
 
 
 def runs_dir() -> Path:
@@ -184,7 +216,8 @@ class UndoJournal:
     @property
     def entries(self) -> int:
         """Return how many writes have been recorded."""
-        return self._entries
+        with self._lock:
+            return self._entries
 
     def record(
         self,
@@ -206,28 +239,29 @@ class UndoJournal:
         to the user's own ExifTool use. Adopting it would point undo at content this run never
         wrote, and restoring it would destroy every edit made in between.
         """
-        if self._broken:
-            return
-        if backed_up:
-            self._own_backups.add(str(target))
-        elif str(target) in self._own_backups:
-            # A second write of a file this run already backed up: the backup is still ours.
-            backed_up = True
-        backup = target.with_name(target.name + BACKUP_SUFFIX)
-        try:
-            stat = target.stat()
-        except OSError as exc:
-            logger.warning("undo_record_stat_failed", file=str(target), error=str(exc))
-            return
-        record = WriteRecord(
-            image=str(image_path),
-            target=str(target),
-            created=created,
-            backup=str(backup) if backed_up and backup.exists() else None,
-            size=stat.st_size,
-            mtime=stat.st_mtime,
-        )
-        self._append(record)
+        with self._lock:
+            if self._broken:
+                return
+            if backed_up:
+                self._own_backups.add(str(target))
+            elif str(target) in self._own_backups:
+                # A second write of a file this run already backed up: the backup is still ours.
+                backed_up = True
+            backup = target.with_name(target.name + BACKUP_SUFFIX)
+            try:
+                info = target.stat()
+            except OSError as exc:
+                logger.warning("undo_record_stat_failed", file=str(target), error=str(exc))
+                return
+            record = WriteRecord(
+                image=str(image_path),
+                target=str(target),
+                created=created,
+                backup=str(backup) if backed_up and backup.exists() else None,
+                size=info.st_size,
+                mtime=info.st_mtime,
+            )
+            self._append_locked(record)
 
     def record_writes(
         self,
@@ -245,15 +279,14 @@ class UndoJournal:
                 backed_up=target.made_backup(backup=backup),
             )
 
-    def _append(self, record: WriteRecord) -> None:
-        """Serialize one record to the journal, disabling the journal on a write failure."""
+    def _append_locked(self, record: WriteRecord) -> None:
+        """Serialize one record to the journal while holding ``self._lock``."""
         line = json.dumps(asdict(record), ensure_ascii=False) + "\n"
         try:
-            with self._lock:
-                self._path.parent.mkdir(parents=True, exist_ok=True)
-                with self._path.open("a", encoding="utf-8") as handle:
-                    handle.write(line)
-                self._entries += 1
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+            self._entries += 1
         except OSError as exc:
             logger.warning("undo_journal_write_failed", file=str(self._path), error=str(exc))
             # One failure means the next will fail the same way (unwritable dir, full disk).
@@ -304,6 +337,16 @@ def read_journal(path: Path) -> list[WriteRecord]:
     return records
 
 
+def count_targets(records: Iterable[WriteRecord]) -> int:
+    """
+    Count the files *records* wrote, each file once.
+
+    A RAW and a JPEG that share a sidecar write it twice, and undo puts it back once (see
+    :func:`undo_run`). Counting journal lines would promise two files and then report one.
+    """
+    return len({record.target for record in records})
+
+
 # What became of one entry. Reported per file and tallied in the summary.
 RESTORED = "restored"
 DELETED = "deleted"
@@ -323,14 +366,17 @@ class UndoResult:
 
 
 def _target_state(record: WriteRecord, target: Path) -> str | None:
-    """Return the blocking state of *target* (missing or changed), or None when it is safe."""
+    """Return the blocking state of *target* (missing, changed, or symlink), or None if safe."""
     try:
-        stat = target.stat()
+        info = target.lstat()
     except OSError:
         return MISSING
+    # From the same lstat: a second call could see a file swapped for a symlink in between.
+    if stat.S_ISLNK(info.st_mode):
+        return FAILED
     # Compare both: a rewrite of the same length still moves the mtime, and a filesystem with a
     # coarse mtime can leave it equal while the size changes.
-    if stat.st_size != record.size or abs(stat.st_mtime - record.mtime) > _MTIME_TOLERANCE_SECONDS:
+    if info.st_size != record.size or abs(info.st_mtime - record.mtime) > _MTIME_TOLERANCE_SECONDS:
         return CHANGED
     return None
 
@@ -339,8 +385,12 @@ def _existing_backup(record: WriteRecord) -> Path | None:
     """Return the recorded backup path, or None when it was never made or has since gone."""
     if not record.backup:
         return None
+    target = Path(record.target)
+    expected = target.with_name(target.name + BACKUP_SUFFIX)
     backup = Path(record.backup)
-    return backup if backup.exists() else None
+    if backup != expected or backup.is_symlink() or not backup.exists():
+        return None
+    return backup
 
 
 def _blocked(
@@ -354,6 +404,8 @@ def _blocked(
     state = _target_state(record, target)
     if state == MISSING:
         return UndoResult(target, MISSING, "no longer there")
+    if state == FAILED:
+        return UndoResult(target, FAILED, "refusing to undo a symlink")
     if state == CHANGED and not force:
         return UndoResult(target, CHANGED, "changed since the run; pass --force to revert anyway")
     if backup is None and not record.created:
@@ -361,11 +413,75 @@ def _blocked(
     return None
 
 
-def _apply_undo(target: Path, backup: Path | None) -> UndoResult:
-    """Delete a file the run created, or move its backup back over it."""
+@dataclass(slots=True, frozen=True)
+class _UndoStep:
+    """One collapsed target to revert, tracking whether a run-created backup must also go."""
+
+    record: WriteRecord
+    remove_run_backup: bool = False
+
+
+def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
+    """
+    Collapse repeated writes to the same target into one net undo step, newest-last-write first.
+
+    A RAW+JPEG pair sharing one ``.xmp`` sidecar (or a retried save) writes the same target twice in
+    one journal. Taking ``created`` and ``backup`` from the earliest record and ``size``/``mtime``
+    from the latest restores the pre-run state in a single step instead of failing on the second
+    record after the backup was already consumed. When the first write created the file and a later
+    write in the same run backed it up, ``remove_run_backup`` marks that run-owned ``*_original``
+    for removal too so no orphan backup is left behind (while a stale backup recorded on a single
+    created entry stays untouched).
+    """
+    earliest: dict[str, WriteRecord] = {}
+    latest: dict[str, WriteRecord] = {}
+    later_backup: dict[str, str] = {}
+    order: list[str] = []
+    for record in records:
+        if record.target not in earliest:
+            earliest[record.target] = record
+        elif record.backup and record.target not in later_backup:
+            later_backup[record.target] = record.backup
+        latest[record.target] = record
+        order.append(record.target)
+    collapsed: list[_UndoStep] = []
+    seen: set[str] = set()
+    for target in reversed(order):
+        if target in seen:
+            continue
+        seen.add(target)
+        first = earliest[target]
+        last = latest[target]
+        run_created_backup = first.created and not first.backup and target in later_backup
+        collapsed.append(
+            _UndoStep(
+                record=WriteRecord(
+                    image=last.image,
+                    target=target,
+                    created=first.created,
+                    backup=first.backup or later_backup.get(target),
+                    size=last.size,
+                    mtime=last.mtime,
+                ),
+                remove_run_backup=run_created_backup,
+            ),
+        )
+    return collapsed
+
+
+def _apply_undo(
+    target: Path,
+    backup: Path | None,
+    *,
+    delete_target: bool = False,
+    remove_run_backup: bool = False,
+) -> UndoResult:
+    """Delete a file the run created (and any run-owned backup), or restore *backup* over it."""
     try:
-        if backup is None:
+        if delete_target or backup is None:
             target.unlink()
+            if remove_run_backup and backup is not None:
+                backup.unlink(missing_ok=True)
             return UndoResult(target, DELETED)
         backup.replace(target)
     except OSError as exc:
@@ -373,20 +489,34 @@ def _apply_undo(target: Path, backup: Path | None) -> UndoResult:
     return UndoResult(target, RESTORED)
 
 
-def _undo_one(record: WriteRecord, *, force: bool, dry_run: bool) -> UndoResult:
+def _undo_one(
+    record: WriteRecord,
+    *,
+    force: bool,
+    dry_run: bool,
+    remove_run_backup: bool = False,
+) -> UndoResult:
     """
     Put one recorded write back, or explain why it was left alone.
 
     A file the run *created* is deleted rather than restored, even if some ``*_original`` sits next
-    to it: that copy predates this run, and "no sidecar" is what was there before.
+    to it: "no sidecar" is what was there before. Only when *remove_run_backup* is True (a later
+    write in the same run backed up the file this run created) is that backup deleted too; any
+    stale pre-existing backup is left untouched.
     """
     target = Path(record.target)
-    backup = None if record.created else _existing_backup(record)
-    if (blocked := _blocked(record, target, backup, force=force)) is not None:
+    run_backup = _existing_backup(record)
+    restore_backup = None if record.created else run_backup
+    if (blocked := _blocked(record, target, restore_backup, force=force)) is not None:
         return blocked
     if dry_run:
-        return UndoResult(target, DELETED if backup is None else RESTORED, "dry run")
-    return _apply_undo(target, backup)
+        return UndoResult(target, DELETED if record.created else RESTORED, "dry run")
+    return _apply_undo(
+        target,
+        run_backup,
+        delete_target=record.created,
+        remove_run_backup=remove_run_backup,
+    )
 
 
 def undo_run(
@@ -395,15 +525,19 @@ def undo_run(
     force: bool = False,
     dry_run: bool = False,
 ) -> list[UndoResult]:
-    """
-    Undo every recorded write, newest first.
-
-    Reverse order matters when one file was written more than once in a run: ExifTool keeps the
-    backup its first write made, so the newest record restores the state from before the run.
-    """
-    results = [_undo_one(record, force=force, dry_run=dry_run) for record in reversed(records)]
+    """Undo every recorded write, newest first, collapsing duplicate writes per target."""
+    steps = _collapse_records(records)
+    results = [
+        _undo_one(
+            step.record,
+            force=force,
+            dry_run=dry_run,
+            remove_run_backup=step.remove_run_backup,
+        )
+        for step in steps
+    ]
     counts: dict[str, int] = {}
     for result in results:
         counts[result.action] = counts.get(result.action, 0) + 1
-    logger.info("undo_finished", entries=len(records), dry_run=dry_run, counts=counts)
+    logger.info("undo_finished", entries=len(steps), dry_run=dry_run, counts=counts)
     return results

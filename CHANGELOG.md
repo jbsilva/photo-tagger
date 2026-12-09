@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Undoing a RAW+JPEG pair that shared a new sidecar no longer leaves an `_original` backup, and undo
+  counts files instead of journal lines.
 - `--set` refuses a bare group name such as `XMP=`, `EXIF=`, or `Canon=` (the maker notes), which
   ExifTool reads as "every tag in that block" and would wipe.
 - `--set` refuses more ExifTool option names (such as `if` and `execute`) and names that end in `-`.
@@ -31,6 +33,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- `undo` refuses journal entries that point at a symlink, name a backup outside the photo's folder,
+  or hold malformed values.
 - `set` refuses the numbered ExifTool options (`if0=`, `execute1=`) and `api`, `charset`, `d`, and
   `sep`, as it already refused `if` and `execute`.
 - A file name with a line break or a leading `-` can no longer pass options to ExifTool. A bulk scan

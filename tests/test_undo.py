@@ -19,6 +19,7 @@ from photo_tagger.metadata.undo import (
     UndoJournal,
     UndoResult,
     WriteRecord,
+    count_targets,
     latest_journal,
     list_journals,
     open_journal,
@@ -484,3 +485,143 @@ def test_record_writes_adopts_no_backup_that_predates_the_save(tmp_path: Path) -
     )
 
     assert json.loads(journal.path.read_text(encoding="utf-8"))["backup"] is None
+
+
+def test_read_journal_skips_non_finite_mtime_bad_size_and_untrusted_backup(tmp_path: Path) -> None:
+    """Malformed size/mtime, NaN mtime, and mismatched backup paths are rejected cleanly."""
+    path = tmp_path / "run.jsonl"
+    path.write_text(
+        '{"image": "a.cr3", "target": "a.xmp", "created": false, "size": "bad"}\n'
+        '{"image": "a.cr3", "target": "a.xmp", "created": false, "size": -1}\n'
+        '{"image": "a.cr3", "target": "a.xmp", "created": false, "mtime": NaN}\n'
+        '{"image": "a.cr3", "target": "a.xmp", "created": false, "backup": "/etc/passwd"}\n'
+        '{"image": "a.cr3", "target": "a.xmp", "created": true, "size": 5, "mtime": 1.0}\n',
+        encoding="utf-8",
+    )
+    records = read_journal(path)
+    assert len(records) == 1
+    assert records[0].target == "a.xmp"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        '"target": "/"',
+        '"target": "."',
+        '"target": ""',
+        '"target": "a.xmp", "size": 1e400',
+        '"target": "a.xmp", "size": 1.5',
+        '"target": "a.xmp", "size": true',
+        '"target": "a.xmp", "mtime": Infinity',
+        '"target": "a.xmp", "mtime": 1' + "0" * 400,
+        '"target": "a.xmp", "mtime": "1.0"',
+        '"target": "a.xmp", "created": "false"',
+        '"target": "a.xmp", "created": 0',
+        '"target": "a.xmp", "created": null',
+    ],
+)
+def test_read_journal_skips_a_line_with_a_wrong_type(tmp_path: Path, fields: str) -> None:
+    """
+    A hand-edited or damaged line is skipped, never a crash and never coerced.
+
+    ``bool("false")`` is True, and a wrong ``created`` makes undo delete instead of restore.
+    """
+    path = tmp_path / "run.jsonl"
+    good = '{"image": "b.cr3", "target": "b.xmp", "created": false, "size": 5, "mtime": 1}'
+    path.write_text(f'{{"image": "a.cr3", {fields}}}\n{good}\n', encoding="utf-8")
+
+    assert [record.target for record in read_journal(path)] == ["b.xmp"]
+
+
+def test_undo_collapses_duplicate_writes_to_the_same_target(tmp_path: Path) -> None:
+    """A file written twice in one run is restored once without failing on the earlier entry."""
+    target = tmp_path / "IMG_0001.xmp"
+    backup = tmp_path / ("IMG_0001.xmp" + BACKUP_SUFFIX)
+    backup.write_text("before")
+    target.write_text("first write")
+    first = _record_for(target, created=False, backup=backup)
+    target.write_text("second write (longer)")
+    second = _record_for(target, created=False, backup=backup)
+
+    results = undo_run([first, second])
+    assert [r.action for r in results] == [RESTORED]
+    assert target.read_text(encoding="utf-8") == "before"
+    assert not backup.exists()
+
+
+def test_undo_refuses_symlinks(tmp_path: Path) -> None:
+    """Undo never unlinks or replaces a symlink target."""
+    real = tmp_path / "real.xmp"
+    real.write_text("data")
+    link = tmp_path / "link.xmp"
+    link.symlink_to(real)
+    stat = link.lstat()
+    record = WriteRecord(
+        image=str(tmp_path / "a.cr3"),
+        target=str(link),
+        created=True,
+        size=stat.st_size,
+        mtime=stat.st_mtime,
+    )
+    results = undo_run([record])
+    assert [r.action for r in results] == [FAILED]
+    assert "symlink" in results[0].detail
+    assert link.is_symlink()
+
+
+def test_undo_removes_run_created_backup_for_new_shared_sidecar(tmp_path: Path) -> None:
+    """
+    A RAW+JPEG pair creating a new sidecar and updating it leaves no orphan *_original on undo.
+
+    The first photo creates IMG.xmp (created=True, backup=None); the second writes the same IMG.xmp
+    and ExifTool creates IMG.xmp_original (created=False, backup=IMG.xmp_original). Undoing must
+    delete both IMG.xmp and that run-owned IMG.xmp_original.
+    """
+    sidecar = tmp_path / "IMG_0001.xmp"
+    run_backup = tmp_path / ("IMG_0001.xmp" + BACKUP_SUFFIX)
+    sidecar.write_text("first write")
+    first = _record_for(sidecar, created=True, backup=None)
+    run_backup.write_text("first write")
+    sidecar.write_text("second write (longer)")
+    second = _record_for(sidecar, created=False, backup=run_backup)
+
+    results = undo_run([first, second])
+    assert [r.action for r in results] == [DELETED]
+    assert not sidecar.exists()
+    assert not run_backup.exists()
+
+
+def test_undo_refuses_a_symlink_by_the_mode_it_already_read(tmp_path: Path) -> None:
+    """The symlink check uses the lstat it compares with, so no second look can be raced."""
+    real = tmp_path / "real.xmp"
+    real.write_text("data")
+    link = tmp_path / "link.xmp"
+    link.symlink_to(real)
+    info = link.lstat()
+    record = WriteRecord(
+        image=str(tmp_path / "a.cr3"),
+        target=str(link),
+        created=True,
+        size=info.st_size,
+        mtime=info.st_mtime,
+    )
+
+    with patch.object(Path, "is_symlink", return_value=False):
+        results = undo_run([record])
+
+    assert [r.action for r in results] == [FAILED]
+    assert link.is_symlink()
+
+
+def test_count_targets_counts_a_shared_sidecar_once(tmp_path: Path) -> None:
+    """A RAW+JPEG pair writes one sidecar twice; undo puts back one file, so the count says one."""
+    sidecar = str(tmp_path / "IMG.xmp")
+    records = [
+        WriteRecord(image=str(tmp_path / "IMG.cr3"), target=sidecar, created=True),
+        WriteRecord(image=str(tmp_path / "IMG.jpg"), target=sidecar, created=False),
+        WriteRecord(image=str(tmp_path / "B.jpg"), target=str(tmp_path / "B.jpg"), created=False),
+    ]
+
+    # One per result undo reports, two files here.
+    assert count_targets(records) == len(undo_run(records, dry_run=True)) == len(records) - 1
+    assert count_targets([]) == 0

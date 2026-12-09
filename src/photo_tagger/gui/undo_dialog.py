@@ -29,7 +29,13 @@ from photo_tagger.gui_state import (
     undo_summary,
 )
 from photo_tagger.i18n import _, ngettext
-from photo_tagger.metadata.undo import UndoError, list_journals, read_journal, undo_run
+from photo_tagger.metadata.undo import (
+    UndoError,
+    count_targets,
+    list_journals,
+    read_journal,
+    undo_run,
+)
 
 
 if TYPE_CHECKING:
@@ -106,7 +112,7 @@ class UndoDialog(QDialog):
         self._journals.clear()
         for path in list_journals():
             try:
-                entries = len(read_journal(path))
+                entries = count_targets(read_journal(path))
             except UndoError as exc:  # pragma: no cover - one unreadable journal, not the list
                 logger.warning("gui_journal_unreadable", file=str(path), error=str(exc))
                 continue
@@ -139,7 +145,7 @@ class UndoDialog(QDialog):
         if not records:
             self._details.setPlainText(_("That run recorded no writes."))
             return
-        if not dry_run and not self._confirm(len(records)):
+        if not dry_run and not self._confirm(count_targets(records)):
             return
         with busy_cursor():
             results = undo_run(records, force=self._force.isChecked(), dry_run=dry_run)
