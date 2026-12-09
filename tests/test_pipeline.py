@@ -476,7 +476,6 @@ def test_run_batch_pauses_before_the_retry_pass(
 
     No pause happens when the first pass was clean (nothing pending to retry).
     """
-    monkeypatch.setattr("photo_tagger.pipeline.batch._RETRY_PASS_DELAY_SECONDS", 5.0)
     sleeps: list[float] = []
     monkeypatch.setattr("photo_tagger.pipeline.batch.time.sleep", sleeps.append)
     image = tmp_path / "img.cr3"
@@ -489,12 +488,12 @@ def test_run_batch_pauses_before_the_retry_pass(
         return calls["n"] > 1
 
     with patch("photo_tagger.pipeline.photo._process_photo", side_effect=fail_once):
-        run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions())
+        run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions(), retry_delay=5.0)
     assert sleeps == [5.0]
 
     sleeps.clear()
     with patch("photo_tagger.pipeline.photo._process_photo", return_value=True):
-        run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions())
+        run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions(), retry_delay=5.0)
     assert sleeps == []
 
 
@@ -509,7 +508,6 @@ def test_run_batch_skips_retry_for_a_rejected_credential(
     failing on a bad or revoked API key paid for a second full round of doomed requests before
     reporting.
     """
-    monkeypatch.setattr("photo_tagger.pipeline.batch._RETRY_PASS_DELAY_SECONDS", 5.0)
     sleeps: list[float] = []
     monkeypatch.setattr("photo_tagger.pipeline.batch.time.sleep", sleeps.append)
     image = tmp_path / "img.cr3"
@@ -532,6 +530,7 @@ def test_run_batch_skips_retry_for_a_rejected_credential(
             agent=_FAKE_AGENT,
             options=options,
             on_complete=received.append,
+            retry_delay=5.0,
         )
 
     assert calls["n"] == 1  # never retried
@@ -554,7 +553,6 @@ def test_run_batch_still_reports_on_ctrl_c_during_the_retry_pause(
     unlike the passes on either side of it, so this exact window could propagate the interrupt
     straight out of run_batch, skipping on_complete and the summary file entirely.
     """
-    monkeypatch.setattr("photo_tagger.pipeline.batch._RETRY_PASS_DELAY_SECONDS", 5.0)
 
     def interrupted_sleep(_seconds: float) -> None:
         raise KeyboardInterrupt
@@ -575,6 +573,7 @@ def test_run_batch_still_reports_on_ctrl_c_during_the_retry_pause(
             agent=_FAKE_AGENT,
             options=options,
             on_complete=received.append,
+            retry_delay=5.0,
         )
 
     assert len(received) == 1
@@ -2966,12 +2965,11 @@ def test_a_ctrl_c_in_the_retry_pass_marks_the_batch_interrupted(
     image.write_text("x")
     passes = iter([(0, [image], False), (0, [image], True)])
     monkeypatch.setattr("photo_tagger.pipeline.batch._run_pass", lambda *_a, **_k: next(passes))
-    monkeypatch.setattr("photo_tagger.pipeline.batch._RETRY_PASS_DELAY_SECONDS", 0)
 
     options = ProcessingOptions()
 
     with pytest.raises(BatchError) as exc_info:
-        run_batch([image], agent=_FAKE_AGENT, options=options)
+        run_batch([image], agent=_FAKE_AGENT, options=options, retry_delay=0)
 
     assert exc_info.value.args[0].interrupted
 

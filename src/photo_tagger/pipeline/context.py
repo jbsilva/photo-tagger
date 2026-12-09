@@ -175,6 +175,9 @@ class _BatchContext:
     # Set when the run is paced (see photo_tagger.pacing): it decides, at each photo boundary,
     # whether the machine has earned a rest. None means the run works flat out.
     pacer: Pacer | None = None
+    # Seconds to wait before the retry pass: a first-pass failure often means the server is
+    # overloaded or mid-restart, and asking again at once retries into the same outage.
+    retry_delay: float = 0.0
 
 
 @dataclass(slots=True)

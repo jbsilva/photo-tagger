@@ -70,10 +70,10 @@ def _run_retry_phase(
     if not retryable:
         return 0, permanent, False
 
-    if _RETRY_PASS_DELAY_SECONDS > 0:
-        logger.info("pausing_before_retry_pass", seconds=_RETRY_PASS_DELAY_SECONDS)
+    if ctx.retry_delay > 0:
+        logger.info("pausing_before_retry_pass", seconds=ctx.retry_delay)
         try:
-            time.sleep(_RETRY_PASS_DELAY_SECONDS)
+            time.sleep(ctx.retry_delay)
         except KeyboardInterrupt:
             logger.warning("batch_interrupted_by_user", remaining=len(retryable))
             return 0, retryable + permanent, True
@@ -248,6 +248,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     journal: UndoJournal | None = None,
     pacer: Pacer | None = None,
     agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
+    retry_delay: float | None = None,
 ) -> BatchTotals:
     """
     Run the initial pass plus a single retry pass and return summary totals.
@@ -272,6 +273,9 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     success or failure, or, in session mode, at the write. Other first-pass failures are silent
     because they are still pending retry, so the bar reaches 100% without overshooting on flaky
     files. Photos an interrupt left untouched never tick.
+
+    Before the retry pass the run waits *retry_delay* seconds (by default
+    ``_RETRY_PASS_DELAY_SECONDS``), so a server that is overloaded or mid-restart gets a moment.
 
     With a *pacer*, the run rests between work windows instead of tagging flat out, so it stays
     inside the machine's power and heat budget (see :mod:`photo_tagger.pacing`). Rests happen at
@@ -316,6 +320,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         session_plan=session_plan,
         journal=journal,
         pacer=pacer,
+        retry_delay=_RETRY_PASS_DELAY_SECONDS if retry_delay is None else retry_delay,
     )
 
     try:
