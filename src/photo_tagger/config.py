@@ -32,6 +32,9 @@ NON_RAW_EXTENSIONS = frozenset(
         ".heic",
         ".heif",
         ".avif",
+        # Pillow cannot decode JPEG XL, so the model never sees one. It is listed for the "raw"
+        # sidecar mode, where `set` and `show` treat it as the photo format it is, not a RAW.
+        ".jxl",
         ".psd",
         ".ico",
         ".ppm",

@@ -174,8 +174,12 @@ def plan_writes(
         ['image.dng']
     """
     targets: list[WriteTarget] = []
+    seen: set[Path] = set()
     for use_sidecar in _sidecar_choices(image_path, mode, overrides):
         path = write_target(image_path, use_sidecar=use_sidecar)
+        if path in seen:
+            continue
+        seen.add(path)
         targets.append(
             WriteTarget(
                 path=path,

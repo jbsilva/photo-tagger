@@ -250,13 +250,14 @@ def read_image_context(
         logger.exception("failed_to_read_image_context", error=str(exc))
         return ImageContext()
 
+    ordered = _sidecar_first(blocks)
     existing_keywords = KeywordSet()
-    _accumulate_keyword_blocks(blocks, existing_keywords)
+    _accumulate_keyword_blocks(ordered, existing_keywords)
     _dedup_keyword_set(existing_keywords)
 
-    location_tags = _extract_named_tags(blocks, LOCATION_TAGS)
-    camera_info = _extract_named_tags(blocks, CAMERA_TAGS)
-    gps_position = _extract_gps(blocks)
+    location_tags = _extract_named_tags(ordered, LOCATION_TAGS)
+    camera_info = _extract_named_tags(ordered, CAMERA_TAGS)
+    gps_position = _extract_gps(ordered)
 
     logger.debug(
         "image_context_read",

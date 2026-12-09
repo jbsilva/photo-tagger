@@ -230,21 +230,33 @@ def test_prompt_with_hint_composes_with_the_contextual_prompt() -> None:
 
 
 def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
-    """Subjects mirror to IPTC:Keywords, weighted flat subjects, and titles fan out to two tags."""
-    payload = _build_write_payload(
+    """Embedded writes include IPTC mirrors; sidecar writes stick to XMP-only tags."""
+    embedded = _build_write_payload(
+        KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"], weighted=["Beach"]),
+        description="A short desc.",
+        title="A title",
+        use_sidecar=False,
+    )
+    assert embedded["XMP-dc:Subject"] == ["Beach"]
+    assert embedded["IPTC:Keywords"] == ["Beach"]
+    assert embedded["XMP-lr:HierarchicalSubject"] == ["Animal|Bird"]
+    assert embedded["XMP:WeightedFlatSubject"] == ["Beach"]
+    assert embedded["XMP-dc:Description"] == "A short desc."
+    assert embedded["EXIF:ImageDescription"] == "A short desc."
+    assert embedded["XMP-dc:Title"] == "A title"
+    assert embedded["IPTC:ObjectName"] == "A title"
+
+    sidecar = _build_write_payload(
         KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"], weighted=["Beach"]),
         description="A short desc.",
         title="A title",
         use_sidecar=True,
     )
-    assert payload["XMP-dc:Subject"] == ["Beach"]
-    assert payload["IPTC:Keywords"] == ["Beach"]
-    assert payload["XMP-lr:HierarchicalSubject"] == ["Animal|Bird"]
-    assert payload["XMP:WeightedFlatSubject"] == ["Beach"]
-    assert payload["XMP-dc:Description"] == "A short desc."
-    assert payload["XMP-tiff:ImageDescription"] == "A short desc."
-    assert payload["XMP-dc:Title"] == "A title"
-    assert payload["IPTC:ObjectName"] == "A title"
+    assert sidecar["XMP-dc:Subject"] == ["Beach"]
+    assert sidecar["XMP-dc:Title"] == "A title"
+    assert "IPTC:Keywords" not in sidecar
+    assert "IPTC:ObjectName" not in sidecar
+    assert "EXIF:ImageDescription" not in sidecar
 
 
 def test_build_write_payload_skips_blank_values() -> None:
@@ -489,7 +501,7 @@ def test_write_metadata_always_writes_a_tag_it_cannot_compare(tmp_path: Path) ->
     """A group a read does not report, or two tags that read back as one, is written anyway."""
     img = _jpeg_file(tmp_path / "a.jpg")
     helper = _fake_helper([{"EXIF:Copyright": "X", "XMP:Rights": "X"}])
-    extra = {"IFD0:Copyright": "X", "XMP-dc:Rights": "X", "XMP-other:Rights": "X"}
+    extra = {"Photoshop:Urgency": "1", "XMP-dc:Rights": "X", "XMP-other:Rights": "X"}
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         write_metadata(img, KeywordSet(), extra=extra, use_sidecar=False)
@@ -2305,6 +2317,90 @@ def test_writes_to_one_shared_sidecar_never_overlap(tmp_path: Path) -> None:
             thread.join()
 
     assert overlaps == [1, 1]
+
+
+def test_read_list_skips_ungrouped_tags_and_read_key_handles_ifd0() -> None:
+    """Ungrouped --set names never reach get_tags as bare -option flags."""
+    from photo_tagger.metadata.codec import _read_key, _read_list  # noqa: PLC0415
+
+    assert _read_key("IFD0:Copyright") == "EXIF:Copyright"
+    assert _read_key("EXIF:IFD0:Copyright") == "EXIF:Copyright"
+    assert _read_list({"restore_original": "1", "XMP-dc:Title": "Hi"}) == ["XMP-dc:Title"]
+
+
+def test_changed_payload_compares_an_ifd0_tag_with_its_exif_read() -> None:
+    """A --set IFD0:Copyright reads back as EXIF:Copyright, so an equal value is not rewritten."""
+    from photo_tagger.metadata.codec import _changed_payload  # noqa: PLC0415
+
+    payload: dict[str, str | list[str]] = {"IFD0:Copyright": "(c) Ada"}
+    assert _changed_payload(payload, {"EXIF:Copyright": "(c) Ada"}, use_sidecar=False) == {}
+    changed = _changed_payload(payload, {"EXIF:Copyright": "(c) Grace"}, use_sidecar=False)
+    assert changed == payload
+
+
+def test_plan_writes_drops_a_target_planned_twice(tmp_path: Path) -> None:
+    """An .xmp photo under "both" is its own sidecar: one target, not the same file twice."""
+    sidecar = tmp_path / "a.xmp"
+    sidecar.write_text("<x/>")
+
+    assert [t.path for t in plan_writes(sidecar, "both")] == [sidecar]
+
+
+def test_recovered_restores_utf8_bytes_undefined_in_cp1252() -> None:
+    """Unmarked UTF-8 IPTC containing 0x81/0x8D/0x90 bytes (Ł, č, Đ) still recovers cleanly."""
+    from photo_tagger.metadata.codec import _recovered  # noqa: PLC0415
+
+    # cspell:disable-next-line - non-English names containing UTF-8 bytes undefined in cp1252.
+    for original in ("Łukasz", "český", "Đorđe", "José"):
+        garbled = original.encode("utf-8").decode("latin-1")
+        assert _recovered(garbled) == original
+
+
+def test_escaped_line_breaks_catches_whitespace_only_newline() -> None:
+    """A bare newline tag value is still escaped with -E instead of splitting stdin."""
+    from photo_tagger.metadata.codec import _escaped_line_breaks  # noqa: PLC0415
+
+    out = _escaped_line_breaks({"tags": {"XMP-dc:Title": "\n"}, "params": []})
+    assert "-E" in out["params"]
+    assert out["tags"]["XMP-dc:Title"] == "&#xa;"
+
+
+def test_png_drops_iptc_tags_before_write() -> None:
+    """Embedded PNG writes skip IPTC so ExifTool does not fail with a minor error and retry."""
+    from pathlib import Path  # noqa: PLC0415
+
+    from photo_tagger.metadata.codec import _writable_in  # noqa: PLC0415
+
+    kept = _writable_in(Path("shot.png"), {"XMP-dc:Title": "Hi", "IPTC:ObjectName": "Hi"})
+    assert kept == {"XMP-dc:Title": "Hi"}
+
+
+def test_read_image_context_prefers_sidecar_over_image(tmp_path: Path) -> None:
+    """Sidecar location, GPS, camera, and keyword casing take precedence over embedded values."""
+    img = tmp_path / "a.cr3"
+    xmp = tmp_path / "a.xmp"
+    img.write_bytes(b"x")
+    xmp.write_bytes(b"x")
+    helper = _fake_helper(
+        [
+            {
+                "SourceFile": str(img),
+                "XMP-photoshop:City": "OldCity",
+                "Composite:GPSPosition": "0, 0",
+                "XMP:Subject": ["bird"],
+            },
+            {
+                "SourceFile": str(xmp),
+                "XMP-photoshop:City": "NewCity",
+                "Composite:GPSPosition": "1, 2",
+                "XMP:Subject": ["Bird"],
+            },
+        ],
+    )
+    ctx = read_image_context(img, et=helper)
+    assert ctx.location_tags["XMP-photoshop:City"] == "NewCity"
+    assert ctx.gps_position == "1, 2"
+    assert ctx.existing_keywords.subject == ["Bird"]
 
 
 def test_a_dash_named_photo_maps_to_its_target_once() -> None:

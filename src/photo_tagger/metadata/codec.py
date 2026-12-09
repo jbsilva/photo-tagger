@@ -44,6 +44,95 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.write_plan import WriteTarget
 
 
+@dataclass(frozen=True, slots=True)
+class PresenceBatch:
+    """
+    One batch of a chunked field-presence read.
+
+    *scanned* counts the images the batch covered whether or not they could be read, so a caller
+    driving a progress bar can advance by it. *presence* is empty when exiftool could not read the
+    batch at all: those images stay out of the results rather than being reported as carrying no
+    metadata.
+    """
+
+    scanned: int
+    presence: dict[Path, set[str]]
+
+
+@dataclass(slots=True, frozen=True)
+class FieldReading:
+    """One value a photo carries for a shown field: what it says, and which tag holds it."""
+
+    label: str
+    value: str
+    tag: str
+    # SOURCE_IMAGE or SOURCE_SIDECAR.
+    source: str
+
+
+@dataclass(slots=True, frozen=True)
+class CaptionValue:
+    """One title or description found on a photo, and which file it came from."""
+
+    value: str
+    # SOURCE_IMAGE or SOURCE_SIDECAR.
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class FieldSources:
+    """
+    What a photo and its sidecar say for the tags a copyright template reads, each file apart.
+
+    A template fills from both, the sidecar first, as every other read does. --preserve-copyright
+    looks only at the files a save writes: a notice in a sidecar that an embedded save leaves alone
+    is no reason to leave the photo without one.
+    """
+
+    image: Mapping[str, str] = field(default_factory=dict)
+    sidecar: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def values(self) -> dict[str, str]:
+        """Both files together, the sidecar's answer first."""
+        return {**self.image, **self.sidecar}
+
+    def written(self, targets: Iterable[WriteTarget]) -> dict[str, str]:
+        """Return what sits in the files *targets* will write: photo, sidecar, or both."""
+        found: dict[str, str] = {}
+        for target in targets:
+            found |= self.sidecar if target.use_sidecar else self.image
+        return found
+
+
+@dataclass(slots=True, frozen=True)
+class ImageContext:
+    """
+    Bundle of metadata read off a photo before the AI call.
+
+    Replaces the older sequence of separate single-purpose reads the pipeline used to issue, which
+    cost three exiftool IPC round-trips per image. The batched read fetches everything we need in
+    one call.
+    """
+
+    existing_keywords: KeywordSet = field(default_factory=KeywordSet)
+    # The title and description already on the photo, the ones read_caption_values puts first.
+    # The pipeline needs them to honor --preserve-title / --preserve-description.
+    existing_title: str | None = None
+    existing_description: str | None = None
+    # The copyright notice already on the photo. The GUI shows it next to the one a save writes.
+    existing_copyright: str | None = None
+    # What the copyright templates read (see ExtraFields.source_tags), keyed by the spelling asked
+    # for. Read here so a notice dated by the photo's capture date costs no second call.
+    field_sources: FieldSources = field(default_factory=FieldSources)
+    location_tags: dict[str, str] = field(default_factory=dict)
+    gps_position: str | None = None
+    camera_info: dict[str, str] = field(default_factory=dict)
+    # SHA256 of the image data only (exiftool's ImageDataHash), ignoring metadata. None when not
+    # requested or when exiftool cannot hash the format. Used as a metadata-independent cache key.
+    content_hash: str | None = None
+
+
 def format_metadata_value(value: Any) -> str:  # noqa: ANN401
     """
     Coerce metadata values (lists, numbers) into a readable string.
@@ -130,21 +219,6 @@ def _block_has_indicator(blocks: list[dict[str, Any]]) -> bool:
     return False
 
 
-@dataclass(frozen=True, slots=True)
-class PresenceBatch:
-    """
-    One batch of a chunked field-presence read.
-
-    *scanned* counts the images the batch covered whether or not they could be read, so a caller
-    driving a progress bar can advance by it. *presence* is empty when exiftool could not read the
-    batch at all: those images stay out of the results rather than being reported as carrying no
-    metadata.
-    """
-
-    scanned: int
-    presence: dict[Path, set[str]]
-
-
 def _is_sidecar_block(block: dict[str, Any]) -> bool:
     """Report whether an exiftool result block came from an XMP sidecar rather than the photo."""
     return str(block.get("SourceFile", "")).casefold().endswith(".xmp")
@@ -178,17 +252,6 @@ def _first_tag_value(blocks: list[dict[str, Any]], tags: tuple[str, ...]) -> str
             if _value_is_present(value):
                 return format_metadata_value(value)
     return None
-
-
-@dataclass(slots=True, frozen=True)
-class FieldReading:
-    """One value a photo carries for a shown field: what it says, and which tag holds it."""
-
-    label: str
-    value: str
-    tag: str
-    # SOURCE_IMAGE or SOURCE_SIDECAR.
-    source: str
 
 
 def _readings_for_field(spec: FieldSpec, blocks: list[dict[str, Any]]) -> list[FieldReading]:
@@ -233,15 +296,6 @@ def _printable_tags(block: dict[str, Any]) -> dict[str, str]:
     return printable
 
 
-@dataclass(slots=True, frozen=True)
-class CaptionValue:
-    """One title or description found on a photo, and which file it came from."""
-
-    value: str
-    # SOURCE_IMAGE or SOURCE_SIDECAR.
-    source: str
-
-
 def _winner_first(values: list[CaptionValue], winner: str | None) -> list[CaptionValue]:
     """
     Put the value :func:`_first_tag_value` picked at the head of the per-file list.
@@ -257,60 +311,6 @@ def _winner_first(values: list[CaptionValue], winner: str | None) -> list[Captio
 def first_caption(values: list[CaptionValue]) -> str | None:
     """Return the value in use for a caption field, or None when no file carries it."""
     return values[0].value if values else None
-
-
-@dataclass(frozen=True, slots=True)
-class FieldSources:
-    """
-    What a photo and its sidecar say for the tags a copyright template reads, each file apart.
-
-    A template fills from both, the sidecar first, as every other read does. --preserve-copyright
-    looks only at the files a save writes: a notice in a sidecar that an embedded save leaves alone
-    is no reason to leave the photo without one.
-    """
-
-    image: Mapping[str, str] = field(default_factory=dict)
-    sidecar: Mapping[str, str] = field(default_factory=dict)
-
-    @property
-    def values(self) -> dict[str, str]:
-        """Both files together, the sidecar's answer first."""
-        return {**self.image, **self.sidecar}
-
-    def written(self, targets: Iterable[WriteTarget]) -> dict[str, str]:
-        """Return what the files in *targets* already carry."""
-        found: dict[str, str] = {}
-        for target in targets:
-            found |= self.sidecar if target.use_sidecar else self.image
-        return found
-
-
-@dataclass(slots=True, frozen=True)
-class ImageContext:
-    """
-    Bundle of metadata read off a photo before the AI call.
-
-    Replaces the older sequence of separate single-purpose reads the pipeline used to issue, which
-    cost three exiftool IPC round-trips per image. The batched read fetches everything we need in
-    one call.
-    """
-
-    existing_keywords: KeywordSet = field(default_factory=KeywordSet)
-    # The title and description already on the photo, the ones read_caption_values puts first.
-    # The pipeline needs them to honor --preserve-title / --preserve-description.
-    existing_title: str | None = None
-    existing_description: str | None = None
-    # The copyright notice already on the photo. The GUI shows it next to the one a save writes.
-    existing_copyright: str | None = None
-    # What the copyright templates read (see ExtraFields.source_tags), keyed by the spelling asked
-    # for. Read here so a notice dated by the photo's capture date costs no second call.
-    field_sources: FieldSources = field(default_factory=FieldSources)
-    location_tags: dict[str, str] = field(default_factory=dict)
-    gps_position: str | None = None
-    camera_info: dict[str, str] = field(default_factory=dict)
-    # SHA256 of the image data only (exiftool's ImageDataHash), ignoring metadata. None when not
-    # requested or when exiftool cannot hash the format. Used as a metadata-independent cache key.
-    content_hash: str | None = None
 
 
 def _extract_gps(blocks: list[dict[str, Any]]) -> str | None:
@@ -369,7 +369,16 @@ def _parse_exif_datetime(raw: str) -> datetime | None:
         return None
 
 
-# cspell:enable - back to checking.
+def _tag_family(tag: str) -> str:
+    """
+    Return the family-0 group a tag name starts with, upper-cased.
+
+    ``XMP-dc:Title`` is XMP, ``EXIF:IFD0:Copyright`` and ``IFD0:Copyright`` are EXIF, and a tag with
+    no group has none.
+    """
+    group, _sep, _name = tag.rpartition(":")
+    first = group.split(":", 1)[0].split("-", 1)[0].upper()
+    return "EXIF" if first in _EXIF_FAMILY_ONE else first
 
 
 def _lookup(lowered: Mapping[str, Any], tag: str) -> Any:  # noqa: ANN401 - a JSON value.
@@ -421,7 +430,7 @@ def field_values(blocks: list[dict[str, Any]], tags: Sequence[str]) -> FieldSour
 
 
 def _sidecar_writable[V](tags: Mapping[str, V]) -> dict[str, V]:
-    """Keep the extra tags an XMP sidecar can actually carry (see :data:`_SIDECAR_FAMILIES`)."""
+    """Keep the extra tags an XMP sidecar can actually carry."""
     return {tag: value for tag, value in tags.items() if _tag_family(tag) in _SIDECAR_FAMILIES}
 
 
@@ -450,8 +459,9 @@ def _build_write_payload(
     payload: dict[str, str | list[str]] = {}
     if subjects := keywords.subject:
         payload["XMP-dc:Subject"] = subjects
-        # Lightroom prioritizes IPTC:Keywords for JPEGs, so mirror the Subject list there.
-        payload[TAG_IPTC_KEYWORDS] = subjects
+        if not use_sidecar:
+            # Lightroom prioritizes IPTC:Keywords for JPEGs, so mirror the Subject list there.
+            payload[TAG_IPTC_KEYWORDS] = subjects
     if hierarchical := keywords.hierarchical:
         payload["XMP-lr:HierarchicalSubject"] = hierarchical
     if weighted := keywords.weighted:
@@ -468,26 +478,15 @@ def _build_write_payload(
             payload[TAG_EXIF_IMAGE_DESCRIPTION] = description
     if title:
         payload["XMP-dc:Title"] = title
-        payload[TAG_IPTC_OBJECT_NAME] = title
+        if not use_sidecar:
+            payload[TAG_IPTC_OBJECT_NAME] = title
     if extra:
         payload.update(_sidecar_writable(extra) if use_sidecar else extra)
     return payload
 
 
-def _tag_family(tag: str) -> str:
-    """
-    Return the family-0 group a tag name starts with, upper-cased.
-
-    ``XMP-dc:Title`` is XMP, ``EXIF:IFD0:Copyright`` and ``IFD0:Copyright`` are EXIF, and a tag with
-    no group has none.
-    """
-    group, _sep, _name = tag.rpartition(":")
-    first = group.split(":", 1)[0].split("-", 1)[0].upper()
-    return "EXIF" if first in _EXIF_FAMILY_ONE else first
-
-
 def _writable_in(target: Path, tags: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
-    """Keep the tags *target*'s file type can hold (see :data:`_UNWRITABLE_GROUPS`)."""
+    """Keep the tags *target*'s file type can hold."""
     unwritable = _UNWRITABLE_GROUPS.get(target.suffix.lower(), frozenset())
     return {tag: value for tag, value in tags.items() if _tag_family(tag) not in unwritable}
 
@@ -498,7 +497,7 @@ def _fit_bytes(text: str, limit: int) -> str:
 
 
 def _fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
-    """Cut every IPTC value in *payload* to its dataset's limit (see :data:`_IPTC_MAX_BYTES`)."""
+    """Cut every IPTC value in *payload* to its dataset's limit."""
     fitted: dict[str, str | list[str]] = {}
     for tag, value in payload.items():
         if not isinstance(value, str | list):
@@ -515,6 +514,44 @@ def _fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[st
         else:
             fitted[tag] = _fit_bytes(value, limit)
     return fitted
+
+
+def _is_binary_placeholder(value: Any) -> bool:  # noqa: ANN401 - an exiftool value of any JSON type.
+    """Say whether *value* is ExifTool's placeholder for binary data, never written back."""
+    return isinstance(value, str) and value.startswith("(Binary data ")
+
+
+def _to_latin_bytes(text: str) -> bytes:
+    """
+    Re-encode *text* back to raw bytes using cp1252 with latin-1 fallback for 0x80..0x9F.
+
+    UTF-8 byte sequences for characters like ``Ł`` (``0xC5 0x81``), ``č`` (``0xC4 0x8D``), or ``Đ``
+    (``0xC4 0x90``) contain bytes undefined in cp1252, which ExifTool passes through as U+0081 etc.
+    """
+    out = bytearray()
+    for char in text:
+        try:
+            out.extend(char.encode("cp1252"))
+        except UnicodeEncodeError:
+            out.extend(char.encode("latin-1"))
+    return bytes(out)
+
+
+def _recovered(value: Any) -> Any:  # noqa: ANN401 - an exiftool value of any JSON type.
+    """
+    Undo a UTF-8 value read as Latin-1, as some tools write UTF-8 IPTC without the marker.
+
+    ExifTool then reads "José" as "JosÃ©". Re-encoding that as UTF-8 would keep the garbled text for
+    good, so a value that decodes cleanly as UTF-8 once taken back to bytes is taken as UTF-8.
+    """
+    if isinstance(value, list):
+        return [_recovered(item) for item in value]
+    if not isinstance(value, str) or value.isascii():
+        return value
+    try:
+        return _to_latin_bytes(value).decode("utf-8")
+    except UnicodeError:
+        return value
 
 
 def _iptc_recoding(
@@ -558,28 +595,6 @@ def _iptc_recoding(
     return {_IPTC_CHARSET_TAG: "UTF8", **fitted}
 
 
-def _is_binary_placeholder(value: Any) -> bool:  # noqa: ANN401 - an exiftool value of any JSON type.
-    """Say whether *value* is ExifTool's placeholder for binary data, never written back."""
-    return isinstance(value, str) and value.startswith("(Binary data ")
-
-
-def _recovered(value: Any) -> Any:  # noqa: ANN401 - an exiftool value of any JSON type.
-    """
-    Undo a UTF-8 value read as Latin-1, as some tools write UTF-8 IPTC without the marker.
-
-    ExifTool then reads "José" as "JosÃ©". Re-encoding that as UTF-8 would keep the garbled text for
-    good, so a value that decodes cleanly as UTF-8 once taken back to bytes is taken as UTF-8.
-    """
-    if isinstance(value, list):
-        return [_recovered(item) for item in value]
-    if not isinstance(value, str) or value.isascii():
-        return value
-    try:
-        return value.encode("cp1252").decode("utf-8")
-    except UnicodeError:
-        return value
-
-
 def _software_stamp(
     payload: Mapping[str, str | list[str]],
     *,
@@ -619,8 +634,8 @@ def history_event_param(when: datetime) -> str:
 
 def _read_key(tag: str) -> str | None:
     """Return the key a read reports *tag* under (``XMP-dc:Title`` is ``XMP:Title``), or None."""
-    group, _sep, name = tag.rpartition(":")
-    family = _READ_GROUPS.get(group.split("-", 1)[0].casefold())
+    _group, _sep, name = tag.rpartition(":")
+    family = _READ_GROUPS.get(_tag_family(tag))
     return f"{family}:{name}" if family and name else None
 
 
@@ -669,11 +684,13 @@ def _changed_payload(
 
 def _read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     """
-    Name what to read before a write: the payload's tags, and the IPTC block if it writes IPTC.
+    Name what to read before a write: the payload's comparable tags, plus IPTC:all if writing IPTC.
 
-    A switch to UTF-8 re-encodes every value in that block (see :func:`_iptc_recoding`).
+    Only tags with a recognized metadata family are queried (see :func:`_read_key`). Passing an
+    ungrouped ``--set`` name directly to ``get_tags`` as ``-<name>`` would let ExifTool interpret an
+    option name (such as ``restore_original``) as a CLI flag during the read pass.
     """
-    tags = list(payload)
+    tags = [tag for tag in payload if _read_key(tag) is not None]
     if any(_tag_family(tag) == "IPTC" for tag in tags):
         tags.append("IPTC:all")
     return tags
@@ -682,6 +699,14 @@ def _read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
 def _escape_value(value: object) -> str:
     """Spell *value* as HTML entities, the form ExifTool's ``-E`` option decodes."""
     return html.escape(str(value), quote=False).replace("\n", "&#xa;").replace("\r", "&#xd;")
+
+
+def _has_line_break(value: object) -> bool:
+    """Report whether *value* (or any element of a list value) contains CR or LF."""
+    if isinstance(value, (list, tuple, set)):
+        return any(_has_line_break(item) for item in value)
+    text = str(value)
+    return "\n" in text or "\r" in text
 
 
 def _escaped_line_breaks(set_kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -693,8 +718,7 @@ def _escaped_line_breaks(set_kwargs: dict[str, Any]) -> dict[str, Any]:
     With ``-E`` every value is read as HTML, so each one is escaped and a break is ``&#xa;``.
     """
     tags: Mapping[str, Any] = set_kwargs["tags"]
-    values = [item for value in tags.values() for item in _coerce_to_list(value)]
-    if not any("\n" in item or "\r" in item for item in values):
+    if not any(_has_line_break(value) for value in tags.values()):
         return set_kwargs
     escaped = {
         tag: [_escape_value(item) for item in value]

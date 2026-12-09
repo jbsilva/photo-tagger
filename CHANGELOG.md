@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- XMP sidecars no longer get the IPTC and EXIF tags that ExifTool dropped, and PNG writes skip IPTC.
+  IPTC text in unmarked UTF-8 now reads back correctly.
 - A save writes to an existing `IMG.XMP` sidecar instead of creating a second `IMG.xmp` beside it.
 - A damaged DNG whose tags name one large value many times now fails at once. Before, it could read
   a terabyte from a small file.
