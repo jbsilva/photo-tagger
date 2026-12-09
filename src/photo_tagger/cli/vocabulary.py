@@ -6,6 +6,7 @@ from typing import Annotated
 from cyclopts import Parameter, validators
 from loguru import logger
 from rich.console import Console
+from rich.markup import escape as escape_markup
 
 from photo_tagger import telemetry
 from photo_tagger.cli.options import (
@@ -22,16 +23,15 @@ from photo_tagger.errors import (
     DiscoveryError,
     PhotoTaggerError,
 )
+from photo_tagger.vocabulary import VocabularyError
 from photo_tagger.vocabulary.build import (
+    BuildCallbacks,
     KeywordCensus,
-    census_from_export,
-    census_from_photos,
-    render_drop_report,
-    render_vocabulary,
-    trim,
-    vocabulary_header,
+    TrimResult,
+    VocabularyBuildRequest,
+    build_vocabulary,
 )
-from photo_tagger.vocabulary.organize import OrganizeStats, organize
+from photo_tagger.vocabulary.organize import organize
 
 
 def _census_source(inputs: list[Path] | None, from_export: Path | None) -> str:
@@ -41,34 +41,12 @@ def _census_source(inputs: list[Path] | None, from_export: Path | None) -> str:
     return "export" if from_export else "photos"
 
 
-def _build_census(
-    inputs: list[Path] | None,
-    from_export: Path | None,
-    *,
-    image_extensions: str,
-    recursive: bool,
-) -> tuple[KeywordCensus, str]:
-    """Count keywords from the photos, from an export, or from both; also name the source."""
-    census = KeywordCensus()
-    sources: list[str] = []
-    if from_export is not None:
-        # utf-8-sig: a keyword export saved by a Windows editor starts with a BOM, which would
-        # otherwise be counted as part of the first keyword.
-        census.merge(census_from_export(from_export.read_text(encoding="utf-8-sig")))
-        sources.append(f"keyword export {from_export.name} (counts are tree occurrences)")
-    if inputs:
-        image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
-        photo_census = census_from_photos(image_files)
-        census.merge(photo_census)
-        sources.append(f"{photo_census.photos} photo(s)")
-    return census, " and ".join(sources)
-
-
 def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the command.
     inputs: Annotated[
         list[Path] | None,
         Parameter(
             name=("--input", "-i"),
+            validator=validators.Path(exists=True),
             help="Photos or folders to read existing keywords from (repeat this option)",
         ),
     ] = None,
@@ -123,74 +101,86 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     an optional ``--report`` naming every keyword that was dropped and why.
     """
     export_exiftool_path()
+    console = Console()
     if not inputs and from_export is None:
         logger.error("vocabulary_no_source")
+        console.print("[red]Pass --input/-i and/or --from-export to build a vocabulary.[/red]")
         raise SystemExit(1)
 
-    console = Console()
     rules = to_trim_rules(build)
     try:
-        census, source = _build_census(
-            inputs,
-            from_export,
-            image_extensions=image_extensions,
-            recursive=recursive,
+        photo_paths = (
+            tuple(resolve_image_batch(inputs, image_extensions, recursive=recursive))
+            if inputs
+            else ()
         )
-    except (DiscoveryError, OSError, UnicodeDecodeError) as exc:
-        # UnicodeDecodeError is a ValueError, not an OSError: a keyword export saved as UTF-16
-        # (or a binary file chosen by mistake) is a bad input, not a crash. --vocabulary has
-        # always said so through VocabularyError; this says it the same way.
+    except DiscoveryError as exc:
         logger.error("vocabulary_source_unreadable", error=str(exc))
-        console.print(f"[red]Could not read the keyword source: {exc}[/red]")
+        console.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
-    if not census.uses:
+    def _on_trimmed(census: KeywordCensus, trimmed: TrimResult) -> None:
+        telemetry.note(
+            source=_census_source(inputs, from_export),
+            keywords_read=len(census.uses),
+            keywords_kept=len(trimmed.kept),
+            keywords_dropped=len(trimmed.dropped),
+        )
+
+    def _on_organize(kept: int, model_name: str) -> None:
+        console.print(f"Organizing {kept} keyword(s) with {escape_markup(model_name)}...")
+
+    request = VocabularyBuildRequest(
+        output=output,
+        photo_paths=photo_paths,
+        export_file=from_export,
+        rules=rules,
+        flat=build.flat,
+        report_file=build.report_file,
+        organize_workers=build.organize_workers,
+        provider_name=provider.provider_name if build.organize else None,
+        model_name=provider.model_name,
+        api_base_url=provider.api_base_url,
+        api_key=provider.api_key,
+        retries=provider.retries,
+    )
+    try:
+        outcome = build_vocabulary(
+            request,
+            callbacks=BuildCallbacks(on_trimmed=_on_trimmed, on_organize=_on_organize),
+            organize_fn=organize,
+        )
+    except (DiscoveryError, VocabularyError, UnicodeDecodeError) as exc:
+        # UnicodeDecodeError is a ValueError, not an OSError: a keyword export saved as UTF-16 (or
+        # a binary file chosen by mistake) is a bad input, not a crash. A missing ExifTool arrives
+        # here as a DiscoveryError, so the OSError below only ever means the write failed.
+        logger.error("vocabulary_source_unreadable", error=str(exc))
+        console.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
+        raise SystemExit(1) from exc
+    except PhotoTaggerError as exc:
+        # The trimmed list is already worth writing, but silently downgrading to it would hide
+        # that the organize pass the user asked for never ran.
+        logger.error("vocabulary_organize_failed", error=str(exc))
+        console.print(f"[red]{escape_markup(str(exc))}[/red]")
+        raise SystemExit(1) from exc
+    except OSError as exc:
+        logger.error("vocabulary_write_failed", error=str(exc))
+        console.print(f"[red]Could not write vocabulary: {escape_markup(str(exc))}[/red]")
+        raise SystemExit(1) from exc
+
+    if outcome.empty or outcome.result is None:
         console.print("[yellow]No keywords found: nothing to build a vocabulary from.[/yellow]")
         raise SystemExit(1)
 
-    result = trim(census, rules)
-    telemetry.note(
-        source=_census_source(inputs, from_export),
-        keywords_read=len(census.uses),
-        keywords_kept=len(result.kept),
-        keywords_dropped=len(result.dropped),
+    result = outcome.result
+    safe_out = escape_markup(str(output))
+    console.print(
+        f"Read {len(outcome.census.uses)} keyword(s) from {escape_markup(outcome.source)}.",
     )
-    stats: OrganizeStats | None = None
-    if build.organize:
-        console.print(f"Organizing {len(result.kept)} keyword(s) with {provider.model_name}...")
-        try:
-            result, stats = organize(
-                result,
-                provider_name=provider.provider_name,
-                model_name=provider.model_name,
-                api_base_url=provider.api_base_url,
-                api_key=provider.api_key,
-                workers=build.organize_workers,
-            )
-        except PhotoTaggerError as exc:
-            # The trimmed list is already worth writing, but silently downgrading to it would hide
-            # that the organize pass the user asked for never ran.
-            logger.error("vocabulary_organize_failed", error=str(exc))
-            console.print(f"[red]{exc}[/red]")
-            raise SystemExit(1) from exc
-
-    header = vocabulary_header(source, len(result.kept), len(result.dropped), rules, stats)
-    try:
-        output.write_text(
-            render_vocabulary(result, header=header, flat=build.flat),
-            encoding="utf-8",
-        )
-        if build.report_file is not None:
-            build.report_file.write_text(render_drop_report(result), encoding="utf-8")
-    except OSError as exc:
-        logger.error("vocabulary_write_failed", error=str(exc))
-        raise SystemExit(1) from exc
-
-    console.print(f"Read {len(census.uses)} keyword(s) from {source}.")
-    console.print(f"[green]Wrote {len(result.kept)} keyword(s) to {output}[/green]")
+    console.print(f"[green]Wrote {len(result.kept)} keyword(s) to {safe_out}[/green]")
     if build.report_file is not None:
-        console.print(f"Dropped {len(result.dropped)}; see {build.report_file}")
+        console.print(f"Dropped {len(result.dropped)}; see {escape_markup(str(build.report_file))}")
     console.print(
         "\nReview the file, then tag with it:\n"
-        f"  photo-tagger -i PHOTOS --vocabulary {output} --vocabulary-strict",
+        f"  photo-tagger -i PHOTOS --vocabulary {safe_out} --vocabulary-strict",
     )

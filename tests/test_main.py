@@ -1696,7 +1696,10 @@ def test_vocabulary_command_builds_a_file_from_the_photos(tmp_path: Path) -> Non
     census.add(["Animal", "Bird"], weight=5)
     census.add(["One Off"], weight=1)
 
-    with patch.object(cli_vocabulary, "census_from_photos", return_value=census) as counted:
+    with patch(
+        "photo_tagger.vocabulary.build.census_from_photos",
+        return_value=census,
+    ) as counted:
         _run_app(
             [
                 "vocabulary",
@@ -1709,7 +1712,7 @@ def test_vocabulary_command_builds_a_file_from_the_photos(tmp_path: Path) -> Non
             ],
         )
 
-    assert counted.call_args.args[0] == [image]
+    assert list(counted.call_args.args[0]) == [image]
     written = output.read_text(encoding="utf-8")
     assert "Animal\nAnimal|Bird\n" in written
     assert "One Off" not in written
@@ -1769,7 +1772,7 @@ def test_vocabulary_command_exits_1_when_no_keywords_are_found(tmp_path: Path) -
     output = tmp_path / "vocabulary.txt"
 
     with (
-        patch.object(cli_vocabulary, "census_from_photos", return_value=KeywordCensus()),
+        patch("photo_tagger.vocabulary.build.census_from_photos", return_value=KeywordCensus()),
         pytest.raises(SystemExit) as exit_info,
     ):
         main_module.app(["vocabulary", "--input", str(image), "--output", str(output)])

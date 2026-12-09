@@ -35,24 +35,28 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from photo_tagger import atomic
+from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.csv_report import neutralize_formula
-from photo_tagger.errors import DiscoveryError
+from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import managed_helper, read_keyword_sets
 from photo_tagger.vocabulary.matcher import (
     extract_lightroom_csv_keywords,
     loose_key,
     parse_keyword_lines,
+    read_vocabulary_text,
 )
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 
     from photo_tagger.models import KeywordSet
+    from photo_tagger.providers import ProviderName
 
     # Annotation only: vocabulary_organize imports this module, so the runtime dependency has to
     # stay one-way. Python 3.14 evaluates annotations lazily, so the name is never needed at import.
@@ -508,3 +512,124 @@ def render_drop_report(result: TrimResult) -> str:
     for entry in sorted(result.dropped, key=lambda item: (-item.uses, item.term.casefold())):
         writer.writerow([neutralize_formula(entry.term), entry.uses, entry.reason, entry.detail])
     return buffer.getvalue()
+
+
+@dataclass(slots=True, frozen=True)
+class VocabularyBuildRequest:
+    """Inputs and options for :func:`build_vocabulary`, shared by CLI and GUI."""
+
+    output: Path
+    photo_paths: tuple[Path, ...] = ()
+    export_file: Path | None = None
+    rules: TrimRules = field(default_factory=TrimRules)
+    flat: bool = False
+    report_file: Path | None = None
+    organize_workers: int = 1
+    provider_name: ProviderName | None = None
+    model_name: str = ""
+    api_base_url: str | None = None
+    api_key: str | None = None
+    retries: int = DEFAULT_RETRIES
+
+
+@dataclass(slots=True, frozen=True)
+class VocabularyBuildOutcome:
+    """Result of :func:`build_vocabulary` (empty when no keywords were found)."""
+
+    census: KeywordCensus
+    source: str
+    result: TrimResult | None = None
+    stats: OrganizeStats | None = None
+
+    @property
+    def empty(self) -> bool:
+        """True when the sources yielded zero keywords and no files were written."""
+        return self.result is None
+
+
+@dataclass(slots=True, frozen=True)
+class BuildCallbacks:
+    """Optional progress and telemetry hooks for :func:`build_vocabulary`."""
+
+    on_export_read: Callable[[Path], None] | None = None
+    on_photos_read: Callable[[int], None] | None = None
+    on_trimmed: Callable[[KeywordCensus, TrimResult], None] | None = None
+    on_organize: Callable[[int, str], None] | None = None
+
+
+def _collect_census(
+    request: VocabularyBuildRequest,
+    callbacks: BuildCallbacks,
+) -> tuple[KeywordCensus, str]:
+    """Count keywords from the export file, the photos, or both, returning the census and label."""
+    census = KeywordCensus()
+    sources: list[str] = []
+    if request.export_file is not None:
+        if callbacks.on_export_read is not None:
+            callbacks.on_export_read(request.export_file)
+        census.merge(census_from_export(read_vocabulary_text(request.export_file)))
+        sources.append(f"keyword export {request.export_file.name} (counts are tree occurrences)")
+    if request.photo_paths:
+        if callbacks.on_photos_read is not None:
+            callbacks.on_photos_read(len(request.photo_paths))
+        photo_census = census_from_photos(request.photo_paths)
+        census.merge(photo_census)
+        sources.append(f"{photo_census.photos} photo(s)")
+    return census, " and ".join(sources)
+
+
+def build_vocabulary(
+    request: VocabularyBuildRequest,
+    *,
+    callbacks: BuildCallbacks | None = None,
+    organize_fn: Callable[..., tuple[TrimResult, OrganizeStats]] | None = None,
+) -> VocabularyBuildOutcome:
+    """
+    Build, trim, optionally organize, and atomically write a controlled vocabulary.
+
+    Shared by both ``photo-tagger vocabulary`` and the desktop GUI's Build Vocabulary dialog so
+    size-bounded export reading, retry forwarding, parent directory creation, and atomic file writes
+    behave identically everywhere.
+    """
+    cb = callbacks or BuildCallbacks()
+    census, source = _collect_census(request, cb)
+    if not census.uses:
+        return VocabularyBuildOutcome(census=census, source=source)
+
+    result = trim(census, request.rules)
+    if cb.on_trimmed is not None:
+        cb.on_trimmed(census, result)
+
+    stats: OrganizeStats | None = None
+    if request.provider_name is not None:
+        if cb.on_organize is not None:
+            cb.on_organize(len(result.kept), request.model_name)
+        if organize_fn is None:
+            from photo_tagger.vocabulary.organize import organize as default_organize  # noqa: PLC0415
+
+            organize_fn = default_organize
+        try:
+            result, stats = organize_fn(
+                result,
+                provider_name=request.provider_name,
+                model_name=request.model_name,
+                api_base_url=request.api_base_url,
+                api_key=request.api_key,
+                workers=request.organize_workers,
+                retries=request.retries,
+            )
+        except OSError as exc:
+            # A socket error from the model call is an OSError too; left as is, the caller would
+            # report it as a failed write of the vocabulary file.
+            msg = f"Could not organize the vocabulary with the model: {exc}"
+            raise ProviderError(msg) from exc
+
+    header = vocabulary_header(source, len(result.kept), len(result.dropped), request.rules, stats)
+    atomic.write_text_atomic(
+        request.output,
+        render_vocabulary(result, header=header, flat=request.flat),
+    )
+    if request.report_file is not None:
+        atomic.write_text_atomic(request.report_file, render_drop_report(result))
+
+    return VocabularyBuildOutcome(census=census, source=source, result=result, stats=stats)

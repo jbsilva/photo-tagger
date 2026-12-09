@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from photo_tagger.errors import DiscoveryError
+from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.models import KeywordSet
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
 from photo_tagger.vocabulary.build import (
@@ -18,7 +18,10 @@ from photo_tagger.vocabulary.build import (
     DROP_TOO_MANY_WORDS,
     DROP_VARIANT,
     KeywordCensus,
+    TrimResult,
     TrimRules,
+    VocabularyBuildRequest,
+    build_vocabulary,
     census_from_export,
     census_from_photos,
     render_drop_report,
@@ -332,3 +335,67 @@ def test_render_vocabulary_remaps_variant_collapsed_parents() -> None:
     result = trim(census, TrimRules(min_uses=2))
     rendered = render_vocabulary(result)
     assert "Animal|Osprey" in rendered
+
+
+def test_build_vocabulary_creates_nested_report_dir_and_forwards_retries(tmp_path: Path) -> None:
+    """Shared build_vocabulary writes atomically, creates report parent dirs, and passes retries."""
+    from photo_tagger.vocabulary.build import (  # noqa: PLC0415
+        VocabularyBuildRequest,
+        build_vocabulary,
+    )
+    from photo_tagger.vocabulary.organize import OrganizeStats  # noqa: PLC0415
+
+    export = tmp_path / "export.txt"
+    export.write_text("Osprey\nOsprey\nFluke\n", encoding="utf-8")
+    output = tmp_path / "nested" / "vocab.txt"
+    report = tmp_path / "reports" / "sub" / "dropped.csv"
+    seen: dict[str, object] = {}
+
+    def _fake_organize(result: TrimResult, **kwargs: object) -> tuple[TrimResult, OrganizeStats]:
+        seen.update(kwargs)
+        return result, OrganizeStats(model_name="m", categories=["Bird"], grouped=0)
+
+    expected_retries = 5
+    outcome = build_vocabulary(
+        VocabularyBuildRequest(
+            output=output,
+            export_file=export,
+            rules=TrimRules(min_uses=2),
+            report_file=report,
+            provider_name="lmstudio",
+            model_name="m",
+            retries=expected_retries,
+        ),
+        organize_fn=_fake_organize,
+    )
+
+    assert not outcome.empty
+    assert output.is_file()
+    assert report.is_file()
+    assert seen["retries"] == expected_retries
+    assert "Osprey" in output.read_text(encoding="utf-8")
+    assert "Fluke,1,rare,used 1x" in report.read_text(encoding="utf-8")
+
+
+def test_a_network_error_while_organizing_is_a_provider_error(tmp_path: Path) -> None:
+    """A socket error from the model must not read as a failed write of the vocabulary file."""
+    export = tmp_path / "export.txt"
+    export.write_text("Osprey\nOsprey\n", encoding="utf-8")
+    output = tmp_path / "vocab.txt"
+
+    def _unreachable(_result: TrimResult, **_kwargs: object) -> tuple[TrimResult, OrganizeStats]:
+        msg = "connection reset by peer"
+        raise ConnectionResetError(msg)
+
+    with pytest.raises(ProviderError, match="organize the vocabulary"):
+        build_vocabulary(
+            VocabularyBuildRequest(
+                output=output,
+                export_file=export,
+                rules=TrimRules(min_uses=1),
+                provider_name="lmstudio",
+                model_name="m",
+            ),
+            organize_fn=_unreachable,
+        )
+    assert not output.exists()
