@@ -418,3 +418,25 @@ def test_a_build_from_an_export_alone_keeps_every_term_it_names(tmp_path: Path) 
 
     assert outcome.result is not None
     assert "Osprey" in output.read_text(encoding="utf-8")
+
+
+def test_a_build_that_keeps_nothing_writes_no_file(tmp_path: Path) -> None:
+    """A file of comments alone is one --vocabulary refuses to load, and the build said it wrote."""
+    from photo_tagger.vocabulary.build import (  # noqa: PLC0415
+        VocabularyBuildRequest,
+        build_vocabulary,
+    )
+
+    export = tmp_path / "export.txt"
+    export.write_text("IMG 0042\n", encoding="utf-8")
+    output = tmp_path / "vocab.txt"
+    report = tmp_path / "dropped.csv"
+
+    outcome = build_vocabulary(
+        VocabularyBuildRequest(output=output, export_file=export, report_file=report),
+    )
+
+    assert outcome.result is not None
+    assert not outcome.result.kept
+    assert not output.exists()
+    assert report.is_file()

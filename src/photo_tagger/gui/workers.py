@@ -775,6 +775,14 @@ class VocabularyBuildWorker(QObject):
                 )
                 return
             result = outcome.result
+            if not result.kept:
+                self.failed.emit(
+                    _(
+                        "No keyword is used often enough to keep, so no file was written. Lower "
+                        '"Used at least this often" and build again.',
+                    ),
+                )
+                return
         except PhotoTaggerError as exc:
             logger.error("gui_vocabulary_build_failed", error=self._scrubbed(exc))
             self.failed.emit(self._scrubbed(exc))

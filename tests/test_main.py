@@ -1836,6 +1836,19 @@ def test_vocabulary_command_exits_1_on_an_export_it_cannot_decode(tmp_path: Path
     assert not output.exists()
 
 
+def test_vocabulary_command_exits_1_when_no_keyword_is_kept(tmp_path: Path) -> None:
+    """It wrote a file of comments alone, which --vocabulary then refused, and exited 0."""
+    export = tmp_path / "keywords.txt"
+    export.write_text("IMG 0042\n", encoding="utf-8")
+    output = tmp_path / "vocabulary.txt"
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app(["vocabulary", "--from-export", str(export), "--output", str(output)])
+
+    assert exit_info.value.code == 1
+    assert not output.exists()
+
+
 def test_vocabulary_command_exits_1_without_a_source(tmp_path: Path) -> None:
     """Neither photos nor an export means there is nothing to count."""
     with pytest.raises(SystemExit) as exit_info:

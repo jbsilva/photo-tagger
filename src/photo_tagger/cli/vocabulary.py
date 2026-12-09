@@ -28,6 +28,7 @@ from photo_tagger.vocabulary.build import (
     BuildCallbacks,
     KeywordCensus,
     TrimResult,
+    VocabularyBuildOutcome,
     VocabularyBuildRequest,
     build_vocabulary,
 )
@@ -168,18 +169,34 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         console.print(f"[red]Could not write vocabulary: {escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
+    _print_outcome(console, outcome, output, build.report_file)
+
+
+def _print_outcome(
+    console: Console,
+    outcome: VocabularyBuildOutcome,
+    output: Path,
+    report_file: Path | None,
+) -> None:
+    """Say what the build wrote, or end the command with exit 1 when it wrote nothing."""
     if outcome.empty or outcome.result is None:
         console.print("[yellow]No keywords found: nothing to build a vocabulary from.[/yellow]")
         raise SystemExit(1)
 
     result = outcome.result
+    if not result.kept:
+        console.print(
+            "[yellow]No keyword is used often enough to keep (see --min-uses), so no file was "
+            "written.[/yellow]",
+        )
+        raise SystemExit(1)
     safe_out = escape_markup(str(output))
     console.print(
         f"Read {len(outcome.census.uses)} keyword(s) from {escape_markup(outcome.source)}.",
     )
     console.print(f"[green]Wrote {len(result.kept)} keyword(s) to {safe_out}[/green]")
-    if build.report_file is not None:
-        console.print(f"Dropped {len(result.dropped)}; see {escape_markup(str(build.report_file))}")
+    if report_file is not None:
+        console.print(f"Dropped {len(result.dropped)}; see {escape_markup(str(report_file))}")
     console.print(
         "\nReview the file, then tag with it:\n"
         f"  photo-tagger -i PHOTOS --vocabulary {safe_out} --vocabulary-strict",

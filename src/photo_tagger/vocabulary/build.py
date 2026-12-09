@@ -612,6 +612,12 @@ def build_vocabulary(
     result = trim(census, rules)
     if cb.on_trimmed is not None:
         cb.on_trimmed(census, result)
+    if not result.kept:
+        # Every term fell to the rules. A file of comments alone is one --vocabulary refuses to
+        # load, so none is written; the report still says what was dropped and why.
+        if request.report_file is not None:
+            atomic.write_text_atomic(request.report_file, render_drop_report(result))
+        return VocabularyBuildOutcome(census=census, source=source, result=result)
 
     stats: OrganizeStats | None = None
     if request.provider_name is not None:

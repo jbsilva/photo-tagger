@@ -140,7 +140,8 @@ This file lists all notable changes to this project. The format follows the
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
 - `vocabulary --from-export` alone keeps every term of the export: `--min-uses` counts uses in
-  photos, which an export does not list.
+  photos, which an export does not list. A build that keeps no keyword writes no file and exits 1.
+  Before, it wrote a file of comments that `--vocabulary` refused, and exited 0.
 - Photos with a color profile (Display P3 from a phone, Adobe RGB or ProPhoto from an export) reach
   the model converted to sRGB, and Lab and 32-bit float images keep their colors. Before, their
   colors shifted, and a Lab image came out in false colors.
