@@ -33,6 +33,7 @@ from photo_tagger.cli.options import (
     RunOptions,
     TelemetryConfig,
     WatchConfig,
+    expand_home,
     validate_pacing,
 )
 from photo_tagger.cli.telemetry import (
@@ -52,6 +53,7 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
     inputs: Annotated[
         list[Path] | None,
         Parameter(
+            converter=expand_home,
             name=("--input", "-i"),
             validator=validators.Path(exists=True),
             help="One or more folders (or files) to watch (repeat this option)",

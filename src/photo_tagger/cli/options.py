@@ -25,10 +25,10 @@ import functools
 import typing
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path  # noqa: TC003 - cyclopts reads the annotations at runtime.
+from pathlib import Path  # noqa: TC003 - cyclopts reads the flag annotations at runtime.
 from typing import Annotated, Any, get_args
 
-from cyclopts import App, ArgumentCollection, Parameter, validators
+from cyclopts import App, ArgumentCollection, Parameter, Token, validators
 from cyclopts.argument import update_argument_collection
 from cyclopts.config import Dict as _CycloptsDictConfig
 
@@ -64,6 +64,7 @@ from photo_tagger.config import (
     WORK_MINUTES_BOUNDS,
     LogLevel,
     SidecarMode,
+    expand_tilde,
 )
 from photo_tagger.config_file import find_config_file, load_config, telemetry_allowed
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
@@ -103,6 +104,10 @@ from photo_tagger.settings import (
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label
 
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+
+
 __all__ = [
     "CONFIG_SOURCE",
     "DEFAULT_ARTIFACTS_OPTIONS",
@@ -136,6 +141,7 @@ __all__ = [
     "VocabularyBuildConfig",
     "WatchConfig",
     "cli_config_overrides",
+    "expand_home",
     "known_config_keys",
     "load_defaults",
     "resolve_notify",
@@ -149,6 +155,17 @@ __all__ = [
     "validate_pacing",
     "validate_sidecar_overrides",
 ]
+
+
+def expand_home(type_: object, tokens: Sequence[Token]) -> Path | list[Path]:
+    """
+    Turn a path flag's text into a Path, with a leading ``~`` expanded.
+
+    A shell expands ``~`` only at the start of a word, so ``--vocabulary=~/kw.txt`` arrived as a
+    folder named ``~`` in the current folder.
+    """
+    paths = [expand_tilde(token.value) for token in tokens]
+    return paths if typing.get_origin(type_) is list else paths[0]
 
 
 @dataclass(frozen=True)
@@ -547,6 +564,7 @@ class OutputConfig(OutputSettings, CopyrightConfig):
     vocabulary: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--vocabulary",),
             validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
             help=(
@@ -609,6 +627,7 @@ class LogConfig(LogSettings):
     log_folder: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--log-folder",),
             validator=validators.Path(file_okay=False, dir_okay=True),
             help=(
@@ -763,6 +782,7 @@ class ArtifactConfig(ArtifactSettings):
     skip_from: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--skip-from",),
             # No exists=True: a missing file is an empty list, so the resume recipe works on the
             # first run, when --append-to-skip-file has not created the file yet.
@@ -776,6 +796,7 @@ class ArtifactConfig(ArtifactSettings):
     append_to_skip_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--append-to-skip-file",),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help=(
@@ -788,6 +809,7 @@ class ArtifactConfig(ArtifactSettings):
     prompt_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--prompt-file",),
             validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
             help=(
@@ -800,6 +822,7 @@ class ArtifactConfig(ArtifactSettings):
     summary_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--summary-file",),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help=(
@@ -811,6 +834,7 @@ class ArtifactConfig(ArtifactSettings):
     csv_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--csv-file",),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help=(
@@ -824,6 +848,7 @@ class ArtifactConfig(ArtifactSettings):
     cache_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--cache-file",),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help=(
@@ -851,6 +876,7 @@ class ArtifactConfig(ArtifactSettings):
     lock_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--lock-file",),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help=(
@@ -967,6 +993,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
     report_file: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--report",),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help=(

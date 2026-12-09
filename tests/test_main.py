@@ -3685,6 +3685,39 @@ def test_config_hook_reports_an_alias_by_its_option_name(tmp_path: Path) -> None
     assert invocation.cli_flags == ("--input", "--no-backup-xmp", "--output-language")
 
 
+def test_a_path_flag_expands_a_tilde_after_the_equals_sign(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shell leaves ``--vocabulary=~/kw.txt`` alone, which named a folder called ``~``."""
+    home = tmp_path / "home"
+    (home / "photos").mkdir(parents=True)
+    (home / "kw.txt").write_text("Bird\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # what Windows expands ~ from
+
+    _command, bound, _ignored = main_module.app.parse_args(
+        ["--input=~/photos", "--vocabulary=~/kw.txt", "--cache-file=~/cache.sqlite"],
+    )
+
+    assert bound.arguments["inputs"] == [home / "photos"]
+    assert bound.arguments["output"].vocabulary == home / "kw.txt"
+    assert bound.arguments["artifacts"].cache_file == home / "cache.sqlite"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows expands ~name for any name")
+def test_a_path_flag_with_an_unknown_user_is_a_usage_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``~nosuchuser/kw.txt`` made Path.expanduser raise, and the CLI died with a traceback."""
+    with pytest.raises(SystemExit) as stopped:
+        main_module.app.parse_args(["--input", str(tmp_path), "--vocabulary=~nosuchuser-pt/kw.txt"])
+    assert stopped.value.code == 2  # noqa: PLR2004 - a usage error
+    captured = capsys.readouterr()
+    assert "~nosuchuser-pt/kw.txt" in captured.out + captured.err
+
+
 def _run_options(defaults: Defaults, **changes: Any) -> RunOptions:  # noqa: ANN401 - any field.
     """Build the RunOptions a run with *defaults* would parse, with *changes* on top."""
     options = RunOptions(

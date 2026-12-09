@@ -28,6 +28,7 @@ from photo_tagger.cli.options import (
     DEFAULT_RECURSIVE,
     CopyrightConfig,
     OutputConfig,
+    expand_home,
     resolve_sidecar_mode,
     resolve_sidecar_overrides,
     to_extra_fields,
@@ -184,6 +185,7 @@ def show(
     inputs: Annotated[
         list[Path] | None,
         Parameter(
+            converter=expand_home,
             name=("--input", "-i"),
             validator=validators.Path(exists=True),
             help="One or more paths: files and/or directories (repeat this option)",
@@ -351,6 +353,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     inputs: Annotated[
         list[Path] | None,
         Parameter(
+            converter=expand_home,
             name=("--input", "-i"),
             validator=validators.Path(exists=True),
             help="One or more paths: files and/or directories (repeat this option)",

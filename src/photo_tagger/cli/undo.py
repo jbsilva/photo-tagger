@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.markup import escape as escape_markup
 
 from photo_tagger import telemetry
+from photo_tagger.cli.options import expand_home
 from photo_tagger.logging_setup import quiet_console_logging
 from photo_tagger.metadata.undo import (
     DELETED,
@@ -70,6 +71,7 @@ def undo(
     run: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--run",),
             validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
             help="Undo this journal instead of the most recent run",

@@ -15,6 +15,7 @@ from photo_tagger.cli.options import (
     DEFAULT_RECURSIVE,
     ProviderConfig,
     VocabularyBuildConfig,
+    expand_home,
     to_trim_rules,
 )
 from photo_tagger.config_file import export_exiftool_path
@@ -46,6 +47,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     inputs: Annotated[
         list[Path] | None,
         Parameter(
+            converter=expand_home,
             name=("--input", "-i"),
             validator=validators.Path(exists=True),
             help="Photos or folders to read existing keywords from (repeat this option)",
@@ -55,6 +57,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     output: Annotated[
         Path,
         Parameter(
+            converter=expand_home,
             name=("--output", "-o"),
             validator=validators.Path(file_okay=True, dir_okay=False),
             help="Where to write the vocabulary file",
@@ -63,6 +66,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     from_export: Annotated[
         Path | None,
         Parameter(
+            converter=expand_home,
             name=("--from-export",),
             validator=validators.Path(exists=True, file_okay=True, dir_okay=False),
             help=(
