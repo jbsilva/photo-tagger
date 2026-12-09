@@ -279,8 +279,8 @@ def _run_undo(window: gui.MainWindow, *, dry_run: bool, timeout: float = 10.0) -
 def _add_dir(window: gui.MainWindow, files: dict[str, Path]) -> None:
     """Set jpg extensions and add the directory the files live in."""
     folder = next(iter(files.values())).parent
-    window._extensions.setText("jpg")  # noqa: SLF001
-    window._add_inputs([folder])  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([folder])
 
 
 def _select(window: gui.MainWindow, item: QTreeWidgetItem | None) -> None:
@@ -604,7 +604,7 @@ def test_remove_selected_folder_drops_its_files(window: gui.MainWindow, tmp_path
     """Removing a folder node removes all photos under it (not just deselects)."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg"), "b": _jpeg(tmp_path / "b.jpg")})
     _select(window, window._tree.topLevelItem(0))  # noqa: SLF001
-    window._remove_selected()  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
     assert window._items == {}  # noqa: SLF001
     assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
 
@@ -616,7 +616,7 @@ def test_remove_selected_file_drops_one(window: gui.MainWindow, tmp_path: Path) 
     leaf = window._tree.leaf_for(a)  # noqa: SLF001
     assert leaf is not None
     window._tree.setCurrentItem(leaf)  # noqa: SLF001
-    window._remove_selected()  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
     assert str(a) not in window._items  # noqa: SLF001
     assert len(window._items) == 1  # noqa: SLF001
 
@@ -629,7 +629,7 @@ def test_remove_menu_drops_checked_or_unchecked_photos(
     a, b, c = (_jpeg(tmp_path / f"{name}.jpg") for name in "abc")
     _add_dir(window, {"a": a, "b": b, "c": c})
     window._items[str(b)].selected = False  # noqa: SLF001
-    menu = window._build_remove_menu()  # noqa: SLF001
+    menu = window.library._build_remove_menu()  # noqa: SLF001
     actions = {action.text(): action for action in menu.actions()}
 
     actions["Remove Unchecked"].trigger()
@@ -646,7 +646,7 @@ def test_remove_menu_drops_checked_or_unchecked_photos(
 def test_clear_empties_everything(window: gui.MainWindow, tmp_path: Path) -> None:
     """Clear drops all items and the tree."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
-    window._clear()  # noqa: SLF001
+    window.library.clear()
     assert window._items == {}  # noqa: SLF001
     assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
 
@@ -669,9 +669,9 @@ def test_remove_and_clear_ask_before_dropping_unsaved_work(
         return answer
 
     monkeypatch.setattr(QMessageBox, "question", question)
-    window._remove_items([str(b)])  # noqa: SLF001 - nothing unsaved: no question
+    window.library.remove_items([str(b)])
     assert asked == []
-    window._clear()  # noqa: SLF001
+    window.library.clear()
     assert len(asked) == 1
     assert "1 photo has" in asked[0]
     kept = answer == QMessageBox.StandardButton.No
@@ -694,7 +694,7 @@ def test_clear_is_refused_while_a_run_is_in_flight(
     runner = getattr(window.runs, job)
     runner.thread = SimpleNamespace()  # a run is in flight
     try:
-        window._clear()  # noqa: SLF001
+        window.library.clear()
 
         assert window._items != {}  # noqa: SLF001
         assert window._tree.topLevelItemCount() == 1  # noqa: SLF001
@@ -732,7 +732,7 @@ def test_a_rebuild_replaces_every_indexed_row(window: gui.MainWindow, tmp_path: 
     stale_folder = window._tree._folder_rows[str(tmp_path)]  # noqa: SLF001
     stale_leaf = window._tree._leaf_rows[str(b)]  # noqa: SLF001
 
-    window._remove_items([str(a)])  # noqa: SLF001
+    window.library.remove_items([str(a)])
 
     assert set(window._tree._leaf_rows) == {str(b)}  # noqa: SLF001
     assert window._tree._leaf_rows[str(b)] is not stale_leaf  # noqa: SLF001
@@ -759,7 +759,7 @@ def test_the_tree_is_emptied_row_by_row_never_with_clear(
     forbidden: list[int] = []
     monkeypatch.setattr(window._tree, "clear", lambda: forbidden.append(1))  # noqa: SLF001
 
-    window._rebuild_tree()  # noqa: SLF001
+    window.library.rebuild_tree()
 
     assert not forbidden, "_rebuild_tree fell back to QTreeWidget.clear()"
     assert window._tree.topLevelItemCount() == 1  # noqa: SLF001
@@ -831,8 +831,8 @@ def test_tree_sorts_by_name(window: gui.MainWindow, tmp_path: Path) -> None:
     """Clicking the Photos header orders leaves by name, not creation order."""
     for name in ("c.jpg", "a.jpg", "b.jpg"):  # created out of order
         _jpeg(tmp_path / name)
-    window._extensions.setText("jpg")  # noqa: SLF001
-    window._add_inputs([tmp_path])  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
 
     window._tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)  # noqa: SLF001
 
@@ -847,8 +847,8 @@ def test_tree_sorts_by_status_using_lifecycle_rank(
     a = _jpeg(tmp_path / "a.jpg")
     b = _jpeg(tmp_path / "b.jpg")
     c = _jpeg(tmp_path / "c.jpg")
-    window._extensions.setText("jpg")  # noqa: SLF001
-    window._add_inputs([tmp_path])  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
     window._items[str(a)].status = FAILED  # noqa: SLF001
     window._items[str(b)].status = PENDING  # noqa: SLF001
     window._items[str(c)].status = READY  # noqa: SLF001
@@ -866,8 +866,8 @@ def test_tree_keeps_folders_above_files(window: gui.MainWindow, tmp_path: Path) 
     (tmp_path / "zzz").mkdir()
     _jpeg(tmp_path / "a.jpg")  # top-level file, name sorts before "zzz"
     _jpeg(tmp_path / "zzz" / "deep.jpg")
-    window._extensions.setText("jpg")  # noqa: SLF001
-    window._add_inputs([tmp_path])  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
 
     window._tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)  # noqa: SLF001
 
@@ -908,7 +908,7 @@ def test_deselect_tagged_field_aware_keeps_keyword_only_photos(
         {"a.jpg": {FIELD_TITLE, FIELD_DESCRIPTION}, "b.jpg": {FIELD_KEYWORDS}},
     )
 
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion(
             {FIELD_TITLE, FIELD_DESCRIPTION},
             match_all=True,
@@ -935,7 +935,7 @@ def test_deselect_tagged_any_metadata_uses_or_semantics(
     _add_dir(window, {"a": a, "b": b})
     _scan_reports(window, {"a.jpg": {FIELD_KEYWORDS}})
 
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion(
             {FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS},
             match_all=False,
@@ -956,7 +956,7 @@ def test_deselect_tagged_reports_when_none_match(
     _add_dir(window, {"a": a})
     _scan_reports(window, {})  # scanned, and no photo has any field
 
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_DESCRIPTION}, match_all=True, phrase="a description"),
     )
 
@@ -981,7 +981,7 @@ def test_deselect_tagged_waits_for_the_metadata_scan(
     started: list[int] = []
     monkeypatch.setattr(window._scan, "start", lambda: started.append(1))  # noqa: SLF001
 
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
 
@@ -1008,10 +1008,10 @@ def test_a_second_pick_replaces_the_one_waiting_on_the_scan(
     _add_dir(window, {"a": a})
     monkeypatch.setattr(window._scan, "start", lambda: None)  # noqa: SLF001
 
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_KEYWORDS}, match_all=True, phrase="keywords"),
     )
     _scan_reports(window, {"a.jpg": {FIELD_KEYWORDS}})
@@ -1031,7 +1031,7 @@ def test_stopping_the_scan_abandons_the_waiting_uncheck(
     _add_dir(window, {"a": a})
     monkeypatch.setattr(window._scan, "start", lambda: None)  # noqa: SLF001
     window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
 
@@ -1079,7 +1079,7 @@ def test_an_uncheck_picked_while_the_scan_stops_waits_for_a_new_scan(
     started = _stopping_scan(window, monkeypatch)
     criterion = _criterion({FIELD_TITLE}, match_all=True, phrase="a title")
 
-    window._deselect_tagged(criterion)  # noqa: SLF001
+    window.library._deselect_tagged(criterion)  # noqa: SLF001
     window._scan._on_finished()  # noqa: SLF001
 
     assert started == [1]
@@ -1110,7 +1110,7 @@ def test_an_uncheck_stopped_stays_dropped_when_a_photo_restarts_the_scan(
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     started: list[int] = []
     monkeypatch.setattr(window._scan, "start", lambda: started.append(1))  # noqa: SLF001
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
     started.clear()
@@ -1149,11 +1149,11 @@ def test_removing_the_unscanned_photos_settles_a_waiting_uncheck(
     _add_dir(window, {"a": a, "b": b})
     window._scan._on_done({str(a): {FIELD_TITLE}})  # noqa: SLF001 - only a was read
     monkeypatch.setattr(window._scan, "start", lambda: None)  # noqa: SLF001
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
 
-    window._remove_items([str(b)])  # noqa: SLF001
+    window.library.remove_items([str(b)])
 
     assert window._items[str(a)].selected is False  # noqa: SLF001
     assert window._scan._pending is None  # noqa: SLF001
@@ -1183,13 +1183,13 @@ def test_tagged_presets_all_run_without_error(
     _add_dir(window, {"a": a})
     _scan_reports(window, {})
     for _label, criterion in select_menu._TAGGED_PRESETS:  # noqa: SLF001
-        window._deselect_tagged(criterion)  # noqa: SLF001
+        window.library._deselect_tagged(criterion)  # noqa: SLF001
         assert criterion.phrase in window._status.text()  # noqa: SLF001
 
 
 def test_deselect_tagged_with_no_photos_nags(window: gui.MainWindow) -> None:
     """With nothing added, the action reports it instead of starting a scan."""
-    window._deselect_tagged(  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
         _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
     )
     assert "Add photos" in window._status.text()  # noqa: SLF001
@@ -1197,11 +1197,11 @@ def test_deselect_tagged_with_no_photos_nags(window: gui.MainWindow) -> None:
 
 def test_already_tagged_menu_actions_route_to_each_preset(window: gui.MainWindow) -> None:
     """Each preset in the Select menu asks for its own criterion (no late-binding bug)."""
-    actions = window._select_menu._tagged_menu.actions()  # noqa: SLF001
+    actions = window.library.select_menu._tagged_menu.actions()  # noqa: SLF001
     assert len(actions) == len(select_menu._TAGGED_PRESETS)  # noqa: SLF001
 
     captured: list[TaggedCriterion] = []
-    window._select_menu.tagged_requested.connect(captured.append)  # noqa: SLF001
+    window.library.select_menu.tagged_requested.connect(captured.append)
     for action in actions:
         action.trigger()
 
@@ -1214,18 +1214,18 @@ def test_select_menu_checks_and_unchecks_all(window: gui.MainWindow, tmp_path: P
     b = _jpeg(tmp_path / "b.jpg")
     _add_dir(window, {"a": a, "b": b})
 
-    window._set_all_checked(checked=False)  # noqa: SLF001
+    window.library._set_all_checked(checked=False)  # noqa: SLF001
     assert all(not item.selected for item in window._items.values())  # noqa: SLF001
     assert _check_state(window, a) == Qt.CheckState.Unchecked
 
-    window._set_all_checked(checked=True)  # noqa: SLF001
+    window.library._set_all_checked(checked=True)  # noqa: SLF001
     assert all(item.selected for item in window._items.values())  # noqa: SLF001
     assert _check_state(window, b) == Qt.CheckState.Checked
 
 
 def test_set_all_checked_with_no_photos_nags(window: gui.MainWindow) -> None:
     """With nothing added, the bulk-select actions report it instead of rebuilding the tree."""
-    window._set_all_checked(checked=False)  # noqa: SLF001
+    window.library._set_all_checked(checked=False)  # noqa: SLF001
     assert "Add photos" in window._status.text()  # noqa: SLF001
 
 
@@ -1236,9 +1236,9 @@ def _add_two_shoots(window: gui.MainWindow, tmp_path: Path) -> tuple[Path, Path]
     for path in (first, second):
         path.parent.mkdir(parents=True, exist_ok=True)
         _jpeg(path)
-    window._extensions.setText("jpg")  # noqa: SLF001
-    window._recursive.setChecked(True)  # noqa: SLF001
-    window._add_inputs([tmp_path])  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.recursive.setChecked(True)
+    window.library.add_inputs([tmp_path])
     return first, second
 
 
@@ -1250,8 +1250,8 @@ def _top_rows(window: gui.MainWindow) -> list[QTreeWidgetItem]:
 
 def _search(window: gui.MainWindow, text: str) -> None:
     """Type into the search box and let its debounce fire at once."""
-    window._search.setText(text)  # noqa: SLF001
-    window._apply_search()  # noqa: SLF001
+    window.library.search.setText(text)
+    window.library._apply_search()  # noqa: SLF001
 
 
 def test_search_narrows_the_tree_to_the_matches(window: gui.MainWindow, tmp_path: Path) -> None:
@@ -1259,7 +1259,7 @@ def test_search_narrows_the_tree_to_the_matches(window: gui.MainWindow, tmp_path
     first, second = _add_two_shoots(window, tmp_path)
     other = tmp_path / "shoot1" / "sunset.jpg"
     _jpeg(other)
-    window._add_inputs([other])  # noqa: SLF001
+    window.library.add_inputs([other])
 
     _search(window, "DSC")
 
@@ -1278,7 +1278,7 @@ def test_search_matches_wildcards_and_clears(window: gui.MainWindow, tmp_path: P
     first, second = _add_two_shoots(window, tmp_path)
     edit = tmp_path / "shoot1" / "sunset_edit.jpg"
     _jpeg(edit)
-    window._add_inputs([edit])  # noqa: SLF001
+    window.library.add_inputs([edit])
 
     _search(window, "*_edit.jpg")
     assert set(window._tree._leaf_rows) == {str(edit)}  # noqa: SLF001
@@ -1293,8 +1293,8 @@ def test_search_narrows_the_flat_list_too(window: gui.MainWindow, tmp_path: Path
     first, second = _add_two_shoots(window, tmp_path)
     other = tmp_path / "shoot1" / "sunset.jpg"
     _jpeg(other)
-    window._add_inputs([other])  # noqa: SLF001
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.add_inputs([other])
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
 
     _search(window, "DSC")
 
@@ -1316,7 +1316,7 @@ def test_search_hides_photos_without_dropping_them_from_a_run(
     first, _second = _add_two_shoots(window, tmp_path)
     hidden = tmp_path / "shoot1" / "sunset.jpg"
     _jpeg(hidden)
-    window._add_inputs([hidden])  # noqa: SLF001
+    window.library.add_inputs([hidden])
 
     _search(window, "DSC")
 
@@ -1337,20 +1337,20 @@ def test_search_hides_photos_without_dropping_them_from_a_run(
 
 def test_view_button_offers_the_two_layouts_with_tree_active(window: gui.MainWindow) -> None:
     """The quiet view button carries both layouts, exclusive, and starts on the folder tree."""
-    labels = [action.text() for action in window._view_menu.actions()]  # noqa: SLF001
+    labels = [action.text() for action in window.library.view_menu.actions()]
     assert labels == ["View as Tree", "View as List"]
-    assert all(action.isCheckable() for action in window._view_menu.actions())  # noqa: SLF001
-    assert window._view_actions[main_window.VIEW_TREE].isChecked()  # noqa: SLF001
-    assert window._flat_list() is False  # noqa: SLF001
+    assert all(action.isCheckable() for action in window.library.view_menu.actions())
+    assert window.library.view_actions[main_window.VIEW_TREE].isChecked()
+    assert window.library.flat_list() is False
     # The button says nothing on its face, so the tooltip has to name the active layout.
-    assert "View as Tree" in _unwrapped(window._view_button.toolTip())  # noqa: SLF001
+    assert "View as Tree" in _unwrapped(window.library.view_button.toolTip())
 
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
 
     # Picking one mode drops the other: the two are one exclusive group.
-    assert window._view_actions[main_window.VIEW_TREE].isChecked() is False  # noqa: SLF001
-    assert window._flat_list() is True  # noqa: SLF001
-    assert "View as List" in _unwrapped(window._view_button.toolTip())  # noqa: SLF001
+    assert window.library.view_actions[main_window.VIEW_TREE].isChecked() is False
+    assert window.library.flat_list() is True
+    assert "View as List" in _unwrapped(window.library.view_button.toolTip())
 
 
 def test_flat_list_puts_every_photo_at_one_level(window: gui.MainWindow, tmp_path: Path) -> None:
@@ -1362,7 +1362,7 @@ def test_flat_list_puts_every_photo_at_one_level(window: gui.MainWindow, tmp_pat
     """
     _add_two_shoots(window, tmp_path)
 
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
 
     rows = _top_rows(window)
     assert all(row.data(0, IS_DIR_ROLE) is None for row in rows)
@@ -1376,14 +1376,14 @@ def test_flat_list_puts_every_photo_at_one_level(window: gui.MainWindow, tmp_pat
 def test_flat_list_toggles_back_to_the_folder_tree(window: gui.MainWindow, tmp_path: Path) -> None:
     """Switching back restores the grouping, and a checkbox changed while flat survives it."""
     first, _second = _add_two_shoots(window, tmp_path)
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
 
     leaf = window._tree.leaf_for(first)  # noqa: SLF001
     assert leaf is not None
     leaf.setCheckState(0, Qt.CheckState.Unchecked)
     assert window._items[str(first)].selected is False  # noqa: SLF001
 
-    window._view_actions[main_window.VIEW_TREE].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_TREE].setChecked(True)
 
     assert _check_state(window, first) == Qt.CheckState.Unchecked
     # The folder rows are back, and the one holding the unchecked photo says so.
@@ -1396,7 +1396,7 @@ def test_flat_list_keeps_the_open_photo_selected(window: gui.MainWindow, tmp_pat
     first, _second = _add_two_shoots(window, tmp_path)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
 
     assert window._current is not None  # noqa: SLF001
     assert window._current.path == first  # noqa: SLF001
@@ -1406,7 +1406,7 @@ def test_flat_list_keeps_the_open_photo_selected(window: gui.MainWindow, tmp_pat
 def test_flat_list_still_opens_the_enclosing_folder(window: gui.MainWindow, tmp_path: Path) -> None:
     """With no folder rows to click, Go > Enclosing Folder still reaches the thumbnail grid."""
     first, _second = _add_two_shoots(window, tmp_path)
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
     window._go_up()  # noqa: SLF001
@@ -1421,7 +1421,7 @@ def test_flat_list_up_stops_at_the_folder_the_photos_share(
 ) -> None:
     """Up climbed past every photo to the drive's root, through grids that showed nothing."""
     first, _second = _add_two_shoots(window, tmp_path)
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
     window._go_up()  # noqa: SLF001 - the shoot's folder
     window._go_up()  # noqa: SLF001 - the folder both shoots share
@@ -1442,7 +1442,7 @@ def test_history_survives_the_switch_to_the_flat_list(
     _select(window, window._tree._folder_rows[str(first.parent)])  # noqa: SLF001 - opens the grid
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
-    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
     window._go_back()  # noqa: SLF001
 
     assert window._folder_grid.folder == first.parent  # noqa: SLF001
@@ -1455,7 +1455,7 @@ def _select_submenu(window: gui.MainWindow, label: str) -> QMenu:
     """Return the Select menu's submenu titled *label* (asserting it is there)."""
     found = [
         action.menu()
-        for action in window._select_menu.actions()  # noqa: SLF001
+        for action in window.library.select_menu.actions()
         if action.menu() is not None and action.menu().title() == label
     ]
     assert found, f"no {label} submenu"
@@ -1474,8 +1474,8 @@ def test_select_by_file_type_lists_what_is_in_the_list(
     """
     raw = _jpeg(tmp_path / "IMG_0001.dng")  # a real JPEG under a RAW name: only the suffix matters
     photo = _jpeg(tmp_path / "IMG_0001.jpg")
-    window._extensions.setText("jpg,dng")  # noqa: SLF001
-    window._add_inputs([tmp_path])  # noqa: SLF001
+    window.library.extensions.setText("jpg,dng")
+    window.library.add_inputs([tmp_path])
 
     types = _select_submenu(window, "Check Only").actions()[0].menu()
     types.aboutToShow.emit()
@@ -1533,11 +1533,11 @@ def test_select_by_name_pattern_asks_and_remembers_the_pattern(
     _add_dir(window, {"edit": edit, "keep": keep})
     monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("*_edit.jpg", True))
 
-    window._select_by_pattern(SELECT_UNCHECK)  # noqa: SLF001
+    window.library._select_by_pattern(SELECT_UNCHECK)  # noqa: SLF001
 
     assert window._items[str(edit)].selected is False  # noqa: SLF001
     assert window._items[str(keep)].selected is True  # noqa: SLF001
-    assert window._last_name_pattern == "*_edit.jpg"  # noqa: SLF001
+    assert window.library._last_name_pattern == "*_edit.jpg"  # noqa: SLF001
 
 
 def test_select_by_name_pattern_that_matches_nothing_says_so(
@@ -1549,11 +1549,11 @@ def test_select_by_name_pattern_that_matches_nothing_says_so(
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("IMG", True))
 
-    window._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
+    window.library._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
     assert "No photos match IMG." in window._status.text()  # noqa: SLF001
 
     monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("a.jpg", True))
-    window._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
+    window.library._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
     assert "Nothing to change for a.jpg" in window._status.text()  # noqa: SLF001
 
 
@@ -1567,7 +1567,7 @@ def test_select_by_pattern_cancelled_changes_nothing(
     _add_dir(window, {"a": a})
     for reply in (("a.jpg", False), ("   ", True)):
         monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: reply)  # noqa: B023
-        window._select_by_pattern(SELECT_UNCHECK)  # noqa: SLF001
+        window.library._select_by_pattern(SELECT_UNCHECK)  # noqa: SLF001
         assert window._items[str(a)].selected is True  # noqa: SLF001
 
 
@@ -1577,7 +1577,7 @@ def test_select_by_criteria_with_no_photos_nags(window: gui.MainWindow) -> None:
     types.aboutToShow.emit()
     assert [action.isEnabled() for action in types.actions()] == [False]
 
-    window._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
+    window.library._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
     assert "Add photos" in window._status.text()  # noqa: SLF001
 
 
@@ -1593,7 +1593,7 @@ def test_apply_skip_file_unchecks_listed_photos(
     skip = tmp_path / "skip.txt"
     skip.write_text(f"a.jpg\n{c}\n", encoding="utf-8")
 
-    window._apply_skip_file(skip)  # noqa: SLF001
+    window.library._apply_skip_file(skip)  # noqa: SLF001
 
     assert window._items[str(a)].selected is False  # noqa: SLF001
     assert window._items[str(b)].selected is True  # noqa: SLF001
@@ -1612,7 +1612,7 @@ def test_apply_skip_file_reports_empty_list(window: gui.MainWindow, tmp_path: Pa
     skip = tmp_path / "empty.txt"
     skip.write_text("# only a comment\n\n", encoding="utf-8")
 
-    window._apply_skip_file(skip)  # noqa: SLF001
+    window.library._apply_skip_file(skip)  # noqa: SLF001
 
     assert window._items[str(a)].selected is True  # noqa: SLF001
     assert "no usable entries" in window._status.text()  # noqa: SLF001
@@ -1625,7 +1625,7 @@ def test_apply_skip_file_reports_no_matches(window: gui.MainWindow, tmp_path: Pa
     skip = tmp_path / "skip.txt"
     skip.write_text("nonexistent.jpg\n", encoding="utf-8")
 
-    window._apply_skip_file(skip)  # noqa: SLF001
+    window.library._apply_skip_file(skip)  # noqa: SLF001
 
     assert window._items[str(a)].selected is True  # noqa: SLF001
     assert "matched" in window._status.text().lower()  # noqa: SLF001
@@ -1648,7 +1648,7 @@ def test_apply_skip_file_warns_on_unreadable_file(
 
     unreadable = tmp_path / "a-folder.txt"
     unreadable.mkdir()
-    window._apply_skip_file(unreadable)  # noqa: SLF001
+    window.library._apply_skip_file(unreadable)  # noqa: SLF001
 
     assert warned  # a warning dialog was shown
     assert window._items[str(a)].selected is True  # noqa: SLF001
@@ -1969,7 +1969,7 @@ def test_empty_state_nudges_to_pick_a_photo_once_loaded(
 def test_clear_returns_to_the_empty_state(window: gui.MainWindow, tmp_path: Path) -> None:
     """Clearing the list returns the right pane to the getting-started placeholder."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
-    window._clear()  # noqa: SLF001
+    window.library.clear()
 
     assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
     assert "Add photos" in window._empty_message.text()  # noqa: SLF001
@@ -1988,7 +1988,7 @@ def test_removing_the_open_photo_returns_to_the_empty_state(
     assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
 
     window._tree.setCurrentItem(window._tree.leaf_for(img))  # noqa: SLF001
-    window._remove_selected()  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
 
     assert window._current is None  # noqa: SLF001
     assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
@@ -2010,7 +2010,7 @@ def _patch_save_dialog(monkeypatch: pytest.MonkeyPatch, path: Path | str) -> Non
 
 def test_export_csv_without_items_shows_hint(window: gui.MainWindow) -> None:
     """Exporting with an empty list nudges the user instead of writing a file."""
-    window._export_csv()  # noqa: SLF001
+    window.library.export_csv()
     assert "Add photos" in window._status.text()  # noqa: SLF001
 
 
@@ -2031,7 +2031,7 @@ def test_export_csv_writes_report(
 
     target = tmp_path / "report.csv"
     _patch_save_dialog(monkeypatch, target)
-    window._export_csv()  # noqa: SLF001
+    window.library.export_csv()
 
     with target.open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv_module.DictReader(fh))
@@ -2054,7 +2054,7 @@ def test_export_csv_appends_missing_suffix(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": img})
     _patch_save_dialog(monkeypatch, tmp_path / "report")  # no extension
-    window._export_csv()  # noqa: SLF001
+    window.library.export_csv()
     assert (tmp_path / "report.csv").exists()
 
 
@@ -2068,7 +2068,7 @@ def test_export_csv_cancel_writes_nothing(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": img})
     _patch_save_dialog(monkeypatch, "")
-    window._export_csv()  # noqa: SLF001
+    window.library.export_csv()
     assert list(tmp_path.glob("*.csv")) == []
 
 
@@ -2094,7 +2094,7 @@ def test_export_csv_reports_write_error(
         "QMessageBox",
         SimpleNamespace(warning=lambda _parent, _title, text, *_a, **_k: messages.append(text)),
     )
-    window._export_csv()  # noqa: SLF001
+    window.library.export_csv()
     assert messages
     assert "disk full" in messages[0]
 
@@ -2711,7 +2711,7 @@ def test_reveal_falls_back_to_the_folder_when_the_browser_will_not_start(
         _raise_oserror,
     )
 
-    window._reveal(photo)  # noqa: SLF001
+    window.library._reveal(photo)  # noqa: SLF001
 
     assert opened == [str(tmp_path)]
 
@@ -2813,7 +2813,7 @@ def test_a_thumbnail_for_a_removed_photo_is_dropped(
     a = _jpeg(tmp_path / "a.jpg")
     monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
     _add_dir(window, {"a": a, "b": _jpeg(tmp_path / "b.jpg")})
-    window._remove_items([str(a)])  # noqa: SLF001
+    window.library.remove_items([str(a)])
 
     window._folder_grid._on_thumb_ready(str(a), a.read_bytes())  # noqa: SLF001
 
@@ -2864,7 +2864,7 @@ def test_a_late_preview_is_not_drawn_over_the_photo_on_show(
     assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
     assert str(a) in window._detail._preview_cache  # noqa: SLF001
     window._detail._preview_decoding = str(b)  # noqa: SLF001 - as if b were decoding
-    window._remove_items([str(b)])  # noqa: SLF001
+    window.library.remove_items([str(b)])
     window._detail._on_preview_ready(str(b), b.read_bytes())  # noqa: SLF001
     assert str(b) not in window._detail._preview_cache  # noqa: SLF001
 
@@ -3020,8 +3020,8 @@ def test_grid_sort_survives_navigating_between_folders(
     _jpeg(tmp_path / "two" / "d.jpg")
     _jpeg(tmp_path / "two" / "c.jpg")
     monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
-    window._extensions.setText("jpg")  # noqa: SLF001
-    window._add_inputs([tmp_path])  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
     _select(window, window._tree.topLevelItem(0).child(0))  # noqa: SLF001 - first subfolder
     window._folder_grid._sort_dir.setChecked(True)  # noqa: SLF001 - descending
 
@@ -3283,7 +3283,7 @@ def test_back_skips_a_photo_that_left_the_list(
     for name in ("a.jpg", "b.jpg", "c.jpg"):
         _select(window, window._tree.leaf_for(files[name]))  # noqa: SLF001
 
-    window._remove_items([str(files["b.jpg"])])  # noqa: SLF001
+    window.library.remove_items([str(files["b.jpg"])])
     window._go_back()  # noqa: SLF001
 
     assert window._current is window._items[str(files["a.jpg"])]  # noqa: SLF001
@@ -3298,7 +3298,7 @@ def test_removing_the_open_photo_leaves_back_pointing_at_it_no_more(
     files = _open_grid(window, tmp_path, monkeypatch)
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
 
-    window._remove_items([str(files["a.jpg"])])  # noqa: SLF001
+    window.library.remove_items([str(files["a.jpg"])])
     assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
 
     window._go_back()  # noqa: SLF001
@@ -3315,7 +3315,7 @@ def test_clearing_the_list_empties_the_trail(
     files = _open_grid(window, tmp_path, monkeypatch)
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
 
-    window._clear()  # noqa: SLF001
+    window.library.clear()
 
     assert not window._back_button.isEnabled()  # noqa: SLF001
     assert not window._forward_button.isEnabled()  # noqa: SLF001
@@ -4431,8 +4431,8 @@ def test_file_menu_offers_csv_export(window: gui.MainWindow) -> None:
 
 def test_scan_options_hold_extensions_and_recursion(window: gui.MainWindow) -> None:
     """The Add menu's scan options carry the folder-scan settings with the GUI defaults."""
-    assert window._extensions.text() == DEFAULT_GUI_EXTENSIONS  # noqa: SLF001
-    assert window._recursive.isChecked()  # noqa: SLF001
+    assert window.library.extensions.text() == DEFAULT_GUI_EXTENSIONS
+    assert window.library.recursive.isChecked()
 
 
 def test_retry_button_enabled_only_with_failures(
@@ -4448,7 +4448,7 @@ def test_retry_button_enabled_only_with_failures(
     window.runs._on_file_failed(str(img), "boom")  # noqa: SLF001
     assert window._run_bar.retry_button.isEnabled()  # noqa: SLF001
 
-    window._clear()  # noqa: SLF001
+    window.library.clear()
     assert not window._run_bar.retry_button.isEnabled()  # noqa: SLF001
 
 
@@ -4507,7 +4507,7 @@ def test_enter_on_a_thumbnail_opens_it_and_icon_buttons_have_names(
 
     assert window._back_button.accessibleName() == "Back"  # noqa: SLF001
     assert window._forward_button.accessibleName() == "Forward"  # noqa: SLF001
-    assert window._view_button.accessibleName()  # noqa: SLF001
+    assert window.library.view_button.accessibleName()
 
 
 def test_help_menu_links_the_documentation(window: gui.MainWindow) -> None:
@@ -4663,7 +4663,7 @@ def test_bulk_context_menu_checks_unchecks_and_removes(
         leaf.setSelected(True)
 
     leaf_a = window._tree.leaf_for(a)  # noqa: SLF001
-    menu = window._build_tree_context_menu(leaf_a)  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(leaf_a)  # noqa: SLF001
     assert menu is not None
     actions = {action.text(): action for action in menu.actions() if action.text()}
     assert "Uncheck 2 Photos" in actions
@@ -4692,11 +4692,11 @@ def test_the_context_menu_remove_drops_a_folder_and_counts_the_use(
     keep = _jpeg(tmp_path / "keep.jpg")
     gone = _jpeg(tmp_path / "shoot" / "a.jpg")
     also_gone = _jpeg(tmp_path / "shoot" / "b.jpg")
-    window._add_inputs([keep, gone, also_gone])  # noqa: SLF001
+    window.library.add_inputs([keep, gone, also_gone])
     row = window._tree.row_for(Location(path=tmp_path / "shoot", is_dir=True))  # noqa: SLF001
     assert row is not None
 
-    menu = window._build_tree_context_menu(row)  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(row)  # noqa: SLF001
     assert menu is not None
     actions = {action.text(): action for action in menu.actions() if action.text()}
     actions["Remove From List"].trigger()
@@ -4720,7 +4720,7 @@ def test_bulk_menu_check_only_and_skip_cache(
         assert leaf is not None
         leaf.setSelected(True)
 
-    menu = window._build_tree_context_menu(window._tree.leaf_for(a))  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(window._tree.leaf_for(a))  # noqa: SLF001
     assert menu is not None
     actions = {action.text(): action for action in menu.actions() if action.text()}
 
@@ -4745,10 +4745,10 @@ def test_select_menu_inverts_the_checkboxes(window: gui.MainWindow, tmp_path: Pa
     b = _jpeg(tmp_path / "b.jpg")
     _add_dir(window, {"a": a, "b": b})
     window._items[str(a)].selected = False  # noqa: SLF001
-    texts = [action.text() for action in window._select_menu.actions()]  # noqa: SLF001
+    texts = [action.text() for action in window.library.select_menu.actions()]
     assert "Invert Checked" in texts
 
-    window._invert_checked()  # noqa: SLF001
+    window.library._invert_checked()  # noqa: SLF001
 
     assert window._items[str(a)].selected is True  # noqa: SLF001
     assert window._items[str(b)].selected is False  # noqa: SLF001
@@ -4768,7 +4768,7 @@ def test_single_row_right_click_keeps_the_per_photo_menu(
     assert leaf is not None
     window._tree.setCurrentItem(leaf)  # noqa: SLF001 - selects just this row
 
-    menu = window._build_tree_context_menu(leaf)  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(leaf)  # noqa: SLF001
     assert menu is not None
     texts = [action.text() for action in menu.actions() if action.text()]
     assert texts[0] == "Generate"
@@ -4788,7 +4788,7 @@ def test_remove_selected_drops_every_selected_row(
         assert leaf is not None
         leaf.setSelected(True)
 
-    window._remove_selected()  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
 
     assert sorted(window._items) == [str(b)]  # noqa: SLF001
 
@@ -4943,7 +4943,7 @@ def test_remove_items_tells_a_running_scan_to_skip_them(
     worker = workers.MetadataScanWorker([a, b])
     window._scan._job.worker = worker  # noqa: SLF001
 
-    window._remove_items([str(a)])  # noqa: SLF001
+    window.library.remove_items([str(a)])
 
     assert list(worker._live_paths()) == [b]  # noqa: SLF001
 
@@ -5327,7 +5327,7 @@ def test_context_menu_on_failed_photo_offers_retry(
     _add_dir(window, {"a": img})
     window._items[str(img)].status = FAILED  # noqa: SLF001
 
-    menu = window._build_tree_context_menu(window._tree.leaf_for(img))  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(window._tree.leaf_for(img))  # noqa: SLF001
     assert menu is not None
     texts = [action.text() for action in menu.actions() if action.text()]
 
@@ -5337,7 +5337,7 @@ def test_context_menu_on_failed_photo_offers_retry(
     assert "Remove From List" in texts
 
     window._items[str(img)].save_failed = True  # noqa: SLF001
-    menu = window._build_tree_context_menu(window._tree.leaf_for(img))  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(window._tree.leaf_for(img))  # noqa: SLF001
     assert menu is not None
     # A photo whose save failed has a good proposal: it needs a save, not a retry.
     assert next(action.text() for action in menu.actions() if action.text()) == "Generate"
@@ -5350,7 +5350,7 @@ def test_context_menu_on_folder_skips_generate_actions(
     """A folder's context menu has no per-photo generate entries."""
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})
-    menu = window._build_tree_context_menu(window._tree.topLevelItem(0))  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(window._tree.topLevelItem(0))  # noqa: SLF001
     assert menu is not None
     texts = [action.text() for action in menu.actions() if action.text()]
     assert all("Generate" not in text and "Retry" not in text for text in texts)
@@ -5693,7 +5693,7 @@ def test_save_config_writes_the_gui_choices(
     _patch_gui(monkeypatch, "user_config_path", lambda: target)
     window._connection_bar._model.setCurrentText("qwen/qwen3-vl-30b")  # noqa: SLF001
     window._connection_bar._api_key.setText("sk-secret")  # noqa: SLF001 - must NOT be written
-    window._extensions.setText("jpg,cr3")  # noqa: SLF001
+    window.library.extensions.setText("jpg,cr3")
     window._save_options_menu.sidecar_actions["raw"].setChecked(True)  # noqa: SLF001
     window._save_options_menu.backup.setChecked(False)  # noqa: SLF001
 
@@ -5748,7 +5748,7 @@ def test_save_config_merges_into_the_config_in_effect(
         encoding="utf-8",
     )
     _patch_gui(monkeypatch, "find_config_file", lambda: target)
-    window._extensions.setText("jpg")  # noqa: SLF001
+    window.library.extensions.setText("jpg")
 
     window._save_config()  # noqa: SLF001
 
@@ -6936,7 +6936,7 @@ def test_watching_adds_new_photos_and_generates_them(
     """A photo that lands in the folder joins the list and is generated for review."""
     photo = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
-    window._extensions.setText("jpg")  # noqa: SLF001
+    window.library.extensions.setText("jpg")
     generated: list[list[Path]] = []
     monkeypatch.setattr(
         window.runs,
@@ -6962,7 +6962,7 @@ def test_a_watch_batch_keeps_the_file_types_the_watch_started_with(
     _stub_reads(monkeypatch, keywords=[])
     monkeypatch.setattr(window.runs, "run_generation", lambda _items, **_k: None)
     window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
-    window._extensions.setText("")  # noqa: SLF001 - edited after the watch started
+    window.library.extensions.setText("")
 
     window._watch._on_batch([photo])  # noqa: SLF001
 
@@ -6977,7 +6977,7 @@ def test_watching_queues_photos_that_land_mid_run(
     """A photo arriving during a run waits for it rather than starting a second one."""
     photo = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
-    window._extensions.setText("jpg")  # noqa: SLF001
+    window.library.extensions.setText("jpg")
     generated: list[list[Path]] = []
     monkeypatch.setattr(
         window.runs,
@@ -7108,7 +7108,7 @@ def test_the_watch_dialog_starts_the_watch_it_describes(
     """What the dialog holds when Start is pressed is the watch that runs."""
     started: list[WatchSettings] = []
     monkeypatch.setattr(window._watch, "start", started.append)  # noqa: SLF001
-    window._extensions.setText("jpg,cr3")  # noqa: SLF001
+    window.library.extensions.setText("jpg,cr3")
     dialog = window._watch._dialog  # noqa: SLF001
     dialog._folder.setText(str(tmp_path))  # noqa: SLF001
     dialog._save.setChecked(True)  # noqa: SLF001
@@ -7580,7 +7580,7 @@ def test_viewer_cache_holds_one_photo_at_a_time(
     assert window._detail._viewer_cache[0] == str(b)  # noqa: SLF001
 
     # Removing the cached photo drops its pixmap with it.
-    window._remove_items([str(b)])  # noqa: SLF001
+    window.library.remove_items([str(b)])
     assert window._detail._viewer_cache is None  # noqa: SLF001
 
 
@@ -7843,7 +7843,7 @@ def test_the_detail_pane_says_when_the_text_mixes_writing_systems(
     """The note sits over the editable fields and clears for a photo with nothing wrong."""
     flagged = _jpeg(tmp_path / "a.jpg")
     clean = _jpeg(tmp_path / "b.jpg")
-    window._add_inputs([flagged, clean])  # noqa: SLF001 - exercising the window's own state
+    window.library.add_inputs([flagged, clean])
     items = window._items  # noqa: SLF001
     items[str(flagged)].foreign_terms = ["陶笛"]
 
@@ -7860,7 +7860,7 @@ def test_a_hand_fix_of_the_flagged_words_clears_the_flag(
 ) -> None:
     """Fixing the words by hand takes the note away, and the photo out of the mixed-script pass."""
     img = _jpeg(tmp_path / "a.jpg")
-    window._add_inputs([img])  # noqa: SLF001 - exercising the window's own state
+    window.library.add_inputs([img])
     item = window._items[str(img)]  # noqa: SLF001
     item.title = "Decorated陶笛"
     item.foreign_terms = ["陶笛"]
@@ -7881,7 +7881,7 @@ def test_the_closing_line_counts_only_the_run_s_mixed_photos(
     """A photo flagged by an earlier run is not this run's to report."""
     old = _jpeg(tmp_path / "a.jpg")
     new = _jpeg(tmp_path / "b.jpg")
-    window._add_inputs([old, new])  # noqa: SLF001
+    window.library.add_inputs([old, new])
     window._items[str(old)].foreign_terms = ["陶笛"]  # noqa: SLF001
     window.runs._generated_keys = [str(new)]  # noqa: SLF001
 
@@ -8967,7 +8967,7 @@ def test_remove_waits_for_the_run_in_flight(
     _add_dir(window, {"a": img})
     window.runs._pending_pass = "failed"  # noqa: SLF001 - any busy phase will do
 
-    window._remove_items([str(img)])  # noqa: SLF001
+    window.library.remove_items([str(img)])
 
     assert str(img) in window._items  # noqa: SLF001
     assert "Cancel the run in flight" in window._status.text()  # noqa: SLF001
@@ -9096,8 +9096,8 @@ def test_the_launch_beacon_describes_the_screen(
 def test_features_are_counted_where_they_are_used(window: gui.MainWindow, tmp_path: Path) -> None:
     """Using a feature counts it, and counts as time in use."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
-    window._set_all_checked(checked=False)  # noqa: SLF001
-    window._invert_checked()  # noqa: SLF001
+    window.library._set_all_checked(checked=False)  # noqa: SLF001
+    window.library._invert_checked()  # noqa: SLF001
     assert window._usage.features["select"] == 2  # noqa: SLF001, PLR2004 - two uses
     assert window._usage.clock.split(time.monotonic() + 1).engaged > 0  # noqa: SLF001
 
@@ -9173,7 +9173,7 @@ def test_clear_forgets_which_photos_the_scan_tried(
     _add_dir(window, {"a": img})
     window._scan._tried = {str(img)}  # noqa: SLF001
 
-    window._clear()  # noqa: SLF001
+    window.library.clear()
 
     assert window._scan._tried == set()  # noqa: SLF001
 
@@ -9225,7 +9225,7 @@ def test_a_photo_added_again_while_the_scan_ran_is_read_again(
     key = str(img)
     window._scan._batch = {key}  # noqa: SLF001 - the scan in flight had it
 
-    window._forget_items([key])  # noqa: SLF001 - removed mid-scan...
+    window.library._forget_items([key])  # noqa: SLF001 - removed mid-scan...
     _add_dir(window, {"a": img})  # ...and added back before the scan ended
     window._items[key].known_fields = None  # noqa: SLF001
     window._scan._on_finished()  # noqa: SLF001
@@ -9265,7 +9265,7 @@ def test_uncheck_already_tagged_settles_when_only_unreadable_photos_are_left(
     window._items[str(img)].known_fields = None  # noqa: SLF001
     window._scan._tried = {str(img)}  # noqa: SLF001
 
-    window._deselect_tagged(select_menu._TAGGED_PRESETS[0][1])  # noqa: SLF001
+    window.library._deselect_tagged(select_menu._TAGGED_PRESETS[0][1])  # noqa: SLF001
 
     assert window._scan._pending is None  # noqa: SLF001
     assert "Reading metadata" not in window._status.text()  # noqa: SLF001
@@ -9708,7 +9708,7 @@ def test_check_only_untagged_waits_for_the_scan(window: gui.MainWindow, tmp_path
     window._items[str(a)].known_fields = set()  # noqa: SLF001 - scanned, untagged
     window._items[str(b)].known_fields = None  # noqa: SLF001 - not scanned yet
 
-    window._select_scanned(lambda _item: False, verb="only", phrase="Untagged")  # noqa: SLF001
+    window.library._select_scanned(lambda _item: False, verb="only", phrase="Untagged")  # noqa: SLF001
 
     assert window._items[str(b)].selected  # noqa: SLF001 - left as it was
     assert "has not read 1 photo" in window._status.text()  # noqa: SLF001
@@ -9838,7 +9838,7 @@ def test_a_photo_the_scan_could_not_read_does_not_block_the_selection(
     window._items[str(b)].known_fields = None  # noqa: SLF001
     window._scan._tried.add(str(b))  # noqa: SLF001 - tried, and could not be read
 
-    window._select_scanned(lambda item: item.path == a, verb="only", phrase="Untagged")  # noqa: SLF001
+    window.library._select_scanned(lambda item: item.path == a, verb="only", phrase="Untagged")  # noqa: SLF001
 
     assert "has not read" not in window._status.text()  # noqa: SLF001
     assert window._items[str(a)].selected  # noqa: SLF001
@@ -9947,9 +9947,9 @@ def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
         assert not is_dir
         return SimpleNamespace(exec=lambda _where: None, deleteLater=lambda: None)
 
-    monkeypatch.setattr(window, "_single_context_menu", single_menu)
+    monkeypatch.setattr(window.library, "_single_context_menu", single_menu)
 
-    window._on_grid_context_menu(QPoint(0, 0), str(img), [str(img)])  # noqa: SLF001
+    window.library.show_grid_context_menu(QPoint(0, 0), str(img), [str(img)])
 
     assert asked == [str(img)]
 

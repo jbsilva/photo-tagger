@@ -1,0 +1,1041 @@
+# static analysis: ignore
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
+"""
+The photo list panel: adding and removing photos, the search, the view, and bulk selection.
+
+The :class:`LibraryPanel` is the left side of the window. It owns the tree and the metadata scan,
+and carries out what its buttons and menus ask, right-click menus included. It reads the window
+through :class:`LibraryHost`, and reports through its ``status`` and ``used`` signals.
+"""
+
+import subprocess  # nosec B404  # only used to reveal a photo in the OS file browser
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+from loguru import logger
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLineEdit,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QToolButton,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+    QWidgetAction,
+)
+
+from photo_tagger.csv_report import write_report
+from photo_tagger.discovery import load_skip_list, skip_list_matches
+from photo_tagger.errors import DiscoveryError
+from photo_tagger.gui.common import IS_DIR_ROLE, PATH_ROLE, VIEW_LIST, VIEW_TREE, show_warning
+from photo_tagger.gui.context_menus import build_bulk_context_menu, build_single_context_menu
+from photo_tagger.gui.photo_tree import PhotoTree
+from photo_tagger.gui.scan_controller import ScanController
+from photo_tagger.gui.select_menu import SelectMenu
+from photo_tagger.gui.style import svg_icon
+from photo_tagger.gui.widgets import hint_label
+from photo_tagger.gui_state.files import (
+    DEFAULT_GUI_EXTENSIONS,
+    expand_inputs,
+    file_dialog_name_filters,
+    new_paths,
+    reveal_command,
+)
+from photo_tagger.gui_state.items import PhotoItem, unsaved_count
+from photo_tagger.gui_state.saving import photo_item_to_report_row
+from photo_tagger.gui_state.selection import (
+    SCAN_FILTERS,
+    SelectionChange,
+    TaggedCriterion,
+    apply_selection,
+    deselect_paths,
+    keys_by_check,
+    matches_name_pattern,
+)
+from photo_tagger.gui_state.text import tooltip
+from photo_tagger.i18n import _, gettext_noop, ngettext
+from photo_tagger.metadata import FIELD_KEYWORDS
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from photo_tagger.gui.detail_pane import DetailPane
+    from photo_tagger.gui.folder_grid import FolderGrid
+    from photo_tagger.gui.run_bar import RunBar
+    from photo_tagger.gui.run_coordinator import RunCoordinator
+    from photo_tagger.gui.save_options import SaveOptionsMenu
+    from photo_tagger.gui_state.usage import GuiUsage
+
+
+# Edge of the small drawn icons in the row above the photo list, in pixels.
+_TOOLBAR_ICON = 14
+
+# How long the search box waits after a keystroke before it re-filters the list. Long enough that
+# typing a word rebuilds the tree once rather than once per letter, short enough to feel live.
+_SEARCH_DEBOUNCE_MS = 150
+
+# How the photo list is laid out, picked from the small view button above it. Each entry is
+# (mode, menu label, tooltip). The wording follows what file browsers call these, rather than
+# inventing our own.
+_VIEW_MODES: tuple[tuple[str, str, str], ...] = (
+    (
+        VIEW_TREE,
+        gettext_noop("View as Tree"),
+        gettext_noop("Group each photo under the folder it came from."),
+    ),
+    (
+        VIEW_LIST,
+        gettext_noop("View as List"),
+        gettext_noop(
+            "List every photo at one level, so clicking Status or Type sorts the whole list "
+            "rather than each folder on its own. Folder rows (and their checkboxes) are gone "
+            "while it is on; a photo's folder still opens from Go > Enclosing Folder.",
+        ),
+    ),
+)
+
+
+class LibraryHost(Protocol):
+    """What the photo list reads off the window, and what it asks the window to do."""
+
+    @property
+    def items(self) -> dict[str, PhotoItem]:
+        """The photos, by path."""
+        ...
+
+    @property
+    def current(self) -> PhotoItem | None:
+        """The photo the right pane has open, if any."""
+        ...
+
+    @property
+    def runs(self) -> RunCoordinator:
+        """The runs, which say when the window is busy."""
+        ...
+
+    @property
+    def folder_grid(self) -> FolderGrid:
+        """The thumbnail grid of a folder."""
+        ...
+
+    @property
+    def detail(self) -> DetailPane:
+        """The pane that reviews one photo."""
+        ...
+
+    @property
+    def usage(self) -> GuiUsage:
+        """What the window counts for its telemetry."""
+        ...
+
+    @property
+    def raw_config(self) -> dict[str, Any]:
+        """The config file as read."""
+        ...
+
+    @property
+    def save_options_menu(self) -> SaveOptionsMenu:
+        """How a save writes, which the CSV report follows."""
+        ...
+
+    @property
+    def run_bar(self) -> RunBar:
+        """The bar under the panes, with Retry Failed."""
+        ...
+
+    @property
+    def closing(self) -> bool:
+        """Whether the window is closing."""
+        ...
+
+    def commit_current(self) -> None:
+        """Fold the open photo's visible edits into its state."""
+        ...
+
+    def verbatim_spellings(self) -> dict[str, str] | None:
+        """Return the spellings of the vocabulary picked now."""
+        ...
+
+    def refresh_status_cell(self, item: PhotoItem) -> None:
+        """Repaint *item*'s status in the list and the grid."""
+        ...
+
+    def update_status(self) -> None:
+        """Write the photo count summary to the status line."""
+        ...
+
+    def show_empty(self) -> None:
+        """Show the idle page in the right pane."""
+        ...
+
+    def refresh_grid_after_removal(self) -> None:
+        """Rebuild a visible grid, or close it once its folder emptied."""
+        ...
+
+    def refilter_grid_now(self) -> None:
+        """Apply the grid's filter at once, instead of after the usual pause."""
+        ...
+
+    def after_tree_rebuilt(self) -> None:
+        """Mend what a rebuild of the list touched: the grid, the history, the open row."""
+        ...
+
+
+class LibraryPanel(QWidget):
+    """
+    The left side of the window: the photo list and everything that adds to it or picks from it.
+
+    ``syncing`` is set while the panel changes the tree itself, so the window can tell that from a
+    user's click.
+    """
+
+    status = Signal(str)
+    used = Signal(str)
+
+    def __init__(self, window: QWidget, host: LibraryHost) -> None:
+        """Build the panel's widgets; the scan starts when photos are added."""
+        super().__init__(window)
+        self._host = host
+        self.syncing = False
+        # The Select menu's last name pattern, so refining one is a small edit, not a retype.
+        self._last_name_pattern = ""
+        self._build()
+
+    def _build(self) -> None:
+        """Lay the panel out: the add, select, and remove row, the search, the list, the scan."""
+        box = QVBoxLayout(self)
+        box.addLayout(self._build_tree_controls())
+        box.addLayout(self._build_search_row())
+
+        self.tree = PhotoTree(self, self._host.items)
+        self.tree.customContextMenuRequested.connect(self._on_tree_context_menu)
+        self.tree.itemChanged.connect(self._on_item_changed)
+        for key in (QKeySequence.StandardKey.Delete, QKeySequence(Qt.Key.Key_Backspace)):
+            shortcut = QShortcut(key, self.tree)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(self._remove_selected)
+        box.addWidget(self.tree, stretch=1)
+        self.scan: ScanController = ScanController(
+            self,
+            photos=self._host.items.items,
+            photo=self._host.items.get,
+            closing=lambda: self._host.closing,
+        )
+        self.scan.fields_read.connect(self._on_fields_read)
+        self.scan.uncheck_requested.connect(self._apply_tagged_criterion)
+        box.addWidget(self.scan.row)
+
+        hint = hint_label(
+            _("Drag photos or folders here. Select one and press Delete to remove it."),
+        )
+        box.addWidget(hint)
+
+    def _build_tree_controls(self) -> QHBoxLayout:
+        """Build the row above the search: Add Photos, Select, and Remove."""
+        controls = QHBoxLayout()
+
+        # One split button: a click adds files; the arrow offers the folder dialog and the scan
+        # options. Native file dialogs cannot select files and folders at once, so the split is
+        # the closest single-control equivalent (drag-and-drop takes both anyway).
+        add = QToolButton()
+        add.setObjectName("add")
+        add.setText(_("Add Photos..."))
+        add.setToolTip(
+            tooltip(
+                "Add photos (click), or open the arrow for adding a whole folder and for the "
+                "folder-scan options. Dragging files or folders onto the window also works.",
+            ),
+        )
+        add.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        add.clicked.connect(self.choose_files)
+        add.setMenu(self._build_add_menu())
+        controls.addWidget(add)
+        controls.addStretch(1)
+
+        select = QPushButton(_("Select"))
+        select.setObjectName("menubutton")
+        select.setToolTip(tooltip("Check or uncheck photos in bulk."))
+        select.setMenu(self._build_select_menu())
+        controls.addWidget(select)
+
+        # A split button like Add: a click removes the highlighted rows, and the arrow removes by
+        # checkbox, since the rows a user highlights and the photos they checked are not the same.
+        remove = QToolButton()
+        remove.setObjectName("split")
+        remove.setText(_("Remove"))
+        remove.setToolTip(
+            tooltip(
+                "Remove the selected folder or photo from the list (or press Delete). Open the "
+                "arrow to remove every checked or every unchecked photo instead.",
+            ),
+        )
+        remove.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        remove.clicked.connect(self._remove_selected)
+        remove.setMenu(self._build_remove_menu())
+        controls.addWidget(remove)
+        return controls
+
+    def _build_add_menu(self) -> QMenu:
+        """Build the Add button's arrow menu: the folder dialog plus the folder-scan settings."""
+        menu = QMenu(self)
+        menu.addAction(_("Add Folder..."), self.choose_folder)
+        menu.addSeparator()
+        panel = QWidget()
+        form = QFormLayout(panel)
+        self.extensions = QLineEdit(self._host.raw_config.get("extensions", DEFAULT_GUI_EXTENSIONS))
+        self.extensions.setMinimumWidth(280)
+        self.extensions.setToolTip(
+            tooltip(
+                "Extensions to scan for in folders (comma-separated).\n"
+                "Case-insensitive: jpg matches .JPG. Note jpeg is separate from jpg.",
+            ),
+        )
+        form.addRow(_("File types"), self.extensions)
+        self.recursive = QCheckBox(_("Include subfolders"))
+        self.recursive.setChecked(bool(self._host.raw_config.get("recursive", True)))
+        self.recursive.setToolTip(tooltip("Descend into subfolders when adding a folder."))
+        form.addRow("", self.recursive)
+        host = QWidgetAction(menu)
+        host.setDefaultWidget(panel)
+        menu.addAction(host)
+        return menu
+
+    def _build_remove_menu(self) -> QMenu:
+        """Build the Remove button's arrow menu: drop photos by their checkbox, not by selection."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        checked = menu.addAction(_("Remove Checked"), lambda: self._remove_by_check(checked=True))
+        checked.setToolTip(tooltip("Take every checked photo off the list. Files are untouched."))
+        unchecked = menu.addAction(
+            _("Remove Unchecked"),
+            lambda: self._remove_by_check(checked=False),
+        )
+        unchecked.setToolTip(
+            tooltip(
+                "Keep only the checked photos: take the rest off the list. Files are untouched.",
+            ),
+        )
+        return menu
+
+    def _build_search_row(self) -> QHBoxLayout:
+        """Build the slim row right above the list: the search box, and the view-mode button."""
+        row = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setObjectName("search")
+        self.search.setPlaceholderText(_("Search photos"))
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(
+            svg_icon("search.svg"),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
+        self.search.setToolTip(
+            tooltip(
+                "Show only the photos whose name matches. Plain text matches anywhere in the "
+                "name, and *, ? and [] are wildcards, so *_edit.jpg works. This changes what "
+                "the list shows, not what a run processes: a hidden photo that is checked is "
+                "still generated and saved.",
+            ),
+        )
+        # Re-filtering rebuilds every row, so a long list is rebuilt once per word typed rather
+        # than once per letter.
+        self.search_timer = QTimer(self)
+        self.search_timer.setSingleShot(True)
+        self.search_timer.setInterval(_SEARCH_DEBOUNCE_MS)
+        self.search_timer.timeout.connect(self._apply_search)
+        self.search.textChanged.connect(lambda _text: self.search_timer.start())
+        row.addWidget(self.search, stretch=1)
+        row.addWidget(self._build_view_button())
+        return row
+
+    def _apply_search(self) -> None:
+        """Redraw the list through the current search text."""
+        if self.search.text().strip():
+            self.used.emit("search")
+        self.rebuild_tree()
+        self._host.update_status()
+
+    def _visible_paths(self) -> list[Path]:
+        """
+        Return the photos the list draws: all of them, or those the search box matches.
+
+        Only the view narrows. What a run processes is still every checked photo, the same way the
+        thumbnail grid's own filter never changed what Generate Selected picks up.
+        """
+        query = self.search.text().strip()
+        if not query:
+            return self.item_paths()
+        items = self._host.items.values()
+        return [item.path for item in items if matches_name_pattern(item, query)]
+
+    def _build_view_button(self) -> QToolButton:
+        """
+        Build the small view-mode button that sits above the photo list.
+
+        Deliberately quiet: an icon that opens a menu, the way a file browser offers its list and
+        tree views, rather than a labelled button competing with Select and Remove for a choice most
+        people make once.
+        """
+        button = self.view_button = QToolButton()
+        button.setObjectName("viewmode")
+        # An icon alone gives a screen reader nothing to say.
+        button.setAccessibleName(_("Photo list layout"))
+        button.setIcon(svg_icon("list-view.svg"))
+        button.setIconSize(QSize(_TOOLBAR_ICON, _TOOLBAR_ICON))
+        # Flat: without this some styles paint a raised button frame around the icon, which is
+        # exactly the weight this control is meant not to have.
+        button.setAutoRaise(True)
+        # The menu is popped by hand rather than attached with setMenu: an attached one makes Qt
+        # paint its arrow over the icon, and the arrow is not reliably styled away.
+        button.clicked.connect(self._show_view_menu)
+        menu = self.view_menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        group = self._view_group = QActionGroup(self)
+        self.view_actions = {}
+        for mode, label, hint in _VIEW_MODES:
+            action = QAction(_(label), self)
+            action.setCheckable(True)
+            action.setChecked(mode == VIEW_TREE)
+            action.setToolTip(tooltip(hint))
+            group.addAction(action)
+            menu.addAction(action)
+            self.view_actions[mode] = action
+        self._refresh_view_button()
+        # One connection covers both directions: the group unchecks the other mode for us.
+        self.view_actions[VIEW_LIST].toggled.connect(self._on_view_mode_changed)
+        return button
+
+    def _show_view_menu(self) -> None:
+        """Drop the view menu under the button, the way an attached menu would."""
+        self.view_menu.popup(self.view_button.mapToGlobal(self.view_button.rect().bottomLeft()))
+
+    def flat_list(self) -> bool:
+        """Whether the photo list is flat, rather than grouped under folder rows."""
+        return self.view_actions[VIEW_LIST].isChecked()
+
+    def _on_view_mode_changed(self, _flat: bool) -> None:  # noqa: FBT001 - Qt toggled(bool) slot.
+        """Rebuild the list the other way round; the rebuild restores what was open."""
+        self.used.emit("view_mode")
+        self._refresh_view_button()
+        self.rebuild_tree()
+
+    def _refresh_view_button(self) -> None:
+        """Name the active mode in the button's tooltip, since the button itself never says."""
+        active = next(
+            label for mode, label, _hint in _VIEW_MODES if self.view_actions[mode].isChecked()
+        )
+        self.view_button.setToolTip(
+            tooltip("How the photo list is laid out. Now: {mode}.", mode=_(active)),
+        )
+
+    def _build_select_menu(self) -> SelectMenu:
+        """Build the Select button's menu and carry out what its entries ask for."""
+        menu = self.select_menu = SelectMenu(self, photos=self._host.items.values)
+        menu.check_all_requested.connect(lambda: self._set_all_checked(checked=True))
+        menu.uncheck_all_requested.connect(lambda: self._set_all_checked(checked=False))
+        menu.invert_requested.connect(self._invert_checked)
+        menu.matching_requested.connect(
+            lambda matches, verb, phrase: self._select_matching(matches, verb=verb, phrase=phrase),
+        )
+        menu.scanned_matching_requested.connect(
+            lambda matches, verb, phrase: self._select_scanned(matches, verb=verb, phrase=phrase),
+        )
+        menu.pattern_requested.connect(self._select_by_pattern)
+        menu.tagged_requested.connect(self._deselect_tagged)
+        menu.skip_list_requested.connect(self._deselect_from_file)
+        return menu
+
+    def _warn_if_no_photos(self) -> bool:
+        """
+        Say the list is empty, and report whether the caller should give up.
+
+        Every bulk selection action starts with this. With nothing loaded there is nothing to
+        select, and returning silently would look like a dead menu item.
+        """
+        if self._host.items:
+            return False
+        self.status.emit(_("Add photos before selecting."))
+        return True
+
+    def _select_by_pattern(self, verb: str) -> None:
+        """Ask for a name pattern and apply *verb* to the photos it matches."""
+        self.used.emit("select")
+        if self._warn_if_no_photos():
+            return
+        pattern, accepted = QInputDialog.getText(
+            self,
+            _("Name Pattern"),
+            _("Match filenames containing this text, or a glob such as *_edit.jpg:"),
+            text=self._last_name_pattern,
+        )
+        pattern = pattern.strip()
+        if not accepted or not pattern:
+            return
+        self._last_name_pattern = pattern
+        self._select_matching(
+            lambda item: matches_name_pattern(item, pattern),
+            verb=verb,
+            phrase=pattern,
+        )
+
+    def _select_matching(
+        self,
+        matches: Callable[[PhotoItem], bool],
+        *,
+        verb: str,
+        phrase: str,
+        undecided: Callable[[PhotoItem], bool] | None = None,
+    ) -> None:
+        """Apply one bulk selection action and report what it did; *phrase* names the criterion."""
+        self.used.emit("select")
+        if self._warn_if_no_photos():
+            return
+        result = apply_selection(self._host.items.values(), matches, verb, undecided=undecided)
+        if result.changed:
+            self.rebuild_tree()
+        self._host.update_status()
+        self.status.emit(self._selection_message(result, phrase))
+
+    def _select_scanned(
+        self,
+        matches: Callable[[PhotoItem], bool],
+        *,
+        verb: str,
+        phrase: str,
+    ) -> None:
+        """
+        Apply a selection that reads what the files hold, once the scan has read every photo.
+
+        A photo the scan has not reached matches no such criterion, so Check Only unchecked it as if
+        it were known not to match. Until the scan ends, nothing changes and the status says how
+        many photos are still unread.
+        """
+        if unread := self.scan.readable_unread():
+            self.used.emit("select")
+            # A scan the user stopped never ends by itself, so it starts again here.
+            self.scan.start()
+            self.scan.show_row()
+            self.status.emit(
+                ngettext(
+                    "The scan has not read {n} photo yet; try {phrase} again when it is done.",
+                    "The scan has not read {n} photos yet; try {phrase} again when it is done.",
+                    unread,
+                ).format(n=unread, phrase=phrase),
+            )
+            return
+        # A photo the scan could not read is neither tagged nor untagged: Check Only unchecked it,
+        # hiding a broken file from the batch meant to look at it.
+        self._select_matching(
+            matches,
+            verb=verb,
+            phrase=phrase,
+            undecided=lambda item: item.known_fields is None,
+        )
+
+    def _selection_message(self, result: SelectionChange, phrase: str) -> str:
+        """Word the status line for a bulk selection: nothing matched, nothing moved, or a tally."""
+        if not result.matched:
+            return _("No photos match {phrase}.").format(phrase=phrase)
+        if not result.changed:
+            return _("Nothing to change for {phrase}; {selected} still checked.").format(
+                phrase=phrase,
+                selected=self._selected_count(),
+            )
+        return ngettext(
+            "Changed {n} photo ({phrase}); {selected} now checked.",
+            "Changed {n} photos ({phrase}); {selected} now checked.",
+            result.changed,
+        ).format(n=result.changed, phrase=phrase, selected=self._selected_count())
+
+    def _set_all_checked(self, *, checked: bool) -> None:
+        """Check or uncheck every photo at once."""
+        self.used.emit("select")
+        if self._warn_if_no_photos():
+            return
+        for item in self._host.items.values():
+            item.selected = checked
+        self.rebuild_tree()
+        self._host.update_status()
+
+    def _invert_checked(self) -> None:
+        """Flip every photo's checkbox: checked becomes unchecked and vice versa."""
+        self.used.emit("select")
+        if self._warn_if_no_photos():
+            return
+        for item in self._host.items.values():
+            item.selected = not item.selected
+        self.rebuild_tree()
+        self._host.update_status()
+
+    def _check_only_items(self, items: list[PhotoItem]) -> None:
+        """Check exactly *items*: everything else in the list is unchecked."""
+        keys = {str(item.path) for item in items}
+        others = [item for item in self._host.items.values() if str(item.path) not in keys]
+        self.set_items_checked(others, checked=False)
+        self.set_items_checked(items, checked=True)
+
+    def set_items_checked(self, items: list[PhotoItem], *, checked: bool) -> None:
+        """Check or uncheck *items* in place, keeping tree, folders, and grid in step."""
+        self.syncing = True
+        leaves = []
+        for item in items:
+            item.selected = checked
+            leaf = self.tree.set_checked(item.path, checked=checked)
+            if leaf is not None:
+                leaves.append(leaf)
+        # Folder tristates re-derive after every leaf is set, walking each chain upward.
+        for leaf in leaves:
+            self.tree.sync_ancestors(leaf)
+        self._host.folder_grid.sync_checks()
+        self.syncing = False
+        self._host.update_status()
+
+    def rebuild_tree(self) -> None:
+        """
+        Redraw the list from the photos and the search, keeping the open row highlighted.
+
+        The rebuild is no navigation: while it runs, ``syncing`` is set, and the window ignores the
+        tree's change of current row. The window then mends what the rebuild touched.
+        """
+        self.syncing = True
+        # Build with sorting off so items do not shuffle on every insert; re-enabling at the
+        # end re-applies whatever column/direction the header is currently set to.
+        self.tree.rebuild(self._visible_paths(), flat=self.flat_list())
+        self._host.after_tree_rebuilt()
+        self.syncing = False
+
+    def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+        if self.syncing or column != 0:
+            return
+        self.syncing = True
+        self.tree.apply_check(item)
+        self._host.folder_grid.sync_checks()
+        self.syncing = False
+        self._host.update_status()
+
+    def _selected_count(self) -> int:
+        """How many photos are currently checked (used in the uncheck feedback)."""
+        return sum(1 for item in self._host.items.values() if item.selected)
+
+    def _on_tree_context_menu(self, pos: QPoint) -> None:
+        """Show the per-row context menu for the tree item under the cursor."""
+        tree_item = self.tree.itemAt(pos)
+        menu = self._build_tree_context_menu(tree_item)
+        if menu is not None:
+            try:
+                menu.exec(self.tree.viewport().mapToGlobal(pos))
+            finally:
+                menu.deleteLater()
+
+    def _build_tree_context_menu(self, tree_item: QTreeWidgetItem | None) -> QMenu | None:
+        """Build the context menu for *tree_item* (a file leaf or a folder), or None."""
+        if tree_item is None:
+            return None
+        path = tree_item.data(0, PATH_ROLE)
+        if path is None:
+            return None
+        is_dir = bool(tree_item.data(0, IS_DIR_ROLE))
+        # A right-click on one of several selected photos acts on the whole selection.
+        selected = self._selected_photo_items()
+        clicked_in_selection = any(str(item.path) == path for item in selected)
+        if not is_dir and len(selected) > 1 and clicked_in_selection:
+            return self._build_bulk_context_menu(selected)
+        return self._single_context_menu(path, is_dir=is_dir)
+
+    def _single_context_menu(self, path: str, *, is_dir: bool) -> QMenu:
+        """Build the right-click menu for one photo or one folder, by its path."""
+        return build_single_context_menu(
+            self.tree,
+            path=path,
+            is_dir=is_dir,
+            item=self._host.items.get(path),
+            busy=self._host.runs.busy(),
+            on_generate=lambda targets, use_cache, trigger: self._host.runs.run_generation(
+                targets,
+                use_cache=use_cache,
+                trigger=trigger,
+            ),
+            on_reveal=self._reveal,
+            on_remove=lambda p, d: self._remove_rows([(p, d)]),
+        )
+
+    def _selected_photo_items(self) -> list[PhotoItem]:
+        """Return the photos behind the tree's currently selected file rows."""
+        out: list[PhotoItem] = []
+        for tree_item in self.tree.selectedItems():
+            if bool(tree_item.data(0, IS_DIR_ROLE)):
+                continue
+            item = self._host.items.get(tree_item.data(0, PATH_ROLE))
+            if item is not None:
+                out.append(item)
+        return out
+
+    def _build_bulk_context_menu(self, items: list[PhotoItem]) -> QMenu:
+        """Build the context menu shown when several photos are selected at once."""
+        return build_bulk_context_menu(
+            self,
+            items=items,
+            busy=self._host.runs.busy(),
+            on_set_checked=lambda targets, checked: self.set_items_checked(
+                targets,
+                checked=checked,
+            ),
+            on_check_only=self._check_only_items,
+            on_generate=lambda targets, use_cache: self._host.runs.run_generation(
+                targets,
+                use_cache=use_cache,
+            ),
+            on_remove=self.remove_items,
+        )
+
+    def show_grid_context_menu(self, where: QPoint, key: str, selected: list[str]) -> None:
+        """Offer a thumbnail the same right-click actions as its row in the tree."""
+        if len(selected) > 1 and key in selected:
+            items = [self._host.items[chosen] for chosen in selected if chosen in self._host.items]
+            menu: QMenu | None = self._build_bulk_context_menu(items)
+        elif (leaf := self.tree.leaf_for(Path(key))) is not None:
+            menu = self._build_tree_context_menu(leaf)
+        else:
+            # The search hides its row in the tree, as a left click on it already allows for.
+            menu = self._single_context_menu(key, is_dir=False) if key in self._host.items else None
+        if menu is not None:
+            try:
+                menu.exec(where)
+            finally:
+                menu.deleteLater()
+
+    def _reveal(self, path: Path) -> None:
+        """Show *path* selected in the OS file browser, or open its folder where unsupported."""
+        self.used.emit("reveal")
+        argv = reveal_command(path, sys.platform)
+        if argv is not None:
+            try:
+                subprocess.Popen(argv)  # noqa: S603  # nosec B603  # resolved argv, path from our list
+            except OSError as exc:
+                # The browser is there (reveal_command resolved it) but would not start. Fall
+                # through to the folder rather than letting it out of a slot and taking the
+                # window down over a context-menu action.
+                logger.warning("reveal_failed", file=path.name, error=str(exc))
+            else:
+                return
+        folder = path if path.is_dir() else path.parent
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def choose_files(self) -> None:
+        """Pick photos in the file dialog and add them: the Add Photos click."""
+        self.used.emit("add_photos")
+        filters = file_dialog_name_filters(self.extensions.text().strip())
+        files, _filter = QFileDialog.getOpenFileNames(self, _("Add Photos"), "", ";;".join(filters))
+        if files:
+            self.add_inputs([Path(f) for f in files], picked=True)
+
+    def choose_folder(self) -> None:
+        """Pick a folder and add the photos in it."""
+        self.used.emit("add_folder")
+        folder = QFileDialog.getExistingDirectory(self, _("Add a folder of photos"))
+        if folder:
+            self.add_inputs([Path(folder)])
+
+    def add_inputs(
+        self,
+        paths: list[Path],
+        extensions: str | None = None,
+        *,
+        picked: bool = False,
+    ) -> list[Path]:
+        """
+        Add the photos under *paths* to the list, returning the ones that were not there yet.
+
+        *extensions* overrides the File types field: a watch filters by the types it started with,
+        so editing the field while it runs cannot drop what it finds. *picked* files came from the
+        file dialog, whose choice of type is the user's own, so the field does not filter them.
+        """
+        found = expand_inputs(
+            paths,
+            self.extensions.text().strip() if extensions is None else extensions,
+            recursive=self.recursive.isChecked(),
+            filter_files=not picked,
+        )
+        fresh = new_paths([Path(p) for p in self._host.items], found)
+        if not fresh:
+            self._host.update_status()
+            if paths and not found:
+                # Silence here looked like a broken button: say why nothing was added.
+                self.status.emit(
+                    _("Nothing to add: no file there has a type from the File types field."),
+                )
+            return []
+        for path in fresh:
+            self._host.items[str(path)] = PhotoItem(path=path)
+        self._host.usage.photos_added += len(fresh)
+        self.rebuild_tree()
+        self._host.update_status()
+        self.scan.start()
+        return fresh
+
+    def item_paths(self) -> list[Path]:
+        """Return the path of every photo currently in the list."""
+        return [item.path for item in self._host.items.values()]
+
+    def _remove_selected(self) -> None:
+        """Remove every selected row (files, and folders with their contents) from the list."""
+        self._remove_rows(
+            (path, bool(tree_item.data(0, IS_DIR_ROLE)))
+            for tree_item in self.tree.selectedItems()
+            if (path := tree_item.data(0, PATH_ROLE)) is not None
+        )
+
+    def _remove_rows(self, rows: Iterable[tuple[str, bool]]) -> None:
+        """Remove each ``(path, is_dir)`` row: a photo, or a folder with every photo under it."""
+        self.used.emit("remove")
+        removed: list[str] = []
+        for path, is_dir in rows:
+            if is_dir:
+                prefix = Path(path)
+                removed += [key for key in self._host.items if Path(key).is_relative_to(prefix)]
+            else:
+                removed.append(path)
+        self.remove_items(removed)
+
+    def _remove_by_check(self, *, checked: bool) -> None:
+        """Remove every photo whose checkbox matches *checked*, hidden by the search or not."""
+        self.used.emit("remove")
+        keys = keys_by_check(self._host.items.values(), checked=checked)
+        if not keys:
+            self.status.emit(
+                _("No checked photos to remove.")
+                if checked
+                else _("No unchecked photos to remove."),
+            )
+            return
+        self.remove_items(keys)
+
+    def remove_items(self, keys: list[str]) -> None:
+        """Drop the photos behind *keys* from the list and refresh the tree and grid."""
+        if self._host.runs.busy():
+            # As for Clear: a save writes from its own job list, so the removed photos would still
+            # be written, and its progress and tally would count photos the list no longer has.
+            self.status.emit(_("Cancel the run in flight before removing photos."))
+            return
+        if not keys:
+            return
+        items = self._host.items
+        if not self._confirm_discard([items[key] for key in keys if key in items]):
+            return
+        # Before anything slower: a scan in flight is reading the list as it stood when it
+        # started, and the point of removing a folder is to stop paying for it.
+        self.scan.drop(keys)
+        self._forget_items(keys)
+        self.rebuild_tree()
+        self._host.refresh_grid_after_removal()
+        self._host.update_status()
+        # After the summary above, so the line of an uncheck it settles is the one that stays up.
+        self.scan.settle_after_removal()
+
+    def _confirm_discard(self, items: list[PhotoItem]) -> bool:
+        """
+        Ask before dropping photos that hold unsaved proposals or edits; True to go ahead.
+
+        Closing the window asked, but Remove and Clear List dropped that work without a word, a
+        search-hidden photo inside a removed folder included.
+        """
+        self._host.commit_current()
+        if not (unsaved := unsaved_count(items)):
+            return True
+        reply = QMessageBox.question(
+            self,
+            _("Unsaved changes"),
+            ngettext(
+                "{n} photo has a proposal or edits that have not been saved. Remove it anyway?",
+                "{n} photos have proposals or edits that have not been saved. Remove them anyway?",
+                unsaved,
+            ).format(n=unsaved),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
+
+    def _forget_items(self, keys: list[str]) -> None:
+        """Drop each key from the list, from every cache holding its pixels, and from the view."""
+        for key in keys:
+            self._host.items.pop(key, None)
+            self.scan.forget(key)
+            self._host.detail.forget(key)
+            self._host.folder_grid.forget(key)
+            if self._host.current is not None and str(self._host.current.path) == key:
+                self._host.show_empty()
+
+    def clear(self) -> None:
+        """Empty the list, unless a run is still working through it."""
+        self.used.emit("clear_list")
+        if self._host.runs.busy():
+            # A save writes from its own job list, so clearing under it would keep writing photos
+            # the window no longer knows about and then report every one of them as unsaved.
+            self.status.emit(_("Cancel the run in flight before clearing the list."))
+            return
+        if not self._confirm_discard(list(self._host.items.values())):
+            return
+        self._host.folder_grid.clear()
+        self.scan.reset()
+        self._host.items.clear()
+        self._host.detail.forget_all()
+        # Closed before the rebuild, which would otherwise look for the open photo's row.
+        self._host.show_empty()
+        self.rebuild_tree()
+        self._host.show_empty()
+        self.status.emit(_("Drag photos or folders here to begin."))
+        self._host.run_bar.retry_button.setEnabled(False)
+
+    def _deselect(self, paths: set[Path]) -> int:
+        """Uncheck the matched photos and refresh the tree; return how many changed."""
+        changed = deselect_paths(self._host.items, paths)
+        if changed:
+            self.rebuild_tree()
+        return changed
+
+    def _deselect_tagged(self, criterion: TaggedCriterion) -> None:
+        """
+        Uncheck photos that already carry the fields *criterion* asks for.
+
+        The fields come from the same background scan that fills the Tagged column, so the action
+        agrees with what the list shows. When the scan has not covered every photo yet the criterion
+        is parked and applied the moment it does: reading a few thousand photos off a network share
+        takes minutes, and doing it in the click handler froze the whole window.
+        """
+        self.used.emit("uncheck_tagged")
+        if not self._host.items:
+            self.status.emit(_("Add photos before unchecking."))
+            return
+        if all(item.known_fields is not None for item in self._host.items.values()):
+            self._apply_tagged_criterion(criterion)
+            return
+        self.scan.wait_for(criterion)
+
+    def _apply_tagged_criterion(self, criterion: TaggedCriterion) -> None:
+        """Uncheck every scanned photo matching *criterion* and report what that changed."""
+        presence = {
+            item.path: item.known_fields
+            for item in self._host.items.values()
+            if item.known_fields is not None
+        }
+        changed = self._deselect(criterion.matches(presence))
+        phrase = _(criterion.phrase)
+        if changed:
+            self.status.emit(
+                ngettext(
+                    "Unchecked {n} photo with {phrase}; {selected} still checked.",
+                    "Unchecked {n} photos with {phrase}; {selected} still checked.",
+                    changed,
+                ).format(n=changed, phrase=phrase, selected=self._selected_count()),
+            )
+        else:
+            self.status.emit(_("No checked photos have {phrase}.").format(phrase=phrase))
+
+    def _deselect_from_file(self) -> None:
+        """Pick a skip-list file and uncheck the photos it names."""
+        self.used.emit("skip_file")
+        if not self._host.items:
+            self.status.emit(_("Add photos before unchecking."))
+            return
+        chosen, _filter = QFileDialog.getOpenFileName(self, _("Choose a skip-list file"))
+        if chosen:
+            self._apply_skip_file(Path(chosen))
+
+    def _apply_skip_file(self, skip_file: Path) -> None:
+        """Uncheck every photo whose name or path is listed in *skip_file*."""
+        try:
+            entries = load_skip_list(skip_file)
+        except DiscoveryError as exc:
+            show_warning(self, _("Could not read the skip list"), str(exc))
+            return
+        if not entries:
+            # The file read fine but had nothing usable (empty, blank lines, or only comments).
+            # Say so, rather than the ambiguous "Unchecked 0" a real no-match would also show.
+            self.status.emit(
+                _("That skip list had no usable entries (empty or only comments)."),
+            )
+            return
+        matched = skip_list_matches([item.path for item in self._host.items.values()], entries)
+        changed = self._deselect(matched)
+        if changed:
+            self.status.emit(
+                ngettext(
+                    "Unchecked {n} photo from the skip list; {selected} still checked.",
+                    "Unchecked {n} photos from the skip list; {selected} still checked.",
+                    changed,
+                ).format(n=changed, selected=self._selected_count()),
+            )
+        else:
+            self.status.emit(_("No photos in the list matched the skip list."))
+
+    def export_csv(self) -> None:
+        """Write a CSV report of every photo in the list to a chosen path."""
+        self.used.emit("export_csv")
+        if not self._host.items:
+            self.status.emit(_("Add photos before exporting a CSV."))
+            return
+        chosen, _filter = QFileDialog.getSaveFileName(
+            self,
+            _("Export CSV report"),
+            "photo-tagger-report.csv",
+            _("CSV files (*.csv)"),
+        )
+        if not chosen:
+            return
+        target = Path(chosen)
+        if target.suffix.lower() != ".csv":
+            target = target.with_suffix(".csv")
+        # Fold any unsaved edits in the open photo into its row before exporting.
+        self._host.commit_current()
+        overwrite = self._host.save_options_menu.overwrites(FIELD_KEYWORDS)
+        verbatim = self._host.verbatim_spellings()
+        rows = [
+            photo_item_to_report_row(item, overwrite=overwrite, verbatim=verbatim)
+            for item in self._host.items.values()
+        ]
+        try:
+            write_report(target, rows)
+        except OSError as exc:
+            show_warning(self, _("Could not write the CSV"), str(exc))
+            return
+        self.status.emit(
+            ngettext(
+                "Exported {n} photo to {name}.",
+                "Exported {n} photos to {name}.",
+                len(rows),
+            ).format(n=len(rows), name=target.name),
+        )
+
+    def _on_fields_read(self, presence: dict[str, set[str]]) -> None:
+        """Record the scanned field sets and repaint the Tagged column."""
+        for key, fields in presence.items():
+            item = self._host.items.get(key)
+            if item is not None:
+                # Merge rather than replace: a save may have added fields while the scan ran.
+                item.known_fields = set(fields) | (item.known_fields or set())
+                self._host.refresh_status_cell(item)
+        # The Untagged and No copyright filters depend on this scan, so a grid showing one must
+        # re-evaluate once the results land; the rest read state the scan does not change.
+        if self._host.folder_grid.filter in SCAN_FILTERS:
+            self._host.refilter_grid_now()
+
+    def mirror_grid_check(self, key: str) -> None:
+        """Mirror a thumbnail checkbox the user changed onto the photo's tree row."""
+        item = self._host.items.get(key)
+        if item is None:
+            return
+        self.syncing = True
+        leaf = self.tree.set_checked(Path(key), checked=item.selected)
+        if leaf is not None:
+            self.tree.sync_ancestors(leaf)
+        self.syncing = False
+        self._host.update_status()
