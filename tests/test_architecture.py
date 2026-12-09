@@ -122,7 +122,7 @@ def test_the_cli_starts_without_the_model_sdks() -> None:
     """
     script = (
         "import sys, photo_tagger.cli.app\n"
-        "heavy = ('pydantic_ai', 'openai', 'photo_tagger.pipeline')\n"
+        "heavy = ('pydantic_ai', 'openai', 'photo_tagger.pipeline', 'httpx2')\n"
         "leaked = sorted(m for m in heavy if m in sys.modules)\n"
         "assert not leaked, f'The CLI imported {leaked} at startup'\n"
     )

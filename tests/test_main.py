@@ -975,7 +975,7 @@ def test_doctor_exits_zero_when_all_checks_pass() -> None:
     from photo_tagger.diagnostics import CheckResult  # noqa: PLC0415 - test-local import.
 
     ok = [CheckResult("ExifTool", ok=True, detail="/usr/bin/exiftool")]
-    with patch.object(main_module, "run_checks", return_value=ok):
+    with patch("photo_tagger.diagnostics.run_checks", return_value=ok):
         # No SystemExit means success; _run_app would swallow one if raised.
         main_module.doctor(provider="lmstudio", model="m", url=None, api_key=None)
 
@@ -986,7 +986,7 @@ def test_doctor_exits_one_when_a_check_fails() -> None:
 
     bad = [CheckResult("ExifTool", ok=False, detail="missing")]
     with (
-        patch.object(main_module, "run_checks", return_value=bad),
+        patch("photo_tagger.diagnostics.run_checks", return_value=bad),
         pytest.raises(SystemExit) as exc_info,
     ):
         main_module.doctor(provider="lmstudio", model="m", url=None, api_key=None)
@@ -1020,7 +1020,7 @@ def test_doctor_honors_the_config_file_through_the_app(
         return [CheckResult("ExifTool", ok=True, detail="ok")]
 
     with (
-        patch.object(main_module, "run_checks", side_effect=fake_run_checks),
+        patch("photo_tagger.diagnostics.run_checks", side_effect=fake_run_checks),
         contextlib.suppress(SystemExit),
     ):
         main_module.app(["doctor"])
@@ -3612,8 +3612,8 @@ def test_doctor_notes_which_checks_failed(beacons: list[object]) -> None:
         diagnostics.CheckResult("Model", ok=True, detail="http://host:1234"),
     ]
     with (
-        patch.object(main_module, "run_checks", return_value=results),
-        patch.object(main_module, "render_report", return_value=False),
+        patch("photo_tagger.diagnostics.run_checks", return_value=results),
+        patch("photo_tagger.diagnostics.render_report", return_value=False),
         pytest.raises(SystemExit),
     ):
         main_module.main(["doctor"])
@@ -4491,3 +4491,26 @@ def test_closing_a_run_setup_closes_the_agent_s_client() -> None:
         setup.close()
 
     close.assert_called_once_with(client)
+
+
+@pytest.mark.parametrize(
+    ("tokens", "meta"),
+    [
+        (["--help"], {"--help"}),
+        (["watch", "-r", "--help"], {"--help"}),
+        (["--version"], {"--version"}),
+        # The value of --hint, not a request for help.
+        (["--hint", "-h", "-i", "img.jpg"], set()),
+        (["--hint=-h"], set()),
+        # After --, nothing is a flag.
+        (["--", "--help"], set()),
+    ],
+)
+def test_only_a_help_or_version_flag_counts_not_an_option_value(
+    tokens: list[str],
+    meta: set[str],
+) -> None:
+    """`--hint -h` read as help: a broken config went unreported, and the beacon said help."""
+    from photo_tagger.cli.app import meta_flags  # noqa: PLC0415
+
+    assert meta_flags(tokens) == meta

@@ -394,13 +394,17 @@ class CommandReporter:
     commands: frozenset[str]
     source: ConfigFileSource
     started: float = field(default_factory=time.monotonic)
+    # The help and version flags the tokens ask for as flags (cli.app.meta_flags), or None to look
+    # for them anywhere, as before that check existed.
+    meta: frozenset[str] | None = None
 
     @property
     def command(self) -> str:
         """Name what the tokens run: a subcommand, help, the version, or the default ``tag``."""
-        if {"--help", "-h"}.intersection(self.tokens):
+        meta = self.meta if self.meta is not None else frozenset(self.tokens)
+        if {"--help", "-h"}.intersection(meta):
             return "help"
-        if "--version" in self.tokens:
+        if "--version" in meta:
             return "version"
         first = self.tokens[0] if self.tokens else ""
         return first if first in self.commands else "tag"

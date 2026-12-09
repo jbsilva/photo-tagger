@@ -33,6 +33,10 @@ from cyclopts.argument import update_argument_collection
 from cyclopts.config import Dict as _CycloptsDictConfig
 
 from photo_tagger import telemetry
+
+# Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
+# below to validate the --provider choices, so the name must exist at class-definition time. From
+# config, not providers, which loads the HTTP client for every command, --help included.
 from photo_tagger.config import (
     BATTERY_FLOOR_BOUNDS,
     BATTERY_RESUME_BOUNDS,
@@ -70,15 +74,12 @@ from photo_tagger.config import (
     WORK_MINUTES_BOUNDS,
     WORKERS_BOUNDS,
     LogLevel,
+    ProviderName,
     SidecarMode,
     expand_tilde,
 )
 from photo_tagger.config_file import find_config_file, load_config, telemetry_allowed
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
-
-# Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
-# below to validate the --provider choices, so the name must exist at class-definition time.
-from photo_tagger.providers import ProviderName, get_backend
 from photo_tagger.settings import (
     DEFAULT_EXTENSIONS,
     DEFAULT_RECURSIVE,
@@ -1496,6 +1497,8 @@ def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
     provider, inference, output = options.provider, options.inference, options.output
     artifacts, display, filter_ = options.artifacts, options.display, options.filter_
     pacing, log = options.pacing, options.log
+    from photo_tagger.providers import get_backend  # noqa: PLC0415 - loads the HTTP client
+
     backend = get_backend(provider.provider_name)
     url = provider.api_base_url or backend.default_base_url
     notify, notify_sound = resolve_notify(display)

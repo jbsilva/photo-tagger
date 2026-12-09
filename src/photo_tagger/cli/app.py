@@ -47,7 +47,6 @@ from photo_tagger.cli.undo import undo
 from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
 from photo_tagger.config_file import config_file_problem, export_exiftool_path
-from photo_tagger.diagnostics import render_report, run_checks
 from photo_tagger.logging_setup import configure_default_console_logging
 from photo_tagger.telemetry.facts import joined
 
@@ -76,6 +75,9 @@ def doctor(
     # Silence loguru so only the checklist reaches the terminal; failures are
     # captured in the report itself, not the logs.
     logger.remove()
+    # Here, not at the top: the checks load the HTTP client, which no other command needs.
+    from photo_tagger.diagnostics import render_report, run_checks  # noqa: PLC0415
+
     results = run_checks(provider, model, api_base_url=url, api_key=api_key)
     telemetry.note(
         checks_failed=sum(not result.ok for result in results),
@@ -157,6 +159,43 @@ def _silence_stdout() -> None:
         os.dup2(devnull.fileno(), sys.stdout.fileno())
 
 
+_META_FLAGS = frozenset({"--help", "-h", "--version"})
+
+
+def meta_flags(tokens: list[str]) -> frozenset[str]:
+    """
+    Return the help and version flags *tokens* ask for, as flags, not as the value of an option.
+
+    Found anywhere, ``photo-tagger --hint -h -i img.jpg`` read as a request for help, so a broken
+    config file was not reported and the beacon named the run "help". A token after ``--`` is no
+    flag either. Which options take a value comes from the parser, only when a candidate is there.
+    """
+    if "--" in tokens:
+        tokens = tokens[: tokens.index("--")]
+    if not _META_FLAGS.intersection(tokens):
+        return frozenset()
+    command = app
+    if tokens and not tokens[0].startswith("-"):
+        with contextlib.suppress(KeyError):
+            command = app[tokens[0]]
+    takes_value = {
+        name
+        for argument in command.assemble_argument_collection()
+        if argument.token_count() != (0, False)
+        for name in argument.names
+    }
+    found: set[str] = set()
+    value_next = False
+    for token in tokens:
+        if value_next:
+            value_next = False
+        elif token in _META_FLAGS:
+            found.add(token)
+        else:
+            value_next = token in takes_value
+    return frozenset(found)
+
+
 def main(argv: list[str] | None = None) -> None:
     """
     Console entry point: run the CLI, reporting an unhandled crash before re-raising.
@@ -172,9 +211,8 @@ def main(argv: list[str] | None = None) -> None:
     # Before parsing, and before any beacon: running on built-in defaults would ignore every
     # setting in the file, its telemetry opt-out included. doctor still runs, to report it.
     # Help and the version read no setting, so a broken file must not hide them either.
-    reads_no_setting = tokens[:1] == ["doctor"] or bool(
-        {"--help", "-h", "--version"}.intersection(tokens),
-    )
+    meta = meta_flags(tokens)
+    reads_no_setting = tokens[:1] == ["doctor"] or bool(meta)
     if not reads_no_setting and (problem := config_file_problem()) is not None:
         sys.stderr.write(f"photo-tagger: {problem}\n")
         raise SystemExit(USAGE_EXIT)
@@ -182,6 +220,7 @@ def main(argv: list[str] | None = None) -> None:
         tokens,
         commands=frozenset(name for name in app if not name.startswith("-")),
         source=CONFIG_SOURCE,
+        meta=meta,
     )
     exit_code = 0
     error: BaseException | None = None
