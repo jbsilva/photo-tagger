@@ -60,6 +60,8 @@ class WatchDialog(QDialog):
             ),
         )
         box.addWidget(self._save)
+        # Saving without generating has nothing to save: keep the box off and out of reach then.
+        self._generate.toggled.connect(self._on_generate_toggled)
 
         start = QPushButton(_("Start Watching"))
         start.setObjectName("primary")
@@ -67,6 +69,12 @@ class WatchDialog(QDialog):
         cancel = QPushButton(_("Cancel"))
         cancel.clicked.connect(self.reject)
         box.addLayout(button_row(cancel, start))
+
+    def _on_generate_toggled(self, checked: bool) -> None:  # noqa: FBT001 - Qt's signal signature.
+        """Turn Save off and grey it out while Generate is off."""
+        if not checked:
+            self._save.setChecked(False)
+        self._save.setEnabled(checked)
 
     def _build_form(self, *, recursive: bool) -> QFormLayout:
         """Build the form: which folder to poll, how often, and how long to wait."""

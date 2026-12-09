@@ -2309,6 +2309,7 @@ class MainWindow(QMainWindow):
             # exactly what a chained save looks for. Chaining on would rewrite the photos the
             # user stopped it from writing. The watch itself keeps running, so what it queued
             # meanwhile goes ahead, as after a Cancel between the steps of a chain.
+            self._chain.finish()
             self._finish_run(telemetry.OUTCOME_CANCELLED)
             self._watch.take_queued()
             return
@@ -2378,7 +2379,13 @@ class MainWindow(QMainWindow):
             # An extra pass is the same batch having another go at part of itself, so it keeps
             # the batch (and the passes still owed) the chain is working through, and adds to
             # that batch's tallies rather than reporting the closing line off its own handful.
-            self._chain.begin(items, use_cache=use_cache)
+            by_watch = trigger == TRIGGER_WATCH and self._watch.saves
+            self._chain.begin(
+                items,
+                use_cache=use_cache,
+                autosave=by_watch or self._autosave_action.isChecked(),
+                autosave_by_watch=by_watch,
+            )
             self._start_run(JOB_GENERATE, trigger, items, use_cache=use_cache)
         elif self._usage.run is not None:
             self._usage.run.pass_started(
@@ -2451,6 +2458,8 @@ class MainWindow(QMainWindow):
         The chain held the window for the pass, so without this the buttons stayed off, the run's
         telemetry never closed, and a watch never took the batches it queued meanwhile.
         """
+        # The chain is over too: left as it was, its batch would be read by the next run.
+        self._chain.finish()
         self._set_running(running=False)
         self._finish_run()
         self._watch.take_queued()
@@ -2593,6 +2602,7 @@ class MainWindow(QMainWindow):
         if cancelled:
             # Same reasoning as the cancelled save: harmonizing and then saving unattended is
             # more work on the batch the user just stopped. What the watch queued meanwhile is not.
+            self._chain.finish()
             self._finish_run(telemetry.OUTCOME_CANCELLED)
             self._watch.take_queued()
             return
@@ -2702,8 +2712,8 @@ class MainWindow(QMainWindow):
         self._after_generation()
 
     def _wants_chained_save(self) -> bool:
-        """Report whether a setting asks a finished generation to write its photos by itself."""
-        return self._watch.saves or self._autosave_action.isChecked()
+        """Report whether this batch writes its photos by itself (decided when it began)."""
+        return self._chain.wants_save(setting_on=self._autosave_action.isChecked())
 
     def _chained_save_targets(self) -> list[PhotoItem]:
         """Pick the photos a finished generation writes without being asked a second time."""
@@ -2725,10 +2735,13 @@ class MainWindow(QMainWindow):
             self._generated_keys = []
             self._run_save(targets)
             return
-        if self._wants_chained_save() and not self._write_fields_chosen():
-            # Silence here would mean coming back to an unattended run that wrote nothing.
+        if self._wants_chained_save() and self._generated_keys and not self._write_fields_chosen():
+            # Silence here would mean coming back to an unattended run that wrote nothing. Not
+            # after the chained save itself, though: that line is the save's tally, and the fields
+            # unchecked meanwhile say nothing about it.
             self._status.setText(_(PICK_A_FIELD))
-        # Nothing more is chained, so whatever the run was, it is over.
+        # Nothing more is chained, so whatever the run was, it is over, and the batch with it.
+        self._chain.finish()
         self._set_running(running=False)
         self._finish_run()
         self._watch.take_queued()

@@ -3202,6 +3202,73 @@ def test_a_merge_save_with_no_keywords_still_writes_nothing() -> None:
     assert writes_nothing(job, {})
 
 
+def _ready(path: str) -> PhotoItem:
+    """Return a generated photo that waits to be saved."""
+    return PhotoItem(path=Path(path), status=READY, has_proposal=True, title="T")
+
+
+def test_a_finished_chain_leaves_nothing_for_a_later_save_to_write() -> None:
+    """
+    The batch is forgotten when its chain ends.
+
+    A manual save ends through the same path. With the old batch kept, turning Save After Generating
+    on and then saving a few photos wrote the rest of the batch too, the unchecked ones included.
+    """
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    items = {str(item.path): item for item in (_ready("/a.jpg"), _ready("/b.jpg"))}
+    chain = BatchChainState()
+    chain.begin(items.values(), use_cache=True, autosave=False)
+    chain.finish()
+    targets = chain.chained_save_targets(items, wants_save=True, write_fields_chosen=True)
+    assert targets == []
+
+
+def test_a_cancelled_chain_forgets_its_batch_too() -> None:
+    """Cancel between the steps ends the batch, so no later save picks its photos up."""
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    items = {"/a.jpg": _ready("/a.jpg")}
+    chain = BatchChainState()
+    chain.begin(items.values(), use_cache=True, autosave=True)
+    chain.end_cancelled_chain()
+    assert chain.batch_items(items) == []
+    assert not chain.wants_save(setting_on=True)
+
+
+@pytest.mark.parametrize(
+    ("autosave", "by_watch", "setting_on", "expected"),
+    [
+        (
+            False,
+            False,
+            True,
+            False,
+        ),  # a manual run while a saving watch is active, or turned on later
+        (True, False, True, True),  # Save After Generating, still on
+        (True, False, False, False),  # ... turned off during the chain
+        (True, True, False, True),  # a watch batch keeps its save when the watch stops
+    ],
+)
+def test_the_save_a_batch_owes_is_decided_when_it_begins(
+    *,
+    autosave: bool,
+    by_watch: bool,
+    setting_on: bool,
+    expected: bool,
+) -> None:
+    """
+    Read live, a watch that saves made a manual Generate save without review.
+
+    Stopping the watch mid-batch then dropped the save its own batch was owed.
+    """
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    chain = BatchChainState()
+    chain.begin([], use_cache=True, autosave=autosave, autosave_by_watch=by_watch)
+    assert chain.wants_save(setting_on=setting_on) is expected
+
+
 def test_clearing_every_keyword_updates_the_tagged_column_and_the_status() -> None:
     """
     A cleared keyword list is a save: the photo says SAVED, and Tagged stops showing keywords.

@@ -37,10 +37,26 @@ class BatchChainState:
     chain_cancelled: bool = False
     vocabulary_mapped: int = 0
     vocabulary_dropped: dict[str, int] = field(default_factory=dict)
+    # Whether this batch saves itself when it is done, decided when it begins. Read live, a watch
+    # that saves made a manual Generate save without review, and stopping the watch mid-batch
+    # dropped the save its own batch was owed.
+    autosave: bool = False
+    # The watch asked for the save, not Save After Generating: unchecking that menu item later
+    # must not cancel it.
+    autosave_by_watch: bool = False
 
-    def begin(self, items: Iterable[PhotoItem], *, use_cache: bool) -> None:
-        """Start tracking a fresh generation batch."""
+    def begin(
+        self,
+        items: Iterable[PhotoItem],
+        *,
+        use_cache: bool,
+        autosave: bool = False,
+        autosave_by_watch: bool = False,
+    ) -> None:
+        """Start tracking a fresh generation batch, with the save it owes decided now."""
         self.generated_keys = [str(item.path) for item in items]
+        self.autosave = autosave
+        self.autosave_by_watch = autosave_by_watch
         self.passes_done = set()
         self.pending_pass = None
         self.batch_uses_cache = use_cache
@@ -145,7 +161,28 @@ class BatchChainState:
         parts = (_("Generation finished."), self.generation_notes(items_by_key))
         return " ".join(part for part in parts if part)
 
-    def end_cancelled_chain(self) -> None:
-        """Clear pending chain flags after Cancel stops a chain between steps."""
-        self.chain_cancelled = False
+    def wants_save(self, *, setting_on: bool) -> bool:
+        """
+        Say whether the batch still saves itself when its chain ends.
+
+        *setting_on* is Save After Generating now: turning it off during the chain stops a save it
+        started, but not one a watch asked for.
+        """
+        return self.autosave and (self.autosave_by_watch or setting_on)
+
+    def finish(self) -> None:
+        """
+        Forget the batch once its chain is over.
+
+        A later manual save ends through the same path as a chain. With the old batch still here, it
+        found that batch's photos again and wrote them, the ones the user had unchecked included.
+        """
+        self.generated_keys = []
+        self.autosave = False
+        self.autosave_by_watch = False
         self.pending_pass = None
+
+    def end_cancelled_chain(self) -> None:
+        """Clear pending chain flags after Cancel stops a chain between steps, and the batch."""
+        self.chain_cancelled = False
+        self.finish()

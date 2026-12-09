@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: a save never writes photos of an earlier batch that you left unchecked, and a manual Generate
+  during a watch that saves no longer saves without review.
 - `--overwrite-keywords` (and Overwrite in the window) now replaces every keyword list, including
   the Lightroom hierarchy, and clearing all keywords removes them. Before, old keywords could come
   back.
