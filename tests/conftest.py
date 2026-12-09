@@ -1,5 +1,6 @@
 """Shared pytest fixtures for the photo-tagger test suite."""
 
+import contextlib
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -20,6 +21,19 @@ settings.register_profile("default", max_examples=100, deadline=None)
 settings.register_profile("mutation", max_examples=30, deadline=None)
 settings.register_profile("thorough", max_examples=20_000, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """
+    Lower the priority of the run and of the ExifTool processes it starts.
+
+    The suite runs on every logical CPU; at low priority the desktop stays responsive meanwhile.
+    """
+    if hasattr(os, "nice"):
+        # A sandbox or a container can refuse it; the suite runs as well at normal priority.
+        with contextlib.suppress(OSError):
+            os.nice(10)
+
 
 # Make the whole suite independent of any real ~/.config/photo-tagger/config.toml. Set at conftest
 # import, before any test runs, so every config read (the CLI's hook on each parse, the GUI's

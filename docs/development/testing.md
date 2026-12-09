@@ -50,9 +50,10 @@ machine-readable report to `reports/coverage.xml`. Tools such as SonarCloud pick
 
 ### Parallelism
 
-`pytest-xdist` runs tests in parallel with `--numprocesses=logical`. This option spreads the suite
-across all logical CPUs. For this reason, never assume a test order. Tests must not depend on each
-other or on shared mutable state.
+`pytest-xdist` runs tests in parallel with `--numprocesses=logical`, on every logical CPU. A hook in
+`tests/conftest.py` lowers the priority of the run, so the desktop stays responsive meanwhile. To
+use fewer workers, set `PYTEST_XDIST_AUTO_NUM_WORKERS`. Because the tests run in parallel, never
+assume a test order. Tests must not depend on each other or on shared mutable state.
 
 ### Randomized order
 
@@ -162,8 +163,10 @@ or not you installed the `gui` extra:
     Qt's `offscreen` platform to build widgets without a display server. The main CI test job does
     not install the extra. A separate `gui-tests` job in `tests.yml` installs it and runs this file.
 
-To run the GUI tests, use the `test-gui` task. It installs the extra and points Qt at the offscreen
-platform:
+`tests/test_gui.py` carries the `gui` marker, and the default run leaves it out. Even offscreen,
+each test process opens a Qt app that talks to the window server. On macOS, several of them in
+parallel froze the desktop for minutes. To run the GUI tests, use the `test-gui` task. It installs
+the extra, points Qt at the offscreen platform, and runs the tests in one process:
 
 ```bash
 uv run poe test-gui

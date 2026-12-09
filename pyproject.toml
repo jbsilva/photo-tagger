@@ -157,7 +157,7 @@ executor = { group = "test" }
 
 [tool.poe.tasks.test-gui]
 help = "Run the GUI tests headless (installs the gui extra)"
-cmd = "pytest tests/test_gui.py"
+cmd = "pytest tests/test_gui.py -m gui --numprocesses=0"
 env = { QT_QPA_PLATFORM = "offscreen" }
 executor = { extra = "gui", group = "test" }
 
@@ -536,10 +536,11 @@ addopts = [
     "--cov-report=term-missing",
     "--cov-report=xml:reports/coverage.xml",
     "-m",
-    "not integration",
+    "not integration and not gui",
 ]
 markers = [
     "integration: marks tests as integration tests; deselect with '-m \"not integration\"'",
+    "gui: the Qt window tests; the default run leaves them out, `poe test-gui` runs them",
 ]
 # Warnings are errors: a new DeprecationWarning from a dependency bump (the exact thing Renovate
 # ships) must fail the suite instead of scrolling past. Add targeted `ignore::...` entries here

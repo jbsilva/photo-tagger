@@ -118,6 +118,11 @@ from photo_tagger.vocabulary.build import KeywordCensus, TrimRules
 from photo_tagger.vocabulary.organize import OrganizeStats
 
 
+# Each test process opens a Qt app that talks to the window server, so several in parallel stall
+# the desktop. The default run leaves these out; `poe test-gui` runs them in one process.
+pytestmark = pytest.mark.gui
+
+
 def _gui_modules() -> list[ModuleType]:
     """Return every module of the gui package, so a check or a patch can cover them all."""
     return [

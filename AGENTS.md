@@ -130,9 +130,10 @@ people maintain by hand agree with it.
 
   `tests/test_gui.py` has the same `# mypy: ignore-errors` header. It imports PySide6, which has no
   stubs and is not installed in the lint job. Without the header, zuban reports only an unresolved
-  import. To test the GUI, run `uv run poe test-gui`, which installs the extra and runs Qt
-  offscreen. Those tests call `importorskip` for PySide6, so the suite stays green without the
-  extra.
+  import. To test the GUI, run `uv run poe test-gui`, which installs the extra and runs Qt offscreen
+  in one process. The file carries the `gui` marker, so `poe test` leaves it out: several Qt
+  processes in parallel froze the desktop. Those tests call `importorskip` for PySide6, so the suite
+  stays green without the extra.
 
 ## Tasks
 

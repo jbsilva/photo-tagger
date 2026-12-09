@@ -102,7 +102,7 @@ jobs:
       - name: Run GUI tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run --locked --no-build --no-binary-package photo-tagger pytest tests/test_gui.py
+        run: uv run --locked --no-build --no-binary-package photo-tagger pytest tests/test_gui.py -m gui
 
   lint:
     runs-on: ubuntu-latest
