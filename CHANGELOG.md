@@ -6,6 +6,11 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Fixed
+
+- A generated keyword with a `|` inside a level, such as `Duck<Animal|Bird`, now writes every parent
+  path. Before, a second run on the same photo added a parent path with the wrong capitalization.
+
 ## [0.10.1](https://github.com/jbsilva/photo-tagger/compare/v0.10.0...v0.10.1) - 2026-10-26
 
 ### Changed

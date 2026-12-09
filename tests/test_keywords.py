@@ -58,6 +58,27 @@ def test_parse_hierarchical_keyword_handles_mixed_separators() -> None:
     assert parts == ["Animal", "Bird", "Duck"]
 
 
+def test_parse_hierarchical_keyword_reads_a_pipe_path_root_first() -> None:
+    """A Lightroom path, alone or as one level of a chain, expands into its levels."""
+    assert parse_hierarchical_keyword("Animal|Bird") == ("Animal|Bird", ["Animal", "Bird"])
+    assert parse_hierarchical_keyword("Duck<Animal|Bird") == (
+        "Animal|Bird|Duck",
+        ["Animal", "Bird", "Duck"],
+    )
+
+
+def test_merge_keywords_writes_the_parent_of_a_pipe_inside_a_chain() -> None:
+    """
+    A "|" inside a generated level adds its parent path, and a re-tag adds nothing.
+
+    Kept whole, "x<a|b" wrote "A|b|X" without "A|b", and the next run added "A|B".
+    """
+    once = merge_keywords(KeywordSet(), ["x<a|b"])
+
+    assert once.hierarchical == ["A|B", "A|B|X"]
+    assert merge_keywords(once, ["x<a|b"]) == once
+
+
 def test_dedupe_keywords_collapses_case_insensitive_repeats() -> None:
     """Repeats (any case) and blanks are dropped; first spelling and order win."""
     assert dedupe_keywords(["Perch", "Bird", " perch ", "", "PERCH", "Sky"]) == [

@@ -25,7 +25,8 @@ def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:
 
     Args:
         keyword: Keyword string, either flat or hierarchical with '<' separators ('>' is read
-                 as '<'). Example: "Duck<Bird<Animal" or just "Landscape"
+                 as '<'). Example: "Duck<Bird<Animal" or just "Landscape". A '|' path is read
+                 root first, as Lightroom writes it: "Animal|Bird|Duck".
 
     Returns:
         Tuple of (hierarchical_format, flat_list) where:
@@ -37,26 +38,28 @@ def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:
         ('Animal|Bird|Duck', ['Animal', 'Bird', 'Duck'])
         >>> parse_hierarchical_keyword("Landscape")
         ('Landscape', ['Landscape'])
+        >>> parse_hierarchical_keyword("Duck<Animal|Bird")
+        ('Animal|Bird|Duck', ['Animal', 'Bird', 'Duck'])
     """
     keyword = keyword.strip()
-    if not keyword:
-        return ("", [])
-
     # The model occasionally flips the bracket and emits "Leaf>Parent" chains, or even mixes both
     # within one chain. Normalize every '>' to '<' unconditionally rather than only when '<' is
     # absent: treating a stray '>' as noise to strip (the previous behavior) silently fused the
     # segments on either side of it into one garbled keyword and dropped a hierarchy level.
     sanitized = keyword.replace(">", "<")
-    if "<" not in sanitized:
-        return (sanitized, [sanitized])
+    if "<" not in sanitized and "|" not in sanitized:
+        return (sanitized, [sanitized] if sanitized else [])
 
-    parts = [p.strip() for p in sanitized.split("<") if p.strip()]
-    if not parts:
-        return ("", [])
-
-    # Reverse so we emit Lightroom's root-to-leaf order.
-    parts_reversed = list(reversed(parts))
-    return ("|".join(parts_reversed), parts_reversed)
+    # Reverse so we emit Lightroom's root-to-leaf order. A level may itself be a Lightroom path,
+    # root first, so it expands in place. Kept whole, its '|' would turn up in the written path as
+    # levels with no parent path of their own, and the next run would add that parent path.
+    levels = [
+        segment.strip()
+        for part in reversed(sanitized.split("<"))
+        for segment in part.split("|")
+        if segment.strip()
+    ]
+    return ("|".join(levels), levels)
 
 
 def dedupe_keywords(keywords: Iterable[str]) -> list[str]:
