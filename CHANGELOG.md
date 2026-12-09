@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- The retry pass skips a photo that failed with HTTP 422, or that Pillow refused as too large.
+  Waiting does not fix these, so the second call was wasted.
 - Writes go into the photo in place, so it keeps its Finder tags, creation date, symlinks, and hard
   links. The `*_original` backup is now a copy, and undo copies it back into the file. A write with
   no fresh backup keeps a `*.photo-tagger-*.tmp` copy until it ends. If the write fails after it
@@ -50,7 +52,8 @@ This file lists all notable changes to this project. The format follows the
 ### Fixed
 
 - Failed photos are sorted into the right category in summaries and telemetry: provider errors,
-  connection drops, and unreadable metadata used to count as "other".
+  connection drops, and unreadable metadata used to count as "other". A photo that cannot be
+  decoded, is gone, or may not be opened is not retried.
 - Ollama accepts a model name without its tag (`llava` for `llava:latest`), as Ollama itself does. A
   custom OpenAI-compatible gateway that has no model list (404) no longer stops the run.
 - A provider URL with a query string keeps it, and a malformed URL or port gives a clear error

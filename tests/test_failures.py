@@ -68,10 +68,16 @@ def test_failure_type_adds_the_http_status_when_there_is_one() -> None:
     assert failure_type(flagged) == "Weird"
 
 
-def test_only_a_rejected_credential_is_permanent() -> None:
-    """A 401 or 403 does not become right by waiting; a 503 might."""
-    assert is_permanent_failure(ModelHTTPError(status_code=401, model_name="m"))
-    assert is_permanent_failure(ModelHTTPError(status_code=403, model_name="m"))
+def test_only_a_rejected_request_or_a_bomb_is_permanent() -> None:
+    """Permanent 4xx rejections and decompression bombs do not become right by waiting."""
+    from PIL import Image  # noqa: PLC0415
+
+    for status in (401, 403, 422):
+        assert is_permanent_failure(ModelHTTPError(status_code=status, model_name="m"))
+    assert is_permanent_failure(Image.DecompressionBombError("too many pixels"))
+    # A local server answers 400 or 404 while a model loads; the pause can clear it.
+    for status in (400, 404, 429):
+        assert not is_permanent_failure(ModelHTTPError(status_code=status, model_name="m"))
     assert not is_permanent_failure(ModelHTTPError(status_code=503, model_name="m"))
     assert not is_permanent_failure(TimeoutError())
 
@@ -113,3 +119,24 @@ def test_a_real_provider_http_error_lands_in_model_api(
 def test_known_classes_land_in_their_bucket(exc: BaseException, bucket: str) -> None:
     """These used to land in "other": their names matched no rule."""
     assert classify_failure(exc) == bucket
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [DngDecodeError("bad"), FileNotFoundError("gone"), PermissionError("denied")],
+    ids=lambda value: type(value).__name__,
+)
+def test_local_failures_a_retry_cannot_fix_are_permanent(exc: BaseException) -> None:
+    """A retry pass would meet the same file and the same error."""
+    assert is_permanent_failure(exc)
+
+
+def test_a_rejected_key_is_permanent_whatever_class_carries_it() -> None:
+    """The categorized 401 is a ModelHTTPError subclass; its status decides."""
+    rejected = ModelHTTPError.for_category(
+        ModelRequestRejectedError,
+        status_code=401,
+        model_name="m",
+    )
+    assert is_permanent_failure(rejected)
+    assert not is_permanent_failure(MetadataReadError("NAS dropped"))

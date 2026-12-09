@@ -135,12 +135,14 @@ the same terms as the rest of its shoot.
 
 `run_batch()` runs two passes. Photos that fail the first pass are collected and retried once in a
 second pass. The second pass waits 5 seconds before it starts, because a busy or restarting server
-often recovers in that time. A photo that failed with HTTP 401 or 403 (a wrong or revoked
-credential) is not retried, because waiting cannot fix it. If `write_metadata` returns false, or if
-any step raises, the photo "fails". First-pass failures are logged as `file_queued_for_retry`. If
-the retry also fails, the photo is logged as `file_failed_after_retry` and listed in the final
-summary. When a photo is truly done, whether by first-pass success or any retry-pass outcome, the
-progress bar advances. This stops a flaky file that recovers on retry from making the bar overshoot.
+often recovers in that time. A photo that failed with HTTP 401, 403, or 422 (a wrong credential, or
+a request the server refuses as malformed) is not retried, because waiting cannot fix it. A 400 or
+404 is retried, because a local server sends them while a model loads. If `write_metadata` returns
+false, or if any step raises, the photo "fails". First-pass failures are logged as
+`file_queued_for_retry`. If the retry also fails, the photo is logged as `file_failed_after_retry`
+and listed in the final summary. When a photo is truly done, whether by first-pass success or any
+retry-pass outcome, the progress bar advances. This stops a flaky file that recovers on retry from
+making the bar overshoot.
 
 The two-pass structure is separate from the model's own `--retries`. When the model output fails
 schema validation, those retries happen inside a single `analyze_image_with_ai` call. The pipeline's

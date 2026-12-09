@@ -2899,7 +2899,8 @@ def test_concurrent_exiftool_start_failure_emits_outcome_and_failure_bucket(
 
     from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415
 
-    assert len([o for o in outcomes if o.retry]) == 2  # noqa: PLR2004
+    # A missing program is a permanent failure: a retry pass would meet the same error.
+    assert not [o for o in outcomes if o.retry]
     assert all(not o.success and "no exiftool" in o.error for o in outcomes)
     assert isinstance(exc_info.value.totals, BatchTotals)
     assert exc_info.value.totals.failure_kinds

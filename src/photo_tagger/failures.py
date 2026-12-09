@@ -107,12 +107,25 @@ def _attribute(value: object, name: str) -> object:
 
 
 # HTTP status codes that retrying cannot fix: the request itself is rejected, not the server
-# having a bad moment. Deliberately narrow (contrast 429/500/502/503, which a 5s pause and a
-# second attempt can plausibly clear): a wrong or revoked credential does not become right by
-# waiting, but almost every other status code pydantic-ai's ModelHTTPError can carry might.
-_NON_RETRYABLE_STATUS_CODES = frozenset({401, 403})
+# having a bad moment (contrast 408, 429, and 5xx, which a pause and a second attempt can clear).
+# A wrong credential (401, 403) and a request refused as malformed (422) come back the same on the
+# retry pass. 400 and 404 stay retryable: LM Studio answers them while a model loads or after an
+# idle unload, and the pause before the retry pass is often what that needs.
+_NON_RETRYABLE_STATUS_CODES = frozenset({401, 403, 422})
+
+
+# Local failures a second attempt meets again: the file is not an image the decoders read, or it is
+# gone, or it may not be opened. A NAS that drops for a moment is a ConnectionError or a
+# MetadataReadError, and those stay retryable.
+_PERMANENT_LOCAL = (DngDecodeError, FileNotFoundError, PermissionError)
+# Pillow's errors, by name so this module does not import Pillow: a file it cannot identify, and
+# one over its pixel limit.
+_PERMANENT_PILLOW = frozenset({"UnidentifiedImageError", "DecompressionBombError"})
 
 
 def is_permanent_failure(exc: BaseException) -> bool:
     """Report whether *exc* is one no retry pass could ever recover from."""
-    return isinstance(exc, ModelHTTPError) and exc.status_code in _NON_RETRYABLE_STATUS_CODES
+    if isinstance(exc, _PERMANENT_LOCAL) or type(exc).__name__ in _PERMANENT_PILLOW:
+        return True
+    status = exc.status_code if isinstance(exc, ModelHTTPError) else _status_code(exc)
+    return status in _NON_RETRYABLE_STATUS_CODES
