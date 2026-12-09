@@ -26,6 +26,7 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
+from photo_tagger.vocabulary.matcher import _Entry
 
 
 if TYPE_CHECKING:
@@ -192,7 +193,11 @@ def _spell(concepts: Iterable[str], spellings: dict[str, Counter[str]]) -> list[
     return [_most_common_spelling(spellings[concept]) for concept in concepts]
 
 
-def _variant_map(spellings: dict[str, Counter[str]]) -> dict[str, str]:
+def _variant_map(
+    spellings: dict[str, Counter[str]],
+    *,
+    fold_plurals: bool,
+) -> dict[str, str]:
     """
     Map each concept onto the busier concept it is merely a variant of, if there is one.
 
@@ -205,13 +210,23 @@ def _variant_map(spellings: dict[str, Counter[str]]) -> dict[str, str]:
     A concept whose spellings differ only in case is already one concept by this point; this pass is
     strictly about wording that the loose key alone cannot equate. Every concept takes part, parents
     included, so a hierarchy converges the same way its leaves do.
+
+    Closeness alone merged different words of one shoot: "Bride" into "Bridge", "Lighting" into
+    "Lightning". So a variant must also extend the word it folds into (an ending added, as both
+    examples above do), and English takes no part: its plurals are folded by the loose key already,
+    and what is left close in spelling is another word.
     """
+    if fold_plurals:
+        return {concept: concept for concept in spellings}
     mentions = Counter({concept: counter.total() for concept, counter in spellings.items()})
     canonical: dict[str, str] = {}
     accepted: list[str] = []
     # Sort by (-count, concept) so ties break deterministically regardless of worker arrival order.
     for concept, _count in sorted(mentions.items(), key=lambda item: (-item[1], item[0])):
-        target = fuzzy_key_match(concept, accepted)
+        stems = [
+            other for other in accepted if concept.startswith(other) or other.startswith(concept)
+        ]
+        target = fuzzy_key_match(concept, stems)
         if target is None:
             accepted.append(concept)
             canonical[concept] = concept
@@ -243,7 +258,7 @@ def build_session_vocabulary(
     """
     fold_plurals = folds_plurals(output_language)
     totals, spellings, chains = _count_keywords(keyword_lists, fold_plurals=fold_plurals)
-    canonical = _variant_map(spellings)
+    canonical = _variant_map(spellings, fold_plurals=fold_plurals)
 
     merged_chains: dict[str, Counter[tuple[str, ...]]] = {}
     for leaf, seen in chains.items():
@@ -261,10 +276,15 @@ def build_session_vocabulary(
     for concept, count in totals.items():
         canonical_totals[canonical[concept]] += count
 
-    entries: list[str] = []
+    entries: list[_Entry] = []
     for concept, _count in sorted(canonical_totals.items(), key=lambda item: (-item[1], item[0])):
         if (seen := merged_chains.get(concept)) is not None and seen:
-            entries.append("|".join(_spell(_most_common_chain(seen), spellings)))
+            chain = _spell(_most_common_chain(seen), spellings)
         else:
-            entries.append(_most_common_spelling(spellings[concept]))
+            chain = [_most_common_spelling(spellings[concept])]
+        # The folded variants become the leaf's synonyms: the vocabulary matches without edit
+        # distance, so "Landschaften" finds "Landschaft" only by being named. Built as an entry,
+        # not a "{...}" line, so a brace or a "|" in a spelling cannot break the parse.
+        variants = [spelling for spelling in spellings[concept] if spelling != chain[-1]]
+        entries.append(_Entry(chain=chain, synonyms=variants))
     return Vocabulary.from_entries(entries, fold_plurals=fold_plurals)

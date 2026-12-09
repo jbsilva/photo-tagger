@@ -156,8 +156,8 @@ class VocabularyBuilderDialog(QDialog):
         self._max_terms.setSpecialValueText(_("no cap"))
         self._max_terms.setToolTip(
             tooltip(
-                "Caps the file, dropping the least used first. The default keeps it under the "
-                "5000 terms above which matching gives up its fuzzy pass.",
+                "Caps the file, dropping the least used first. The prompt lists only the first "
+                "120, so a smaller file is more of it seen.",
             ),
         )
         form.addRow(_("And the file holds at most"), self._max_terms)

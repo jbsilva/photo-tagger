@@ -281,12 +281,16 @@ sonarcloud
 sonarlint
 sonarqube
 SonarQube
+Sonnenuntergang
+Sonnenuntergänge
 sortdir
 sppci
 srational
 srgb
 starlette
 stdouts
+Sternbilder
+Sternbildes
 Strasse
 Straße
 Straßenfoto

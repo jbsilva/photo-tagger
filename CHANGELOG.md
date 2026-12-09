@@ -13,6 +13,13 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- `--vocabulary` no longer matches a keyword by edit distance, which rewrote real words into other
+  real words (`Bride` into `Bridge`, `Cattle` into `Castle`). Case, punctuation, spacing, and
+  English plurals still match. In other languages, an added ending matches (`Landschaften` to
+  `Landschaft`), by the same rule as `--session-gap`. Declare other variants as `{synonyms}`.
+- `--session-gap` no longer merges two close words of one shoot (`Bride` and `Bridge`). In English
+  it merges only plurals. In other languages, a variant must add an ending to the word it joins
+  (`Landschaften` to `Landschaft`).
 - A path in the configuration file can start with `~`, and a relative path counts from the folder of
   the configuration file instead of the current folder. `doctor` lists every path as it reads it.
   Before, `vocabulary = "~/keywords.txt"` failed, and `log_folder = "logs"` made a `logs` folder

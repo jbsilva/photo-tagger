@@ -253,8 +253,8 @@ class TrimRules:
     """
     The deterministic filters that turn a census into a keyword list.
 
-    Defaults aim at a file that stays under the 5,000 terms above which vocabulary matching drops
-    its fuzzy pass, on a catalog of the size that makes this command worth running at all.
+    Defaults aim at a file a run can still put to use, on a catalog of the size that makes this
+    command worth running at all.
     """
 
     min_uses: int = 2

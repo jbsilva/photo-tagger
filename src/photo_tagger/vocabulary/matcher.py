@@ -11,12 +11,14 @@ Two things build a :class:`Vocabulary`: :func:`load_vocabulary` reads the user's
 subject agree with each other. Both then run through the same matcher.
 
 Matching is deliberately layered, cheapest first: exact (case-insensitive), then a loose key that
-ignores punctuation and spacing, then a bounded fuzzy pass for typos and small variants. Only the
-first two tiers are language-specific, and only in one place: folding an English plural onto its
-singular. That folding is applied for English output and skipped for every other language, because
-its rules are wrong elsewhere (German "Alles" would collapse onto "Alle") and useless in a script
-they cannot even see (Russian "птицы"). Everything else here is language-neutral: case folding,
-punctuation, and the fuzzy ratio work the same on any script.
+ignores punctuation and spacing. A model's keyword is never matched by edit distance: no such rule
+tells a typo from another real word ("Bride" is not "Bridge"). Session clustering still uses the
+bounded fuzzy ratio below, among a shoot's own words. Only the loose key is language-specific, and
+only in one place: folding an English plural onto its singular. That folding is applied for English
+output and skipped for every other language, because its rules are wrong elsewhere (German "Alles"
+would collapse onto "Alle") and useless in a script they cannot even see (Russian "птицы").
+Everything else here is language-neutral: case folding, punctuation, and the fuzzy ratio work the
+same on any script.
 
 Languages that inflect more than English get less unification for free, so the vocabulary file's
 ``{synonym}`` syntax is the reliable way to declare that "птицы" is "Птица".
@@ -54,12 +56,12 @@ _MAX_FILE_CHARS = 5_000_000
 _UTF8_MAX_BYTES_PER_CHAR = 4
 
 # Similarity a fuzzy candidate must reach to count as the same term, and the rule that it must
-# start with the same letter. Both exist to absorb typos and spacing variants ("Ospray",
-# "Wild Life") without folding genuinely different concepts together. The ratio is length-aware by
-# construction: one wrong letter in "Osprey" scores 0.83 and passes, while the same edit in "Duck"
-# scores 0.75 and does not, which is the behavior we want on short words. The first-letter rule
-# covers what the ratio alone misses, where an extra leading letter makes another real word
-# ("Eagle" and "Beagle" score 0.91).
+# start with the same letter. Session clustering uses them to fold one word's variants among a
+# shoot's own keywords, without folding genuinely different concepts together. The ratio is
+# length-aware by construction: one wrong letter in "Osprey" scores 0.83 and passes, while the
+# same edit in "Duck" scores 0.75 and does not, which is the behavior we want on short words. The
+# first-letter rule covers what the ratio alone misses, where an extra leading letter makes
+# another real word ("Eagle" and "Beagle" score 0.91).
 _FUZZY_CUTOFF = 0.82
 
 # Shortest the longer of two keys must be before the fuzzy pass will compare them at all. A short
@@ -70,9 +72,9 @@ _FUZZY_CUTOFF = 0.82
 # about how much signal they carry between them.
 _FUZZY_MIN_CHARS = 6
 
-# difflib compares against every candidate, so a huge vocabulary would pay O(terms) per keyword.
-# Past this size only the exact and loose lookups run, which are dict hits.
-_FUZZY_MAX_TERMS = 5000
+# How many times the prompt's listing a catalog must be before loading it warns that the model sees
+# only a small part of it.
+_LARGE_FACTOR = 40
 
 # How many entries the prompt block lists before it truncates. The block is sent with every photo,
 # so it is capped to keep the token cost bounded on a large catalog.
@@ -97,8 +99,8 @@ def fuzzy_key_match(key: str, candidates: Iterable[str]) -> str | None:
     """
     Return the candidate closest to *key*, or None when none is close enough to trust.
 
-    Both inputs are loose keys (see :func:`loose_key`). Shared by the vocabulary lookup and by
-    session clustering so "close enough" means one thing, tuned in one place.
+    Both inputs are loose keys (see :func:`loose_key`). Used by session clustering, to fold the
+    inflected forms of one word among a shoot's own keywords.
     """
     pool = [
         other
@@ -107,6 +109,48 @@ def fuzzy_key_match(key: str, candidates: Iterable[str]) -> str | None:
     ]
     close = difflib.get_close_matches(key, pool, n=1, cutoff=_FUZZY_CUTOFF)
     return close[0] if close else None
+
+
+# How alike a word and its two-letter-longer form must be to count as one word. "Landschaft" and
+# "Landschaften" (0.91) are; "Architekt" and "Architektur" (0.90), and "Fotograf" and "Fotografie"
+# (0.89), are two words that happen to share a stem.
+_TWO_LETTER_ENDING_SIMILARITY = 0.9
+
+
+def is_inflection(word: str, other: str) -> bool:
+    """
+    Say whether one of *word* and *other* is the other with an inflectional ending added.
+
+    One letter always may be (a plural, a case). Two may only on a long stem, since that is where a
+    derivation (Fotograf, Fotografie) looks most like an inflection. Three or more never are.
+    """
+    shorter, longer = sorted((word, other), key=len)
+    if not longer.startswith(shorter):
+        return False
+    added = len(longer) - len(shorter)
+    if added <= 1:
+        return True
+    similarity = 2 * len(shorter) / (len(shorter) + len(longer))
+    return added == 2 and similarity > _TWO_LETTER_ENDING_SIMILARITY  # noqa: PLR2004 - two letters
+
+
+def _distinct_levels(chain: list[str], *, fold_plurals: bool) -> list[str]:
+    """
+    Drop the levels of *chain* that repeat another, compared as the matcher compares.
+
+    "ospreys|Osprey|ospreys" names one word three times: kept, a keyword snapped onto it came out as
+    "ospreys<Osprey<ospreys", which snapped again to something else. The last of the repeats stays,
+    so the leaf is still the line's leaf: kept first, "Osprey|Bird|Ospreys {Sea Hawk}" ended on
+    "Bird", and the synonym went to "Bird".
+    """
+    seen: set[str] = set()
+    kept: list[str] = []
+    for level in reversed(chain):
+        key = loose_key(level, fold_plurals=fold_plurals) or level.casefold()
+        if key not in seen:
+            seen.add(key)
+            kept.append(level)
+    return kept[::-1]
 
 
 def folds_plurals(output_language: str) -> bool:
@@ -417,6 +461,9 @@ class Vocabulary:
     # Punctuation-insensitive (and, for English, plural-insensitive) key to the canonical term.
     loose: dict[str, str] = field(default_factory=dict)
     fold_plurals: bool = True
+    # The loose key with its spaces removed, so "Wild Life" finds "Wildlife". Kept apart from the
+    # loose key, which session clustering and the organizer also use with its spaces.
+    compact: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_entries(
@@ -457,7 +504,10 @@ class Vocabulary:
             parsed = entry if isinstance(entry, _Entry) else _entry_from_string(entry)
             if parsed is None:
                 continue
-            canonical_chain = [register(segment) for segment in parsed.chain]
+            canonical_chain = _distinct_levels(
+                [register(segment) for segment in parsed.chain],
+                fold_plurals=fold_plurals,
+            )
             leaf_key = canonical_chain[-1].casefold()
             current = chains.get(leaf_key)
             if current is None or len(canonical_chain) > len(current):
@@ -467,12 +517,16 @@ class Vocabulary:
 
         _register_synonyms(deferred_synonyms, exact, loose, fold_plurals=fold_plurals)
 
+        compact: dict[str, str] = {}
+        for key, term in loose.items():
+            compact.setdefault(key.replace(" ", ""), term)
         return cls(
             terms=tuple(terms),
             chains=chains,
             exact=exact,
             loose=loose,
             fold_plurals=fold_plurals,
+            compact=compact,
         )
 
     def __bool__(self) -> bool:
@@ -498,12 +552,32 @@ class Vocabulary:
         key = loose_key(stripped, fold_plurals=self.fold_plurals)
         if not key:
             return None
+        # Exact and loose only: no edit distance. A model rarely misspells, and no distance rule
+        # tells "Ospray" (a typo of Osprey) from "Bride" (not a typo of Bridge), so a fuzzy pass
+        # rewrote real words into other real words.
         if (hit := self.loose.get(key)) is not None:
             return hit
-        if len(self.terms) > _FUZZY_MAX_TERMS:
+        if (hit := self.compact.get(key.replace(" ", ""))) is not None:
+            return hit
+        return self._inflected(key)
+
+    def _inflected(self, key: str) -> str | None:
+        """
+        Find the term *key* inflects, in a language whose plurals the loose key does not fold.
+
+        Only an added ending, and only as session clustering accepts one (see :func:`is_inflection`
+        and :func:`fuzzy_key_match`): "Landschaften" finds "Landschaft", while "Fotografie" does not
+        find "Fotograf". English needs none of it: its plurals are already in the loose key.
+        """
+        if self.fold_plurals:
             return None
-        close = fuzzy_key_match(key, self.loose)
-        return self.loose[close] if close is not None else None
+        stems = [
+            other
+            for other in self.loose
+            if abs(len(other) - len(key)) <= 2 and is_inflection(key, other)  # noqa: PLR2004
+        ]
+        target = fuzzy_key_match(key, stems)
+        return None if target is None else self.loose[target]
 
     def chain_for(self, term: str) -> list[str] | None:
         """Return the canonical root-to-leaf chain whose leaf is *term*, if it has one."""
@@ -693,14 +767,13 @@ def load_vocabulary(path: Path, *, output_language: str = DEFAULT_OUTPUT_LANGUAG
         hierarchies=len(vocabulary.chains),
         fold_plurals=vocabulary.fold_plurals,
     )
-    if len(vocabulary.terms) > _FUZZY_MAX_TERMS:
-        # Both limits are silent by design, which is fine at a few hundred terms and misleading at
-        # fifty thousand: the vocabulary looks like it is doing more work than it is.
+    if len(vocabulary.terms) > _PROMPT_MAX_ENTRIES * _LARGE_FACTOR:
+        # The prompt lists only the first entries, which is fine at a few hundred terms and
+        # misleading at fifty thousand: the model sees a sliver of the catalog.
         logger.warning(
             "vocabulary_very_large",
             file=str(path),
             terms=len(vocabulary.terms),
-            fuzzy_matching_disabled_above=_FUZZY_MAX_TERMS,
             terms_listed_in_prompt=_PROMPT_MAX_ENTRIES,
         )
     return vocabulary

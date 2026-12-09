@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from photo_tagger.vocabulary import Vocabulary
 from photo_tagger.vocabulary.sessions import (
     SessionPlan,
@@ -243,6 +245,25 @@ def test_build_session_vocabulary_folds_inflected_variants_onto_the_majority() -
     # With no majority the merged tally is tie-broken by code point, not by which arrived first.
     for photos in ([["Landschaften"], ["Landschaft"]], [["Landschaft"], ["Landschaften"]]):
         assert build_session_vocabulary(photos, output_language="German").terms == ("Landschaft",)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("Bride", "Bridge"), ("Lighting", "Lightning"), ("Desert", "Dessert"), ("Plane", "Planet")],
+)
+def test_two_close_english_words_of_one_shoot_stay_two(first: str, second: str) -> None:
+    """A shoot with a bride and a bridge in it wrote "Bridge" on the bride's photos."""
+    photos = [[first], [second], [second]]
+    assert sorted(build_session_vocabulary(photos).terms) == sorted([first, second])
+
+
+def test_a_variant_must_extend_the_word_it_folds_into() -> None:
+    """Two endings on one stem are close as strings, but neither extends the other."""
+    vocabulary = build_session_vocabulary(
+        [["Sternbilder"], ["Sternbilder"], ["Sternbildes"]],
+        output_language="German",
+    )
+    assert sorted(vocabulary.terms) == ["Sternbilder", "Sternbildes"]
 
 
 def test_build_session_vocabulary_leaves_short_words_alone() -> None:

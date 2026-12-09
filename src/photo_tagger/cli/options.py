@@ -925,9 +925,9 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
             name=("--max-terms",),
             validator=validators.Number(gte=0),
             help=(
-                "Cap the file at this many keywords, dropping the least used first. The default "
-                "keeps it under the 5000 terms above which vocabulary matching gives up its fuzzy "
-                "pass. Pass 0 for no cap"
+                "Cap the file at this many keywords, dropping the least used first. A model's "
+                "prompt lists only the first 120, so a smaller file is more of it seen. Pass 0 "
+                "for no cap"
             ),
         ),
     ] = 4800

@@ -159,11 +159,13 @@ Animal
 Landscape
 ```
 
-Every generated keyword is matched against the file. Matching ignores case and punctuation, with a
-conservative fuzzy pass for typos and longer variants. A match is rewritten to the file's own
-spelling and hierarchy, so `ospreys`, `Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as
-`Animal|Bird|Osprey`. The file's spelling is used exactly as written, so a catalog that keeps its
-keywords in lower case stays that way.
+Every generated keyword is matched against the file. Matching ignores case, punctuation, and
+spacing, and folds English plurals. In another `--output-language`, a keyword that only adds an
+ending to a long term matches it (`Landschaften` matches `Landschaft`). It never guesses at a typo:
+no rule tells `Ospray` (a typo of `Osprey`) from `Bride` (not a typo of `Bridge`), so a near miss is
+not a match. A match is rewritten to the file's own spelling and hierarchy, so `ospreys`, `Sea
+Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's spelling is used
+exactly as written, so a catalog that keeps its keywords in lower case stays that way.
 
 Keywords the file does not cover pass through untouched, unless `--vocabulary-strict` is set. Then
 they are dropped and reported. The run summary's `vocabulary_dropped` field names every rejected
@@ -182,11 +184,11 @@ nothing about `птицы` at all. Everything else works in any script:
 
 - Case folding, including `Straße` and `Strasse`
 - Punctuation and spacing
-- The fuzzy pass, which still unifies longer inflections, such as `Landschaften` with `Landschaft`
-    or `Закаты` with `Закат`
 
-No ratio can safely catch the short inflected forms. Declare them in the file with the synonym
-syntax instead, which is exact and needs no guessing:
+A form that only adds an ending to a long term matches it, such as `Landschaften` for `Landschaft`
+or `Закаты` for `Закат`. Other inflected forms (`Sonnenuntergänge` for `Sonnenuntergang`, `птиц` for
+`Птица`) are not matched. Declare them in the file with the synonym syntax, which is exact and needs
+no guessing:
 
 ```text
 Животное

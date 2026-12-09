@@ -146,23 +146,32 @@ def test_empty_vocabulary_is_falsy() -> None:
     assert Vocabulary.from_entries(["Bird"])
 
 
-def test_match_layers_exact_loose_and_fuzzy_lookups() -> None:
-    """Case, plurals, punctuation, and small typos all resolve to the catalog spelling."""
-    vocab = Vocabulary.from_entries(["Bird of Prey", "Osprey", "NYC"])
+def test_match_layers_exact_and_loose_lookups() -> None:
+    """Case, plurals, punctuation, and spacing resolve to the catalog spelling; a typo does not."""
+    vocab = Vocabulary.from_entries(["Bird of Prey", "Osprey", "NYC", "Wildlife"])
     assert vocab.match("bird of prey") == "Bird of Prey"
     assert vocab.match("Ospreys") == "Osprey"
     assert vocab.match("Bird-of-Prey") == "Bird of Prey"
-    assert vocab.match("Ospray") == "Osprey"
+    assert vocab.match("Wild Life") == "Wildlife"
     assert vocab.match("NYC") == "NYC"
+    assert vocab.match("Ospray") is None  # no edit distance: see the pairs below
     assert vocab.match("Tractor") is None
     assert vocab.match("   ") is None
 
 
-def test_match_refuses_a_fuzzy_hit_that_starts_with_another_letter() -> None:
-    """A leading extra letter usually means a different word, however close the score."""
-    vocab = Vocabulary.from_entries(["Eagle", "Wildlife"])
-    assert vocab.match("Beagle") is None
-    assert vocab.match("Wild Life") == "Wildlife"
+@pytest.mark.parametrize(
+    ("keyword", "term"),
+    [
+        ("Bride", "Bridge"),
+        ("Painting", "Printing"),
+        ("Cattle", "Castle"),
+        ("Desert", "Dessert"),
+        ("Beagle", "Eagle"),
+    ],
+)
+def test_a_real_word_never_matches_a_different_real_word(keyword: str, term: str) -> None:
+    """An edit-distance pass rewrote these into each other; no distance rule tells them apart."""
+    assert Vocabulary.from_entries([term]).match(keyword) is None
 
 
 def test_match_resolves_synonyms_to_the_canonical_term() -> None:
@@ -170,16 +179,6 @@ def test_match_resolves_synonyms_to_the_canonical_term() -> None:
     vocab = Vocabulary.from_entries(parse_keyword_lines(LIGHTROOM_EXPORT))
     assert vocab.match("Sea Hawk") == "Osprey"
     assert "Sea Hawk" not in vocab.terms
-
-
-def test_match_skips_the_fuzzy_pass_on_a_huge_vocabulary(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Past the size limit only the dict lookups run, so a typo no longer resolves."""
-    monkeypatch.setattr("photo_tagger.vocabulary.matcher._FUZZY_MAX_TERMS", 1)
-    vocab = Vocabulary.from_entries(["Osprey", "Mallard"])
-    assert vocab.match("Osprey") == "Osprey"
-    assert vocab.match("Ospray") is None
 
 
 def test_chain_for_ignores_single_segment_chains() -> None:
@@ -325,12 +324,13 @@ def test_lightroom_csv_ignores_anything_that_is_not_one(text: str) -> None:
     assert extract_lightroom_csv_keywords(text) is None
 
 
-def test_load_vocabulary_warns_when_the_catalog_outgrows_fuzzy_matching(
+def test_load_vocabulary_warns_when_the_prompt_lists_a_sliver_of_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Past the fuzzy limit the vocabulary quietly does less, so say so once at load time."""
-    monkeypatch.setattr("photo_tagger.vocabulary.matcher._FUZZY_MAX_TERMS", 2)
+    """The prompt lists only the first entries of a huge catalog, so say so once at load time."""
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._PROMPT_MAX_ENTRIES", 1)
+    monkeypatch.setattr("photo_tagger.vocabulary.matcher._LARGE_FACTOR", 2)
     path = tmp_path / "keywords.txt"
     path.write_text("Animal\nBird\nOsprey\n", encoding="utf-8")
 
@@ -452,6 +452,34 @@ def test_loose_key_normalizes_punctuation_and_case() -> None:
 def test_folds_plurals_recognizes_english_only(language: str, *, expected: bool) -> None:
     """The plural rules are English morphology, so only English opts into them."""
     assert folds_plurals(language) is expected
+
+
+@pytest.mark.parametrize(
+    ("generated", "expected"),
+    [
+        ("Landschaften", "Landschaft"),  # a plural ending on a long stem
+        ("Sonnenuntergänge", None),  # an umlaut plural is no added ending
+        ("Fotografie", None),  # a different word that shares the stem
+        # A real plural, but on a stem as short as Fotografie's: the rule cannot tell the two apart.
+        ("Fotografen", None),
+        ("Gräser", None),
+        ("Alles", None),  # too short for an ending to mean anything
+    ],
+)
+def test_a_vocabulary_in_another_language_matches_an_added_ending(
+    generated: str,
+    expected: str | None,
+) -> None:
+    """
+    Without the English plural rules, "Landschaften" matched nothing.
+
+    --vocabulary-strict then dropped the keyword, and otherwise it was written beside the term.
+    """
+    german = Vocabulary.from_entries(
+        ["Landschaft", "Fotograf", "Sonnenuntergang", "Gras", "Alle"],
+        fold_plurals=False,
+    )
+    assert german.match(generated) == expected
 
 
 def test_german_keeps_words_the_english_plural_rules_would_merge() -> None:
@@ -629,14 +657,6 @@ def test_a_synonym_matches_loosely() -> None:
     assert vocabulary.match("Grey Heron") == "Heron"
 
 
-def test_fuzzy_matching_still_runs_at_the_term_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The limit is the largest size that still fuzzes, not the first size that does not."""
-    monkeypatch.setattr("photo_tagger.vocabulary.matcher._FUZZY_MAX_TERMS", 2)
-    vocabulary = Vocabulary.from_entries(["Landscape", "Portrait"])
-
-    assert vocabulary.match("Landscaped") == "Landscape"
-
-
 def test_snap_goes_on_after_a_blank_keyword() -> None:
     """A blank keyword is skipped, not the end of the list."""
     vocabulary = Vocabulary.from_entries(["Osprey"])
@@ -705,3 +725,11 @@ def test_explicit_chain_unwinds_indentation_stack() -> None:
         ["Place", "Beach"],
         ["Sand"],
     ]
+
+
+def test_a_repeated_level_keeps_the_line_s_own_leaf() -> None:
+    """Kept first, the repeat ended the chain on "Bird", and the synonym went to "Bird"."""
+    vocabulary = Vocabulary.from_entries(["Osprey|Bird|Ospreys {Sea Hawk}"])
+
+    assert vocabulary.match("Sea Hawk") == "Ospreys"
+    assert vocabulary.chain_for("Ospreys") == ["Bird", "Ospreys"]
