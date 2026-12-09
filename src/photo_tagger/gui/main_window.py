@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from exiftool.exceptions import ExifToolException
 from loguru import logger
 from PySide6.QtCore import QPoint, QSize, Qt, QThread, QTimer, QUrl
 
@@ -182,6 +183,7 @@ from photo_tagger.metadata import (
     FIELD_KEYWORDS,
     FIELD_TITLE,
     first_caption,
+    managed_helper,
     read_caption_values,
     read_field_sources,
     read_image_context,
@@ -195,6 +197,8 @@ from photo_tagger.settings import load_defaults, to_pacing_plan
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable, Iterable
+
+    from exiftool import ExifToolHelper
 
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.settings import Defaults
@@ -1767,14 +1771,33 @@ class MainWindow(QMainWindow):
     def _show_item(self, item: PhotoItem) -> None:
         """Read what *item* carries, if that is not done yet, and show it in the detail pane."""
         with busy_cursor():
-            self._ensure_loaded(item)
-            self._ensure_caption_sources(item)
-            self._ensure_field_sources(item)
-            self._ensure_sources(item)
-            self._detail.render_preview(item)
+            reads = (
+                item.loaded,
+                item.caption_sources_read,
+                item.field_sources_read,
+                item.sources_read,
+            )
+            if all(reads):
+                self._detail.render_preview(item)
+            else:
+                # One ExifTool for every read a click needs: each one used to start its own.
+                try:
+                    with managed_helper(None) as et:
+                        self._ensure_loaded(item, et=et)
+                        self._ensure_caption_sources(item, et=et)
+                        self._ensure_field_sources(item, et=et)
+                        self._ensure_sources(item, et=et)
+                except (OSError, ExifToolException) as exc:
+                    # ExifTool missing, too old, or not starting: the photo still opens, with
+                    # saving held back, as for a photo whose metadata could not be read.
+                    logger.warning("gui_metadata_read_failed", file=item.path.name, error=str(exc))
+                    if not item.loaded:
+                        item.metadata_unreadable = True
+                        item.error = str(exc)
+                self._detail.render_preview(item)
         self._detail.show_photo(item)
 
-    def _ensure_loaded(self, item: PhotoItem) -> None:
+    def _ensure_loaded(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
         if item.loaded:
             return
         try:
@@ -1782,6 +1805,7 @@ class MainWindow(QMainWindow):
             # or a save would replace the keywords it already has.
             context = read_image_context(
                 item.path,
+                et=et,
                 field_tags=field_tags_to_read(self._copyright_dialog.fields),
                 strict=True,
             )
@@ -1792,7 +1816,7 @@ class MainWindow(QMainWindow):
             return  # not loaded, so the next open tries again
         item.metadata_unreadable = False
         # Every caption value, not just the winning one: the pane names what a sidecar shadows.
-        found = read_caption_values(item.path)
+        found = read_caption_values(item.path, et=et)
         item.existing_caption_sources = found
         item.caption_sources_read = True
         title = first_caption(found[FIELD_TITLE])
@@ -1826,25 +1850,25 @@ class MainWindow(QMainWindow):
             item.description = normalized_text(description)
             item.keywords = file_keywords
 
-    def _ensure_caption_sources(self, item: PhotoItem) -> None:
+    def _ensure_caption_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
         """Read per-file caption provenance for a photo generated before it was opened."""
         if item.caption_sources_read:
             return
-        item.existing_caption_sources = read_caption_values(item.path)
+        item.existing_caption_sources = read_caption_values(item.path, et=et)
         item.caption_sources_read = True
 
-    def _ensure_field_sources(self, item: PhotoItem) -> None:
+    def _ensure_field_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
         """Read the tags the Copyright row needs, for a photo generated before it opened."""
         if item.field_sources_read:
             return
         tags = field_tags_to_read(self._copyright_dialog.fields)
-        item.field_sources = read_field_sources([item.path], tags)[item.path]
+        item.field_sources = read_field_sources([item.path], tags, et=et)[item.path]
         item.field_sources_read = True
 
-    def _ensure_sources(self, item: PhotoItem) -> None:
+    def _ensure_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
         if item.sources_read:
             return
-        item.existing_sources = read_metadata_sources(item.path)
+        item.existing_sources = read_metadata_sources(item.path, et=et)
         item.sources_read = True
 
     def _show_empty(self) -> None:

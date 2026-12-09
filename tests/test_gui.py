@@ -212,7 +212,7 @@ def _stub_reads(
         FIELD_TITLE: [CaptionValue("Old Title", SOURCE_SIDECAR)],
         FIELD_DESCRIPTION: [CaptionValue("Old caption.", SOURCE_SIDECAR)],
     }
-    _patch_gui(monkeypatch, "read_caption_values", lambda _p: found)
+    _patch_gui(monkeypatch, "read_caption_values", lambda _p, **_k: found)
     _patch_gui(
         monkeypatch,
         "read_image_context",
@@ -1788,7 +1788,7 @@ def test_opening_a_photo_seeds_the_new_column_like_the_existing_one(
     _patch_gui(
         monkeypatch,
         "read_caption_values",
-        lambda _p: {FIELD_TITLE: [], FIELD_DESCRIPTION: []},
+        lambda _p, **_k: {FIELD_TITLE: [], FIELD_DESCRIPTION: []},
     )
     _patch_gui(
         monkeypatch,
@@ -1816,7 +1816,7 @@ def test_selecting_shows_metadata_source(
     """The Source field reports where the existing metadata was read from."""
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=["Beach"])
-    _patch_gui(monkeypatch, "read_metadata_sources", lambda _p: ["XMP sidecar"])
+    _patch_gui(monkeypatch, "read_metadata_sources", lambda _p, **_k: ["XMP sidecar"])
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     assert window._detail._existing_source.text() == "(from XMP sidecar)"  # noqa: SLF001
@@ -3093,7 +3093,9 @@ def test_go_menu_holds_the_navigation_actions(window: gui.MainWindow) -> None:
 def _stub_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     @contextmanager
     def _fake_helper(et: object = None) -> Iterator[object]:
-        yield et if et is not None else object()
+        # None, not a stand-in: the window hands it to the real metadata reads, which then start
+        # their own ExifTool, while the stubbed generation below never looks at it.
+        yield et
 
     _patch_gui(monkeypatch, "managed_helper", _fake_helper)
     _patch_gui(monkeypatch, "create_agent", lambda *_a, **_k: object())
@@ -7299,7 +7301,7 @@ def test_a_photo_generated_before_it_was_opened_reads_its_copyright_tags(
     _patch_gui(
         monkeypatch,
         "read_field_sources",
-        lambda paths, _tags: dict.fromkeys(paths, sources),
+        lambda paths, _tags, **_k: dict.fromkeys(paths, sources),
     )
     _add_dir(window, {"a": img})
     _fill_copyright(window)
@@ -9052,3 +9054,25 @@ def test_a_photo_the_scan_could_not_read_does_not_block_the_selection(
 
     assert "has not read" not in window._status.text()  # noqa: SLF001
     assert window._items[str(a)].selected  # noqa: SLF001
+
+
+def test_a_photo_still_opens_when_exiftool_cannot_start(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ExifTool escaped the click as a traceback and left the pane on the last photo."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+
+    def missing(_et: object) -> object:
+        msg = "exiftool not found"
+        raise FileNotFoundError(msg)
+
+    _patch_gui(monkeypatch, "managed_helper", missing)
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    item = window._items[str(img)]  # noqa: SLF001
+    assert item.metadata_unreadable
+    assert "exiftool not found" in item.error
+    assert window._detail._item is item  # noqa: SLF001
