@@ -81,6 +81,32 @@ def test_census_from_photos_counts_one_vote_per_photo(monkeypatch: pytest.Monkey
     assert census.best_chain("Osprey") == ("Animal", "Bird", "Osprey")
 
 
+def test_census_counts_a_raw_and_jpeg_pair_as_one_photo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    A RAW+JPEG pair is one shot, so its keywords get one vote, whatever each file carries.
+
+    Both files of a tagged pair carry the same keywords, and the census counted each of them: a
+    library shot in RAW+JPEG doubled every term, so min_uses kept terms one shot had used once.
+    """
+    photos = {
+        Path("shoot/IMG_1.CR3"): KeywordSet(subject=["Osprey"]),
+        Path("other/IMG_1.CR3"): KeywordSet(subject=["Osprey"]),
+        Path("shoot/IMG_1.JPG"): KeywordSet(subject=["Osprey", "Nest"]),
+        Path("shoot/IMG_2.JPG"): KeywordSet(subject=["Nest"]),
+    }
+
+    def fake_read(paths: Any, **_: Any) -> dict[Path, KeywordSet]:  # noqa: ANN401
+        return {path: photos[path] for path in paths}
+
+    monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", fake_read)
+    monkeypatch.setattr("photo_tagger.vocabulary.build._PHOTO_BATCH", 1)  # a pair split by batches
+    census = census_from_photos(list(photos), et=MagicMock())
+
+    # The pair in shoot/ is one photo; the same name in other/ is a different shot.
+    assert census.photos == 3  # noqa: PLR2004 - three shots: the pair, other/IMG_1, IMG_2.
+    assert dict(census.uses) == {"Osprey": 2, "Nest": 2}
+
+
 def test_census_from_photos_reports_a_failed_read_instead_of_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

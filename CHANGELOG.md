@@ -70,6 +70,9 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- `photo-tagger vocabulary` and the GUI builder count a RAW+JPEG pair (same folder, same name) as
+  one photo. Before, each keyword of a pair got two votes, so `--min-uses 2` kept terms that only
+  one shot used.
 - GUI: opening a photo no longer freezes the window while ExifTool reads its metadata. The fields
   stay off until the read lands, so nothing typed races the values it fills in.
 - GUI: **Save This Photo** writes in the background, so the window no longer freezes while ExifTool

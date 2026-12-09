@@ -104,15 +104,17 @@ def census_from_photos(
 
     Works with any application that writes XMP or IPTC, which is the point: only Lightroom exports a
     keyword list, while every DAM writes the keywords themselves. Photos are read in batches so the
-    exiftool cost stays flat across a large library.
+    exiftool cost stays flat across a large library. A RAW+JPEG pair (one folder, one stem) is one
+    shot, so it gets one vote for the keywords of both files.
 
     Raises :class:`~photo_tagger.errors.DiscoveryError` when a batch cannot be read at all.
     ``read_keyword_sets`` maps every path it was given, so an empty result means exiftool never ran,
     not that the photos carry no keywords. Counting that as zero told a user whose library is full
     of keywords that they had none, with the real reason only in the log.
     """
-    census = KeywordCensus()
     paths = list(image_paths)
+    # Each shot's chains, gathered across batches: a batch boundary can fall inside a pair.
+    shots: dict[Path, list[list[str]]] = {}
     try:
         with managed_helper(et) as helper:
             for start in range(0, len(paths), _PHOTO_BATCH):
@@ -123,16 +125,15 @@ def census_from_photos(
                         f"could not read keywords from {len(batch)} photo(s); is exiftool working?"
                     )
                     raise DiscoveryError(msg)
-                for keywords in read.values():
-                    census.add_photo(_chains_of(keywords))
-                logger.debug(
-                    "keyword_census_progress",
-                    photos=census.photos,
-                    terms=len(census.uses),
-                )
+                for path, keywords in read.items():
+                    shots.setdefault(path.with_suffix(""), []).extend(_chains_of(keywords))
+                logger.debug("keyword_census_progress", read=start + len(batch), total=len(paths))
     except OSError as exc:
         msg = f"could not read keywords from photos: {exc}"
         raise DiscoveryError(msg) from exc
+    census = KeywordCensus()
+    for chains in shots.values():
+        census.add_photo(chains)
     logger.info("keyword_census_done", photos=census.photos, terms=len(census.uses))
     return census
 
