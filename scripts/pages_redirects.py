@@ -38,8 +38,12 @@ _PAGE = """<!doctype html>
 """
 
 # GitHub Pages serves this for any path it does not have, so the target comes from the URL itself.
+# The prefix may come without its trailing slash (/photo-tagger), and any slashes left at the start
+# go too: NEW_BASE ends with one, and a second gave https://docs.tagger.photo//photo-tagger.
 _NOT_FOUND_SCRIPT = (
-    f'"{NEW_BASE}" + location.pathname.replace(/^{OLD_PREFIX.replace("/", "\\/")}/, "")'
+    f'"{NEW_BASE}" + location.pathname'
+    f'.replace(/^{OLD_PREFIX.rstrip("/").replace("/", "\\/")}(?:\\/|$)/, "")'
+    '.replace(/^\\/+/, "")'
 )
 
 

@@ -1,6 +1,8 @@
 """Tests for repository helper scripts under scripts/ and packaging/."""
 
 import importlib.util
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -31,6 +33,31 @@ def test_pages_redirect_escapes_script_breakout() -> None:
     assert "</script><x>" not in page
     assert r"<\/script>" in page
     assert r"\"" in page
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the page's script")
+@pytest.mark.parametrize(
+    ("old_path", "target"),
+    [
+        ("/photo-tagger/usage/gui/", "https://docs.tagger.photo/usage/gui/"),
+        ("/photo-tagger/", "https://docs.tagger.photo/"),
+        ("/photo-tagger", "https://docs.tagger.photo/"),
+        ("/elsewhere", "https://docs.tagger.photo/elsewhere"),
+    ],
+)
+def test_the_404_page_sends_an_old_path_to_its_new_address(old_path: str, target: str) -> None:
+    """The bare project path gave https://docs.tagger.photo//photo-tagger, with two slashes."""
+    mod = _load_script("pages_redirects")
+    script = f"const location = {{pathname: {old_path!r}}};\nconsole.log({mod._NOT_FOUND_SCRIPT});"  # noqa: SLF001
+    node = shutil.which("node")
+    assert node is not None
+    result = subprocess.run(  # noqa: S603 - node from PATH, running a script built here.
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == target
 
 
 def test_extract_translations_reports_babel_error(tmp_path: Path) -> None:
