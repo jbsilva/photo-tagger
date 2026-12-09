@@ -27,6 +27,8 @@ def find_program(name: str) -> str | None:
     PATH entries that are not absolute (``.``, an empty entry) stand for the current directory too,
     so they are left out.
     """
-    entries = os.environ.get("PATH", "").split(os.pathsep)
+    # Windows lets a PATH entry be quoted ("C:\Program Files\ExifTool"), and the quotes are no
+    # part of the folder: kept, the entry is not absolute and its program is never found.
+    entries = [entry.strip('"') for entry in os.environ.get("PATH", "").split(os.pathsep)]
     path = os.pathsep.join(entry for entry in entries if entry and Path(entry).is_absolute())
     return shutil.which(name, path=path)

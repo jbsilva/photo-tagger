@@ -60,3 +60,13 @@ def test_find_program_checks_a_path_with_a_folder_as_given(tmp_path: Path) -> No
     """An explicit exiftool_path is used as it stands."""
     tool = _tool(tmp_path / "opt", "exiftool")
     assert find_program(str(tool)) == str(tool)
+
+
+def test_find_program_reads_a_quoted_path_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A quoted PATH entry, as Windows allows, names the folder inside the quotes."""
+    real = _tool(tmp_path / "Program Files", "exiftool")
+    monkeypatch.setenv("PATH", f'"{real.parent}"')
+    assert os.path.normcase(find_program("exiftool") or "") == os.path.normcase(real)
