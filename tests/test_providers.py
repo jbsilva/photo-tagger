@@ -252,3 +252,42 @@ def test_build_provider_returns_a_provider() -> None:
     for name in PROVIDER_NAMES:
         provider = get_backend(name).build_provider("http://localhost/v1", "key")
         assert provider is not None
+
+
+def test_redact_url_strips_credentials_and_preserves_host_and_port() -> None:
+    """Embedded user credentials are replaced with *** even on malformed or out-of-range ports."""
+    assert providers.redact_url("https://user:secret@gpu.example.com:8443/v1") == (
+        "https://***@gpu.example.com:8443/v1"
+    )
+    assert providers.redact_url("http://localhost:1234/v1") == "http://localhost:1234/v1"
+    assert (
+        providers.redact_url("https://user:secret@host:badport/v1") == "https://***@host:badport/v1"
+    )
+    assert providers.redact_url("https://user:secret@host:99999/v1") == "https://***@host:99999/v1"
+
+
+def test_fetch_listing_rejects_non_object_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A JSON list or null from a misconfigured endpoint raises ProviderError cleanly."""
+    _patch_httpx2_get(monkeypatch, _DummyResponse(HTTPStatus.OK, ["not", "an", "object"]))
+    backend = get_backend("lmstudio")
+    with pytest.raises(ProviderError, match="Expected JSON object"):
+        backend.list_models("http://localhost:1234/v1", None)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("http://u:p@[::1/v1", "http://***@[::1/v1"),
+        (
+            "https://gw.example/v1?api-key=SECRET&mode=x",
+            "https://gw.example/v1?api-key=***&mode=***",
+        ),
+        ("https://gw.example/v1?flag&empty=", "https://gw.example/v1?flag&empty="),
+        ("https://a:b@host/p?key=1#part", "https://***@host/p?key=***#***"),
+        ("https://host/a//b@c", "https://host/a//b@c"),
+        ("not a url", "not a url"),
+    ],
+)
+def test_redact_url_never_raises_and_hides_query_values(url: str, expected: str) -> None:
+    """Malformed hosts do not raise, and every query value is hidden while its key stays."""
+    assert providers.redact_url(url) == expected

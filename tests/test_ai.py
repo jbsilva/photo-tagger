@@ -1,6 +1,5 @@
 """Tests for AI agent wiring that don't require a live model."""
 
-import dataclasses
 from http import HTTPStatus
 from types import SimpleNamespace
 from typing import Any
@@ -133,11 +132,7 @@ def test_create_agent_openai_without_key_fails_fast(monkeypatch: pytest.MonkeyPa
         raise AssertionError(msg)
 
     monkeypatch.setattr(httpx2, "get", explode)
-    # The default key is captured from the environment at import time, so build a
-    # keyless clone (frozen dataclasses copy via dataclasses.replace) and route the
-    # lookup to it regardless of what OPENAI_API_KEY happens to be on this machine.
-    keyless = dataclasses.replace(get_backend("openai"), default_api_key=None)
-    monkeypatch.setattr(ai_module, "get_backend", lambda _name: keyless)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(ProviderError):
         ai_module.create_agent(
             "openai",

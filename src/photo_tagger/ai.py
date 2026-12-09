@@ -23,7 +23,7 @@ from photo_tagger.config import (
 from photo_tagger.errors import ProviderError
 from photo_tagger.keywords import dedupe_keywords
 from photo_tagger.models import GeneratedMetadata, InferenceResult
-from photo_tagger.providers import ProviderName, get_backend
+from photo_tagger.providers import ProviderName, get_backend, redact_url
 
 
 if TYPE_CHECKING:
@@ -54,12 +54,13 @@ def build_chat_model(
     """
     backend = get_backend(provider_name)
     resolved_url = api_base_url or backend.default_base_url
+    safe_url = redact_url(resolved_url)
     if api_base_url is None:
-        logger.debug("using_default_provider_url", url=resolved_url)
+        logger.debug("using_default_provider_url", url=safe_url)
     logger.info(
         "provider_config_resolved",
         provider=provider_name,
-        url=resolved_url,
+        url=safe_url,
         model=model_name,
     )
 

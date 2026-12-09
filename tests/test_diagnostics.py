@@ -1,6 +1,5 @@
 """Tests for the environment diagnostics behind `photo-tagger doctor`."""
 
-import dataclasses
 import io
 import shutil
 from http import HTTPStatus
@@ -8,6 +7,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from loguru import logger
 from rich.console import Console
 
 from photo_tagger import diagnostics
@@ -18,7 +18,6 @@ from photo_tagger.diagnostics import (
     render_report,
     run_checks,
 )
-from photo_tagger.providers import get_backend
 
 
 class _DummyResponse:
@@ -122,8 +121,7 @@ def test_check_provider_flags_missing_api_key(monkeypatch: pytest.MonkeyPatch) -
         raise AssertionError(msg)
 
     monkeypatch.setattr(httpx2, "get", explode)
-    keyless = dataclasses.replace(get_backend("openai"), default_api_key=None)
-    monkeypatch.setattr(diagnostics, "get_backend", lambda _name: keyless)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     result = check_provider("openai", "gpt-4o", api_base_url=None, api_key=None)
     assert result.ok is False
     assert "API key" in result.detail
@@ -162,3 +160,37 @@ def test_render_report_returns_false_on_failure() -> None:
     results = [CheckResult("ExifTool", ok=False, detail="missing")]
     assert render_report(results, console=console) is False
     assert "Some checks failed" in buf.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("status", "payload"),
+    [(HTTPStatus.INTERNAL_SERVER_ERROR, "down"), (HTTPStatus.OK, {"data": [{"id": "other"}]})],
+)
+def test_doctor_never_shows_url_credentials_or_query_values(
+    monkeypatch: pytest.MonkeyPatch,
+    status: HTTPStatus,
+    payload: Any,  # noqa: ANN401 - whatever the fake server answers.
+) -> None:
+    """Neither the report nor the log repeats the password or the key in the provider URL."""
+
+    def fake_get(url: str, *, headers: dict[str, str], timeout: float) -> _DummyResponse:
+        return _DummyResponse(status, payload)
+
+    monkeypatch.setattr(httpx2, "get", fake_get)
+    records: list[str] = []
+    handler = logger.add(lambda message: records.append(str(message.record)), level="DEBUG")
+    try:
+        result = check_provider(
+            "ollama",
+            "vision-pro",
+            api_base_url="http://user:hunter2@gpu.example:11434/v1?api-key=SECRET42",
+            api_key=None,
+        )
+    finally:
+        logger.remove(handler)
+
+    assert result.ok is False
+    assert "gpu.example" in result.detail
+    for text in (result.detail, *records):
+        assert "hunter2" not in text
+        assert "SECRET42" not in text

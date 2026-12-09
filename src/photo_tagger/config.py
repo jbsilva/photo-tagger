@@ -125,16 +125,6 @@ PROVIDER_API_KEY_ENV: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
 }
 
-# The environment-resolved values the provider registry reads. They go once nothing reads them.
-DEFAULT_OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", BUILTIN_OLLAMA_BASE_URL)
-DEFAULT_OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY")
-DEFAULT_LMSTUDIO_BASE_URL = os.getenv("LM_STUDIO_BASE_URL", BUILTIN_LMSTUDIO_BASE_URL)
-DEFAULT_LMSTUDIO_API_KEY = os.getenv("LM_STUDIO_API_KEY")
-DEFAULT_LLAMACPP_BASE_URL = os.getenv("LLAMA_CPP_BASE_URL", BUILTIN_LLAMACPP_BASE_URL)
-DEFAULT_LLAMACPP_API_KEY = os.getenv("LLAMA_CPP_API_KEY")
-DEFAULT_OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", BUILTIN_OPENAI_BASE_URL)
-DEFAULT_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-
 DEFAULT_MODEL_NAME = "qwen/qwen3-vl-30b"
 DEFAULT_JPEG_QUALITY = 80
 # The longest edge of the JPEG the model is shown. Prefill time scales with the pixel count, and

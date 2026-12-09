@@ -56,6 +56,7 @@ from photo_tagger.pacing import Pacer, build_pacer
 from photo_tagger.pipeline import BatchTotals, ImageOutcome, ProcessingOptions, run_batch
 from photo_tagger.progress import batch_progress
 from photo_tagger.prompt_context import prompt_with_hint
+from photo_tagger.providers import redact_url
 from photo_tagger.vocabulary import load_vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.sessions import plan_sessions
 
@@ -334,7 +335,7 @@ def log_startup(setup: RunSetup) -> None:
         extensions=run.extensions,
         model=provider.model_name,
         provider=provider.provider_name,
-        api_base_url=provider.api_base_url,
+        api_base_url=redact_url(provider.api_base_url) if provider.api_base_url else None,
         api_key_present=bool(provider.api_key),
         recursive=run.recursive,
         workers=setup.workers,

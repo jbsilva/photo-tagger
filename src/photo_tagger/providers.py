@@ -12,7 +12,9 @@ The shared HTTP plumbing (URL validation, listing fetch, body truncation for log
 every backend reuses it instead of re-implementing it.
 """
 
+import re
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Literal
@@ -23,20 +25,18 @@ from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from photo_tagger.config import (
-    DEFAULT_LLAMACPP_API_KEY,
-    DEFAULT_LLAMACPP_BASE_URL,
-    DEFAULT_LMSTUDIO_API_KEY,
-    DEFAULT_LMSTUDIO_BASE_URL,
-    DEFAULT_OLLAMA_API_KEY,
-    DEFAULT_OLLAMA_BASE_URL,
-    DEFAULT_OPENAI_API_KEY,
-    DEFAULT_OPENAI_BASE_URL,
+    BUILTIN_LLAMACPP_BASE_URL,
+    BUILTIN_LMSTUDIO_BASE_URL,
+    BUILTIN_OLLAMA_BASE_URL,
+    BUILTIN_OPENAI_BASE_URL,
+    provider_env_api_key,
+    provider_env_base_url,
 )
 from photo_tagger.errors import ProviderError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
 
 # Public API. Listing these here also marks the module-level constants as
@@ -48,6 +48,7 @@ __all__ = [
     "ProviderBackend",
     "ProviderName",
     "get_backend",
+    "redact_url",
 ]
 
 # Every supported backend name. Kept as a Literal so cyclopts can validate the
@@ -72,16 +73,47 @@ def _truncate_for_log(text: str, *, limit: int = _MAX_LOGGED_BODY_CHARS) -> str:
     return text[:limit] + f"... [{len(text) - limit} more chars]"
 
 
+# The user info of a URL: everything between "//" and the last "@" before the path. Matched as
+# text rather than parsed, because urlsplit raises on some malformed hosts ("[::1" with no "]").
+_URL_USER_INFO = re.compile(r"^([^/?#]*//)[^/?#]*@")
+
+
+def _redact_query_value(pair: str) -> str:
+    """Hide the value of one ``key=value`` pair, keeping the key so the log says what it was."""
+    key, equals, value = pair.partition("=")
+    return f"{key}=***" if equals and value else pair
+
+
+def redact_url(url: str) -> str:
+    """
+    Strip embedded user credentials and query values from *url* before logging or displaying it.
+
+    Gateways often take the key in the query (``?api-key=...``), so every query value is hidden, not
+    only the ones that look secret. A fragment can carry a token too (an OAuth implicit grant does),
+    so it is hidden whole. Never raises: a URL too broken to parse is exactly the one that ends up
+    in an error message.
+    """
+    head, hash_mark, fragment = url.partition("#")
+    base, question_mark, query = head.partition("?")
+    base = _URL_USER_INFO.sub(r"\1***@", base, count=1)
+    if query:
+        query = "&".join(_redact_query_value(pair) for pair in query.split("&"))
+    if fragment:
+        fragment = "***"
+    return f"{base}{question_mark}{query}{hash_mark}{fragment}"
+
+
 def _validate_listing_url(url: str, *, event_prefix: str) -> None:
     """Reject malformed URLs before we hit the network."""
     parsed = urllib.parse.urlparse(url)
+    safe_url = redact_url(url)
     if parsed.scheme not in {"http", "https"}:
-        msg = f"Invalid URL scheme {parsed.scheme!r} for {url}"
-        logger.error(f"{event_prefix}_invalid_scheme", url=url, scheme=parsed.scheme)
+        msg = f"Invalid URL scheme {parsed.scheme!r} for {safe_url}"
+        logger.error(f"{event_prefix}_invalid_scheme", url=safe_url, scheme=parsed.scheme)
         raise ProviderError(msg)
     if not parsed.netloc:
-        msg = f"Missing host in URL {url}"
-        logger.error(f"{event_prefix}_missing_host", url=url)
+        msg = f"Missing host in URL {safe_url}"
+        logger.error(f"{event_prefix}_missing_host", url=safe_url)
         raise ProviderError(msg)
 
 
@@ -102,25 +134,32 @@ def _fetch_listing(
     headers = {"Accept": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+    safe_url = redact_url(url)
     try:
         response = httpx2.get(url, headers=headers, timeout=_LISTING_TIMEOUT_SECONDS)
     except httpx2.HTTPError as exc:
-        logger.error(f"{event_prefix}_error", error=str(exc), url=url)
-        raise ProviderError(str(exc)) from exc
+        safe_error = _redact_secret(str(exc), api_key)
+        logger.error(f"{event_prefix}_error", error=safe_error, url=safe_url)
+        raise ProviderError(safe_error) from exc
 
     if response.status_code != HTTPStatus.OK:
         # A misbehaving or malicious server can echo the request back, Authorization header
         # included; redact the key we sent before it lands in a log or exception message.
         body = _truncate_for_log(_redact_secret(response.text, api_key))
-        logger.error(f"{event_prefix}_failed", status=response.status_code, url=url, body=body)
-        msg = f"HTTP {response.status_code} from {url}: {body}"
+        logger.error(f"{event_prefix}_failed", status=response.status_code, url=safe_url, body=body)
+        msg = f"HTTP {response.status_code} from {safe_url}: {body}"
         raise ProviderError(msg)
 
     try:
-        return response.json()  # type: ignore[no-any-return]
+        data = response.json()
     except ValueError as exc:
-        logger.error(f"{event_prefix}_invalid_json", error=str(exc), url=url)
+        logger.error(f"{event_prefix}_invalid_json", error=str(exc), url=safe_url)
         raise ProviderError(str(exc)) from exc
+    if not isinstance(data, Mapping):
+        msg = f"Expected JSON object from {safe_url}, got {type(data).__name__}"
+        logger.error(f"{event_prefix}_invalid_json_shape", url=safe_url, kind=type(data).__name__)
+        raise ProviderError(msg)
+    return data
 
 
 # --- listing-URL builders -----------------------------------------------------------------------
@@ -188,13 +227,22 @@ class ProviderBackend:
     name: ProviderName
     # The human spelling, for anything user-facing (the GUI's combo box, doctor's output).
     label: str
-    default_base_url: str
-    default_api_key: str | None
+    builtin_base_url: str
     build_listing_url: Callable[[str], str]
     parse_models: Callable[[Mapping[str, object]], list[str]]
     make_provider: Callable[[str, str | None], ChatProvider]
     # Hosted backends (real OpenAI) cannot work without a key; local ones default to None.
     requires_api_key: bool = False
+
+    @property
+    def default_base_url(self) -> str:
+        """Return the active env base URL for this backend, or its built-in default."""
+        return provider_env_base_url(self.name) or self.builtin_base_url
+
+    @property
+    def default_api_key(self) -> str | None:
+        """Return the active env API key for this backend, or None when unset."""
+        return provider_env_api_key(self.name)
 
     def resolve_api_key(self, override: str | None) -> str | None:
         """Return the explicit *override* if given, else this backend's default key."""
@@ -232,8 +280,7 @@ _BACKENDS: dict[str, ProviderBackend] = {
         ProviderBackend(
             name="ollama",
             label="Ollama",
-            default_base_url=DEFAULT_OLLAMA_BASE_URL,
-            default_api_key=DEFAULT_OLLAMA_API_KEY,
+            builtin_base_url=BUILTIN_OLLAMA_BASE_URL,
             build_listing_url=_ollama_listing_url,
             parse_models=_ollama_model_names,
             make_provider=_make_ollama,
@@ -241,8 +288,7 @@ _BACKENDS: dict[str, ProviderBackend] = {
         ProviderBackend(
             name="lmstudio",
             label="LM Studio",
-            default_base_url=DEFAULT_LMSTUDIO_BASE_URL,
-            default_api_key=DEFAULT_LMSTUDIO_API_KEY,
+            builtin_base_url=BUILTIN_LMSTUDIO_BASE_URL,
             build_listing_url=_openai_listing_url,
             parse_models=_openai_model_ids,
             make_provider=_make_openai,
@@ -250,8 +296,7 @@ _BACKENDS: dict[str, ProviderBackend] = {
         ProviderBackend(
             name="llamacpp",
             label="llama.cpp",
-            default_base_url=DEFAULT_LLAMACPP_BASE_URL,
-            default_api_key=DEFAULT_LLAMACPP_API_KEY,
+            builtin_base_url=BUILTIN_LLAMACPP_BASE_URL,
             build_listing_url=_openai_listing_url,
             parse_models=_openai_model_ids,
             make_provider=_make_openai,
@@ -259,8 +304,7 @@ _BACKENDS: dict[str, ProviderBackend] = {
         ProviderBackend(
             name="openai",
             label="OpenAI",
-            default_base_url=DEFAULT_OPENAI_BASE_URL,
-            default_api_key=DEFAULT_OPENAI_API_KEY,
+            builtin_base_url=BUILTIN_OPENAI_BASE_URL,
             build_listing_url=_openai_listing_url,
             parse_models=_openai_model_ids,
             make_provider=_make_openai,

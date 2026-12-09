@@ -47,6 +47,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- Logs, `doctor`, and error messages hide the user name, password, query values, and fragment of
+  provider and OpenTelemetry URLs.
 - GUI: **Save Settings as Defaults** no longer writes `OPENAI_API_KEY` or `OPENAI_BASE_URL` from the
   environment into `config.toml`.
 - CSV reports also neutralize a formula after leading spaces, tabs, or line breaks, and EXIF values

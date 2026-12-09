@@ -31,6 +31,7 @@ from loguru import logger
 from photo_tagger import __version__
 from photo_tagger.config import OTEL_ENDPOINT_ENV, OTEL_TRACES_ENDPOINT_ENV, otel_env_endpoint
 from photo_tagger.errors import ObservabilityError
+from photo_tagger.providers import redact_url
 
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ def _checked_url(url: str) -> str:
     """
     parts = urlsplit(url.strip())
     if parts.scheme not in {"http", "https"} or not parts.hostname:
-        msg = f"--otel endpoint {url!r} is not an http:// or https:// URL with a host"
+        msg = f"--otel endpoint {redact_url(url)!r} is not an http:// or https:// URL with a host"
         raise ObservabilityError(msg)
     if parts.path in {"", "/"}:
         return urlunsplit(parts._replace(path="/v1/traces"))
@@ -152,5 +153,9 @@ def configure_tracing(*, enabled: bool, endpoint: str | None, include_content: b
     resolved = _resolve_endpoint(endpoint)
     _instrument_agents(_build_provider(resolved), include_content=include_content)
     _configured = True
-    logger.info("otel_tracing_enabled", endpoint=resolved, include_content=include_content)
+    logger.info(
+        "otel_tracing_enabled",
+        endpoint=redact_url(resolved),
+        include_content=include_content,
+    )
     return True

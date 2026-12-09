@@ -15,7 +15,7 @@ from photo_tagger import __version__
 from photo_tagger.config import exiftool_executable
 from photo_tagger.errors import ProviderError
 from photo_tagger.programs import find_program
-from photo_tagger.providers import PROVIDER_LABELS, get_backend
+from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
 
 
 if TYPE_CHECKING:
@@ -75,6 +75,7 @@ def check_provider(
     """
     backend = get_backend(provider_name)
     base_url = api_base_url or backend.default_base_url
+    safe_url = redact_url(base_url)
     resolved_key = backend.resolve_api_key(api_key)
 
     label = f"Model '{model_name}' on {PROVIDER_LABELS.get(provider_name, provider_name)}"
@@ -91,17 +92,17 @@ def check_provider(
         return CheckResult(
             label,
             ok=False,
-            detail=f"{base_url} unreachable: {exc}",
+            detail=f"{safe_url} unreachable: {exc}",
             problem=PROBLEM_UNREACHABLE,
         )
     if model_name not in models:
         return CheckResult(
             label,
             ok=False,
-            detail=f"not served at {base_url}",
+            detail=f"not served at {safe_url}",
             problem=PROBLEM_MODEL_MISSING,
         )
-    return CheckResult(label, ok=True, detail=f"available at {base_url}")
+    return CheckResult(label, ok=True, detail=f"available at {safe_url}")
 
 
 def run_checks(
