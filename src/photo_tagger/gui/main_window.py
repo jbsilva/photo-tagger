@@ -252,6 +252,10 @@ _VIEW_MODES: tuple[tuple[str, str, str], ...] = (
 # Grace period shoot harmonization gets to finish on its own before the window detaches it rather
 # than blocking the caller. Its batched capture-time read has no stop hook.
 _HARMONIZE_STOP_TIMEOUT_MS = 3000
+# How long closing waits for a generation's worker before letting it finish on its own. A model
+# call can take minutes, and nothing is written in it. A save has no such limit: the process exits
+# soon after a detach, and an exit in the middle of a write leaves a half-written photo and journal.
+_GENERATE_CLOSE_TIMEOUT_MS = 5000
 
 
 class MainWindow(QMainWindow):
@@ -2379,7 +2383,12 @@ class MainWindow(QMainWindow):
         self._continue_after_run()
 
     def _teardown_save_thread(self, *, closing: bool = False) -> None:
-        """Join the save thread and release both it and its worker."""
+        """
+        Join the save thread and release both it and its worker.
+
+        No time limit, closing included: the window asked the worker to stop first, so the wait is
+        for the photo being written, and cutting that write loose would leave it half done.
+        """
         if self._save_worker is not None:
             self._save_worker.disconnect(self)
             self._save_worker.deleteLater()
@@ -2882,7 +2891,16 @@ class MainWindow(QMainWindow):
             self._worker.disconnect(self)
             self._worker.deleteLater()
         if self._thread is not None:
-            join_thread(self._thread)
+            if closing:
+                # A model call cannot be interrupted, and waiting it out froze the closing window
+                # for as long as the request took.
+                release_thread(
+                    self._thread,
+                    timeout_ms=_GENERATE_CLOSE_TIMEOUT_MS,
+                    detached_event="gui_generate_stop_timed_out",
+                )
+            else:
+                join_thread(self._thread)
             self._thread = None
         self._worker = None
         if not closing:

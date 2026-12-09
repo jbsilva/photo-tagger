@@ -160,6 +160,8 @@ This file lists all notable changes to this project. The format follows the
   keywords and title replaced.
 - GUI: closing the window during a model call no longer crashes, and a background save keeps what
   you typed in the open photo.
+- GUI: closing the window during a model call takes at most about 5 seconds. Before, it waited for
+  the model's answer. A save in progress still finishes the photo it is writing.
 - GUI: **Cancel** during **Harmonize** keeps the keywords, and an ExifTool that cannot start fails
   each photo with its reason.
 - GUI: **Save Settings as Defaults** writes valid TOML for a value with line breaks.

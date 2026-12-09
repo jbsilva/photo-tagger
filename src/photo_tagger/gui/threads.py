@@ -60,6 +60,11 @@ def release_thread(
     a thread that is still busy is detached from its parent (setParent(None)), which logs
     *detached_event* at *level*, and is freed once it has stopped (see _Reaper). Detaching it from
     its parent prevents destroying the owning widget from destroying a still-running QThread.
+    *depth* is how many frames up the code that let the thread go is, for the log record.
+
+    Only for a thread that writes nothing: the process exits a few seconds after a detach (see
+    :func:`drain_detached_threads`), and an exit in the middle of a write leaves the file half done.
+    A writer is joined (see :func:`join_thread`).
     """
     thread.quit()
     if thread.wait(timeout_ms):
