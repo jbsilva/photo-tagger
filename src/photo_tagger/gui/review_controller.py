@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from photo_tagger.gui.library_panel import LibraryPanel
     from photo_tagger.gui.run_coordinator import RunCoordinator
     from photo_tagger.gui.save_options import SaveOptionsMenu
+    from photo_tagger.gui.services import GuiServices
     from photo_tagger.gui_state.saving import SaveOptions
 
 
@@ -110,6 +111,11 @@ class ReviewHost(Protocol):
     @property
     def closing(self) -> bool:
         """Whether the window is closing."""
+        ...
+
+    @property
+    def services(self) -> GuiServices:
+        """ExifTool, which the reads of an opened photo reach."""
         ...
 
     def save_options(self) -> SaveOptions:
@@ -373,6 +379,7 @@ class ReviewController(QWidget):
             open_needs(item),
             field_tags=self._template_tags(),
             epoch=item.reads_epoch,
+            services=self._host.services,
         )
         # What the job reads, so its end can tell whether the photo on show still needs a read.
         self._open_job = (str(item.path), item.reads_epoch)

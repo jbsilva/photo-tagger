@@ -1,15 +1,24 @@
 """
 Fakes for the seams the code offers, shared by the test files.
 
-:class:`FakeExifTool` stands in for ExifTool behind the
+:func:`fake_agent` is a real pydantic-ai agent over a FunctionModel, for the agent factories the
+pipeline and the window take. :class:`FakeExifTool` stands in for ExifTool behind the
 :class:`~photo_tagger.metadata.exiftool_io.ExifToolLike` protocol. It answers each read with what
 the real tool answered to the same read, as ``scripts/record_exiftool_fixtures.py`` recorded it, so
 its values have the real shapes: a single keyword as a plain string, not a list.
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import RequestUsage
+
+from photo_tagger.models import GeneratedMetadata
 
 
 RECORDING = Path(__file__).parent / "data" / "exiftool" / "recorded.json"
@@ -78,3 +87,35 @@ class FakeExifTool:
         """Refuse: the fake replays reads only."""
         msg = f"FakeExifTool runs no command ({params}, raw_bytes={raw_bytes})"
         raise AssertionError(msg)
+
+
+def fake_agent(
+    title: str = "T",
+    description: str = "D",
+    keywords: tuple[str, ...] = ("Eagle",),
+) -> Agent[None, GeneratedMetadata]:
+    """
+    Return a real pydantic-ai agent over a FunctionModel that always gives this answer.
+
+    The whole call path runs (the prompt, the image part, the structured output, the usage), as it
+    does against a server; only the model is replaced.
+    """
+
+    def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        tool = info.output_tools[0].name
+        answer = {"title": title, "description": description, "keywords": list(keywords)}
+        return ModelResponse(
+            parts=[ToolCallPart(tool, answer)],
+            usage=RequestUsage(input_tokens=100, output_tokens=20),
+        )
+
+    return Agent(FunctionModel(respond), output_type=GeneratedMetadata)  # type: ignore[arg-type]
+
+
+def fake_agent_factory(**answer: Any) -> Callable[..., Agent[None, GeneratedMetadata]]:  # noqa: ANN401
+    """Return an agent factory, shaped like create_agent, that builds :func:`fake_agent`."""
+
+    def build(*_args: object, **_kwargs: object) -> Agent[None, GeneratedMetadata]:
+        return fake_agent(**answer)
+
+    return build

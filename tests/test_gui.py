@@ -34,6 +34,8 @@ pytest.importorskip("PySide6")
 # Must be set before the first QApplication is created.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from fakes import fake_agent_factory
+from pydantic_ai import BinaryContent
 from PySide6.QtCore import QObject, QPoint, Qt, QThread, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -72,6 +74,7 @@ from photo_tagger.gui.common import (
 )
 from photo_tagger.gui.run_coordinator import RunCoordinator
 from photo_tagger.gui.scan_controller import ScanController
+from photo_tagger.gui.services import GuiServices
 from photo_tagger.gui.window_menus import open_logs
 from photo_tagger.gui_state.columns import SORT_STATUS
 from photo_tagger.gui_state.copyright import build_copyright_fields
@@ -405,8 +408,15 @@ def test_worker_passes_typed_api_key_to_create_agent(
         msg = "stop before per-photo work"
         raise ProviderError(msg)
 
-    _patch_gui(monkeypatch, "create_agent", fake_create_agent)
-    worker = workers.GenerateWorker("openai", "m", None, [Path("/a.jpg")], api_key="sk-worker")
+    services = _services(create_agent=fake_create_agent)
+    worker = workers.GenerateWorker(
+        "openai",
+        "m",
+        None,
+        [Path("/a.jpg")],
+        api_key="sk-worker",
+        services=services,
+    )
     worker.file_failed.connect(lambda *_a: None)
     worker.run()
     assert captured["api_key"] == "sk-worker"
@@ -422,8 +432,15 @@ def test_worker_hides_url_secrets_and_the_key_in_a_failure(
         msg = "401 from https://gw.example/v1?api-key=sk-in-url: Bearer sk-worker"
         raise ProviderError(msg)
 
-    _patch_gui(monkeypatch, "create_agent", fake_create_agent)
-    worker = workers.GenerateWorker("openai", "m", None, [Path("/a.jpg")], api_key="sk-worker")
+    services = _services(create_agent=fake_create_agent)
+    worker = workers.GenerateWorker(
+        "openai",
+        "m",
+        None,
+        [Path("/a.jpg")],
+        api_key="sk-worker",
+        services=services,
+    )
     messages: list[str] = []
     worker.file_failed.connect(lambda _path, message, *_rest: messages.append(message))
     worker.run()
@@ -442,13 +459,14 @@ def test_worker_passes_output_language_to_create_agent(
         msg = "stop before per-photo work"
         raise ProviderError(msg)
 
-    _patch_gui(monkeypatch, "create_agent", fake_create_agent)
+    services = _services(create_agent=fake_create_agent)
     worker = workers.GenerateWorker(
         "lmstudio",
         "m",
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(output_language="German"),
+        services=services,
     )
     worker.file_failed.connect(lambda *_a: None)
     worker.run()
@@ -462,7 +480,8 @@ def test_run_generation_builds_worker_with_typed_api_key(
 ) -> None:
     """Starting a run hands the typed key to the worker it spawns."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)  # so the background worker does no real I/O
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)  # so the background worker does no real I/O
     _add_dir(window, {"a": img})
     window._connection_bar._api_key.setText("sk-run")  # noqa: SLF001
 
@@ -481,7 +500,8 @@ def test_run_generation_hands_the_metadata_language_to_the_worker(
 ) -> None:
     """Starting a run passes the window's metadata language to the worker it spawns."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)  # so the background worker does no real I/O
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)  # so the background worker does no real I/O
     _add_dir(window, {"a": img})
     window._settings_menu._output_language = "German"  # noqa: SLF001
 
@@ -500,7 +520,8 @@ def test_an_extra_pass_asks_in_the_language_its_batch_began_with(
 ) -> None:
     """A language picked while a batch runs is for the next batch, not for its retry pass."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
     window._settings_menu._output_language = "German"  # noqa: SLF001
@@ -550,7 +571,8 @@ def test_run_generation_commits_and_passes_the_open_photos_hint(
 ) -> None:
     """A hint still sitting in the field is committed and handed to the worker."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001 - open the photo so the field is live
     window._detail._hint.setText("The animal is a deer")  # noqa: SLF001
@@ -2256,7 +2278,8 @@ def test_batch_save_refuses_to_start_while_generating(
 ) -> None:
     """The two runs never overlap: a save asked for mid-generation is ignored."""
     a, _b = _two_ready_photos(window, tmp_path, monkeypatch)
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     written: list[str] = []
     monkeypatch.setattr(
         metadata.photo_write,
@@ -2662,7 +2685,8 @@ def test_retrying_the_open_photo_clears_its_banner(
     """Re-queuing the open failed photo hides the stale banner and marks it working."""
     img = _jpeg(tmp_path / "a.jpg")
     # Stub the whole generation path so the background worker does no real I/O.
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window.runs._on_file_failed(str(img), "boom")  # noqa: SLF001
@@ -3393,15 +3417,30 @@ def test_go_menu_holds_the_navigation_actions(window: gui.MainWindow) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _stub_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+def _services(**fakes: object) -> GuiServices:
+    """Return the real services, with *fakes* in place of the named ones."""
+    return replace(GuiServices.real(), **fakes)
+
+
+def _use_services(window: gui.MainWindow, services: GuiServices) -> None:
+    """Hand the window's jobs *services* in place of the real model, ExifTool, and alerts."""
+    window._services = services  # noqa: SLF001 - what MainWindow(services=...) sets
+
+
+def _stub_generation(monkeypatch: pytest.MonkeyPatch) -> GuiServices:
+    """
+    Stand the model and the photo's reads in, and return the services a run must be given.
+
+    The model is a real pydantic-ai agent over a FunctionModel that answers T, D, and Eagle.
+    """
+
     @contextmanager
     def _fake_helper(et: object = None) -> Iterator[object]:
         # None, not a stand-in: the window hands it to the real metadata reads, which then start
-        # their own ExifTool, while the stubbed generation below never looks at it.
+        # their own ExifTool, while the stubbed reads below never look at it.
         yield et
 
     _patch_gui(monkeypatch, "managed_helper", _fake_helper)
-    _patch_gui(monkeypatch, "create_agent", lambda *_a, **_k: object())
     _patch_gui(
         monkeypatch,
         "read_image_context",
@@ -3414,13 +3453,9 @@ def _stub_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_gui(
         monkeypatch,
         "prepare_image_for_agent",
-        lambda *_a, **_k: SimpleNamespace(data=b"x"),
+        lambda *_a, **_k: BinaryContent(data=b"x", media_type="image/jpeg"),
     )
-    _patch_gui(
-        monkeypatch,
-        "analyze_image_with_ai",
-        lambda **_k: InferenceResult(title="T", description="D", keywords=["Eagle"]),
-    )
+    return _services(create_agent=fake_agent_factory(), open_exiftool=lambda: nullcontext(None))
 
 
 def test_worker_emits_a_proposal_per_photo(
@@ -3428,10 +3463,10 @@ def test_worker_emits_a_proposal_per_photo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The worker reads context, runs the model, and emits one proposal per photo."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     proposals: list[Proposal] = []
     finished: list[bool] = []
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")])
+    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")], services=services)
     worker.file_done.connect(proposals.append)
     worker.finished.connect(lambda: finished.append(True))
 
@@ -3448,7 +3483,7 @@ def test_worker_reuses_one_exiftool_and_honors_inference_options(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """GenerateWorker reuses one ExifTool helper per batch and forwards inference/cap options."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     helpers_opened = 0
     seen_et: list[object] = []
     seen_ai: list[dict[str, object]] = []
@@ -3471,6 +3506,7 @@ def test_worker_reuses_one_exiftool_and_honors_inference_options(
         return InferenceResult(title="T", description="D", keywords=["One", "Two", "Three"])
 
     _patch_gui(monkeypatch, "managed_helper", _counting_helper)
+    services = replace(services, open_exiftool=lambda: _counting_helper(None))
     _patch_gui(monkeypatch, "read_image_context", _capture_context)
     _patch_gui(monkeypatch, "analyze_image_with_ai", _capture_ai)
 
@@ -3481,6 +3517,7 @@ def test_worker_reuses_one_exiftool_and_honors_inference_options(
         None,
         [Path("/a.jpg"), Path("/b.jpg")],
         options=GenerateOptions(temperature=0.45, max_new_keywords=2),
+        services=services,
     )
     worker.file_done.connect(proposals.append)
     worker.run()
@@ -3501,9 +3538,15 @@ def test_worker_marks_all_failed_when_agent_cannot_build(
         msg = "unreachable"
         raise ProviderError(msg)
 
-    _patch_gui(monkeypatch, "create_agent", boom)
+    services = _services(create_agent=boom)
     failed: list[str] = []
-    worker = workers.GenerateWorker("openai", "m", None, [Path("/a.jpg"), Path("/b.jpg")])
+    worker = workers.GenerateWorker(
+        "openai",
+        "m",
+        None,
+        [Path("/a.jpg"), Path("/b.jpg")],
+        services=services,
+    )
     worker.file_failed.connect(lambda path, _msg: failed.append(path))
 
     worker.run()
@@ -3524,11 +3567,11 @@ def test_a_worker_failure_logs_no_secret_from_the_cause(
 
     from loguru import logger  # noqa: PLC0415
 
-    _patch_gui(monkeypatch, "create_agent", boom)
+    services = _services(create_agent=boom)
     records: list[str] = []
     handler = logger.add(lambda message: records.append(str(message)), level="DEBUG")
     try:
-        workers.GenerateWorker("openai", "m", None, [Path("/a.jpg")]).run()
+        workers.GenerateWorker("openai", "m", None, [Path("/a.jpg")], services=services).run()
     finally:
         logger.remove(handler)
 
@@ -3548,7 +3591,7 @@ def test_worker_reports_finished_even_when_opening_the_cache_raises(
     dies without emitting it leaves the window unusable for the rest of the session. Opening the
     cache sat outside the block that guarantees the signal.
     """
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
 
     def boom(_self: object) -> object:
         msg = "namespace blew up"
@@ -3556,7 +3599,7 @@ def test_worker_reports_finished_even_when_opening_the_cache_raises(
 
     monkeypatch.setattr(workers.GenerateWorker, "_open_cache", boom)
     done: list[bool] = []
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")])
+    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")], services=services)
     worker.finished.connect(lambda: done.append(True))
 
     with pytest.raises(RuntimeError, match="namespace blew up"):
@@ -3570,7 +3613,7 @@ def test_worker_reports_a_single_file_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A per-photo error is reported without aborting the batch."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
 
     def boom(*_a: object, **_k: object) -> object:
         msg = "decode failed"
@@ -3578,7 +3621,7 @@ def test_worker_reports_a_single_file_failure(
 
     _patch_gui(monkeypatch, "prepare_image_for_agent", boom)
     failed: list[str] = []
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")])
+    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")], services=services)
     worker.file_failed.connect(lambda path, _msg: failed.append(path))
 
     worker.run()
@@ -3643,9 +3686,15 @@ def test_worker_stops_after_current_photo_when_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Calling stop() halts the batch at the next photo boundary, not mid-photo."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     proposals: list[Proposal] = []
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg"), Path("/b.jpg")])
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [Path("/a.jpg"), Path("/b.jpg")],
+        services=services,
+    )
 
     def record_then_cancel(proposal: Proposal) -> None:
         # Cancel as soon as the first photo's proposal lands; the second photo must not run.
@@ -3666,7 +3715,8 @@ def test_cancel_generation_stops_worker_and_disables_button(
 ) -> None:
     """Cancel asks the worker to stop, flags the run as cancelling, and grays the button."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": img})
     window.runs.run_generation([window._items[str(img)]])  # noqa: SLF001
     assert window._run_bar.cancel_button.isEnabled()  # noqa: SLF001 - enabled while running
@@ -3976,11 +4026,12 @@ def test_finished_generation_alerts_with_the_status_line(
 ) -> None:
     """The notification repeats what the window says, so the two never disagree."""
     raised: list[tuple[str, str, bool, bool]] = []
-    _patch_gui(
-        monkeypatch,
-        "notify",
-        lambda title, message, **kwargs: raised.append(
-            (title, message, kwargs["enabled"], kwargs["sound"]),
+    _use_services(
+        window,
+        _services(
+            notify=lambda title, message, **kwargs: raised.append(
+                (title, message, kwargs["enabled"], kwargs["sound"]),
+            ),
         ),
     )
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
@@ -3997,7 +4048,7 @@ def test_cancelled_generation_raises_no_alert(
 ) -> None:
     """Whoever pressed Cancel is already at the keyboard and needs no calling back."""
     raised: list[str] = []
-    _patch_gui(monkeypatch, "notify", lambda _t, message, **_k: raised.append(message))
+    _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
     window.runs._cancelling = True  # noqa: SLF001
 
@@ -4012,7 +4063,7 @@ def test_finished_save_alerts_with_its_tally(
 ) -> None:
     """A finished write run announces how many photos it wrote."""
     raised: list[str] = []
-    _patch_gui(monkeypatch, "notify", lambda _t, message, **_k: raised.append(message))
+    _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
 
     window.runs._on_save_finished()  # noqa: SLF001
@@ -4026,7 +4077,10 @@ def test_alert_is_skipped_while_the_toggle_is_off(
 ) -> None:
     """The default window still calls notify, but with enabled=False, which spawns nothing."""
     calls: list[bool] = []
-    _patch_gui(monkeypatch, "notify", lambda _t, _m, **kwargs: calls.append(kwargs["enabled"]))
+    _use_services(
+        window,
+        _services(notify=lambda _t, _m, **kwargs: calls.append(kwargs["enabled"])),
+    )
 
     window.runs._on_generate_finished()  # noqa: SLF001
 
@@ -4321,7 +4375,8 @@ def test_progress_bar_tracks_the_run(
 ) -> None:
     """The progress bar appears for a run, ticks once per finished photo, and hides after."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": img})
     assert window._run_bar._progress.isHidden()  # noqa: SLF001 - idle: no bar
 
@@ -4354,7 +4409,8 @@ def test_timing_readout_shows_elapsed_then_an_estimate(
 ) -> None:
     """The clock beside the bar runs during a generation and disappears when it is over."""
     img = _jpeg(tmp_path / "a.jpg")
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": img})
     assert window._run_bar._timing.isHidden()  # noqa: SLF001 - idle: no clock
 
@@ -4812,7 +4868,8 @@ def test_generating_status_pluralizes(
     """One photo reads "1 photo", several read "N photos" (no "(s)" anywhere)."""
     a = _jpeg(tmp_path / "a.jpg")
     b = _jpeg(tmp_path / "b.jpg")
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     _add_dir(window, {"a": a, "b": b})
 
     window.runs.run_generation([window._items[str(a)]])  # noqa: SLF001
@@ -5379,11 +5436,18 @@ def test_worker_reuses_cached_results(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A second run over the same photo hits the cache instead of calling the model."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     img = _jpeg(tmp_path / "a.jpg")
     cache_file = tmp_path / "cache.sqlite"
 
-    first = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    first = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     done_first: list[Proposal] = []
     first.file_done.connect(done_first.append)
     first.run()
@@ -5395,7 +5459,14 @@ def test_worker_reuses_cached_results(
         raise AssertionError(msg)
 
     _patch_gui(monkeypatch, "analyze_image_with_ai", boom)
-    second = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    second = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     done_second: list[Proposal] = []
     second.file_done.connect(done_second.append)
     second.run()
@@ -5409,7 +5480,7 @@ def test_worker_puts_the_hint_in_that_photos_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hinted photo's prompt carries the photographer's note; other photos' prompts do not."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     prompts: list[str] = []
 
     def record(**kwargs: object) -> InferenceResult:
@@ -5423,6 +5494,7 @@ def test_worker_puts_the_hint_in_that_photos_prompt(
         None,
         [Path("/a.jpg"), Path("/b.jpg")],
         options=GenerateOptions(hints={str(Path("/a.jpg")): "The animal is a deer"}),
+        services=services,
     )
     worker.file_done.connect(lambda _p: None)
     worker.run()
@@ -5437,11 +5509,18 @@ def test_hinted_photo_skips_the_cache_lookup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hint forces a fresh model call instead of replaying whatever is already cached."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     img = _jpeg(tmp_path / "a.jpg")
     cache_file = tmp_path / "cache.sqlite"
 
-    first = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    first = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     first.file_done.connect(lambda _p: None)
     first.run()  # caches the (wrong) title "T"
 
@@ -5457,6 +5536,7 @@ def test_hinted_photo_skips_the_cache_lookup(
         [img],
         cache_file=cache_file,
         options=GenerateOptions(hints={str(img): "The animal is a deer"}),
+        services=services,
     )
     corrected: list[Proposal] = []
     second.file_done.connect(corrected.append)
@@ -5478,10 +5558,17 @@ def test_a_refresh_run_replaces_the_answer_it_read_past(
     has to land under the same key. Otherwise the next run of the folder replays the mixed text and
     re-flags a photo the window already fixed and wrote.
     """
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     img = _jpeg(tmp_path / "a.jpg")
     cache_file = tmp_path / "cache.sqlite"
-    first = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    first = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     first.file_done.connect(lambda _p: None)
     first.run()  # caches the mixed-script title "T"
 
@@ -5497,6 +5584,7 @@ def test_a_refresh_run_replaces_the_answer_it_read_past(
         [img],
         cache_file=cache_file,
         options=GenerateOptions(refresh=True),
+        services=services,
     )
     fresh: list[Proposal] = []
     again.file_done.connect(fresh.append)
@@ -5505,7 +5593,14 @@ def test_a_refresh_run_replaces_the_answer_it_read_past(
     assert fresh[0].from_cache is False
 
     _patch_gui(monkeypatch, "analyze_image_with_ai", lambda **_k: pytest.fail("no call expected"))
-    later = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    later = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     replayed: list[Proposal] = []
     later.file_done.connect(replayed.append)
     later.run()
@@ -5520,11 +5615,18 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Turning the repair on fixes a mixed answer cached before, and the fix replaces it."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     _patch_gui(monkeypatch, "analyze_image_with_ai", lambda **_k: _GUI_MIXED)
     img = _jpeg(tmp_path / "a.jpg")
     cache_file = tmp_path / "cache.sqlite"
-    first = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    first = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     first.file_done.connect(lambda _p: None)
     first.run()  # caches the mixed answer, with the repair off
 
@@ -5537,6 +5639,7 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
         [img],
         cache_file=cache_file,
         options=options,
+        services=services,
     )
     fixed: list[Proposal] = []
     again.file_done.connect(fixed.append)
@@ -5552,6 +5655,7 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
         [img],
         cache_file=cache_file,
         options=options,
+        services=services,
     )
     replayed: list[Proposal] = []
     later.file_done.connect(replayed.append)
@@ -5573,7 +5677,7 @@ def test_hinted_photo_does_not_poison_the_shared_cache(
     hint-less run reads from, so a later hint-less regeneration of the same photo silently replayed
     someone's one-time correction as if it were the model's generic read.
     """
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     img = _jpeg(tmp_path / "a.jpg")
     cache_file = tmp_path / "cache.sqlite"
 
@@ -5589,6 +5693,7 @@ def test_hinted_photo_does_not_poison_the_shared_cache(
         [img],
         cache_file=cache_file,
         options=GenerateOptions(hints={str(img): "The animal is a deer"}),
+        services=services,
     )
     corrected: list[Proposal] = []
     first.file_done.connect(corrected.append)
@@ -5600,7 +5705,14 @@ def test_hinted_photo_does_not_poison_the_shared_cache(
         "analyze_image_with_ai",
         lambda **_k: InferenceResult(title="Generic Animal", description="D", keywords=[]),
     )
-    second = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    second = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     replayed: list[Proposal] = []
     second.file_done.connect(replayed.append)
     second.run()
@@ -5617,7 +5729,7 @@ def test_worker_cache_survives_metadata_rewrites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Embedding metadata rewrites the file, but the content-hash key still hits the cache."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     _patch_gui(
         monkeypatch,
         "read_image_context",
@@ -5629,7 +5741,14 @@ def test_worker_cache_survives_metadata_rewrites(
     img = _jpeg(tmp_path / "a.jpg")
     cache_file = tmp_path / "cache.sqlite"
 
-    first = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    first = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     first.file_done.connect(lambda _p: None)
     first.run()
 
@@ -5641,7 +5760,14 @@ def test_worker_cache_survives_metadata_rewrites(
         raise AssertionError(msg)
 
     _patch_gui(monkeypatch, "analyze_image_with_ai", boom)
-    second = workers.GenerateWorker("lmstudio", "m", None, [img], cache_file=cache_file)
+    second = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
     done: list[Proposal] = []
     second.file_done.connect(done.append)
     second.run()
@@ -5831,7 +5957,7 @@ def test_worker_snaps_keywords_onto_the_vocabulary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A generated keyword comes back spelled and filed the way the catalog has it."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     _patch_gui(
         monkeypatch,
         "analyze_image_with_ai",
@@ -5845,6 +5971,7 @@ def test_worker_snaps_keywords_onto_the_vocabulary(
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(vocabulary=vocabulary),
+        services=services,
     )
     worker.file_done.connect(proposals.append)
 
@@ -5860,7 +5987,7 @@ def test_worker_strict_vocabulary_drops_what_the_catalog_lacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Strict mode reports the rejects, so the vocabulary can grow on purpose."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     _patch_gui(
         monkeypatch,
         "analyze_image_with_ai",
@@ -5876,6 +6003,7 @@ def test_worker_strict_vocabulary_drops_what_the_catalog_lacks(
             vocabulary=Vocabulary.from_entries(["Osprey"]),
             vocabulary_strict=True,
         ),
+        services=services,
     )
     worker.file_done.connect(proposals.append)
 
@@ -5890,7 +6018,7 @@ def test_worker_lists_the_vocabulary_in_the_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The model is told the catalog's terms, so it prefers them before any snapping."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     prompts: list[str] = []
 
     def capture(**kwargs: object) -> InferenceResult:
@@ -5904,6 +6032,7 @@ def test_worker_lists_the_vocabulary_in_the_prompt(
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(vocabulary=Vocabulary.from_entries(["Animal|Bird|Osprey"])),
+        services=services,
     )
 
     worker.run()
@@ -6634,7 +6763,7 @@ def test_a_chained_save_raises_one_alert_for_the_whole_job(
     """Generate-and-save is one job to the user, so the finished write is the one alert."""
     _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     raised: list[str] = []
-    _patch_gui(monkeypatch, "notify", lambda _t, message, **_k: raised.append(message))
+    _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
     monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
 
@@ -6745,7 +6874,8 @@ def test_the_retry_pass_keeps_the_batch_tallies(
 ) -> None:
     """The closing line is the batch's, so a second pass over two photos must not reset it."""
     a, b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
-    _stub_generation(monkeypatch)  # so the background worker does no real I/O
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)  # so the background worker does no real I/O
     _begin_batch(window, [str(a), str(b)])
     window.runs._chain.vocabulary_mapped = 7  # noqa: SLF001 - what the first pass rewrote
 
@@ -7640,10 +7770,17 @@ def test_a_watch_batch_carries_on_with_the_watch_s_pacer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The batch reports only its own rests, hears its rests, and unbinds + pauses when done."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     pacer = _SharedPacer()
     options = GenerateOptions(pacer=pacer)
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")], options=options)
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [Path("/a.jpg")],
+        options=options,
+        services=services,
+    )
     worker.file_done.connect(lambda _p: None)
     worker.run()
 
@@ -7751,9 +7888,9 @@ def test_worker_marks_a_proposal_that_mixes_writing_systems(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The flag reaches the window with the proposal, naming the word to look at."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     _patch_gui(monkeypatch, "analyze_image_with_ai", lambda **_k: _GUI_MIXED)
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")])
+    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")], services=services)
     done: list[Proposal] = []
     worker.file_done.connect(done.append)
     worker.run()
@@ -7766,7 +7903,7 @@ def test_worker_repairs_mixed_output_when_the_setting_is_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With the toggle on, a second call rewrites the answer and clears the flag."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     answers = iter([_GUI_MIXED, _GUI_REPAIRED])
     prompts: list[str] = []
 
@@ -7781,6 +7918,7 @@ def test_worker_repairs_mixed_output_when_the_setting_is_on(
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(repair_language=True),
+        services=services,
     )
     done: list[Proposal] = []
     worker.file_done.connect(done.append)
@@ -7796,7 +7934,7 @@ def test_worker_keeps_the_answer_when_the_repair_call_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A dead server on the follow-up costs the fix, never the proposal."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     answers = iter([_GUI_MIXED])
 
     def flaky(**_k: object) -> InferenceResult:
@@ -7813,6 +7951,7 @@ def test_worker_keeps_the_answer_when_the_repair_call_fails(
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(repair_language=True),
+        services=services,
     )
     done: list[Proposal] = []
     worker.file_done.connect(done.append)
@@ -7827,7 +7966,7 @@ def test_worker_keeps_the_original_when_the_repair_mixes_scripts_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The proposal keeps the text the check flagged, and counts what both calls cost."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     first = replace(_GUI_MIXED, total_tokens=100)
     second = replace(_GUI_MIXED, title="Painted陶器", total_tokens=40)
     answers = iter([first, second])
@@ -7838,6 +7977,7 @@ def test_worker_keeps_the_original_when_the_repair_mixes_scripts_again(
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(repair_language=True),
+        services=services,
     )
     done: list[Proposal] = []
     worker.file_done.connect(done.append)
@@ -8605,7 +8745,7 @@ def test_worker_rests_between_photos_when_paced(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A paced run rests at photo boundaries and tells the window each time."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     rests: list[str] = []
     paths = [Path(f"/photo{i}.jpg") for i in range(_PACED_PHOTOS)]
     # Every window is over as soon as it starts, so each photo boundary earns a rest. The rests
@@ -8616,6 +8756,7 @@ def test_worker_rests_between_photos_when_paced(
         None,
         paths,
         options=GenerateOptions(pacing=PacingPlan(duty_percent=50, work_seconds=0.0)),
+        services=services,
     )
     proposals: list[Proposal] = []
     worker.file_done.connect(proposals.append)
@@ -8634,7 +8775,7 @@ def test_worker_stop_wakes_a_run_that_is_resting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Stop ends the rest at once instead of leaving the user to wait it out."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     paths = [Path("/a.jpg"), Path("/b.jpg")]
     worker = workers.GenerateWorker(
         "lmstudio",
@@ -8644,6 +8785,7 @@ def test_worker_stop_wakes_a_run_that_is_resting(
         options=GenerateOptions(
             pacing=PacingPlan(duty_percent=1, work_seconds=0.0, max_pause_seconds=3600),
         ),
+        services=services,
     )
     proposals: list[Proposal] = []
     worker.file_done.connect(proposals.append)
@@ -8660,9 +8802,15 @@ def test_worker_without_pacing_never_rests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A run with no plan never rests, so nothing new sits between two photos."""
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     rests: list[str] = []
-    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg"), Path("/b.jpg")])
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [Path("/a.jpg"), Path("/b.jpg")],
+        services=services,
+    )
     worker.resting.connect(rests.append)
 
     worker.run()
@@ -8865,7 +9013,7 @@ def test_worker_sends_the_configured_image_size(
     `[inference] jpeg_dimensions` was silently ignored and a GUI run and a CLI run over the same
     photo asked the model different questions.
     """
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
     sizes: list[int] = []
 
     def record_size(_path: Path, **kwargs: int) -> SimpleNamespace:
@@ -8879,6 +9027,7 @@ def test_worker_sends_the_configured_image_size(
         None,
         [Path("/a.jpg")],
         options=GenerateOptions(jpeg_dimensions=1024),
+        services=services,
     )
 
     worker.run()
@@ -9012,7 +9161,8 @@ def test_a_generation_sends_one_run_beacon_when_it_ends(
 ) -> None:
     """Generate on two photos: one run beacon at the end, with its trigger and its counts."""
     sent = _capture_beacons(monkeypatch)
-    _stub_generation(monkeypatch)
+    services = _stub_generation(monkeypatch)
+    _use_services(window, services)
     a = _jpeg(tmp_path / "a.jpg")
     b = _jpeg(tmp_path / "b.jpg")
     _add_dir(window, {"a": a, "b": b})
@@ -9594,13 +9744,11 @@ def test_generate_worker_reports_permission_exiftool_start_failure(
     from unittest.mock import MagicMock  # noqa: PLC0415
 
     img = _jpeg(tmp_path / "a.jpg")
-    monkeypatch.setattr(gui.workers, "create_agent", lambda *_a, **_k: object())
-    monkeypatch.setattr(
-        gui.workers,
-        "managed_helper",
-        MagicMock(side_effect=PermissionError("exiftool not executable")),
+    services = _services(
+        create_agent=lambda *_a, **_k: object(),
+        open_exiftool=MagicMock(side_effect=PermissionError("exiftool not executable")),
     )
-    worker = gui.workers.GenerateWorker("ollama", "m", None, [img])
+    worker = gui.workers.GenerateWorker("ollama", "m", None, [img], services=services)
     failures: list[tuple[object, ...]] = []
     worker.file_failed.connect(lambda *args: failures.append(args))
 

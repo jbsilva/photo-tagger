@@ -17,11 +17,12 @@ from exiftool.exceptions import ExifToolException
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
-from photo_tagger.ai import close_thread_loop, create_agent
+from photo_tagger.ai import close_thread_loop
 from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
+from photo_tagger.gui.services import GuiServices
 from photo_tagger.gui_state.items import Proposal
 from photo_tagger.gui_state.opening import OpenNeeds, OpenReads
 from photo_tagger.gui_state.pacing import pacing_status_text
@@ -41,7 +42,6 @@ from photo_tagger.i18n import _, ngettext
 from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.metadata import (
     iter_field_presence,
-    managed_helper,
     read_caption_values,
     read_field_sources,
     read_image_context,
@@ -113,6 +113,7 @@ class GenerateWorker(QObject):
         api_key: str | None = None,
         cache_file: Path | None = None,
         options: GenerateOptions | None = None,
+        services: GuiServices | None = None,
     ) -> None:
         """
         Store the run parameters; nothing happens until :meth:`run`.
@@ -123,10 +124,11 @@ class GenerateWorker(QObject):
         is that the cached answer is the one it is unhappy with. Its *pacing* is followed per run: a
         window starts with this run and is forgotten when it ends, so a quick Generate on a handful
         of photos never waits. A watch batch gets the watch's own *pacer* instead, and pauses it at
-        the end.
+        the end. *services* reach the model and ExifTool (see :class:`GuiServices`).
         """
         super().__init__()
         options = options or GenerateOptions()
+        self._services = services or GuiServices.real()
         self._provider = provider
         self._model = model
         self._api_base_url = api_base_url
@@ -246,7 +248,7 @@ class GenerateWorker(QObject):
         """Analyze every photo in the batch through one shared ExifTool helper."""
         emitted = 0
         try:
-            with managed_helper(None) as helper:
+            with self._services.open_exiftool() as helper:
                 for path in self._paths:
                     if self._stop or not self._may_start_next():
                         break
@@ -274,7 +276,7 @@ class GenerateWorker(QObject):
     def run(self) -> None:
         """Build the agent once, then generate a proposal per photo through one shared ExifTool."""
         try:
-            agent = create_agent(
+            agent = self._services.create_agent(
                 self._provider,
                 self._model,
                 api_base_url=self._api_base_url,
@@ -421,9 +423,11 @@ class SaveWorker(QObject):
         *,
         options: SaveOptions,
         journal: UndoJournal | None = None,
+        services: GuiServices | None = None,
     ) -> None:
         """Store the resolved write jobs and the save options; nothing runs until run."""
         super().__init__()
+        self._services = services or GuiServices.real()
         self._jobs = jobs
         self._options = options
         self._journal = journal
@@ -437,7 +441,7 @@ class SaveWorker(QObject):
     def run(self) -> None:
         """Write every job through one shared ExifTool, then report the batch as finished."""
         try:
-            with managed_helper(None) as helper:
+            with self._services.open_exiftool() as helper:
                 self._write_all(helper)
         except Exception as exc:  # noqa: BLE001
             # Per-photo failures are handled in the loop, so this is ExifTool itself failing to
@@ -583,9 +587,11 @@ class OpenReadWorker(QObject):
         *,
         field_tags: tuple[str, ...],
         epoch: int,
+        services: GuiServices | None = None,
     ) -> None:
         """Store what to read; nothing runs until :meth:`run`."""
         super().__init__()
+        self._services = services or GuiServices.real()
         self._path = path
         self._needs = needs
         self._field_tags = field_tags
@@ -596,7 +602,7 @@ class OpenReadWorker(QObject):
         """Read every part the photo needs, then report what was found."""
         self._reads = OpenReads()
         try:
-            with managed_helper(None) as et:
+            with self._services.open_exiftool() as et:
                 self._read(et)
         except (OSError, ExifToolException) as exc:
             # ExifTool missing, too old, or not starting: the photo still opens, with saving

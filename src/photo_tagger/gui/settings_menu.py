@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from PySide6.QtCore import SignalInstance
 
+    from photo_tagger.gui.services import Notifier
     from photo_tagger.settings import Defaults
 
 
@@ -73,13 +74,16 @@ class SettingsMenu(QMenu):
         raw_config: dict[str, Any],
         defaults: Defaults,
         cache_file: Path,
+        notifier: Callable[[], Notifier] | None = None,
     ) -> None:
         """
         Build the menu on the config file's choices.
 
-        *cache_file* is where cached results go, named in the cache toggle's tooltip.
+        *cache_file* is where cached results go, named in the cache toggle's tooltip. *notifier*
+        returns what raises the desktop alert, asked at each run's end (the window's services).
         """
         super().__init__(_("Settings"), parent)
+        self._notifier = notifier or (lambda: notify)
         self.setToolTipsVisible(True)
         self._cache_file = cache_file
         # The persisted UI language choice; "auto" means follow the OS locale. Changing it here
@@ -461,7 +465,7 @@ class SettingsMenu(QMenu):
         happened. Never blocking: the alert spawns a helper process, and the window has to stay
         responsive while it does.
         """
-        notify(
+        self._notifier()(
             APP_NAME,
             message,
             enabled=self._notify_action.isChecked(),

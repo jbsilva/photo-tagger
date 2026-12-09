@@ -142,6 +142,10 @@ people maintain by hand agree with it.
   `poe typecheck`, the zuban hook, and the CI lint job all install the `[gui]` extra. A new module
   in `gui/` needs the pycroscope header. Copy it from an existing module.
 
+  The window reaches the model, ExifTool, and the desktop's alerts through `GuiServices`
+  (`gui/services.py`), one argument of `MainWindow`: a test passes fakes there (an agent on
+  pydantic-ai's FunctionModel, from `tests/fakes.py`) rather than patching each module.
+
   A part of the window reports back to the window through Qt signals: `status` for the status line,
   `used` for a feature count in telemetry, and a signal for each request. It asks the window for
   what it needs through callables that its constructor takes. The window owns the photos and the

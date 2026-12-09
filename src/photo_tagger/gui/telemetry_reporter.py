@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from photo_tagger import i18n, telemetry
 from photo_tagger.config_file import config_file_kind
 from photo_tagger.gui.common import VIEW_LIST, VIEW_TREE
+from photo_tagger.gui.widgets import InputWatcher
 from photo_tagger.gui_state.runs import WatchSettings
 from photo_tagger.gui_state.usage import (
     GUI_BASELINE,
@@ -33,7 +34,7 @@ from photo_tagger.telemetry.facts import changed_settings, config_key_names, env
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from photo_tagger.fields import ExtraFields
     from photo_tagger.gui_state.connection import Connection
@@ -105,6 +106,41 @@ class GuiTelemetryReporter:
         self._wants_chained_save = hooks.wants_chained_save
         self._flat_list = hooks.flat_list
         self._run_keys: list[str] = []
+        self._input_watcher: InputWatcher | None = None
+        self._focus_watched = False
+
+    def watch_activity(self, widgets: Iterable[QWidget]) -> None:
+        """
+        Count keyboard and mouse use of *widgets* as time in use, and focus changes anywhere.
+
+        A filter on the few widgets a review happens in, rather than one on the whole application:
+        that would run Python for every event Qt delivers.
+        """
+        self._input_watcher = InputWatcher(self._touch, self._parent)
+        for widget in widgets:
+            widget.installEventFilter(self._input_watcher)
+            if hasattr(widget, "viewport"):
+                widget.viewport().installEventFilter(self._input_watcher)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.focusChanged.connect(self._touch)
+            self._focus_watched = True
+
+    def stop_watching(self) -> None:
+        """
+        Let go of the focus signal as the window closes.
+
+        The application outlives the window: its focus signal, left connected, would call into a
+        window being destroyed.
+        """
+        app = QApplication.instance()
+        if isinstance(app, QApplication) and self._focus_watched:
+            app.focusChanged.disconnect(self._touch)
+            self._focus_watched = False
+
+    def _touch(self, *_args: object) -> None:
+        """Count input as time in use; connected to signals, whose arguments do not matter."""
+        self._usage.clock.touch(time.monotonic())
 
     def maybe_show_notice(self) -> None:
         """

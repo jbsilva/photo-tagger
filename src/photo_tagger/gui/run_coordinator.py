@@ -79,6 +79,7 @@ if TYPE_CHECKING:
     from photo_tagger.gui.pacing import PacingDialog
     from photo_tagger.gui.photo_tree import PhotoTree
     from photo_tagger.gui.run_bar import RunBar
+    from photo_tagger.gui.services import GuiServices
     from photo_tagger.gui.settings_menu import SettingsMenu
     from photo_tagger.gui.undo_dialog import UndoDialog
     from photo_tagger.gui.watch_controller import WatchController
@@ -196,6 +197,11 @@ class RunHost(Protocol):
     @property
     def closing(self) -> bool:
         """Whether the window is closing."""
+        ...
+
+    @property
+    def services(self) -> GuiServices:
+        """The model, ExifTool, and the alerts the runs reach."""
         ...
 
     def status_text(self) -> str:
@@ -395,6 +401,7 @@ class RunCoordinator(QObject):
             [build_save_job(item, options)],
             options=options,
             journal=self._single_save_journal(),
+            services=self._host.services,
         )
         worker.file_done.connect(self._on_single_save_done)
         worker.finished.connect(self._on_single_save_finished)
@@ -506,7 +513,12 @@ class RunCoordinator(QObject):
         )
 
         self._save_journal = self._open_undo_journal()
-        worker = SaveWorker(jobs, options=options, journal=self._save_journal)
+        worker = SaveWorker(
+            jobs,
+            options=options,
+            journal=self._save_journal,
+            services=self._host.services,
+        )
         worker.file_done.connect(self._on_save_done)
         worker.finished.connect(self._on_save_finished)
         self._save_job.start(worker)
@@ -699,6 +711,7 @@ class RunCoordinator(QObject):
                 {str(item.path): item.hint for item in items if item.hint},
                 refresh=refresh,
             ),
+            services=self._host.services,
         )
         worker.file_done.connect(self._on_file_done)
         worker.file_failed.connect(self._on_file_failed)

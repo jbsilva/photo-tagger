@@ -24,7 +24,6 @@ from PySide6.QtGui import (
     QDropEvent,
 )
 from PySide6.QtWidgets import (
-    QApplication,
     QMainWindow,
     QMessageBox,
     QSplitter,
@@ -49,13 +48,13 @@ from photo_tagger.gui.run_bar import RunBar
 from photo_tagger.gui.run_coordinator import RunCoordinator
 from photo_tagger.gui.save_labels import refresh_save_labels
 from photo_tagger.gui.save_options import SaveOptionsMenu
+from photo_tagger.gui.services import GuiServices
 from photo_tagger.gui.settings_menu import SettingsMenu
 from photo_tagger.gui.style import app_icon
 from photo_tagger.gui.telemetry_reporter import GuiTelemetryReporter, TelemetryHooks
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
-from photo_tagger.gui.widgets import InputWatcher
 from photo_tagger.gui.window_menus import MenuParts, build_window_menus
 from photo_tagger.gui_state.copyright import capture_year
 from photo_tagger.gui_state.items import (
@@ -90,6 +89,7 @@ if TYPE_CHECKING:
     from photo_tagger.gui.detail_pane import DetailPane
     from photo_tagger.gui.folder_grid import FolderGrid
     from photo_tagger.gui.photo_tree import PhotoTree
+    from photo_tagger.gui.scan_controller import ScanController
     from photo_tagger.settings import Defaults
 
 
@@ -111,9 +111,16 @@ class MainWindow(QMainWindow):
         *,
         raw_config: dict[str, Any] | None = None,
         defaults: Defaults | None = None,
+        services: GuiServices | None = None,
     ) -> None:
-        """Build the widgets, enable drag-and-drop, and wire the actions."""
+        """
+        Build the widgets, enable drag-and-drop, and wire the actions.
+
+        *services* reach the model, ExifTool, and the desktop's alerts; a test passes fakes. None
+        means the real ones, looked up as each job starts.
+        """
         super().__init__()
+        self._services = services
         # One disk read serves both views of the config: the Defaults dataclasses and the raw
         # dict (for keys whose CLI-oriented defaults the GUI overrides, like extensions).
         self._raw_config = load_config() if raw_config is None else raw_config
@@ -121,7 +128,6 @@ class MainWindow(QMainWindow):
         self._items: dict[str, PhotoItem] = {}
         self._init_worker_state()
         self._closing = False
-        self._focus_watched = False
         # What this window does, for its telemetry: runs, saves, features, busy and idle time.
         self._usage = GuiUsage(time.monotonic())
         # The size the model sees, from [inference] jpeg_dimensions. The window used to hardcode
@@ -136,6 +142,7 @@ class MainWindow(QMainWindow):
             defaults=self._defaults,
             # The GUI cache lives next to the GUI logs unless the config names a cache_file.
             cache_file=self._defaults.artifacts.cache_file or DEFAULT_CACHE_FILE,
+            notifier=lambda: self.services.notify,
         )
 
         self.setWindowTitle(f"Photo Tagger {__version__}")
@@ -207,7 +214,9 @@ class MainWindow(QMainWindow):
         self._wire_settings_menu()
         self._refresh_save_tooltips()
         self.show_empty()
-        self._watch_activity()
+        self._telemetry.watch_activity(
+            (self._tree, self._folder_grid.view, *self._detail.input_widgets()),
+        )
 
     def _build_central(self) -> None:
         """Lay the window out: the connection row, the list beside the review pane, the run bar."""
@@ -219,13 +228,13 @@ class MainWindow(QMainWindow):
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self._library: LibraryPanel = LibraryPanel(self, self)
         # The two parts of the panel the window wires to the right pane and the runs.
-        self._tree = self._library.tree
-        self._scan = self._library.scan
+        self._tree: PhotoTree = self._library.tree
+        self._scan: ScanController = self._library.scan
         splitter.addWidget(self._library)
         self._review: ReviewController = ReviewController(self, self)
         # The two pages of the right pane the window wires to the menus and the runs.
-        self._detail = self._review.detail
-        self._folder_grid = self._review.folder_grid
+        self._detail: DetailPane = self._review.detail
+        self._folder_grid: FolderGrid = self._review.folder_grid
         self._tree.currentItemChanged.connect(self._review.on_current_changed)
         splitter.addWidget(self._review)
         splitter.setStretchFactor(0, 2)
@@ -415,6 +424,11 @@ class MainWindow(QMainWindow):
     def closing(self) -> bool:
         """Return `_closing`, for the window's parts."""
         return self._closing
+
+    @property
+    def services(self) -> GuiServices:
+        """Return the model, ExifTool, and the alerts the window's jobs reach."""
+        return self._services or GuiServices.real()
 
     @property
     def folder_grid(self) -> FolderGrid:
@@ -755,12 +769,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._closing = True
-        # The application outlives the window: its focus signal, left connected, would call into
-        # a window being destroyed, and the timers would fire into it.
-        app = QApplication.instance()
-        if isinstance(app, QApplication) and self._focus_watched:
-            app.focusChanged.disconnect(self._touch)
-            self._focus_watched = False
+        # The timers would fire into a window being destroyed, and so would the focus signal.
+        self._telemetry.stop_watching()
         self._library.search_timer.stop()
         self._runs.stop()
         self._run_bar.stop_clock()
@@ -794,31 +804,6 @@ class MainWindow(QMainWindow):
     def _count(self, feature: str) -> None:
         """Count one use of a feature, for the session beacon (names from GUI_FEATURES)."""
         self._usage.count(feature, time.monotonic())
-
-    def _touch(self, *_args: object) -> None:
-        """Count input as time in use; connected to signals, whose arguments do not matter."""
-        self._usage.clock.touch(time.monotonic())
-
-    def _watch_activity(self) -> None:
-        """
-        Count keyboard and mouse use of the window as time in use.
-
-        A filter on the few widgets a review happens in, plus focus changes anywhere, rather than
-        one on the whole application: that would run Python for every event Qt delivers.
-        """
-        self._input_watcher = InputWatcher(self._touch, self)
-        for widget in (
-            self._tree,
-            self._folder_grid.view,
-            *self._detail.input_widgets(),
-        ):
-            widget.installEventFilter(self._input_watcher)
-            if hasattr(widget, "viewport"):
-                widget.viewport().installEventFilter(self._input_watcher)
-        app = QApplication.instance()
-        if isinstance(app, QApplication):
-            app.focusChanged.connect(self._touch)
-            self._focus_watched = True
 
     def _telemetry_settings(self) -> telemetry.Settings:
         """Snapshot the window's settings as the bounded values telemetry reports."""
