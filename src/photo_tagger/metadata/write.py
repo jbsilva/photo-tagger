@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from photo_tagger.metadata.exiftool_io import ExifToolLike
+    from photo_tagger.metadata.undo import RunBackups
 
 
 def _read_current(
@@ -131,7 +132,7 @@ def _seed_sidecar_from_raw(helper: ExifToolLike, image_path: Path, sidecar: Path
     return True
 
 
-def _backup_before_write(target_path: Path) -> Path | None:
+def _backup_before_write(target_path: Path, run_backups: RunBackups | None) -> Path | None:
     """
     Copy *target_path* to its ``*_original`` before the first write, as ExifTool's backup did.
 
@@ -139,12 +140,21 @@ def _backup_before_write(target_path: Path) -> Path | None:
     holds the file as it was before any of these writes. Anything at the name counts, a dangling
     symlink too, so the copy never writes through a link. A file that does not exist yet has nothing
     to back up.
+
+    With *run_backups*, a file whose ``*_original`` predates this run is copied into the run's own
+    folder instead, so the undo of this run has the file as the run found it.
     """
     backup = target_path.with_name(target_path.name + BACKUP_SUFFIX)
-    if not target_path.exists() or os.path.lexists(backup):
+    if not target_path.exists():
         return None
-    copy_with_metadata(target_path.resolve(), backup)
-    return backup
+    if not os.path.lexists(backup):
+        copy_with_metadata(target_path.resolve(), backup)
+        if run_backups is not None:
+            run_backups.note_original(target_path)
+        return backup
+    if run_backups is None or not run_backups.needs_copy(target_path):
+        return None
+    return run_backups.copy(target_path)
 
 
 def _safety_copy(target_path: Path) -> Path | None:
@@ -176,13 +186,22 @@ def _file_state(path: Path) -> tuple[int, int] | None:
     return stat.st_size, stat.st_mtime_ns
 
 
-def _set_tags_guarded(
+def _drop_guard(guard: Path, run_backups: RunBackups | None) -> None:
+    """Delete *guard*; a run copy gives its bytes back to the run's budget as it goes."""
+    if run_backups is not None and guard.parent == run_backups.folder:
+        run_backups.discard(guard)
+    else:
+        guard.unlink(missing_ok=True)
+
+
+def _set_tags_guarded(  # noqa: PLR0913 - the write and each copy that may guard it.
     helper: ExifToolLike,
     set_kwargs: dict[str, Any],
     target_path: Path,
     *,
     made_backup: Path | None,
     seeded: bool,
+    run_backups: RunBackups | None = None,
 ) -> list[str]:
     """
     Run the write in *set_kwargs*, and clean up after a failure in the way that keeps a good copy.
@@ -207,7 +226,7 @@ def _set_tags_guarded(
         elif guard is not None:
             # The file is as it was, so a backup of it is no backup of a write. Left behind, it
             # made the next run's write look backed up already, and undo found nothing to restore.
-            guard.unlink(missing_ok=True)
+            _drop_guard(guard, run_backups)
         raise
     except BaseException:
         logger.warning(
@@ -253,6 +272,51 @@ def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
     return found
 
 
+def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a distinct input.
+    helper: ExifToolLike,
+    image_path: Path,
+    target_path: Path,
+    payload: dict[str, str | list[str]],
+    pending: dict[str, str | list[str]],
+    current: Mapping[str, Any] | None,
+    *,
+    use_sidecar: bool,
+    backup: bool,
+    run_backups: RunBackups | None,
+) -> bool:
+    """Back up, stamp, and write the *pending* tags; return True when a tag was refused."""
+    # The stamp joins only a write that happens anyway. Compared like the rest, it would
+    # never match (the history grows with every save), and no file would stay untouched.
+    # Always in place: ExifTool's own backup renames the original away and writes a new
+    # file, which dropped Finder tags and the creation date, turned a symlinked photo into
+    # a separate copy, and broke hard links. The backup is made here instead, as a copy.
+    made_backup = _backup_before_write(target_path, run_backups) if backup else None
+    seeded = (
+        use_sidecar
+        and not target_path.exists()
+        and is_raw_file(image_path)
+        and _seed_sidecar_from_raw(helper, image_path, target_path)
+    )
+    params: list[str] = ["-overwrite_original_in_place"]
+    params.append(history_event_param(datetime.now().astimezone()))
+    stamp = writable_in(target_path, software_stamp(payload, use_sidecar=use_sidecar))
+    recoding = {} if use_sidecar else iptc_recoding(pending, current)
+    set_kwargs: dict[str, Any] = {
+        "tags": pending | stamp | recoding,
+        "files": [safe_exiftool_path(target_path)],
+        "params": params,
+    }
+    refused = _set_tags_guarded(
+        helper,
+        set_kwargs,
+        target_path,
+        made_backup=made_backup,
+        seeded=seeded,
+        run_backups=run_backups,
+    ) or _unkept_after_write(helper, target_path, pending, use_sidecar=use_sidecar)
+    return bool(refused)
+
+
 def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as kwargs.
     image_path: Path,
     keywords: KeywordSet,
@@ -264,6 +328,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
     use_sidecar: bool = True,
     et: ExifToolLike | None = None,
     keep_current: bool = False,
+    run_backups: RunBackups | None = None,
 ) -> WriteResult:
     """
     Write tags to either the image file or an XMP sidecar in Lightroom-compatible format.
@@ -287,6 +352,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
         keep_current: If True, also keep the keywords the target holds at the time of the write.
             The pipeline sets it when it preserves keywords: another photo sharing the sidecar
             may have added some since this photo's read (see :func:`keep_current_keywords`).
+        run_backups: The run's own backups, for a file whose ``*_original`` predates the run (see
+            :class:`~photo_tagger.metadata.undo.RunBackups`). Only used when *backup* is set.
 
     Returns:
         WRITTEN on success, UNCHANGED when the target already carried every value (it is not
@@ -316,7 +383,6 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             # ExifTool would create the new sidecar wherever it points.
             msg = f"the sidecar name is a symlink to nothing: {target_path}"
             raise FileExistsError(msg)
-        safe_target = safe_exiftool_path(target_path)
         with target_lock(target_path), managed_helper(et) as helper:
             current = _read_current(helper, target_path, read_list(payload))
             if keep_current and current is not None and not keywords.is_empty():
@@ -338,34 +404,17 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             if not pending:
                 logger.info("metadata_unchanged", target=str(target_path))
                 return WriteResult.UNCHANGED
-            # The stamp joins only a write that happens anyway. Compared like the rest, it would
-            # never match (the history grows with every save), and no file would stay untouched.
-            # Always in place: ExifTool's own backup renames the original away and writes a new
-            # file, which dropped Finder tags and the creation date, turned a symlinked photo into
-            # a separate copy, and broke hard links. The backup is made here instead, as a copy.
-            made_backup = _backup_before_write(target_path) if backup else None
-            seeded = (
-                use_sidecar
-                and not target_path.exists()
-                and is_raw_file(image_path)
-                and _seed_sidecar_from_raw(helper, image_path, target_path)
-            )
-            params: list[str] = ["-overwrite_original_in_place"]
-            params.append(history_event_param(datetime.now().astimezone()))
-            stamp = writable_in(target_path, software_stamp(payload, use_sidecar=use_sidecar))
-            recoding = {} if use_sidecar else iptc_recoding(pending, current)
-            set_kwargs: dict[str, Any] = {
-                "tags": pending | stamp | recoding,
-                "files": [safe_target],
-                "params": params,
-            }
-            refused = _set_tags_guarded(
+            refused = _apply_write(
                 helper,
-                set_kwargs,
+                image_path,
                 target_path,
-                made_backup=made_backup,
-                seeded=seeded,
-            ) or _unkept_after_write(helper, target_path, pending, use_sidecar=use_sidecar)
+                payload,
+                pending,
+                current,
+                use_sidecar=use_sidecar,
+                backup=backup,
+                run_backups=run_backups,
+            )
     except EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
         return WriteResult.FAILED

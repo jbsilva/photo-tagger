@@ -1,12 +1,15 @@
 """Tests for the undo journal and the restore logic behind ``photo-tagger undo``."""
 
 import json
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
+from loguru import logger
 
 from photo_tagger.metadata import undo as undo_module
 from photo_tagger.metadata.undo import (
@@ -17,16 +20,19 @@ from photo_tagger.metadata.undo import (
     MISSING,
     NO_BACKUP,
     RESTORED,
+    RunBackups,
     UndoError,
     UndoJournal,
     UndoResult,
     WriteRecord,
+    backups_dir_for,
     count_targets,
     latest_journal,
     list_journals,
     open_journal,
     prune_journals,
     read_journal,
+    run_backup_path,
     runs_dir,
     settle_journal,
     undo_run,
@@ -736,3 +742,212 @@ def test_a_journal_is_owner_only(tmp_path: Path) -> None:
     journal = UndoJournal(tmp_path / "run.jsonl")
     journal.record(tmp_path / "a.cr3", target, created=True)
     assert stat.S_IMODE(journal.path.stat().st_mode) == 0o600  # noqa: PLR2004 - owner read/write
+
+
+def _target_with_original(tmp_path: Path, name: str = "IMG.jpg") -> Path:
+    """Return a photo whose *_original an earlier run left."""
+    target = tmp_path / name
+    target.write_text("as found")
+    target.with_name(name + BACKUP_SUFFIX).write_text("before every run")
+    return target
+
+
+def test_run_backups_copy_a_file_once_and_never_one_the_run_backed_up(tmp_path: Path) -> None:
+    """The first copy holds the file as the run found it; a second would hold the run's write."""
+    target = _target_with_original(tmp_path)
+    backups = RunBackups(tmp_path / "run.backups")
+
+    copy = backups.copy(target)
+
+    assert copy == backups.path_for(target)
+    assert copy is not None
+    assert copy.read_text() == "as found"
+    assert not backups.needs_copy(target)
+    fresh = tmp_path / "new.jpg"
+    backups.note_original(fresh)
+    assert not backups.needs_copy(fresh)
+
+
+def test_run_backups_stop_at_the_budget_and_say_so_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run over a whole library must not copy the library into the state folder."""
+    monkeypatch.setattr(undo_module, "_RUN_BACKUP_BUDGET_BYTES", len("as found"))
+    first = _target_with_original(tmp_path, "a.jpg")
+    second = _target_with_original(tmp_path, "b.jpg")
+    third = _target_with_original(tmp_path, "c.jpg")
+    backups = RunBackups(tmp_path / "run.backups")
+    warnings: list[str] = []
+    handler = logger.add(lambda message: warnings.append(message.record["message"]))
+    try:
+        assert backups.copy(first) is not None
+        assert backups.copy(second) is None
+        assert backups.copy(third) is None
+    finally:
+        logger.remove(handler)
+
+    assert warnings.count("run_backup_budget_reached") == 1
+
+
+def test_a_failed_or_discarded_run_copy_gives_its_bytes_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counted still, a copy that is not there refused the copies after it a place in the budget."""
+    monkeypatch.setattr(undo_module, "_RUN_BACKUP_BUDGET_BYTES", len("as found"))
+    first = _target_with_original(tmp_path, "a.jpg")
+    second = _target_with_original(tmp_path, "b.jpg")
+    backups = RunBackups(tmp_path / "run.backups")
+
+    with patch.object(undo_module, "copy_with_metadata", side_effect=OSError("disk full")):
+        assert backups.copy(first) is None
+    copy = backups.copy(first)
+    assert copy is not None
+    backups.discard(copy)
+
+    assert not copy.exists()
+    assert backups.copy(second) is not None
+
+
+def test_a_run_backup_that_fails_leaves_no_partial_copy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copy cut off by a full disk would be restored as the photo."""
+    target = _target_with_original(tmp_path)
+    backups = RunBackups(tmp_path / "run.backups")
+
+    def half_copy(_source: object, destination: Any) -> None:  # noqa: ANN401 - a file object.
+        destination.write(b"partial")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("photo_tagger.atomic.sys.platform", "linux")
+    monkeypatch.setattr("photo_tagger.atomic.shutil.copyfileobj", half_copy)
+
+    assert backups.copy(target) is None
+    assert not backups.path_for(target).exists()
+
+
+def test_the_journal_names_the_run_copy_of_a_file_it_found_backed_up(tmp_path: Path) -> None:
+    """With an *_original from before the run, the run's own copy is the backup to restore."""
+    target = _target_with_original(tmp_path)
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    copy = journal.run_backups.copy(target)
+    target.write_text("written")
+
+    journal.record(target, target, created=False, backed_up=False)
+    records = read_journal(journal.path)
+    results = undo_run(records)
+
+    assert records[0].backup == str(copy)
+    assert [result.action for result in results] == [RESTORED]
+    assert target.read_text() == "as found"
+    assert target.with_name("IMG.jpg" + BACKUP_SUFFIX).read_text() == "before every run"
+
+
+def test_read_journal_takes_a_run_copy_only_from_its_own_folder(tmp_path: Path) -> None:
+    """Undo copies the backup over the photo, so a line must not name any other file."""
+    target = tmp_path / "IMG.jpg"
+    journal = tmp_path / "run.jsonl"
+    own = run_backup_path(backups_dir_for(journal), target)
+    elsewhere = run_backup_path(tmp_path / "other.backups", target)
+    lines = [
+        {"image": str(target), "target": str(target), "created": False, "backup": str(own)},
+        {"image": str(target), "target": str(target), "created": False, "backup": str(elsewhere)},
+    ]
+    journal.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    assert [record.backup for record in read_journal(journal)] == [str(own)]
+
+
+def test_undo_says_when_a_recorded_backup_is_gone(tmp_path: Path) -> None:
+    """A pruned run copy is not "written without a backup": the run made one."""
+    target = tmp_path / "IMG.jpg"
+    target.write_text("written")
+    copy = run_backup_path(tmp_path / "run.backups", target)
+    info = target.stat()
+    record = WriteRecord(
+        image=str(target),
+        target=str(target),
+        created=False,
+        backup=str(copy),
+        size=info.st_size,
+        mtime=info.st_mtime,
+    )
+
+    (result,) = undo_run([record])
+
+    assert (result.action, result.detail) == (NO_BACKUP, "its backup is gone")
+
+
+def test_prune_keeps_the_run_copies_of_the_newest_runs_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whole photos weigh more than journals: older runs keep their journal but not their copies."""
+    monkeypatch.setattr(undo_module, "_KEEP_RUN_BACKUPS", 1)
+    old, new = tmp_path / "20260101000000000000-1.jsonl", tmp_path / "20260102000000000000-1.jsonl"
+    for journal in (old, new):
+        journal.write_text("")
+        backups_dir_for(journal).mkdir()
+    orphan = tmp_path / "20250101000000000000-1.backups"
+    orphan.mkdir()
+    os.utime(orphan, (0, 0))  # a run that crashed long ago
+
+    prune_journals(tmp_path)
+
+    assert old.exists()
+    assert not backups_dir_for(old).exists()
+    assert backups_dir_for(new).exists()
+    assert not orphan.exists()
+
+
+def test_prune_spares_the_copies_of_a_run_whose_journal_is_not_written_yet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run in another process copies before its first write opens its journal."""
+    monkeypatch.setattr(undo_module, "_KEEP_RUN_BACKUPS", 0)
+    running = tmp_path / "20260101000000000000-2.backups"
+    running.mkdir()
+    (running / "copy.jpg").write_text("x")
+
+    prune_journals(tmp_path)
+
+    assert (running / "copy.jpg").exists()
+
+
+def test_undone_runs_take_no_slot_from_the_run_copies(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An undo used its copies; newer undone runs must not push out a run still to undo."""
+    monkeypatch.setattr(undo_module, "_KEEP_RUN_BACKUPS", 1)
+    active = tmp_path / "20260101000000000000-1.jsonl"
+    undone = tmp_path / "20260102000000000000-1.jsonl.undone"
+    for journal in (active, undone):
+        journal.write_text("")
+        backups_dir_for(journal).mkdir()
+
+    prune_journals(tmp_path)
+
+    assert backups_dir_for(active).exists()
+    assert not backups_dir_for(undone).exists()
+
+
+def test_prune_leaves_a_run_copy_it_cannot_delete_for_the_next_prune(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure to delete is logged, and the run goes on."""
+    monkeypatch.setattr(undo_module, "_KEEP_RUN_BACKUPS", 0)
+    folder = tmp_path / "20250101000000000000-1.backups"
+    folder.mkdir()
+    (folder / "copy.jpg").write_text("x")
+    os.utime(folder, (0, 0))
+
+    with patch.object(Path, "unlink", side_effect=PermissionError("locked")):
+        prune_journals(tmp_path)
+
+    assert (folder / "copy.jpg").exists()

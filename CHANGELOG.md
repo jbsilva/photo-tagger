@@ -8,6 +8,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `undo` works on the second run over a file too. A run that finds an `*_original` from an earlier
+  run copies the file next to its journal first (up to 2 GiB per run, kept for the 5 newest runs),
+  and its undo restores from that copy.
 - Without `--cache-file`, two copies of a photo in one run cost one model call, not two. The run
   hashes the image data only when two of its files have the same size.
 - With `--vocabulary`, the end of a run names the unmatched keywords that are close to a term

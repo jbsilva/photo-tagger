@@ -15,6 +15,8 @@ Safety comes from the recorded size and mtime: an entry whose file has changed s
 refused rather than reverted, because that change is the user's later edit, not ours.
 """
 
+import contextlib
+import hashlib
 import json
 import math
 import os
@@ -27,7 +29,12 @@ from typing import TYPE_CHECKING, Any, Self, TypeIs
 
 from loguru import logger
 
-from photo_tagger.atomic import copy_back_in_place, unlink_when_free, write_text_atomic
+from photo_tagger.atomic import (
+    copy_back_in_place,
+    copy_with_metadata,
+    unlink_when_free,
+    write_text_atomic,
+)
 from photo_tagger.config import state_dir
 from photo_tagger.errors import PhotoTaggerError
 
@@ -53,6 +60,16 @@ _MTIME_TOLERANCE_SECONDS = 1e-6
 # that tags every day. Both limits apply: the newest N, and nothing older than the cutoff.
 _KEEP_RUNS = 50
 _KEEP_DAYS = 90
+# A run's own copies of the files that already had a *_original from before it, next to its
+# journal (see RunBackups). Whole photos, so they are bounded harder than the journals: a run stops
+# copying past the budget, and only the newest runs keep theirs.
+_BACKUPS_SUFFIX = ".backups"
+_RUN_BACKUP_BUDGET_BYTES = 2 * 1024**3
+_KEEP_RUN_BACKUPS = 5
+# A run makes its backup folder before the write that opens its journal, so a run in another
+# process can find a folder with no journal yet. One that young is spared; a crashed run's goes
+# with a later prune.
+_ORPHAN_GRACE_SECONDS = 3600
 
 
 class UndoError(PhotoTaggerError):
@@ -78,12 +95,14 @@ class WriteRecord:
     mtime: float = 0.0
 
     @classmethod
-    def from_json(cls, payload: dict[str, Any]) -> Self | None:
+    def from_json(cls, payload: dict[str, Any], *, run_backups: Path | None = None) -> Self | None:
         """
         Build a record from one journal line, or None when the line is unusable.
 
         Types are checked strictly, not coerced: ``bool("false")`` is True, and a wrong ``created``
-        would make undo delete a file it should restore.
+        would make undo delete a file it should restore. A backup must be the target's
+        ``*_original``, or its copy in *run_backups*, the folder of this journal's own copies: undo
+        copies the backup over the target, so a line must not name any other file.
         """
         image, target = payload.get("image"), payload.get("target")
         if not isinstance(image, str) or not isinstance(target, str) or not Path(target).name:
@@ -95,8 +114,10 @@ class WriteRecord:
         if not isinstance(created, bool):
             return None
         backup = payload.get("backup")
-        expected_backup = str(Path(target).with_name(Path(target).name + BACKUP_SUFFIX))
-        if backup is not None and backup != expected_backup:
+        allowed = {str(Path(target).with_name(Path(target).name + BACKUP_SUFFIX))}
+        if run_backups is not None:
+            allowed.add(str(run_backup_path(run_backups, Path(target))))
+        if backup is not None and backup not in allowed:
             return None
         return cls(
             image=image,
@@ -122,6 +143,124 @@ def _is_finite_number(value: object) -> TypeIs[int | float]:
     except OverflowError:
         # An int too large for a float.
         return False
+
+
+def run_backup_path(folder: Path, target: Path) -> Path:
+    """
+    Name the copy of *target* in a run's backup *folder*.
+
+    A digest of the full path keeps two photos of one name, in two folders, apart. The name stays at
+    the end, so a person looking in the folder can tell which photo a copy holds.
+    """
+    digest = hashlib.sha256(os.fsencode(target)).hexdigest()[:16]
+    return folder / f"{digest}-{target.name}"
+
+
+def backups_dir_for(journal: Path) -> Path:
+    """Return the folder of the run copies that belong to *journal*, undone or not."""
+    name = journal.name.removesuffix(_UNDONE_SUFFIX).removesuffix(_JOURNAL_SUFFIX)
+    return journal.with_name(name + _BACKUPS_SUFFIX)
+
+
+class RunBackups:
+    """
+    One run's own backups of the files that already had a ``*_original`` when it wrote them.
+
+    ExifTool keeps the first backup it made, and so does photo-tagger: the ``*_original`` next to a
+    photo holds it as it was before any run. A second run made no backup of its own, so its undo had
+    nothing to restore. Such a run now copies the file into a folder next to its journal before its
+    first write of it, and its undo restores from that copy. The folder of ``*_original`` files
+    stays as it was. The copies stop at a budget per run, and only the newest runs keep them (see
+    :func:`prune_journals`).
+    """
+
+    __slots__ = ("_folder", "_full", "_lock", "_originals", "_used")
+
+    def __init__(self, folder: Path) -> None:
+        """Keep the copies in *folder*, created on the first copy."""
+        self._folder = folder
+        self._lock = threading.Lock()
+        self._used = 0
+        self._full = False
+        # Targets whose *_original this run made: a later write of them needs no copy of its own.
+        self._originals: set[str] = set()
+
+    @property
+    def folder(self) -> Path:
+        """Return the folder that holds the copies."""
+        return self._folder
+
+    def path_for(self, target: Path) -> Path:
+        """Return where the copy of *target* goes."""
+        return run_backup_path(self._folder, target)
+
+    def note_original(self, target: Path) -> None:
+        """Record that this run made the ``*_original`` of *target*."""
+        with self._lock:
+            self._originals.add(str(target))
+
+    def needs_copy(self, target: Path) -> bool:
+        """Say whether a write of *target*, whose ``*_original`` exists, must copy it first."""
+        with self._lock:
+            if str(target) in self._originals:
+                return False
+        # A copy that is there already was made by an earlier write of this run: it holds the file
+        # as the run found it, and a second copy would hold the run's own first write.
+        return not os.path.lexists(self.path_for(target))
+
+    def copy(self, target: Path) -> Path | None:
+        """
+        Copy *target* into the run's folder and return the copy, or None when there is none.
+
+        A copy that fails or does not fit the budget is logged and skipped: the ``*_original`` is
+        still there, and undo of this run then says the file has no backup.
+        """
+        destination = self.path_for(target)
+        try:
+            size = target.stat().st_size
+        except OSError as exc:
+            logger.warning("run_backup_failed", target=str(target), error=str(exc))
+            return None
+        if not self._reserve(size):
+            return None
+        try:
+            self._folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            copy_with_metadata(target.resolve(), destination)
+        except OSError as exc:
+            # copy_with_metadata has deleted what a copy cut off by a full disk left behind.
+            logger.warning("run_backup_failed", target=str(target), error=str(exc))
+            self._refund(size)
+            return None
+        return destination
+
+    def discard(self, copy: Path) -> None:
+        """Delete *copy*, which no write needed after all, and give its bytes back to the budget."""
+        try:
+            size = copy.stat().st_size
+            copy.unlink()
+        except OSError:
+            return
+        self._refund(size)
+
+    def _refund(self, size: int) -> None:
+        """Give *size* bytes back to the budget."""
+        with self._lock:
+            self._used -= size
+
+    def _reserve(self, size: int) -> bool:
+        """Count *size* bytes against the budget, or say once that the run has used it up."""
+        with self._lock:
+            if self._used + size <= _RUN_BACKUP_BUDGET_BYTES:
+                self._used += size
+                return True
+            if not self._full:
+                self._full = True
+                logger.warning(
+                    "run_backup_budget_reached",
+                    budget_bytes=_RUN_BACKUP_BUDGET_BYTES,
+                    folder=str(self._folder),
+                )
+            return False
 
 
 def runs_dir() -> Path:
@@ -176,12 +315,14 @@ def prune_journals(directory: Path | None = None) -> int:
     journals = sorted([*list_journals(directory), *undone], key=lambda p: p.name, reverse=True)
     cutoff = datetime.now(tz=UTC).timestamp() - _KEEP_DAYS * 86400
     removed = 0
+    kept: list[Path] = []
     for index, path in enumerate(journals):
         try:
             too_old = path.stat().st_mtime < cutoff
         except OSError:
             continue
         if index < _KEEP_RUNS and not too_old:
+            kept.append(path)
             continue
         try:
             path.unlink()
@@ -191,7 +332,50 @@ def prune_journals(directory: Path | None = None) -> int:
         removed += 1
     if removed:
         logger.debug("undo_journals_pruned", removed=removed)
+    _prune_run_backups(folder, kept)
     return removed
+
+
+def _prune_run_backups(folder: Path, journals: list[Path]) -> None:
+    """
+    Delete the run copies of every journal but the newest few, and of journals that are gone.
+
+    The journal of an older run stays, so its undo still deletes the sidecars it created; for a file
+    it found backed up already, it then says there is no backup. Only runs not undone count toward
+    the few: an undo already used its copies.
+    """
+    active = [path for path in journals if not path.name.endswith(_UNDONE_SUFFIX)]
+    keep = {backups_dir_for(path) for path in active[:_KEEP_RUN_BACKUPS]}
+    owned = {backups_dir_for(path) for path in journals}
+    try:
+        folders = [path for path in folder.glob(f"*{_BACKUPS_SUFFIX}") if path.is_dir()]
+    except OSError:  # pragma: no cover - list_journals already logged the same failure
+        return
+    for path in folders:
+        if path in keep or (path not in owned and _is_recent(path)):
+            continue
+        _remove_run_backups(path)
+
+
+def _is_recent(path: Path) -> bool:
+    """Report whether *path* changed inside the grace period; one that cannot be read is not."""
+    try:
+        age = datetime.now(tz=UTC).timestamp() - path.stat().st_mtime
+    except OSError:
+        return False
+    return age < _ORPHAN_GRACE_SECONDS
+
+
+def _remove_run_backups(folder: Path) -> None:
+    """Delete a run's copies and their folder, which holds nothing else; the next prune retries."""
+    try:
+        for copy in folder.iterdir():
+            copy.unlink()
+        folder.rmdir()
+    except OSError as exc:
+        logger.warning("run_backups_prune_failed", folder=str(folder), error=str(exc))
+        return
+    logger.debug("run_backups_pruned", folder=str(folder))
 
 
 class UndoJournal:
@@ -206,11 +390,13 @@ class UndoJournal:
     that is otherwise writing metadata correctly is worse.
     """
 
-    __slots__ = ("_broken", "_entries", "_lock", "_own_backups", "_path")
+    __slots__ = ("_broken", "_entries", "_lock", "_own_backups", "_path", "run_backups")
 
     def __init__(self, path: Path) -> None:
         """Prepare (but do not create) the journal at *path*."""
         self._path = path
+        # The copies this run makes of files that already had a *_original (see RunBackups).
+        self.run_backups = RunBackups(backups_dir_for(path))
         self._lock = threading.Lock()
         self._entries = 0
         self._broken = False
@@ -257,7 +443,6 @@ class UndoJournal:
             elif str(target) in self._own_backups:
                 # A second write of a file this run already backed up: the backup is still ours.
                 backed_up = True
-            backup = target.with_name(target.name + BACKUP_SUFFIX)
             try:
                 info = target.stat()
             except OSError as exc:
@@ -267,11 +452,21 @@ class UndoJournal:
                 image=str(image_path),
                 target=str(target),
                 created=created,
-                backup=str(backup) if backed_up and backup.exists() else None,
+                backup=self._backup_of(target, created=created, backed_up=backed_up),
                 size=info.st_size,
                 mtime=info.st_mtime,
             )
             self._append_locked(record)
+
+    def _backup_of(self, target: Path, *, created: bool, backed_up: bool) -> str | None:
+        """Name the backup undo restores *target* from: its ``*_original``, or the run's copy."""
+        if created:
+            return None
+        original = target.with_name(target.name + BACKUP_SUFFIX)
+        if backed_up:
+            return str(original) if original.exists() else None
+        copy = self.run_backups.path_for(target)
+        return str(copy) if copy.is_file() else None
 
     def record_writes(
         self,
@@ -343,7 +538,11 @@ def read_journal(path: Path) -> list[WriteRecord]:
         except ValueError:
             skipped += 1
             continue
-        record = WriteRecord.from_json(payload) if isinstance(payload, dict) else None
+        record = (
+            WriteRecord.from_json(payload, run_backups=backups_dir_for(path))
+            if isinstance(payload, dict)
+            else None
+        )
         if record is None:
             skipped += 1
             continue
@@ -402,9 +601,14 @@ def _existing_backup(record: WriteRecord) -> Path | None:
     if not record.backup:
         return None
     target = Path(record.target)
-    expected = target.with_name(target.name + BACKUP_SUFFIX)
     backup = Path(record.backup)
-    if backup != expected or backup.is_symlink() or not backup.exists():
+    # read_journal let through only these two names (see WriteRecord.from_json).
+    original = target.with_name(target.name + BACKUP_SUFFIX)
+    run_copy = backup.parent.name.endswith(_BACKUPS_SUFFIX) and backup == run_backup_path(
+        backup.parent,
+        target,
+    )
+    if (backup != original and not run_copy) or backup.is_symlink() or not backup.exists():
         return None
     return backup
 
@@ -425,6 +629,8 @@ def _blocked(
     if state == CHANGED and not force:
         return UndoResult(target, CHANGED, "changed since the run; pass --force to revert anyway")
     if backup is None and not record.created:
+        if record.backup:
+            return UndoResult(target, NO_BACKUP, "its backup is gone")
         return UndoResult(target, NO_BACKUP, "written without an ExifTool backup")
     return None
 
@@ -614,4 +820,7 @@ def _retire_journal(path: Path) -> Path | None:
     except OSError as exc:
         logger.warning("undo_journal_retire_failed", file=str(path), error=str(exc))
         return None
+    # Every copy went back over its file; an empty folder is all that is left.
+    with contextlib.suppress(OSError):
+        backups_dir_for(path).rmdir()
     return retired

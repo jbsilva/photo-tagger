@@ -830,6 +830,13 @@ backup. The journals are small JSON-lines files under the state directory:
 `$XDG_STATE_HOME/photo-tagger/runs`, or `~/.local/state/photo-tagger/runs`. photo-tagger prunes them
 to the 50 most recent runs and 90 days.
 
+The `*_original` next to a file holds it as it was before the first run that wrote it. If a later
+run writes the file again, that run copies it into a folder next to its journal first, and undo of
+that run restores from the copy. Then you can undo several runs one at a time, newest first. These
+copies are whole files, so photo-tagger limits them: a run copies at most 2 GiB, and only the 5 most
+recent runs keep their copies. For an older run, undo still deletes the sidecars it created, and
+reports each file whose copy is gone.
+
 | Flag         | Default    | Description                                                  |
 | ------------ | ---------- | ------------------------------------------------------------ |
 | `--run` PATH | newest run | Undo this journal instead of the most recent one.            |

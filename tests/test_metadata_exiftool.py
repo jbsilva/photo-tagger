@@ -51,7 +51,9 @@ from photo_tagger.metadata.undo import (
     DELETED,
     RESTORED,
     UndoJournal,
+    backups_dir_for,
     read_journal,
+    settle_journal,
     undo_run,
 )
 from photo_tagger.metadata.write import write_metadata
@@ -1022,6 +1024,48 @@ def test_a_save_and_its_undo_keep_finder_tags_symlinks_and_hard_links(tmp_path: 
     assert _finder_tag(real) == "Red"
     assert read_image_context(real).existing_keywords.subject == ["Frog"]
     assert not backup.exists()
+
+
+def test_each_run_on_a_photo_is_undone_from_a_backup_of_its_own(tmp_path: Path) -> None:
+    """
+    The *_original keeps the photo as it was before the first run, so the second run had none.
+
+    Its undo said the file had no backup. Now it copies the photo into its own folder, and undoing
+    both runs, newest first, walks the photo back through each state.
+    """
+    from photo_tagger.metadata.write_plan import plan_writes  # noqa: PLC0415
+
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+
+    def tag(name: str, keyword: str) -> UndoJournal:
+        journal = UndoJournal(tmp_path / "runs" / f"{name}.jsonl")
+        targets = plan_writes(photo, "none")
+        assert write_metadata(
+            photo,
+            KeywordSet(subject=[keyword]),
+            use_sidecar=False,
+            run_backups=journal.run_backups,
+        )
+        journal.record_writes(photo, targets, backup=True)
+        return journal
+
+    first = tag("1", "Frog")
+    second = tag("2", "Toad")
+    original = tmp_path / ("IMG.jpg" + BACKUP_SUFFIX)
+    assert not backups_dir_for(first.path).exists()
+
+    records = read_journal(second.path)
+    results = undo_run(records)
+    settle_journal(second.path, records, results)
+
+    assert [result.action for result in results] == [RESTORED]
+    assert read_image_context(photo).existing_keywords.subject == ["Frog"]
+    assert original.exists(), "the first run's backup is not the second run's to take"
+    assert not backups_dir_for(second.path).exists()
+
+    assert [result.action for result in undo_run(read_journal(first.path))] == [RESTORED]
+    assert read_image_context(photo).existing_keywords.subject == []
+    assert not original.exists()
 
 
 def test_a_symlinked_photo_is_backed_up_and_undone_through_its_real_file(tmp_path: Path) -> None:

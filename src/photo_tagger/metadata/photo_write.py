@@ -146,6 +146,7 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
                 use_sidecar=target.use_sidecar,
                 et=et,
                 keep_current=policy.keep_current,
+                run_backups=journal.run_backups if journal is not None else None,
             )
             if not result:
                 continue

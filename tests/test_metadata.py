@@ -3039,3 +3039,20 @@ def test_a_cleared_field_that_still_reads_back_is_not_lost() -> None:
 
     lost, _altered = unkept_tags(payload, {"XMP:Title": "Titre"}, use_sidecar=False)
     assert lost == []
+
+
+def test_a_run_copy_no_write_needed_goes_back_to_the_run(tmp_path: Path) -> None:
+    """The run's own copy returns its bytes to the budget; any other guard is just deleted."""
+    from photo_tagger.metadata.undo import RunBackups  # noqa: PLC0415
+    from photo_tagger.metadata.write import _drop_guard  # noqa: PLC0415 - private helper
+
+    backups = MagicMock(spec=RunBackups, folder=tmp_path / "run.backups")
+    run_copy = tmp_path / "run.backups" / "copy.jpg"
+    _drop_guard(run_copy, backups)
+    backups.discard.assert_called_once_with(run_copy)
+
+    safety = tmp_path / "a.jpg.photo-tagger-0000.tmp"
+    safety.write_bytes(b"x")
+    _drop_guard(safety, backups)
+    assert not safety.exists()
+    assert backups.discard.call_count == 1
