@@ -372,6 +372,10 @@ def write_save_job(
         backup=options.backup,
         sidecar_mode=options.sidecar_mode,
         sidecar_overrides=options.sidecar_overrides,
+        # A merge keeps what the file holds now, not only what it held when the photo was read: a
+        # RAW+JPEG pair shares one sidecar, so saving the second photo must not drop the keywords
+        # the first just wrote. Edits made in another app since the read are kept the same way.
+        keep_current=not options.overwrite_keywords,
         et=et,
     )
 

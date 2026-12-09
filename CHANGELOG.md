@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: saving a RAW and a JPEG that share one sidecar keeps the keywords of both. Before, the second
+  save dropped the keywords the first had just written.
 - Keywords and titles that look like numbers keep their text: `2024.10` no longer turns into
   `2024.1`, and `1e3` no longer into `1000.0`, when a photo is read and written again.
 - A relative `XDG_STATE_HOME` is ignored, so undo journals no longer land in the current folder.

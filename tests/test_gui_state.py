@@ -2755,6 +2755,32 @@ def test_write_save_job_hands_the_save_options_to_the_writer() -> None:
     assert kwargs["extra"] == {"EXIF:Artist": "Ada"}
 
 
+@pytest.mark.parametrize(("overwrite", "keep_current"), [(False, True), (True, False)])
+def test_write_save_job_keeps_what_the_file_holds_now_unless_overwriting(
+    *,
+    overwrite: bool,
+    keep_current: bool,
+) -> None:
+    """
+    A merge keeps the keywords a RAW+JPEG partner wrote to the shared sidecar after this read.
+
+    The pipeline already did; the window wrote each photo from its own old read, so saving the JPEG
+    dropped the keywords the RAW had just saved.
+    """
+    job = SaveJob(
+        path=Path("/a.jpg"),
+        keywords=KeywordSet(subject=["Bird"]),
+        title=None,
+        description=None,
+    )
+    with patch(
+        "photo_tagger.gui_state.saving.write_metadata_everywhere",
+        return_value=(True, []),
+    ) as write:
+        write_save_job(job, {}, SaveOptions(overwrite_keywords=overwrite))
+    assert write.call_args.kwargs["keep_current"] is keep_current
+
+
 def test_field_tags_to_read_covers_the_defaults_and_the_templates() -> None:
     """The load reads what the default chains need, and what a custom template names."""
     tags = field_tags_to_read(ExtraFields(notice="{EXIF:Model}"))

@@ -764,3 +764,24 @@ def test_the_installed_exiftool_meets_the_minimum_version() -> None:
     """The real binary passes the check that every helper runs when it starts."""
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
         check_exiftool_version(et.version)
+
+
+def test_window_saves_of_a_raw_and_jpeg_pair_keep_each_others_keywords(tmp_path: Path) -> None:
+    """Both photos were generated against the same old read; the second save keeps the first's."""
+    from photo_tagger.gui_state.saving import SaveJob, SaveOptions, write_save_job  # noqa: PLC0415
+
+    jpeg = _write_jpeg(tmp_path / "IMG.jpg")
+    raw = tmp_path / "IMG.cr3"
+    raw.write_bytes(b"raw")
+    assert write_metadata(jpeg, KeywordSet(subject=["A"]), backup=False)
+    options = SaveOptions(backup=False)
+    for photo, keyword in ((raw, "C"), (jpeg, "B")):
+        job = SaveJob(
+            path=photo,
+            keywords=KeywordSet(subject=["A", keyword]),
+            title=None,
+            description=None,
+        )
+        ok, _ = write_save_job(job, {}, options)
+        assert ok
+    assert sorted(read_image_context(jpeg).existing_keywords.subject) == ["A", "B", "C"]
