@@ -149,7 +149,7 @@ Keep the prose consistent with the rest of the site:
 - Link between pages with relative `.md` paths, for example [Testing](testing.md) or
     [Installation](../getting-started/installation.md). Use a `#kebab-anchor` to target a heading.
 - Link to source code with absolute GitHub URLs on `main`, such as
-    [`pipeline.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/pipeline.py).
+    [`discovery.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/discovery.py).
 
 !!! tip
 

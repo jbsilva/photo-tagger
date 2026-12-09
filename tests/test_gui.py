@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem,
 )
 
-from photo_tagger import gui, i18n, image_io, metadata, pipeline, telemetry
+from photo_tagger import gui, i18n, image_io, metadata, telemetry
 from photo_tagger.errors import MetadataReadError, ProviderError
 from photo_tagger.gui import (
     app as gui_app,
@@ -111,6 +111,10 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.undo import list_journals, open_journal, read_journal
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
+from photo_tagger.pipeline import (
+    analysis as pipeline_analysis,
+    batch as pipeline_batch,
+)
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
 from photo_tagger.vocabulary import (
     Vocabulary,
@@ -144,7 +148,7 @@ def _patch_gui(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> Non
     module that makes the call. Patching every one keeps a test from depending on which module that
     is, and failing when none has the name catches a patch that would otherwise quietly do nothing.
     """
-    targets = [*_gui_modules(), pipeline, vocabulary_build]
+    targets = [*_gui_modules(), pipeline_analysis, pipeline_batch, vocabulary_build]
     patched = [module for module in targets if hasattr(module, name)]
     assert patched, f"no GUI module uses {name}"
     for module in patched:

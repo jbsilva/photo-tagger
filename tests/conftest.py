@@ -151,7 +151,7 @@ def _no_stray_http_get(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _no_retry_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zero the pause before the retry pass so every run_batch test stays instant."""
-    monkeypatch.setattr("photo_tagger.pipeline._RETRY_PASS_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr("photo_tagger.pipeline.batch._RETRY_PASS_DELAY_SECONDS", 0.0)
 
 
 @pytest.fixture

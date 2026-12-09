@@ -20,7 +20,11 @@ from openai import AsyncOpenAI
 from pydantic_ai import BinaryContent
 
 from photo_tagger.ai import analyze_image_with_ai, client_of_agent, create_agent
-from photo_tagger.pipeline import ProcessingOptions, _BatchContext, _UsageAccumulator
+from photo_tagger.pipeline import ProcessingOptions
+from photo_tagger.pipeline.batch import (
+    _BatchContext,
+    _UsageAccumulator,
+)
 from photo_tagger.providers import SDK_MAX_RETRIES
 
 

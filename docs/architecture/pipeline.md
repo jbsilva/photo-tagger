@@ -7,8 +7,8 @@ icon: lucide/workflow
 The pipeline turns a list of input paths into written metadata. It runs in two stages. First,
 [`discovery.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/discovery.py)
 resolves and filters the batch. Then
-[`pipeline.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/pipeline.py)
-processes each surviving photo through the model and on to ExifTool.
+[`pipeline/`](https://github.com/jbsilva/photo-tagger/tree/main/src/photo_tagger/pipeline) processes
+each surviving photo through the model and on to ExifTool.
 
 ## Input resolution and filtering
 

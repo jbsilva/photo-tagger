@@ -27,9 +27,11 @@ module owns one part of that pipeline:
   defaults in `config.py`, and a name to the `ProviderName` Literal. A test makes sure that the two
   stay in sync.
 - `ai.py`: builds the pydantic-ai `Agent` from a backend and runs inference.
-- `pipeline.py`: `analyze_photo()` (shared by both CLI and GUI) and `run_batch()` (serial and
-  thread-pool passes, the retry pass, usage accounting). `failures.py` names why a photo failed (a
-  coarse bucket and the exception), for the CLI, the GUI, and telemetry alike.
+- `pipeline/`: `types.py` (the options, outcomes, and totals), `analysis.py` (`analyze_photo()`,
+  shared by both CLI and GUI), and `batch.py` (`run_batch()`: serial and thread-pool passes, the
+  retry pass, usage accounting). The package loads the last two lazily, so importing the types never
+  loads the model SDKs. `failures.py` names why a photo failed (a coarse bucket and the exception),
+  for the CLI, the GUI, and telemetry alike.
 - `metadata/`: all ExifTool reads and writes, split into `tags.py`, `codec.py` (pure payload/IPTC
   and diff logic), `exiftool_io.py`, `scan.py`, `read.py`, `write.py`, `write_plan.py`, and
   `undo.py`. `prompt_context.py` turns what a photo already carries into the prompt's metadata

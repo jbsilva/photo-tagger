@@ -1,4 +1,4 @@
-"""High-level photo processing pipeline shared by the CLI and the retry loop."""
+"""Run a batch: the passes, serial or on a thread pool, the retry pass, shoots, and the writes."""
 
 import contextlib
 import threading
@@ -11,25 +11,10 @@ from loguru import logger
 
 from photo_tagger.ai import (
     ThreadModels,
-    analyze_image_with_ai,
     client_of_agent,
-    partial_usage_from,
-    requests_per_photo,
 )
-from photo_tagger.cache import InferenceCache, content_cache_key, safe_cache_get, safe_cache_put
 from photo_tagger.config import (
-    DEFAULT_DIMENSIONS,
-    DEFAULT_FREQUENCY_PENALTY,
-    DEFAULT_JPEG_QUALITY,
-    DEFAULT_MAX_TOKENS,
-    DEFAULT_OUTPUT_LANGUAGE,
-    DEFAULT_RETRIES,
-    DEFAULT_SIDECAR_MODE,
-    DEFAULT_TEMPERATURE,
-    DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
-    SidecarMode,
-    SidecarOverrides,
 )
 from photo_tagger.errors import BatchError
 from photo_tagger.failures import (
@@ -38,21 +23,16 @@ from photo_tagger.failures import (
     failure_type,
     is_permanent_failure,
 )
-from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.keywords import merge_keywords
-from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
 from photo_tagger.metadata import (
     ImageContext,
     managed_helper,
-    read_image_context,
     write_metadata_everywhere,
 )
 from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
-from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
 from photo_tagger.providers import redact_urls_in, scrubbed_traceback, sent_api_key
-from photo_tagger.script_guard import find_in_result
-from photo_tagger.vocabulary import prompt_with_vocabulary, record_dropped_terms
+from photo_tagger.vocabulary import record_dropped_terms
 from photo_tagger.vocabulary.sessions import build_session_vocabulary
 
 
@@ -61,9 +41,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-    from pydantic_ai import Agent, BinaryContent
+    from pydantic_ai import Agent
 
-    from photo_tagger.fields import ExtraFields
+    from photo_tagger.cache import InferenceCache
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.pacing import Pacer
@@ -76,157 +56,20 @@ if TYPE_CHECKING:
     OnImageResult = Callable[["ImageOutcome"], None]
 
 
+from photo_tagger.pipeline.analysis import analyze_photo
+from photo_tagger.pipeline.types import (
+    AnalysisCallbacks,
+    AnalysisConfig,
+    BatchTotals,
+    ImageOutcome,
+    ProcessingOptions,
+)
+
+
 # Pause between the first pass and the retry pass. First-pass failures often mean the model
 # server is overloaded or mid-restart; re-hitting it immediately retries into the same outage.
 # The test suite zeroes this via a conftest fixture.
 _RETRY_PASS_DELAY_SECONDS = 5.0
-
-
-@dataclass(slots=True, frozen=True)
-class ImageOutcome:
-    """
-    Per-image result the pipeline streams to consumers via ``on_image_result``.
-
-    Carries the AI fields (or what the cache replayed) plus the success bit and a ``from_cache``
-    flag. The CLI uses this to emit one NDJSON line per photo when ``--json`` is set, so downstream
-    tools can act on each result as soon as it lands instead of waiting for the BatchTotals summary
-    at the end.
-
-    The trailing fields carry the rest of what ``--csv-file`` reports: the final keywords actually
-    written (``written_keywords`` / ``hierarchical_keywords``), the keywords already on the file,
-    and the camera/location EXIF read as context. They default to empty so a photo that fails before
-    inference still yields a row with whatever was read. ``keywords`` stays the raw AI list (what
-    NDJSON emits); ``written_keywords`` is the merged set that landed on the file.
-
-    A non-empty ``foreign_terms`` marks the photo for review: the generated text mixes writing
-    systems (see :mod:`photo_tagger.script_guard`), and these are the bits in the odd one out.
-    """
-
-    file: Path
-    success: bool
-    from_cache: bool
-    retry: bool
-    title: str | None
-    description: str | None
-    keywords: list[str]
-    input_tokens: int
-    output_tokens: int
-    total_tokens: int
-    seconds: float
-    written_keywords: list[str] = field(default_factory=list)
-    hierarchical_keywords: list[str] = field(default_factory=list)
-    existing_keywords: list[str] = field(default_factory=list)
-    existing_title: str = ""
-    existing_description: str = ""
-    camera_info: dict[str, str] = field(default_factory=dict)
-    location_tags: dict[str, str] = field(default_factory=dict)
-    gps_position: str | None = None
-    foreign_terms: list[str] = field(default_factory=list)
-    error: str = ""
-
-
-@dataclass(slots=True)
-class ProcessingOptions:
-    """Bundle of per-photo settings that the CLI hands to the pipeline."""
-
-    preserve_existing_kw: bool = True
-    # Keywords merge, so preserving them is the default. A title and a description hold one value
-    # each, so preserving one drops the generated text; replacing stays the default there.
-    preserve_existing_title: bool = False
-    preserve_existing_description: bool = False
-    write_description: bool = True
-    write_title: bool = True
-    write_keywords: bool = True
-    backup_xmp: bool = True
-    # Sidecar, embedded, or both: resolved per photo by photo_tagger.metadata.plan_writes.
-    sidecar_mode: SidecarMode = DEFAULT_SIDECAR_MODE
-    # Per-extension answers that win over the mode (--sidecar-override dng=photo).
-    sidecar_overrides: SidecarOverrides = field(default_factory=dict)
-    dry_run: bool = False
-    temperature: float = DEFAULT_TEMPERATURE
-    max_tokens: int = DEFAULT_MAX_TOKENS
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
-    # The agent's own retry budget, for bounding how long a photo can take (see requests_per_photo).
-    retries: int = DEFAULT_RETRIES
-    frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
-    jpeg_dimensions: int = DEFAULT_DIMENSIONS
-    jpeg_quality: int = DEFAULT_JPEG_QUALITY
-    max_new_keywords: int | None = None
-    # Terms the generated keywords are snapped onto (see photo_tagger.vocabulary). None leaves the
-    # model's own wording alone; vocabulary_strict additionally drops what the vocabulary lacks.
-    vocabulary: Vocabulary | None = None
-    vocabulary_strict: bool = False
-    # The language the keywords are in. The pipeline itself does not generate text, but session
-    # harmonization has to know which morphology rules may be applied when matching terms, and the
-    # repair prompt has to name the language to rewrite into.
-    output_language: str = DEFAULT_OUTPUT_LANGUAGE
-    # Spend a second model call rewriting an answer that mixed writing systems. Off by default: the
-    # flag alone is free and always right, while a repair costs a call and can strip a foreign term
-    # the photo genuinely showed.
-    repair_language: bool = False
-    # Copyright, creator, and any raw tag assignment, written alongside the generated fields. None
-    # (and an empty one) means the run touches only what the model produced.
-    extra_fields: ExtraFields | None = None
-
-
-@dataclass(slots=True, frozen=True)
-class AnalysisConfig:
-    """
-    Per-photo analysis settings shared by the CLI pipeline and the desktop GUI.
-
-    Covers everything up to (and excluding) writing metadata: reading context, building the prompt,
-    checking and populating the cache, invoking the model, repairing mixed scripts, snapping to a
-    controlled vocabulary, and capping generated keywords.
-    """
-
-    user_prompt: str = DEFAULT_USER_PROMPT
-    # Base prompt before vocabulary listing; used only when a per-photo *hint* is present so hint
-    # text is inserted before the vocabulary listing in the same canonical order as the CLI.
-    raw_user_prompt: str | None = None
-    output_language: str = DEFAULT_OUTPUT_LANGUAGE
-    temperature: float = DEFAULT_TEMPERATURE
-    max_tokens: int = DEFAULT_MAX_TOKENS
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
-    frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
-    jpeg_dimensions: int = DEFAULT_DIMENSIONS
-    jpeg_quality: int = DEFAULT_JPEG_QUALITY
-    retries: int = DEFAULT_RETRIES
-    repair_language: bool = False
-    vocabulary: Vocabulary | None = None
-    vocabulary_strict: bool = False
-    max_new_keywords: int | None = None
-    field_tags: tuple[str, ...] = ()
-    hint: str = ""
-    # GUI refresh: skip reading the cache so a bad cached answer is replaced, but still write back.
-    bypass_cache_read: bool = False
-    # Per-photo hint: skip both cache lookup and cache write so one-off hints never pollute cache.
-    bypass_cache_all: bool = False
-
-
-@dataclass(slots=True, frozen=True)
-class AnalysisCallbacks:
-    """Optional hooks fired during :func:`analyze_photo` for usage and telemetry accounting."""
-
-    on_context: Callable[[ImageContext], None] | None = None
-    on_inference: Callable[[InferenceResult], None] | None = None
-    on_failed_usage: Callable[[tuple[int, int, int]], None] | None = None
-    on_cache_hit: Callable[[], None] | None = None
-    on_repair: Callable[[], None] | None = None
-
-
-@dataclass(slots=True, frozen=True)
-class PhotoAnalysis:
-    """Everything learned from analyzing one photo before any session merge or file write."""
-
-    context: ImageContext
-    inference: InferenceResult
-    keywords: list[str]
-    from_cache: bool
-    replayed: bool
-    repaired: bool
-    vocabulary_mapped: int
-    vocabulary_dropped: list[str]
-    foreign_terms: list[str]
 
 
 @contextlib.contextmanager
@@ -407,392 +250,6 @@ class _BatchContext:
         """Close the worker threads' agents, their clients and loops, once the batch is over."""
         if self._thread_agents is not None:
             self._thread_agents.close()
-
-
-def _invoke_model(
-    agent: Agent[None, GeneratedMetadata],
-    jpeg_bytes: BinaryContent,
-    prompt: str,
-    config: AnalysisConfig,
-    callbacks: AnalysisCallbacks,
-) -> InferenceResult:
-    """Run one inference on prepared bytes, reporting both completed and failed retry usage."""
-    try:
-        inference = analyze_image_with_ai(
-            image_bytes=jpeg_bytes,
-            agent=agent,
-            user_prompt=prompt,
-            temperature=config.temperature,
-            max_tokens=config.max_tokens,
-            timeout_seconds=config.timeout_seconds,
-            frequency_penalty=config.frequency_penalty,
-        )
-    except Exception as exc:
-        # Tokens burned by attempts pydantic-ai retried internally before giving up would
-        # otherwise vanish from the batch summary: there is no successful InferenceResult to
-        # report below.
-        partial = partial_usage_from(exc)
-        if partial is not None and callbacks.on_failed_usage is not None:
-            callbacks.on_failed_usage(partial)
-        raise
-    if callbacks.on_inference is not None:
-        callbacks.on_inference(inference)
-    return inference
-
-
-def _as_written(
-    inference: InferenceResult,
-    config: AnalysisConfig,
-    file_name: str,
-) -> InferenceResult:
-    """Return *inference* with only the keywords the vocabulary and the cap will keep."""
-    kept, _mapped, _dropped = _apply_vocabulary_and_cap(
-        inference.keywords,
-        config,
-        file_name=file_name,
-        log=False,
-    )
-    return replace(inference, keywords=kept)
-
-
-def _mixes_as_written(inference: InferenceResult, config: AnalysisConfig, file_name: str) -> bool:
-    """
-    Say whether what will be written mixes writing systems.
-
-    A foreign keyword that --vocabulary-strict or --max-keywords drops later still cost a repair
-    call and flagged the photo, though nothing foreign reached the file.
-    """
-    return find_in_result(_as_written(inference, config, file_name)) is not None
-
-
-def _run_model_for_photo(
-    image_path: Path,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    contextual_prompt: str,
-    callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool]:
-    """Prepare JPEG bytes, call the model, and repair mixed writing systems when enabled."""
-    jpeg_bytes = prepare_image_for_agent(
-        image_path,
-        jpg_quality=config.jpeg_quality,
-        max_size=config.jpeg_dimensions,
-    )
-    inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
-    if not config.repair_language or not _mixes_as_written(inference, config, image_path.name):
-        return inference, False
-    result, status = repair_mixed_script(
-        inference,
-        lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
-        output_language=config.output_language,
-        file_name=image_path.name,
-        as_written=lambda answer: _as_written(answer, config, image_path.name),
-        api_key=sent_api_key(client_of_agent(agent)),
-    )
-    if status.answered and callbacks.on_repair is not None:
-        callbacks.on_repair()
-    return result, status.answered
-
-
-def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and cache context.
-    image_path: Path,
-    cached: InferenceResult,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    cache: InferenceCache,
-    content_key: str,
-    callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool]:
-    """Repair a replayed mixed-script answer when enabled and update the cache if fixed."""
-    if not config.repair_language or not _mixes_as_written(cached, config, image_path.name):
-        return cached, False
-    try:
-        jpeg_bytes = prepare_image_for_agent(
-            image_path,
-            jpg_quality=config.jpeg_quality,
-            max_size=config.jpeg_dimensions,
-        )
-    except Exception as exc:  # noqa: BLE001 - a failed repair keeps the cached answer.
-        # The cached answer is still good; losing it to a decoder hiccup would fail a tagged photo.
-        logger.warning("foreign_script_repair_failed", file=image_path.name, error=str(exc))
-        return cached, False
-    result, status = repair_replay(
-        cached,
-        lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
-        output_language=config.output_language,
-        file_name=image_path.name,
-        as_written=lambda answer: _as_written(answer, config, image_path.name),
-        api_key=sent_api_key(client_of_agent(agent)),
-    )
-    if status.answered and callbacks.on_repair is not None:
-        callbacks.on_repair()
-    if status is RepairStatus.FIXED:
-        safe_cache_put(cache, content_key, result, file_name=image_path.name)
-    return result, status.answered
-
-
-def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
-    image_path: Path,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    contextual_prompt: str,
-    cache: InferenceCache,
-    content_key: str,
-    inflight: tuple[dict[str, threading.Event], threading.Lock],
-    callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool, bool, bool]:
-    """Coordinate concurrent workers hashing to the same pixels so only one calls the model."""
-    inflight_map, inflight_lock = inflight
-    with inflight_lock:
-        leader_event = inflight_map.get(content_key)
-        if leader_event is None:
-            inflight_map[content_key] = threading.Event()
-    if leader_event is not None:
-        # Another worker is already inferring these pixels; wait (bounded by every request it may
-        # make, a repair included, plus slack for image preparation) and replay its cached result.
-        repairs = 2 if config.repair_language else 1
-        requests = requests_per_photo(config.retries) * repairs
-        leader_event.wait(timeout=config.timeout_seconds * requests + 30.0)
-        cached = safe_cache_get(cache, content_key, file_name=image_path.name)
-        if cached is not None:
-            logger.info("cache_hit", file=image_path.name)
-            if callbacks.on_cache_hit is not None:
-                callbacks.on_cache_hit()
-            return cached, True, True, False
-        # The leader failed or could not cache; pay our own call rather than give up, and cache it
-        # like a leader would, so the next photo with these pixels need not pay again.
-        inference, repaired = _run_model_for_photo(
-            image_path,
-            agent,
-            config,
-            contextual_prompt,
-            callbacks,
-        )
-        safe_cache_put(cache, content_key, inference, file_name=image_path.name)
-        return inference, False, False, repaired
-    try:
-        inference, repaired = _run_model_for_photo(
-            image_path,
-            agent,
-            config,
-            contextual_prompt,
-            callbacks,
-        )
-        safe_cache_put(cache, content_key, inference, file_name=image_path.name)
-        return inference, False, False, repaired
-    finally:
-        # Wake the waiters whether we succeeded or raised; they re-check the cache either way.
-        with inflight_lock:
-            our_event = inflight_map.pop(content_key, None)
-        if our_event is not None:
-            our_event.set()
-
-
-def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight dedup and callbacks.
-    image_path: Path,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    contextual_prompt: str,
-    cache: InferenceCache | None,
-    content_key: str | None,
-    inflight: tuple[dict[str, threading.Event], threading.Lock] | None,
-    callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool, bool, bool]:
-    """
-    Resolve ``(inference, from_cache, replayed, repaired)`` for *image_path*.
-
-    Coordinates cache lookups, optional per-content-key concurrent deduplication (*inflight*), cache
-    refresh bypasses, and mixed-script repair before caching.
-
-    Cache I/O failures are logged at warning level but never raised: a broken SQLite file or full
-    disk degrades the run to "no cache" without aborting photos the model would otherwise process.
-    """
-    if cache is None or content_key is None or config.bypass_cache_all:
-        inference, repaired = _run_model_for_photo(
-            image_path,
-            agent,
-            config,
-            contextual_prompt,
-            callbacks,
-        )
-        return inference, False, False, repaired
-
-    if not config.bypass_cache_read:
-        cached = safe_cache_get(cache, content_key, file_name=image_path.name)
-        if cached is not None:
-            logger.info("cache_hit", file=image_path.name)
-            result, repaired = _repair_cached_result(
-                image_path,
-                cached,
-                agent,
-                config,
-                cache=cache,
-                content_key=content_key,
-                callbacks=callbacks,
-            )
-            # Only an answer the cache settled is a hit: a repaired one paid for a model call, and
-            # counting it as both made the summary's hits and calls add up to more than the photos.
-            if not repaired and callbacks.on_cache_hit is not None:
-                callbacks.on_cache_hit()
-            return result, not repaired, True, repaired
-        if inflight is not None:
-            return _resolve_inflight_miss(
-                image_path,
-                agent,
-                config,
-                contextual_prompt=contextual_prompt,
-                cache=cache,
-                content_key=content_key,
-                inflight=inflight,
-                callbacks=callbacks,
-            )
-
-    inference, repaired = _run_model_for_photo(
-        image_path,
-        agent,
-        config,
-        contextual_prompt,
-        callbacks,
-    )
-    safe_cache_put(cache, content_key, inference, file_name=image_path.name)
-    return inference, False, False, repaired
-
-
-def _build_analysis_prompt(config: AnalysisConfig, context: ImageContext) -> str:
-    """Assemble the per-photo prompt from config, optional hint, and existing EXIF/IPTC context."""
-    hint = config.hint.strip()
-    if hint:
-        base = config.raw_user_prompt if config.raw_user_prompt is not None else config.user_prompt
-        prompt_base = prompt_with_vocabulary(prompt_with_hint(base, hint), config.vocabulary)
-    else:
-        prompt_base = config.user_prompt
-    gps_info = {"position": context.gps_position} if context.gps_position else {}
-    return build_contextual_prompt(
-        prompt_base,
-        # build_contextual_prompt de-duplicates its flat keywords itself.
-        context.existing_keywords.subject,
-        context.location_tags,
-        gps_info,
-        camera_info=context.camera_info,
-    )
-
-
-def _apply_vocabulary_and_cap(
-    raw_keywords: list[str],
-    config: AnalysisConfig,
-    *,
-    file_name: str,
-    log: bool = True,
-) -> tuple[list[str], int, list[str]]:
-    """
-    Snap *raw_keywords* against the controlled vocabulary (when set) and enforce max_new.
-
-    The vocabulary runs before the cap so the cap counts keywords that will actually be written: in
-    strict mode it would otherwise be spent on terms about to be dropped.
-    """
-    keywords = list(raw_keywords)
-    mapped = 0
-    dropped: list[str] = []
-    if config.vocabulary:
-        snapped = config.vocabulary.snap(keywords, strict=config.vocabulary_strict)
-        keywords = snapped.keywords
-        mapped = len(snapped.mapped)
-        dropped = list(snapped.dropped)
-        if log and (snapped.mapped or snapped.dropped):
-            logger.info(
-                "vocabulary_applied",
-                file=file_name,
-                mapped=snapped.mapped,
-                dropped=snapped.dropped,
-            )
-    if config.max_new_keywords is not None and len(keywords) > config.max_new_keywords:
-        if log:
-            logger.info(
-                "trimming_ai_keywords",
-                returned=len(keywords),
-                cap=config.max_new_keywords,
-            )
-        keywords = keywords[: config.max_new_keywords]
-    return keywords, mapped, dropped
-
-
-def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.
-    image_path: Path,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    et: ExifToolHelper | None = None,
-    cache: InferenceCache | None = None,
-    inflight: tuple[dict[str, threading.Event], threading.Lock] | None = None,
-    callbacks: AnalysisCallbacks | None = None,
-) -> PhotoAnalysis:
-    """
-    Read metadata, run the model (or replay cache), repair scripts, and snap keywords.
-
-    This is the single analysis path shared by both the CLI batch pipeline and the desktop GUI so
-    prompt assembly, cache keying, mixed-script repair, vocabulary snapping, keyword caps, and
-    ExifTool helper reuse stay identical across frontends.
-    """
-    cb = callbacks or AnalysisCallbacks()
-    use_cache = cache is not None and not config.bypass_cache_all
-    with managed_helper(et) as helper:
-        context = read_image_context(
-            image_path,
-            et=helper,
-            include_content_hash=use_cache,
-            field_tags=config.field_tags,
-            # The write that follows replaces keywords and captions with what it was given, so
-            # a photo whose metadata could not be read fails rather than lose it.
-            strict=True,
-        )
-        if not context.existing_keywords.is_empty():
-            logger.info("existing_keywords_found", count=len(context.existing_keywords.subject))
-        if cb.on_context is not None:
-            cb.on_context(context)
-
-        contextual_prompt = _build_analysis_prompt(config, context)
-        content_key = content_cache_key(image_path, context.content_hash) if use_cache else None
-        inference, from_cache, replayed, repaired = _resolve_photo_inference(
-            image_path,
-            agent,
-            config,
-            contextual_prompt=contextual_prompt,
-            cache=cache,
-            content_key=content_key,
-            inflight=inflight,
-            callbacks=cb,
-        )
-
-        finding = find_in_result(_as_written(inference, config, image_path.name))
-        foreign_terms: list[str] = []
-        if finding is not None:
-            logger.warning(
-                "foreign_script_in_output",
-                file=image_path.name,
-                dominant=finding.dominant,
-                terms=finding.terms,
-            )
-            foreign_terms = list(finding.terms)
-
-        keywords, mapped, dropped = _apply_vocabulary_and_cap(
-            inference.keywords,
-            config,
-            file_name=image_path.name,
-        )
-        return PhotoAnalysis(
-            context=context,
-            inference=inference,
-            keywords=keywords,
-            from_cache=from_cache,
-            replayed=replayed,
-            repaired=repaired,
-            vocabulary_mapped=mapped,
-            vocabulary_dropped=dropped,
-            foreign_terms=foreign_terms,
-        )
 
 
 @dataclass(slots=True)
@@ -1263,52 +720,6 @@ def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hook
             logger.error("processing_failed", index=index, queued_for_retry=True)
         _emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
         return False
-
-
-@dataclass(slots=True)
-class BatchTotals:
-    """
-    Public summary of one ``run_batch`` invocation.
-
-    The CLI surfaces this in logs and uses it to write the optional JSON summary file.
-    """
-
-    total_files: int = 0
-    success: int = 0
-    initial_failures: int = 0
-    retry_successes: int = 0
-    failed_files: list[str] = field(default_factory=list)
-    successful_files: list[str] = field(default_factory=list)
-    input_tokens: int = 0
-    output_tokens: int = 0
-    total_tokens: int = 0
-    inference_seconds: float = 0.0
-    inference_calls: int = 0
-    cache_hits: int = 0
-    workers: int = 1
-    dry_run: bool = False
-    # Final failures bucketed by coarse kind (timeout, connection, model-validation, ...), so
-    # the summary file and telemetry can say WHY photos failed, not just how many.
-    failure_kinds: dict[str, int] = field(default_factory=dict)
-    # The exception behind each of those failures, with an HTTP status when it has one:
-    # {"ModelHTTPError(404)": 3} says a model name is wrong, where "model-api" only says "the API".
-    failure_types: dict[str, int] = field(default_factory=dict)
-    # What --vocabulary did: how many keywords it rewrote to the catalog's spelling, and which
-    # terms strict mode rejected (with how often), so the summary file names the gaps to fill.
-    vocabulary_mapped: int = 0
-    vocabulary_dropped: dict[str, int] = field(default_factory=dict)
-    # Photos whose generated text mixes writing systems (see photo_tagger.script_guard). They were
-    # written like any other; the list is what to go back and read. Any that --repair-language
-    # rewrote are already gone from it; language_repairs counts the repair calls that answered,
-    # fixed or not.
-    flagged_files: list[str] = field(default_factory=list)
-    language_repairs: int = 0
-    # Wall-clock seconds the run spent resting on purpose (see photo_tagger.pacing), and how many
-    # rests that took. Both stay zero unless the run was paced.
-    rested_seconds: float = 0.0
-    rests_taken: int = 0
-    # Ctrl-C stopped the batch before every photo had its turn.
-    interrupted: bool = False
 
 
 def _notify_success(ctx: _BatchContext, image_file: Path) -> None:
