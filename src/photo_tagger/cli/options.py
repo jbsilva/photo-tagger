@@ -21,6 +21,7 @@ flags, so a mistyped value fails with a clean CLI error instead of a traceback l
 command line (the GUI).
 """
 
+import functools
 import typing
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,8 @@ from cyclopts.config import Dict as _CycloptsDictConfig
 
 from photo_tagger import telemetry
 from photo_tagger.config import (
+    BATTERY_FLOOR_BOUNDS,
+    BATTERY_RESUME_BOUNDS,
     DEFAULT_BATTERY_FLOOR,
     DEFAULT_BATTERY_RESUME,
     DEFAULT_DIMENSIONS,
@@ -48,12 +51,21 @@ from photo_tagger.config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_WORK_MINUTES,
+    DUTY_PERCENT_BOUNDS,
+    FREQUENCY_PENALTY_BOUNDS,
+    JPEG_DIMENSIONS_BOUNDS,
+    JPEG_QUALITY_BOUNDS,
+    MAX_PAUSE_MINUTES_BOUNDS,
+    MAX_TOKENS_BOUNDS,
+    RETRIES_BOUNDS,
+    TEMPERATURE_BOUNDS,
+    TIMEOUT_SECONDS_BOUNDS,
+    WORK_MINUTES_BOUNDS,
     LogLevel,
     SidecarMode,
 )
 from photo_tagger.config_file import find_config_file, load_config
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
-from photo_tagger.pacing import MAX_BATTERY_FLOOR
 
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
 # below to validate the --provider choices, so the name must exist at class-definition time.
@@ -134,6 +146,7 @@ __all__ = [
     "to_telemetry_settings",
     "to_trim_rules",
     "validate_pacing",
+    "validate_sidecar_overrides",
 ]
 
 
@@ -172,7 +185,11 @@ class ProviderConfig(ProviderSettings):
     ] = None
     retries: Annotated[
         int,
-        Parameter(name=("--retries",), help="Number of automatic validation retries"),
+        Parameter(
+            name=("--retries",),
+            validator=validators.Number(**RETRIES_BOUNDS.validator_kwargs()),
+            help="Number of automatic validation retries",
+        ),
     ] = DEFAULT_RETRIES
 
 
@@ -215,16 +232,25 @@ class InferenceConfig(InferenceSettings):
     ] = None
     temperature: Annotated[
         float,
-        Parameter(name=("--temperature",), help="Sampling temperature (0.0-1.0)"),
+        Parameter(
+            name=("--temperature",),
+            validator=validators.Number(**TEMPERATURE_BOUNDS.validator_kwargs()),
+            help="Sampling temperature (0.0-2.0)",
+        ),
     ] = DEFAULT_TEMPERATURE
     max_tokens: Annotated[
         int,
-        Parameter(name=("--max-tokens",), help="Maximum tokens to generate"),
+        Parameter(
+            name=("--max-tokens",),
+            validator=validators.Number(**MAX_TOKENS_BOUNDS.validator_kwargs()),
+            help="Maximum tokens to generate",
+        ),
     ] = DEFAULT_MAX_TOKENS
     timeout_seconds: Annotated[
         float,
         Parameter(
             name=("--timeout-seconds",),
+            validator=validators.Number(**TIMEOUT_SECONDS_BOUNDS.validator_kwargs()),
             help="Timeout of one model request, in seconds; aborts it and lets the retries step in",
         ),
     ] = DEFAULT_TIMEOUT_SECONDS
@@ -232,13 +258,15 @@ class InferenceConfig(InferenceSettings):
         float,
         Parameter(
             name=("--frequency-penalty",),
-            help="Penalty on repeated tokens (0.0-2.0); discourages chant-style output loops",
+            validator=validators.Number(**FREQUENCY_PENALTY_BOUNDS.validator_kwargs()),
+            help="Penalty on repeated tokens (-2.0 to 2.0); discourages chant-style output loops",
         ),
     ] = DEFAULT_FREQUENCY_PENALTY
     jpeg_dimensions: Annotated[
         int,
         Parameter(
             name=("--jpeg-dimensions",),
+            validator=validators.Number(**JPEG_DIMENSIONS_BOUNDS.validator_kwargs()),
             help=(
                 "Longest edge in pixels of the JPEG sent to the model, and the biggest lever on "
                 "speed: prefill scales with the pixel count. 640 (faster), 768 (more detail), "
@@ -250,6 +278,7 @@ class InferenceConfig(InferenceSettings):
         int,
         Parameter(
             name=("--jpeg-quality",),
+            validator=validators.Number(**JPEG_QUALITY_BOUNDS.validator_kwargs()),
             help="JPEG quality (1-100) for the image sent to the model",
         ),
     ] = DEFAULT_JPEG_QUALITY
@@ -484,6 +513,7 @@ class OutputConfig(OutputSettings, CopyrightConfig):
         int | None,
         Parameter(
             name=("--max-keywords",),
+            validator=validators.Number(gte=1),
             help=(
                 "Cap the number of AI-generated keywords kept per photo before merging with "
                 "existing tags. Lightroom users with already-curated catalogs typically want a "
@@ -837,6 +867,7 @@ class WatchConfig(WatchSettingsConfig):
         int,
         Parameter(
             name=("--workers", "-w"),
+            validator=validators.Number(gte=1),
             help="Photos to process concurrently per batch",
         ),
     ] = DEFAULT_WORKERS
@@ -850,6 +881,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
         int,
         Parameter(
             name=("--min-uses",),
+            validator=validators.Number(gte=1),
             help=(
                 "Keep a keyword only when the library uses it at least this many times. The "
                 "single most useful knob: in a catalog an AI has been writing to, most keywords "
@@ -861,6 +893,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
         int | None,
         Parameter(
             name=("--max-terms",),
+            validator=validators.Number(gte=0),
             help=(
                 "Cap the file at this many keywords, dropping the least used first. The default "
                 "keeps it under the 5000 terms above which vocabulary matching gives up its fuzzy "
@@ -928,6 +961,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
         int,
         Parameter(
             name=("--organize-workers",),
+            validator=validators.Number(gte=1),
             help="Model requests to run at once while organizing. The list is sent in chunks",
         ),
     ] = 1
@@ -968,7 +1002,7 @@ class PacingConfig(PacingSettings):
         int,
         Parameter(
             name=("--duty",),
-            validator=validators.Number(gte=1, lte=100),
+            validator=validators.Number(**DUTY_PERCENT_BOUNDS.validator_kwargs()),
             help=(
                 "Percentage of the time the run may work, resting for the remainder. 100 (the "
                 "default) works flat out. Use it to keep the fans quiet, to leave the machine "
@@ -980,7 +1014,7 @@ class PacingConfig(PacingSettings):
         int,
         Parameter(
             name=("--battery-floor",),
-            validator=validators.Number(gte=0, lte=MAX_BATTERY_FLOOR),
+            validator=validators.Number(**BATTERY_FLOOR_BOUNDS.validator_kwargs()),
             help=(
                 "Battery percentage at which the run rests until the charge comes back. 0 never "
                 "watches the battery. Above 90 the run warns and carries on: a plugged-in laptop "
@@ -994,7 +1028,7 @@ class PacingConfig(PacingSettings):
         int,
         Parameter(
             name=("--battery-resume",),
-            validator=validators.Number(gte=0, lte=100),
+            validator=validators.Number(**BATTERY_RESUME_BOUNDS.validator_kwargs()),
             help=(
                 "Battery percentage that ends a rest started by --battery-floor. Defaults to 15 "
                 "points above the floor"
@@ -1005,7 +1039,7 @@ class PacingConfig(PacingSettings):
         float,
         Parameter(
             name=("--work-minutes",),
-            validator=validators.Number(gt=0),
+            validator=validators.Number(**WORK_MINUTES_BOUNDS.validator_kwargs()),
             help=(
                 "Minutes of work between rests, for a run that --duty or --battery-floor has "
                 "asked to rest; on its own it changes nothing. A rest falls at the first photo "
@@ -1019,7 +1053,7 @@ class PacingConfig(PacingSettings):
         float,
         Parameter(
             name=("--max-pause-minutes",),
-            validator=validators.Number(gt=0),
+            validator=validators.Number(**MAX_PAUSE_MINUTES_BOUNDS.validator_kwargs()),
             help=(
                 "Longest a single rest may last, in minutes, for a run that --duty or "
                 "--battery-floor has asked to rest. Bounds the wait for a battery that is "
@@ -1030,7 +1064,7 @@ class PacingConfig(PacingSettings):
     ] = DEFAULT_MAX_PAUSE_MINUTES
 
 
-# The config-file tables and the option group each one feeds. Also drives the translation of
+# The config-file tables and the option group each one feeds. Drives the translation of
 # config field names into CLI option names inside `ConfigFileSource`.
 _CONFIG_TABLES: dict[str, type] = {
     "provider": ProviderConfig,
@@ -1049,6 +1083,7 @@ _CONFIG_TABLES: dict[str, type] = {
 }
 
 
+@functools.cache
 def _cli_option_names(cls: type) -> dict[str, str]:
     """Map each of *cls*'s field names to its primary long CLI option, without the dashes."""
     names: dict[str, str] = {}
@@ -1063,13 +1098,61 @@ def _cli_option_names(cls: type) -> dict[str, str]:
     return names
 
 
-def cli_config_overrides(file_config: dict[str, Any]) -> dict[str, Any]:
+# Per-command allowlist of config option names (beyond ``tag`` and ``watch`` which accept all
+# tables). Scoping prevents tagging defaults like ``[output] dry_run = true`` or ``[display]
+# json_output = true`` from silently hijacking ``undo``, ``set``, or ``show``. A test checks each
+# list against the command's real flags, so a new flag must be added here or excluded on purpose.
+_COMMAND_ALLOWED_OPTIONS: dict[str, frozenset[str]] = {
+    "doctor": frozenset({"model", "provider", "url", "api-key"}),
+    "show": frozenset({"extensions", "recursive"}),
+    "set": frozenset(
+        {
+            "extensions",
+            "recursive",
+            "artist",
+            "copyright",
+            "rights",
+            "marked",
+            "preserve-copyright",
+            "preserve-copyright-from-photo",
+            "set",
+            "backup-xmp",
+            "sidecar-mode",
+            "write-sidecar",
+            "sidecar-override",
+            "undo-log",
+        },
+    ),
+    "undo": frozenset(),
+    "vocabulary": frozenset(
+        {
+            "extensions",
+            "recursive",
+            "model",
+            "provider",
+            "url",
+            "api-key",
+            "retries",
+            "output-language",
+        },
+    ),
+    "gui": frozenset(),
+}
+
+
+def cli_config_overrides(
+    file_config: dict[str, Any],
+    *,
+    command: str | None = None,
+) -> dict[str, Any]:
     """
     Flatten the nested TOML *file_config* into a dict keyed by CLI option names.
 
     Config files use dataclass field names (``[provider] model_name = ...``) while cyclopts matches
     config keys against the declared option names (``--model``), so each known field is translated.
-    Unknown keys are dropped, keeping older versions tolerant of forward-compatible entries.
+    Unknown keys are dropped, keeping older versions tolerant of forward-compatible entries. When
+    *command* names a non-tagging subcommand, only the options that command shares with the config
+    file are returned.
     """
     flat: dict[str, Any] = {}
     for table, cls in _CONFIG_TABLES.items():
@@ -1083,6 +1166,8 @@ def cli_config_overrides(file_config: dict[str, Any]) -> dict[str, Any]:
     for key in TOP_LEVEL_KEYS:
         if key in file_config:
             flat[key] = file_config[key]
+    if command is not None and (allowed := _COMMAND_ALLOWED_OPTIONS.get(command)) is not None:
+        return {k: v for k, v in flat.items() if k in allowed}
     return flat
 
 
@@ -1161,14 +1246,48 @@ def _drop_modes_the_shorthand_overrules(overrides: dict[str, Any], typed: tuple[
         overrides.pop("sidecar-mode", None)
 
 
-def _drop_a_notify_the_sound_implies(overrides: dict[str, Any], typed: tuple[str, ...]) -> None:
+_FALSY_BOOL_TOKENS = frozenset({"0", "false", "no", "off"})
+
+
+def _cli_flag_truthy(arguments: ArgumentCollection, option_name: str) -> bool:
+    """Return True when *option_name* was explicitly enabled on the CLI (ignoring ``=false``)."""
+    for argument in arguments:
+        if argument.name != option_name:
+            continue
+        negatives = tuple(argument.negatives)
+        enabled: bool | None = None
+        for token in argument.tokens:
+            if token.source != "cli":
+                continue
+            # Cyclopts parses ``--flag=false`` into an empty value with the boolean set aside as
+            # the implicit value, so the text alone would read it as switched on.
+            if isinstance(token.implicit_value, bool):
+                enabled = token.implicit_value
+                continue
+            keyword = (token.keyword or "").split("=", 1)[0]
+            is_falsy = bool(token.value and token.value.strip().casefold() in _FALSY_BOOL_TOKENS)
+            enabled = not (keyword in negatives or is_falsy)
+        return bool(enabled)
+    return False
+
+
+def _drop_a_notify_the_sound_implies(
+    overrides: dict[str, Any],
+    typed: tuple[str, ...],
+    arguments: ArgumentCollection,
+) -> None:
     """
     Leave the config file's ``notify`` out when the command line typed --notify-sound alone.
 
     --notify-sound implies --notify, but the GUI saves ``notify`` with its settings, so a saved
-    ``notify = false`` would silence the sound just typed. A typed --no-notify still wins.
+    ``notify = false`` would silence the sound just typed. A typed --no-notify or
+    ``--notify-sound=false`` still wins.
     """
-    if "--notify-sound" in typed and not {"--notify", "--no-notify"}.intersection(typed):
+    if (
+        "--notify-sound" in typed
+        and _cli_flag_truthy(arguments, "--notify-sound")
+        and not {"--notify", "--no-notify"}.intersection(typed)
+    ):
         overrides.pop("notify", None)
 
 
@@ -1197,6 +1316,8 @@ class ConfigFileSource:
     telemetry.
     """
 
+    invocation: Invocation
+
     def __init__(self) -> None:
         """Start with an empty invocation until cyclopts calls the hook."""
         self.invocation = Invocation()
@@ -1211,9 +1332,9 @@ class ConfigFileSource:
             load_config(),
             cli_provider=_cli_provider_token(arguments),
         )
-        overrides = cli_config_overrides(merged)
+        overrides = cli_config_overrides(merged, command=self.invocation.command)
         _drop_modes_the_shorthand_overrules(overrides, self.invocation.cli_flags)
-        _drop_a_notify_the_sound_implies(overrides, self.invocation.cli_flags)
+        _drop_a_notify_the_sound_implies(overrides, self.invocation.cli_flags, arguments)
         if not overrides:
             return
         source = find_config_file()

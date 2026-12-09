@@ -199,6 +199,7 @@ save_after_generating = false # Desktop window only: write each run's photos whe
 Some flags have no configuration-file or environment equivalent, for example `-i/--input`. See the
 [CLI reference](../usage/cli-reference.md) for the full detail on every flag.
 
-A key applies to every command that has an option of that name. For example, `[output] backup_xmp`
-applies to `tag`, `watch`, and `set`, and `[output] dry_run = true` makes `set` and `undo` dry runs
-too.
+A key applies to every command that shares its meaning, without cross-command surprises. For
+example, `[output] backup_xmp` and `[output] sidecar_mode` apply to `tag`, `watch`, and `set`, while
+`[output] dry_run` and `[display] json_output` apply only to `tag` and `watch` so they never
+silently turn `undo` or `set` into a no-op or hijack `show`.

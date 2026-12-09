@@ -54,3 +54,75 @@ def test_old_main_module_still_runs_the_cli() -> None:
     from photo_tagger.main import main as old_main  # noqa: PLC0415
 
     assert old_main is main
+
+
+def test_the_battery_floor_range_matches_the_pacer() -> None:
+    """The pacer's own ceiling and the shared range must stay the same number."""
+    from photo_tagger.config import BATTERY_FLOOR_BOUNDS  # noqa: PLC0415
+    from photo_tagger.pacing import MAX_BATTERY_FLOOR  # noqa: PLC0415
+
+    assert BATTERY_FLOOR_BOUNDS.high == MAX_BATTERY_FLOOR
+
+
+@pytest.mark.parametrize(
+    ("bounds_args", "inside", "outside"),
+    [
+        ((1, 100, False), [1, 50, 100], [0, 101]),
+        ((0.0, 3600.0, True), [0.001, 3600.0], [0.0, -1.0, 3600.5]),
+    ],
+)
+def test_bounds_take_the_edges_they_name(
+    bounds_args: tuple[float, float, bool],
+    inside: list[float],
+    outside: list[float],
+) -> None:
+    """A closed range takes both edges; an open low edge refuses the edge itself."""
+    from photo_tagger.config import Bounds  # noqa: PLC0415
+
+    low, high, above_low = bounds_args
+    bounds = Bounds(low, high, above_low=above_low)
+    assert all(value in bounds for value in inside)
+    assert not any(value in bounds for value in outside)
+    assert bounds.validator_kwargs() == {"gt" if above_low else "gte": low, "lte": high}
+
+
+# Flags a command has, and the config file could fill, but which it must not take from the config:
+# a saved tagging default would hijack it (a dry run that writes nothing, JSON instead of a table).
+_DELIBERATELY_NOT_FROM_CONFIG = {
+    "show": {"json"},
+    "set": {"dry-run"},
+    "undo": {"dry-run"},
+}
+
+
+def _config_option_names() -> set[str]:
+    """Name every option the config file can fill, by its long flag without the dashes."""
+    names = set(settings.TOP_LEVEL_KEYS)
+    for cls in cli_options._CONFIG_TABLES.values():  # noqa: SLF001 - the table under test.
+        names |= set(cli_options._cli_option_names(cls).values())  # noqa: SLF001 - same.
+    return names
+
+
+def _command_flags(command: str) -> set[str]:
+    """Name every long flag *command* really takes, as cyclopts assembles it."""
+    from photo_tagger.cli.app import app  # noqa: PLC0415
+
+    return {
+        name.removeprefix("--")
+        for argument in app[command].assemble_argument_collection()
+        for name in argument.names
+        if name.startswith("--")
+    }
+
+
+@pytest.mark.parametrize(
+    "command",
+    sorted(cli_options._COMMAND_ALLOWED_OPTIONS),  # noqa: SLF001 - the table under test.
+)
+def test_each_command_takes_every_config_option_it_has_a_flag_for(command: str) -> None:
+    """A new flag on a scoped command reaches its allowlist, or is left out on purpose here."""
+    allowed = cli_options._COMMAND_ALLOWED_OPTIONS[command]  # noqa: SLF001 - the table under test.
+    flags = _command_flags(command)
+    expected = (flags & _config_option_names()) - _DELIBERATELY_NOT_FROM_CONFIG.get(command, set())
+
+    assert allowed == expected

@@ -3389,6 +3389,104 @@ def test_otel_endpoint_takes_cli_then_env_then_config(
     assert tracing.call_args.kwargs["endpoint"] == expected
 
 
+def test_config_scoping_keeps_dry_run_and_json_out_of_other_commands() -> None:
+    """[output] dry_run and [display] json_output do not hijack undo, set, or show."""
+    from photo_tagger.cli.options import cli_config_overrides  # noqa: PLC0415
+
+    cfg = {
+        "output": {"dry_run": True, "backup_xmp": False, "sidecar_mode": "raw"},
+        "display": {"json_output": True},
+        "recursive": True,
+    }
+    assert cli_config_overrides(cfg, command="undo") == {}
+    assert cli_config_overrides(cfg, command="show") == {"recursive": True}
+    set_overrides = cli_config_overrides(cfg, command="set")
+    assert "dry-run" not in set_overrides
+    assert "json" not in set_overrides
+    assert set_overrides["backup-xmp"] is False
+    assert set_overrides["sidecar-mode"] == "raw"
+
+
+def test_notify_sound_false_does_not_drop_saved_notify_setting(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saved notify = true still raises the alert when --notify-sound=false only mutes it."""
+    _point_config_at(
+        tmp_path,
+        monkeypatch,
+        "[display]\nnotify = true\nnotify_sound = true\n",
+    )
+    image = _make_jpeg(tmp_path / "img.jpg")
+
+    def fake_run_batch(
+        files: list[Path],
+        agent: object,
+        options: object,
+        **kwargs: Any,  # noqa: ANN401 - run_batch's keyword arguments, one of them the callback.
+    ) -> None:
+        kwargs["on_complete"](BatchTotals(total_files=1, success=1))
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+        patch.object(cli_run, "notify") as mock_notify,
+    ):
+        _run_app(["-i", str(image), "--notify-sound=false"])
+
+    mock_notify.assert_called_once()
+    assert mock_notify.call_args.kwargs["enabled"] is True
+    assert mock_notify.call_args.kwargs["sound"] is False
+
+
+@pytest.mark.parametrize(
+    "config_text",
+    [
+        "[inference]\ntemperature = 2.5\n",
+        "[inference]\ntimeout_seconds = 7200\n",
+        "[pacing]\nduty = 0\n",
+        "[provider]\nretries = 21\n",
+    ],
+)
+def test_an_out_of_range_config_value_stops_the_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config_text: str,
+) -> None:
+    """Config values pass the same validators as flags, so a bad number fails before any work."""
+    _point_config_at(tmp_path, monkeypatch, config_text)
+    image = _make_jpeg(tmp_path / "img.jpg")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch, pytest.raises(SystemExit) as exit_info:
+        main_module.app(["--input", str(image)])
+
+    assert exit_info.value.code != 0
+    assert "options" not in captured
+
+
+def test_a_short_timeout_is_valid_from_the_flag_and_from_the_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The flag and the variable share one range, so a value one of them takes the other takes."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    captured: dict[str, Any] = {}
+    setup, create_agent, run_batch = _patches(captured)
+
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image), "--timeout-seconds", "0.5"])
+    assert captured["options"].timeout_seconds == pytest.approx(0.5)
+
+    monkeypatch.setenv("TIMEOUT_SECONDS", "0.5")
+    captured.clear()
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image)])
+    assert captured["options"].timeout_seconds == pytest.approx(0.5)
+
+
 @pytest.mark.parametrize(
     ("env", "cli_args", "expected"),
     [

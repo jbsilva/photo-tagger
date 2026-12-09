@@ -71,6 +71,7 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
         int,
         Parameter(
             name=("--workers", "-w"),
+            validator=validators.Number(gte=1),
             help=(
                 "Number of photos to process concurrently. Defaults to 1 (serial). The model "
                 "server is the bottleneck; raising this past what your provider can serve in "

@@ -2,6 +2,7 @@
 
 import os
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -63,15 +64,61 @@ type SidecarOverrides = Mapping[str, FileTypeTarget]
 _PACKAGE_DIR = str(Path(__file__).parent)
 
 
+@dataclass(frozen=True, slots=True)
+class Bounds:
+    """
+    The range a numeric setting accepts.
+
+    One value serves both the flag's validator (and so the config file, which goes through it) and
+    the environment variable, so the three ways to set a number can never disagree on what is valid.
+    """
+
+    low: float
+    high: float
+    # True when *low* itself is refused: a timeout or a work window of zero never ends or never
+    # starts, while any value above it is a real choice.
+    above_low: bool = False
+
+    def __contains__(self, value: float) -> bool:
+        """Say whether *value* lies in the range."""
+        above = value > self.low if self.above_low else value >= self.low
+        return above and value <= self.high
+
+    def describe(self) -> str:
+        """Name the range in words, for a warning."""
+        if self.above_low:
+            return f"above {self.low:g} and at most {self.high:g}"
+        return f"from {self.low:g} to {self.high:g}"
+
+    def validator_kwargs(self) -> dict[str, float]:
+        """Return the range as keyword arguments for ``cyclopts.validators.Number``."""
+        return {"gt" if self.above_low else "gte": self.low, "lte": self.high}
+
+
+RETRIES_BOUNDS = Bounds(0, 20)
+MAX_TOKENS_BOUNDS = Bounds(1, 1_000_000)
+JPEG_DIMENSIONS_BOUNDS = Bounds(64, 16384)
+JPEG_QUALITY_BOUNDS = Bounds(1, 100)
+TEMPERATURE_BOUNDS = Bounds(0.0, 2.0)
+TIMEOUT_SECONDS_BOUNDS = Bounds(0.0, 3600.0, above_low=True)
+FREQUENCY_PENALTY_BOUNDS = Bounds(-2.0, 2.0)
+DUTY_PERCENT_BOUNDS = Bounds(1, 100)
+# Above 90 the pacer warns and carries on (see photo_tagger.pacing.MAX_BATTERY_FLOOR).
+BATTERY_FLOOR_BOUNDS = Bounds(0, 99)
+BATTERY_RESUME_BOUNDS = Bounds(0, 100)
+# Up to a day: a longer window or rest is a typo, not a plan.
+WORK_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
+MAX_PAUSE_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
+
+
 def _env_override[N: (int, float)](
     name: str,
     parse: Callable[[str], N],
     kind: str,
-    low: N,
-    high: N,
+    bounds: Bounds,
 ) -> N | None:
     """
-    Read *name* with *parse* when it is set and in ``low..high``; otherwise warn and return None.
+    Read *name* with *parse* when it is set and within *bounds*; otherwise warn and return None.
 
     None means "no override", so the config file or the built-in default applies instead, and the
     warning says exactly that.
@@ -84,9 +131,9 @@ def _env_override[N: (int, float)](
     except ValueError:
         problem = f"is not a valid {kind}"
     else:
-        if low <= value <= high:
+        if value in bounds:
             return value
-        problem = f"is outside {low}..{high}"
+        problem = f"is out of range (it must be {bounds.describe()})"
     warnings.warn(
         f"{name}={raw!r} {problem}; ignoring it and using the config file or built-in value",
         RuntimeWarning,
@@ -164,21 +211,21 @@ DEFAULT_WORK_MINUTES = 10.0
 DEFAULT_MAX_PAUSE_MINUTES = 15.0
 
 # Numeric environment variables mapped to their (env_name, table, field, low, high).
-_INT_ENV_SPECS: tuple[tuple[str, str, str, int, int], ...] = (
-    ("RETRIES", "provider", "retries", 0, 20),
-    ("MAX_TOKENS", "inference", "max_tokens", 1, 1_000_000),
-    ("JPEG_DIMENSIONS", "inference", "jpeg_dimensions", 64, 16384),
-    ("JPEG_QUALITY", "inference", "jpeg_quality", 1, 100),
-    ("DUTY_PERCENT", "pacing", "duty", 1, 100),
-    ("BATTERY_FLOOR", "pacing", "battery_floor", 0, 99),
-    ("BATTERY_RESUME", "pacing", "battery_resume", 0, 100),
+_INT_ENV_SPECS: tuple[tuple[str, str, str, Bounds], ...] = (
+    ("RETRIES", "provider", "retries", RETRIES_BOUNDS),
+    ("MAX_TOKENS", "inference", "max_tokens", MAX_TOKENS_BOUNDS),
+    ("JPEG_DIMENSIONS", "inference", "jpeg_dimensions", JPEG_DIMENSIONS_BOUNDS),
+    ("JPEG_QUALITY", "inference", "jpeg_quality", JPEG_QUALITY_BOUNDS),
+    ("DUTY_PERCENT", "pacing", "duty", DUTY_PERCENT_BOUNDS),
+    ("BATTERY_FLOOR", "pacing", "battery_floor", BATTERY_FLOOR_BOUNDS),
+    ("BATTERY_RESUME", "pacing", "battery_resume", BATTERY_RESUME_BOUNDS),
 )
-_FLOAT_ENV_SPECS: tuple[tuple[str, str, str, float, float], ...] = (
-    ("TEMPERATURE", "inference", "temperature", 0.0, 2.0),
-    ("TIMEOUT_SECONDS", "inference", "timeout_seconds", 1.0, 3600.0),
-    ("FREQUENCY_PENALTY", "inference", "frequency_penalty", -2.0, 2.0),
-    ("WORK_MINUTES", "pacing", "work_minutes", 0.1, 24 * 60.0),
-    ("MAX_PAUSE_MINUTES", "pacing", "max_pause_minutes", 0.1, 24 * 60.0),
+_FLOAT_ENV_SPECS: tuple[tuple[str, str, str, Bounds], ...] = (
+    ("TEMPERATURE", "inference", "temperature", TEMPERATURE_BOUNDS),
+    ("TIMEOUT_SECONDS", "inference", "timeout_seconds", TIMEOUT_SECONDS_BOUNDS),
+    ("FREQUENCY_PENALTY", "inference", "frequency_penalty", FREQUENCY_PENALTY_BOUNDS),
+    ("WORK_MINUTES", "pacing", "work_minutes", WORK_MINUTES_BOUNDS),
+    ("MAX_PAUSE_MINUTES", "pacing", "max_pause_minutes", MAX_PAUSE_MINUTES_BOUNDS),
 )
 
 
@@ -227,12 +274,12 @@ def env_config_overrides(*, provider_name: str | None = None) -> dict[str, dict[
             tables.setdefault("provider", {})["api_base_url"] = env_url
         if env_key := provider_env_api_key(provider_name):
             tables.setdefault("provider", {})["api_key"] = env_key
-    for env_name, table, field_name, low, high in _INT_ENV_SPECS:
-        int_val = _env_override(env_name, int, "integer", low, high)
+    for env_name, table, field_name, bounds in _INT_ENV_SPECS:
+        int_val = _env_override(env_name, int, "integer", bounds)
         if int_val is not None:
             tables.setdefault(table, {})[field_name] = int_val
-    for env_name, table, field_name, low, high in _FLOAT_ENV_SPECS:
-        float_val = _env_override(env_name, float, "number", low, high)
+    for env_name, table, field_name, bounds in _FLOAT_ENV_SPECS:
+        float_val = _env_override(env_name, float, "number", bounds)
         if float_val is not None:
             tables.setdefault(table, {})[field_name] = float_val
     return tables

@@ -125,7 +125,7 @@ def test_load_defaults_ignores_malformed_non_dict_tables() -> None:
 
 @pytest.mark.parametrize(
     ("raw", "problem"),
-    [("high", "is not a valid integer"), ("999", "is outside 1..100")],
+    [("high", "is not a valid integer"), ("999", "is out of range (it must be from 1 to 100)")],
 )
 def test_a_bad_numeric_env_var_says_what_happens_instead(
     monkeypatch: pytest.MonkeyPatch,
