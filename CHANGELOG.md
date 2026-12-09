@@ -138,6 +138,9 @@ This file lists all notable changes to this project. The format follows the
   hid the disclosure for good.
 - Telemetry sends `redacted` as the model name when `--model` holds what looks like an API key or a
   `user:password@host` login. Before, a key typed into the wrong flag was sent as it was.
+- Telemetry sends only the model name of a model served from a private registry (`llava:latest`, not
+  `ollama.corp:5000/llava:latest`). Crash beacons no longer take your own folder named
+  `photo_tagger` for the package and name the scripts in it.
 - `--vocabulary` keeps every tree a term sits in (`Animal|Bird|Crane` and
   `Machine|Construction|Crane`), and picks the one the model's parents point to. Before, the second
   replaced the first. With `--vocabulary-strict`, a chain whose leaf the file lacks keeps its
