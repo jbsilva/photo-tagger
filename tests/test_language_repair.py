@@ -119,6 +119,47 @@ def test_a_repair_for_english_that_turns_all_chinese_is_not_fixed() -> None:
     assert kept.title == original.title
 
 
+def test_a_repair_in_two_tied_scripts_is_not_fixed() -> None:
+    """A tie has no minority for the mixing check to report, but it is still two scripts."""
+    tied = InferenceResult(title="陶", description="Абв", keywords=[])
+    kept, status = _repair(_MIXED, lambda _prompt: tied)
+    assert status == RepairStatus.MIXED_AGAIN
+    assert kept.title == _MIXED.title
+
+
+def _first_keyword_only(result: InferenceResult) -> InferenceResult:
+    """Stand in for --max-keywords 1: only the first keyword reaches the file."""
+    return replace(result, keywords=result.keywords[:1])
+
+
+def test_a_foreign_keyword_that_will_be_dropped_starts_no_repair() -> None:
+    """What is written decides, so a keyword the cap drops costs no repair call."""
+    clean_but_for_a_dropped = replace(_CLEAN, keywords=["Ocarina", "陶笛"])
+    kept, status = repair_mixed_script(
+        clean_but_for_a_dropped,
+        _never,
+        output_language="English",
+        file_name="a.jpg",
+        as_written=_first_keyword_only,
+    )
+    assert status == RepairStatus.NOT_NEEDED
+    assert kept is clean_but_for_a_dropped
+
+
+def test_a_repair_clean_where_it_is_written_is_fixed() -> None:
+    """A dropped keyword still in another script no longer sinks a repair that is clean."""
+    repaired = replace(_CLEAN, keywords=["Ocarina", "陶笛"])
+    kept, status = repair_mixed_script(
+        _MIXED,
+        lambda _prompt: repaired,
+        output_language="English",
+        file_name="a.jpg",
+        as_written=_first_keyword_only,
+    )
+    assert status == RepairStatus.FIXED
+    assert kept.keywords == ["Ocarina", "陶笛"]  # the whole answer is kept, for the cache
+
+
 def test_a_japanese_word_with_a_long_vowel_is_reported_whole() -> None:
     """The prolonged sound mark in ラーメン had no script, which cut the word into ラ and メン."""
     answer = InferenceResult(

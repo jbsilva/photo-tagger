@@ -3151,6 +3151,34 @@ def test_a_cached_answer_survives_a_repair_whose_image_cannot_be_prepared(
     patched_pipeline["analyze"].assert_not_called()
 
 
+def test_a_foreign_keyword_the_vocabulary_drops_costs_no_repair(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    Nothing foreign reaches the file, so there is nothing to repair or flag.
+
+    The check used to look at the raw keywords, so a term the strict vocabulary dropped still cost a
+    second model call and flagged the photo.
+    """
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="An ocarina on a table",
+        description="A small clay ocarina lies on a wooden table by the window.",
+        keywords=["Ocarina", "陶笛"],
+    )
+    options = ProcessingOptions(
+        vocabulary=Vocabulary.from_entries(["Ocarina"]),
+        vocabulary_strict=True,
+        repair_language=True,
+    )
+    record = _PhotoRecord()
+    assert process_photo(image, _ctx(options=options), record=record) is True
+    assert patched_pipeline["analyze"].call_count == 1
+    assert record.foreign_terms == []
+
+
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

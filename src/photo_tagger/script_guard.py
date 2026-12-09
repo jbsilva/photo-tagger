@@ -203,18 +203,14 @@ def find_foreign_script(texts: Iterable[str]) -> ScriptFinding | None:
     return ScriptFinding(dominant=dominant, terms=_foreign_runs(pooled, dominant))
 
 
-def dominant_script(result: InferenceResult) -> str | None:
+def scripts_in(result: InferenceResult) -> dict[str, int]:
     """
-    Name the writing system most of *result*'s text is in, or None when it holds no letters.
+    Weigh the writing systems in *result*'s text (see :data:`_CJK_WEIGHT`); empty for no letters.
 
-    Still language-blind: a caller that knows the asked-for language compares this with it. Unlike
-    the mixing check, text in one script alone has a dominant script: that one. A tie has none.
+    For a caller that must tell "no letters" from "two scripts tied", where both have no dominant
+    script: a tie is still two scripts, which a repair must not pass as fixed.
     """
-    counts = _count_families([result.title, result.description, *result.keywords])
-    ranked = sorted(counts.values(), reverse=True)
-    if not ranked or (len(ranked) >= _MIXED and ranked[0] == ranked[1]):
-        return None
-    return max(counts, key=counts.__getitem__)
+    return _count_families([result.title, result.description, *result.keywords])
 
 
 def find_in_result(result: InferenceResult) -> ScriptFinding | None:

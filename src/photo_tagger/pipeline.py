@@ -437,6 +437,31 @@ def _invoke_model(
     return inference
 
 
+def _as_written(
+    inference: InferenceResult,
+    config: AnalysisConfig,
+    file_name: str,
+) -> InferenceResult:
+    """Return *inference* with only the keywords the vocabulary and the cap will keep."""
+    kept, _mapped, _dropped = _apply_vocabulary_and_cap(
+        inference.keywords,
+        config,
+        file_name=file_name,
+        log=False,
+    )
+    return replace(inference, keywords=kept)
+
+
+def _mixes_as_written(inference: InferenceResult, config: AnalysisConfig, file_name: str) -> bool:
+    """
+    Say whether what will be written mixes writing systems.
+
+    A foreign keyword that --vocabulary-strict or --max-keywords drops later still cost a repair
+    call and flagged the photo, though nothing foreign reached the file.
+    """
+    return find_in_result(_as_written(inference, config, file_name)) is not None
+
+
 def _run_model_for_photo(
     image_path: Path,
     agent: Agent[None, GeneratedMetadata],
@@ -451,13 +476,14 @@ def _run_model_for_photo(
         max_size=config.jpeg_dimensions,
     )
     inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
-    if not config.repair_language:
+    if not config.repair_language or not _mixes_as_written(inference, config, image_path.name):
         return inference, False
     result, status = repair_mixed_script(
         inference,
         lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
         output_language=config.output_language,
         file_name=image_path.name,
+        as_written=lambda answer: _as_written(answer, config, image_path.name),
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
@@ -475,7 +501,7 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
     callbacks: AnalysisCallbacks,
 ) -> tuple[InferenceResult, bool]:
     """Repair a replayed mixed-script answer when enabled and update the cache if fixed."""
-    if not config.repair_language or find_in_result(cached) is None:
+    if not config.repair_language or not _mixes_as_written(cached, config, image_path.name):
         return cached, False
     try:
         jpeg_bytes = prepare_image_for_agent(
@@ -492,6 +518,7 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
         lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
         output_language=config.output_language,
         file_name=image_path.name,
+        as_written=lambda answer: _as_written(answer, config, image_path.name),
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
@@ -653,6 +680,7 @@ def _apply_vocabulary_and_cap(
     config: AnalysisConfig,
     *,
     file_name: str,
+    log: bool = True,
 ) -> tuple[list[str], int, list[str]]:
     """
     Snap *raw_keywords* against the controlled vocabulary (when set) and enforce max_new.
@@ -668,7 +696,7 @@ def _apply_vocabulary_and_cap(
         keywords = snapped.keywords
         mapped = len(snapped.mapped)
         dropped = list(snapped.dropped)
-        if snapped.mapped or snapped.dropped:
+        if log and (snapped.mapped or snapped.dropped):
             logger.info(
                 "vocabulary_applied",
                 file=file_name,
@@ -676,11 +704,12 @@ def _apply_vocabulary_and_cap(
                 dropped=snapped.dropped,
             )
     if config.max_new_keywords is not None and len(keywords) > config.max_new_keywords:
-        logger.info(
-            "trimming_ai_keywords",
-            returned=len(keywords),
-            cap=config.max_new_keywords,
-        )
+        if log:
+            logger.info(
+                "trimming_ai_keywords",
+                returned=len(keywords),
+                cap=config.max_new_keywords,
+            )
         keywords = keywords[: config.max_new_keywords]
     return keywords, mapped, dropped
 
@@ -732,7 +761,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             callbacks=cb,
         )
 
-        finding = find_in_result(inference)
+        finding = find_in_result(_as_written(inference, config, image_path.name))
         foreign_terms: list[str] = []
         if finding is not None:
             logger.warning(

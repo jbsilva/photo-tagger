@@ -14,11 +14,22 @@ from loguru import logger
 
 from photo_tagger.config import build_repair_prompt
 from photo_tagger.models import InferenceResult
-from photo_tagger.script_guard import dominant_script, find_in_result
+from photo_tagger.script_guard import find_in_result, scripts_in
 
+
+# Two writing systems in one answer make it mixed, tied or not.
+_MIXED = 2
 
 # One model call for the photo at hand, given the prompt to send with it.
 type Ask = Callable[[str], InferenceResult]
+# What of an answer reaches the file: the pipeline drops keywords (the vocabulary, the cap) after
+# the model answers, and only what is written decides whether an answer is mixed.
+type Projection = Callable[[InferenceResult], InferenceResult]
+
+
+def _as_is(result: InferenceResult) -> InferenceResult:
+    """Return *result* unchanged: with no projection, all of an answer is written."""
+    return result
 
 
 class RepairStatus(StrEnum):
@@ -41,6 +52,7 @@ def repair_mixed_script(
     *,
     output_language: str,
     file_name: str,
+    as_written: Projection = _as_is,
 ) -> tuple[InferenceResult, RepairStatus]:
     """
     Ask once more, in place, when *inference* mixes writing systems, and keep the better answer.
@@ -50,8 +62,11 @@ def repair_mixed_script(
     because a photo tagged imperfectly still beats one not tagged. So does a repair that comes back
     mixed again, with no third try: the original is the answer the photo was flagged on, so what the
     person reviews is what the check found. The answer kept carries what both calls cost.
+
+    Every check looks at *as_written* of an answer: a foreign keyword that the cap drops anyway
+    neither starts a repair nor sinks one. The answer kept is still whole, for the cache.
     """
-    finding = find_in_result(inference)
+    finding = find_in_result(as_written(inference))
     if finding is None:
         return inference, RepairStatus.NOT_NEEDED
     logger.info("foreign_script_repair_started", file=file_name, terms=finding.terms)
@@ -67,28 +82,32 @@ def repair_mixed_script(
     except Exception as exc:  # noqa: BLE001 - a failed repair must not cost the photo its tags.
         logger.warning("foreign_script_repair_failed", file=file_name, error=str(exc))
         return inference, RepairStatus.FAILED
-    still_mixed = find_in_result(repaired) is not None
+    rejected = _rejects(as_written(repaired), output_language)
     logger.info(
         "foreign_script_repair_finished",
         file=file_name,
         title=repaired.title,
-        still_mixed=still_mixed,
+        rejected=rejected,
     )
-    if still_mixed or _left_the_asked_script(repaired, output_language):
+    if rejected:
         return inference.with_cost_of(repaired), RepairStatus.MIXED_AGAIN
     return repaired.with_cost_of(inference), RepairStatus.FIXED
 
 
-def _left_the_asked_script(repaired: InferenceResult, output_language: str) -> bool:
+def _rejects(repaired: InferenceResult, output_language: str) -> bool:
     """
-    Say whether a repair for English came back in another writing system altogether.
+    Say whether a repair answer is no fix: still in two scripts, or out of the asked one.
 
-    An answer mostly in Chinese with one English word was "mixed", the repair turned that word into
-    Chinese too, and the check, which only looks for mixing, took the all-Chinese answer as fixed
-    and cached it. Only English is checked: its script is certain, and it is the default.
+    Two scripts count even when tied, where the mixing check sees no minority to report. And an
+    answer mostly in Chinese with one English word was "mixed", the repair turned that word into
+    Chinese too, and an all-Chinese answer passed as fixed. So for English, any letter outside Latin
+    fails it. Only English is checked: its script is certain, and it is the default.
     """
+    scripts = scripts_in(repaired)
+    if len(scripts) >= _MIXED:
+        return True
     english = output_language.strip().casefold() in {"english", "en"}
-    return english and dominant_script(repaired) not in {None, "LATIN"}
+    return english and bool(scripts) and set(scripts) != {"LATIN"}
 
 
 def repair_replay(
@@ -97,6 +116,7 @@ def repair_replay(
     *,
     output_language: str,
     file_name: str,
+    as_written: Projection = _as_is,
 ) -> tuple[InferenceResult, RepairStatus]:
     """
     Repair an answer replayed from the cache, which a run without the setting stored mixed.
@@ -110,5 +130,6 @@ def repair_replay(
         ask,
         output_language=output_language,
         file_name=file_name,
+        as_written=as_written,
     )
     return (result, status) if status.answered else (cached, status)
