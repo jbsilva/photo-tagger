@@ -116,8 +116,11 @@ from photo_tagger.vocabulary import (
     Vocabulary,
     build as vocabulary_build,
 )
-from photo_tagger.vocabulary.build import KeywordCensus, TrimRules
 from photo_tagger.vocabulary.organize import OrganizeStats
+from photo_tagger.vocabulary.trim import (
+    KeywordCensus,
+    TrimRules,
+)
 
 
 # Each test process opens a Qt app that talks to the window server, so several in parallel stall

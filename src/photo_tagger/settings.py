@@ -47,7 +47,7 @@ from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 from photo_tagger.pacing import SECONDS_PER_MINUTE, PacingPlan
 from photo_tagger.providers import ProviderName  # noqa: TC001 - resolved by get_type_hints().
 from photo_tagger.vocabulary import folds_plurals
-from photo_tagger.vocabulary.build import TrimRules
+from photo_tagger.vocabulary.trim import TrimRules
 
 
 if TYPE_CHECKING:

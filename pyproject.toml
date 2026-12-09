@@ -469,6 +469,7 @@ source_modules = [
     "photo_tagger.script_guard",
     "photo_tagger.telemetry.events",
     "photo_tagger.templates",
+    "photo_tagger.vocabulary.trim",
 ]
 forbidden_modules = [
     "exiftool",
@@ -482,6 +483,17 @@ forbidden_modules = [
     "photo_tagger.telemetry.hardware",
     "photo_tagger.telemetry.state",
     "pydantic_ai",
+]
+
+[[tool.importlinter.contracts]]
+# The build may call the model's organize pass; that pass only reads the trim's result types. An
+# import from organize back into build would bring the old cycle back.
+name = "The vocabulary build sits on the organize pass, which sits on the trim"
+type = "layers"
+layers = [
+    "photo_tagger.vocabulary.build",
+    "photo_tagger.vocabulary.organize",
+    "photo_tagger.vocabulary.trim",
 ]
 
 [tool.pycroscope]

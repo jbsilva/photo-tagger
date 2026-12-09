@@ -12,13 +12,8 @@ import pytest
 from photo_tagger.errors import ProviderError
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
 from photo_tagger.vocabulary.build import (
-    DROP_SYNONYM,
-    KeywordCensus,
-    TrimResult,
-    TrimRules,
     render_drop_report,
     render_vocabulary,
-    trim,
 )
 from photo_tagger.vocabulary.organize import (
     _MAX_CATEGORIES,
@@ -32,6 +27,13 @@ from photo_tagger.vocabulary.organize import (
     _request,
     choose_categories,
     organize,
+)
+from photo_tagger.vocabulary.trim import (
+    DROP_SYNONYM,
+    KeywordCensus,
+    TrimResult,
+    TrimRules,
+    trim,
 )
 
 

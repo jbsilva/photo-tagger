@@ -27,8 +27,6 @@ from photo_tagger.errors import (
 from photo_tagger.vocabulary import VocabularyError
 from photo_tagger.vocabulary.build import (
     BuildCallbacks,
-    KeywordCensus,
-    TrimResult,
     VocabularyBuildOutcome,
     VocabularyBuildRequest,
     build_vocabulary,
@@ -37,6 +35,7 @@ from photo_tagger.vocabulary.build import (
 
 if TYPE_CHECKING:
     from photo_tagger.vocabulary.organize import OrganizeStats
+    from photo_tagger.vocabulary.trim import KeywordCensus, TrimResult
 
 
 def organize(

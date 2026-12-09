@@ -29,7 +29,7 @@ from photo_tagger.gui.workers import VocabularyBuildWorker
 from photo_tagger.gui_state import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.vocabulary import folds_plurals
-from photo_tagger.vocabulary.build import TrimRules
+from photo_tagger.vocabulary.trim import TrimRules
 
 
 if TYPE_CHECKING:

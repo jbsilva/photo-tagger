@@ -10,6 +10,16 @@ from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.models import KeywordSet
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
 from photo_tagger.vocabulary.build import (
+    VocabularyBuildRequest,
+    build_vocabulary,
+    census_from_export,
+    census_from_photos,
+    render_drop_report,
+    render_vocabulary,
+    vocabulary_header,
+)
+from photo_tagger.vocabulary.organize import OrganizeStats
+from photo_tagger.vocabulary.trim import (
     DROP_DIGITS,
     DROP_OVER_LIMIT,
     DROP_PUNCTUATION,
@@ -20,16 +30,8 @@ from photo_tagger.vocabulary.build import (
     KeywordCensus,
     TrimResult,
     TrimRules,
-    VocabularyBuildRequest,
-    build_vocabulary,
-    census_from_export,
-    census_from_photos,
-    render_drop_report,
-    render_vocabulary,
     trim,
-    vocabulary_header,
 )
-from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 def _census(**uses: int) -> KeywordCensus:

@@ -56,8 +56,11 @@ from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal
 from photo_tagger.metadata.write_plan import WriteTarget
 from photo_tagger.pacing import SECONDS_PER_MINUTE
 from photo_tagger.pipeline import BatchTotals, ImageOutcome
-from photo_tagger.vocabulary.build import KeywordCensus, TrimResult
 from photo_tagger.vocabulary.organize import OrganizeStats
+from photo_tagger.vocabulary.trim import (
+    KeywordCensus,
+    TrimResult,
+)
 
 
 if TYPE_CHECKING:

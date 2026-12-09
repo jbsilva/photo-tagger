@@ -57,7 +57,6 @@ from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceba
 from photo_tagger.vocabulary import prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
     BuildCallbacks,
-    TrimRules,
     VocabularyBuildRequest,
     build_vocabulary,
 )
@@ -75,6 +74,7 @@ if TYPE_CHECKING:
     from photo_tagger.metadata import FieldSources
     from photo_tagger.metadata.undo import UndoJournal, WriteRecord
     from photo_tagger.providers import ProviderName
+    from photo_tagger.vocabulary.trim import TrimRules
 
 
 _THUMB_MAX = 200  # pixels for the grid thumbnails the model never sees

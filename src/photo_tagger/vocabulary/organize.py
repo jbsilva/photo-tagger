@@ -53,7 +53,11 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
-from photo_tagger.vocabulary.build import DROP_SYNONYM, Dropped, TrimResult
+from photo_tagger.vocabulary.trim import (
+    DROP_SYNONYM,
+    Dropped,
+    TrimResult,
+)
 
 
 if TYPE_CHECKING:
