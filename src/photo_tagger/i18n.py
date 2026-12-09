@@ -151,5 +151,8 @@ def activate(configured: str | None = None, *, system_hint: str | None = None) -
         languages=[language],
         fallback=True,
     )
-    _active_language = language
-    return language
+    # A catalog that is missing (a partial install) falls back to English, and the language in
+    # effect, which telemetry reports, must say so.
+    found = isinstance(_active, _gettext_module.GNUTranslations) or language == _FALLBACK
+    _active_language = language if found else _FALLBACK
+    return _active_language

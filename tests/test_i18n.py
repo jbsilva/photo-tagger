@@ -137,6 +137,16 @@ def test_pgettext_looks_up_the_context_and_falls_back() -> None:
     assert pgettext("no such context", "T") == "T"
 
 
+def test_a_missing_catalog_reports_english_as_the_language_in_effect(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: object,
+) -> None:
+    """A partial install shows English, so telemetry must not report the catalog it lacks."""
+    monkeypatch.setattr(i18n, "LOCALE_DIR", tmp_path)
+    assert activate("pt_BR") == "en"
+    assert i18n.current_language() == "en"
+
+
 def test_the_first_locale_variable_set_decides(monkeypatch: pytest.MonkeyPatch) -> None:
     """LC_ALL=de_DE fell through to LANG=pt_BR, which no other program does."""
     monkeypatch.setenv("LANG", "pt_BR.UTF-8")
