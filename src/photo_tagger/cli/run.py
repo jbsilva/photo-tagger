@@ -99,7 +99,8 @@ def read_prompt_file(prompt_file: Path | None) -> str:
         return DEFAULT_USER_PROMPT
     try:
         text = prompt_file.read_text(encoding="utf-8-sig").strip()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
+        # A file that is not UTF-8 stopped the run with a traceback.
         logger.error(
             "prompt_file_read_failed",
             file=str(prompt_file),

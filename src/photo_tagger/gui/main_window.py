@@ -2727,7 +2727,8 @@ class MainWindow(QMainWindow):
             return DEFAULT_USER_PROMPT
         try:
             text = prompt_file.read_text(encoding="utf-8-sig").strip()
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
+            # Not UTF-8 (a Latin-1 export, a binary picked by mistake) is unreadable here too.
             logger.error("gui_prompt_file_read_failed", file=str(prompt_file), error=str(exc))
             self._status.setText(
                 _("Could not read the prompt file {file}.").format(file=prompt_file),

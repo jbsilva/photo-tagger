@@ -940,6 +940,14 @@ def test_read_prompt_file_exits_on_empty_file(tmp_path: Path) -> None:
         cli_run.read_prompt_file(prompt)
 
 
+def test_read_prompt_file_exits_cleanly_on_a_file_that_is_not_utf8(tmp_path: Path) -> None:
+    """A Latin-1 prompt file ended the run with a UnicodeDecodeError traceback."""
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_bytes("Describe the photo \u00e9".encode("latin-1"))  # "é" is one byte, 0xE9
+    with pytest.raises(SystemExit):
+        cli_run.read_prompt_file(prompt)
+
+
 def test_read_prompt_file_exits_on_read_error(tmp_path: Path) -> None:
     """An unreadable prompt file triggers SystemExit."""
     prompt = tmp_path / "missing.txt"
