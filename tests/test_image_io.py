@@ -1,13 +1,15 @@
 """Tests for image preparation helpers using synthetic in-memory images."""
 
 import struct
+import sys
 import zlib
 from io import BytesIO
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
+import pillow_heif
 import pytest
 from PIL import ExifTags, Image
 from pydantic_ai import BinaryContent
@@ -269,6 +271,15 @@ def test_a_200_megapixel_photo_is_not_refused_as_a_decompression_bomb(tmp_path: 
         assert img.size == (16320, 12240)
 
 
+def test_an_iphone_heic_photo_is_prepared_for_the_model(tmp_path: Path) -> None:
+    """Pillow alone cannot open HEIC, the format an iPhone saves; every .heic photo failed."""
+    path = tmp_path / "IMG_0001.heic"
+    pillow_heif.from_pillow(Image.new("RGB", (64, 48), "red")).save(path)
+    red, green, blue = _decoded_pixel(prepare_image_for_agent(path))
+    strong = 200  # lossy HEIC and JPEG move pure red a little
+    assert red > strong > max(green, blue)
+
+
 def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
     """Asked for a square, the panorama's short side could not be reached, so it decoded in full."""
     src = tmp_path / "panorama.jpg"
@@ -278,3 +289,24 @@ def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
 
     assert max(img.size) < 8000  # noqa: PLR2004 - decoded at a reduced scale
     assert max(img.size) >= 1000  # noqa: PLR2004 - still at least what the model asked for
+
+
+def test_a_heif_library_that_will_not_load_costs_only_heic(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pillow-heif wheel is native; one that failed to load stopped every command that tags."""
+    from photo_tagger.image_io import _register_heif  # noqa: PLC0415 - private helper
+
+    monkeypatch.setitem(sys.modules, "pillow_heif", None)  # an import of it now raises ImportError
+    assert _register_heif() is False
+    monkeypatch.undo()
+    assert _register_heif() is True
+
+
+def test_a_heif_wheel_without_its_native_module_costs_only_heic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow-heif imports without its C module and raises only when the opener registers."""
+    from photo_tagger.image_io import _register_heif  # noqa: PLC0415 - private helper
+
+    missing = ImportError("No module named '_pillow_heif'")
+    monkeypatch.setattr(pillow_heif, "register_heif_opener", Mock(side_effect=missing))
+    assert _register_heif() is False

@@ -94,6 +94,27 @@ def _open_raw(image_path: Path, max_size: int) -> Image.Image | None:
     return img
 
 
+def _register_heif() -> bool:
+    """
+    Teach Pillow to open HEIC and HEIF, and say whether that worked.
+
+    Pillow has no HEIC decoder of its own, and HEIC is what an iPhone saves: every .heic photo
+    failed with "cannot identify image file". pillow-heif registers one. It is a native wheel
+    (libheif and its codecs), and one that will not load must cost the HEIC photos, not the run.
+    """
+    try:
+        from pillow_heif import register_heif_opener  # noqa: PLC0415 - may fail to load.
+
+        # Without its native module, pillow-heif still imports: the error waits for this call.
+        register_heif_opener()
+    except (ImportError, OSError) as exc:
+        logger.warning("heif_support_unavailable", error=str(exc))
+        return False
+    return True
+
+
+_register_heif()
+
 # Pillow refuses an image over twice MAX_IMAGE_PIXELS as a "decompression bomb". Its default (89
 # MP, so a refusal at 179 MP) stops real photos: a 200 MP phone camera or a stitched panorama. The
 # cap is raised to match the DNG decoder's 250 MP, which puts the refusal at 500 MP.

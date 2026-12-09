@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- HEIC and HEIF photos, the format iPhones save, can be tagged. Before, every one failed with
+  "cannot identify image file". This adds the `pillow-heif` dependency.
 - Photos up to 500 megapixels open, for example from 200 MP phone cameras. Before, anything over 179
   MP failed as a "decompression bomb".
 - RAW photos reach the model with the camera's white balance, not a daylight default that turned
