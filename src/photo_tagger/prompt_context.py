@@ -12,6 +12,7 @@ from photo_tagger.config import (
     TAG_EXIF_DATE_TIME_ORIGINAL,
     TAG_EXIF_LENS_MODEL,
     TAG_EXIF_MODEL,
+    one_line,
 )
 
 
@@ -41,8 +42,7 @@ def _labeled_position(position: str) -> str:
 
 def _sanitize_field(value: str, *, limit: int = _MAX_METADATA_FIELD_CHARS) -> str:
     """Flatten whitespace and newlines and cap *value* so EXIF text stays on one prompt line."""
-    collapsed = " ".join(value.split())
-    return collapsed[:limit]
+    return one_line(value)[:limit]
 
 
 def _first_present(values: dict[str, str], *tags: str) -> str | None:

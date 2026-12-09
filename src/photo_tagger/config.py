@@ -536,6 +536,16 @@ _REPAIR_PROMPT_TEMPLATE = (
 )
 
 
+def one_line(text: str) -> str:
+    """
+    Flatten line breaks and runs of whitespace, so text from a photo stays on its prompt line.
+
+    A keyword or a caption with a line break in it could start a line of its own in the prompt and
+    pass for one of its sections or instructions.
+    """
+    return " ".join(text.split())
+
+
 def build_repair_prompt(
     *,
     title: str,
@@ -547,8 +557,8 @@ def build_repair_prompt(
     """Render the follow-up prompt that asks the model to redo an answer in *output_language*."""
     return _REPAIR_PROMPT_TEMPLATE.format(
         language=output_language,
-        title=title,
-        description=description,
-        keywords=", ".join(keywords),
-        terms=", ".join(terms),
+        title=one_line(title),
+        description=one_line(description),
+        keywords=", ".join(map(one_line, keywords)),
+        terms=", ".join(map(one_line, terms)),
     )

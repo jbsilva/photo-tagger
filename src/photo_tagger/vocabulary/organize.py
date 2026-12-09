@@ -49,7 +49,7 @@ from photo_tagger.ai import (
     client_of_model,
     close_on_current_loop,
 )
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, one_line
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
@@ -282,7 +282,7 @@ def choose_categories(
     One call for the whole run: every chunk then assigns against the same fixed list, which is what
     stops chunk one saying "Animal" and chunk two "Animals".
     """
-    sample = list(terms[:_CATEGORY_SAMPLE])
+    sample = [one_line(term) for term in terms[:_CATEGORY_SAMPLE]]
     prompt = (
         f"These are the {len(sample)} most-used keywords in the library, most used first:\n"
         + ", ".join(sample)
@@ -342,7 +342,7 @@ def _organize_chunk(
         "Categories:\n"
         + (", ".join(categories) if categories else "(none)")
         + "\n\nKeywords:\n"
-        + "\n".join(f"- {term}" for term in chunk)
+        + "\n".join(f"- {one_line(term)}" for term in chunk)
         + _language_line(output_language)
     )
     return _request(chat_model, OrganizedChunk, _ORGANIZE_SYSTEM_PROMPT, prompt, retries=retries)

@@ -336,6 +336,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- Keywords in the prompts of `vocabulary --organize` and of `--repair-language` are flattened to one
+  line, as EXIF values already were, so a keyword cannot fake a line of instructions.
 - Undo journals are created readable by their owner alone. A journal names every photo a run wrote,
   with its folders.
 - The telemetry collector accepts only the fields photo-tagger sends, so a client can no longer set
