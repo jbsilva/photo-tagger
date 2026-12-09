@@ -31,7 +31,7 @@ from photo_tagger.metadata.exiftool_io import (
 )
 from photo_tagger.metadata.tags import WriteResult
 from photo_tagger.metadata.undo import BACKUP_SUFFIX, UndoJournal
-from photo_tagger.metadata.write_plan import WriteTarget, plan_writes, write_target
+from photo_tagger.metadata.write_plan import WriteTarget, is_raw_file, plan_writes, write_target
 from photo_tagger.models import KeywordSet
 
 
@@ -160,6 +160,61 @@ def _target_payload(  # noqa: PLR0913 - the fields of one write as write_metadat
     return payload if use_sidecar else _fit_iptc(_writable_in(target_path, payload))
 
 
+# Keyword lists other catalogs keep in XMP beside dc:subject (Windows, digiKam, ACDSee, MediaPro).
+_FOREIGN_KEYWORD_TAGS = (
+    "XMP-microsoft:LastKeywordXMP",
+    "XMP-digiKam:TagsList",
+    "XMP-acdsee:Categories",
+    "XMP-mediapro:CatalogSets",
+)
+
+
+def _seed_sidecar_from_raw(helper: ExifToolHelper, image_path: Path, sidecar: Path) -> bool:
+    """
+    Start a new sidecar with the XMP the RAW itself carries; report whether it was made.
+
+    Lightroom reads a RAW's metadata from its sidecar once there is one, so a sidecar that held only
+    the new tags hid the rating, creator, and rights the camera wrote into the RAW. Copying the
+    RAW's XMP first keeps them. ExifTool writes it to stdout, not to the sidecar's path: it reads
+    codes such as %d and %f in an output name, so a folder named "100%done" sent the copy elsewhere.
+    Most RAWs carry no XMP at all, which is no failure: there is nothing to copy.
+    """
+    try:
+        packet = helper.execute(
+            "-o",
+            "-.xmp",
+            "-tagsfromfile",
+            "@",
+            "-xmp:all",
+            # Other programs' copies of the keyword list: this one never updates them, so in the
+            # new sidecar they would hold the old keywords beside the set this write puts there.
+            *(f"--{tag}" for tag in _FOREIGN_KEYWORD_TAGS),
+            _safe_exiftool_path(image_path),
+            # Bytes, as ExifTool wrote them: no decoding in the platform's code page, and no line
+            # endings rewritten on Windows.
+            raw_bytes=True,
+        )
+    except _EXIFTOOL_ERRORS as exc:
+        logger.warning("raw_xmp_not_copied", file=image_path.name, error=str(exc))
+        return False
+    if not isinstance(packet, bytes) or b"x:xmpmeta" not in packet:
+        logger.debug("raw_has_no_xmp", file=image_path.name)
+        return False
+    created = False
+    try:
+        # "x": the sidecar must still not exist, as the caller checked under the target's lock.
+        with sidecar.open("xb") as handle:
+            created = True
+            handle.write(packet)
+    except OSError as exc:
+        logger.warning("raw_xmp_not_copied", file=image_path.name, error=str(exc))
+        if created:
+            # A half-written sidecar (a full disk) would be taken for this write's start.
+            sidecar.unlink(missing_ok=True)
+        return False
+    return True
+
+
 def _backup_before_write(target_path: Path) -> Path | None:
     """
     Copy *target_path* to its ``*_original`` before the first write, as ExifTool's backup did.
@@ -211,6 +266,7 @@ def _set_tags_guarded(
     target_path: Path,
     *,
     made_backup: Path | None,
+    seeded: bool,
 ) -> list[str]:
     """
     Run the write in *set_kwargs*, and clean up after a failure in the way that keeps a good copy.
@@ -222,12 +278,15 @@ def _set_tags_guarded(
     which may still be about to copy its temporary file over the target: an unchanged file then
     says nothing, and the copy is all there would be to restore.
     """
-    guard = made_backup or _safety_copy(target_path)
+    guard = made_backup or (None if seeded else _safety_copy(target_path))
     before = _file_state(target_path)
     try:
         refused = _set_tags(helper, set_kwargs, target_path)
     except Exception:
-        if guard is not None and _file_state(target_path) != before:
+        if seeded:
+            # The sidecar was this write's own start; a failed write leaves no file.
+            target_path.unlink(missing_ok=True)
+        elif guard is not None and _file_state(target_path) != before:
             logger.error("write_failed_file_changed", target=str(target_path), copy=str(guard))
         elif guard is not None:
             # The file is as it was, so a backup of it is no backup of a write. Left behind, it
@@ -340,6 +399,12 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             # file, which dropped Finder tags and the creation date, turned a symlinked photo into
             # a separate copy, and broke hard links. The backup is made here instead, as a copy.
             made_backup = _backup_before_write(target_path) if backup else None
+            seeded = (
+                use_sidecar
+                and not target_path.exists()
+                and is_raw_file(image_path)
+                and _seed_sidecar_from_raw(helper, image_path, target_path)
+            )
             params: list[str] = ["-overwrite_original_in_place"]
             params.append(history_event_param(datetime.now().astimezone()))
             stamp = _writable_in(target_path, _software_stamp(payload, use_sidecar=use_sidecar))
@@ -349,7 +414,13 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 "files": [safe_target],
                 "params": params,
             }
-            refused = _set_tags_guarded(helper, set_kwargs, target_path, made_backup=made_backup)
+            refused = _set_tags_guarded(
+                helper,
+                set_kwargs,
+                target_path,
+                made_backup=made_backup,
+                seeded=seeded,
+            )
     except _EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
         return WriteResult.FAILED

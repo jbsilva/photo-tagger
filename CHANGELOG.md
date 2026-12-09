@@ -59,6 +59,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A new sidecar for a RAW starts with the XMP the RAW itself carries (rating, creator, rights).
+  Lightroom reads a RAW's metadata from its sidecar, so before, these vanished from its view.
 - A save keeps the top-level keywords Lightroom writes without a `|` (such as `Places`). Before,
   they were dropped from `HierarchicalSubject`. A keyword like `Animal<Animal` is one level.
 - Undo of a RAW+JPEG pair that `--workers` saved at the same time no longer leaves an

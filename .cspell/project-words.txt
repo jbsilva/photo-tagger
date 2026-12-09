@@ -1,3 +1,4 @@
+acdsee
 addopts
 afplay
 Alles
@@ -169,6 +170,7 @@ Lychee
 machdep
 magiclink
 marimo
+mediapro
 MEIPASS
 meminfo
 memsize
@@ -296,6 +298,7 @@ SUBIFD
 superfences
 sysctl
 sysfs
+tagsfromfile
 tailnet
 tamasfe
 tasklist

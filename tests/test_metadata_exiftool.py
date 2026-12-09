@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 from io import BytesIO
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
@@ -1196,3 +1196,136 @@ def test_a_pair_saved_in_parallel_is_undone_without_a_stray_backup(tmp_path: Pat
 
         assert not (folder / "IMG.xmp").exists()
         assert not (folder / ("IMG.xmp" + BACKUP_SUFFIX)).exists()
+
+
+def _raw_with_xmp(path: Path, **tags: str) -> Path:
+    """Make a stand-in RAW (a JPEG under a RAW extension) that carries *tags* in its own XMP."""
+    jpeg = _write_jpeg(path.with_suffix(".jpg"))
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags([str(jpeg)], tags, params=["-overwrite_original"])
+    jpeg.rename(path)
+    return path
+
+
+def test_a_new_raw_sidecar_starts_with_the_raw_s_own_xmp(tmp_path: Path) -> None:
+    """Lightroom reads a RAW's metadata from its sidecar, so a bare one hid the camera's rating."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
+
+    ok, _ = write_metadata_everywhere(
+        raw,
+        KeywordSet(subject=["Heron"]),
+        backup=True,
+        sidecar_mode="all",
+    )
+
+    assert ok
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:Rating", "XMP:Subject"])
+    assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rating the RAW carried
+    assert tags["XMP:Subject"] == "Heron"
+    assert not (tmp_path / ("IMG.xmp" + BACKUP_SUFFIX)).exists()
+
+
+def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path: Path) -> None:
+    """The RAW's own keywords are copied in first; an overwrite must still replace them."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})
+
+    ok, _ = write_metadata_everywhere(
+        raw,
+        KeywordSet(subject=["New"], replace=True),
+        backup=False,
+        sidecar_mode="all",
+    )
+
+    assert ok
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:Subject"])
+    assert tags["XMP:Subject"] == "New"
+
+
+def test_a_seeded_sidecar_leaves_other_programs_keyword_lists_behind(tmp_path: Path) -> None:
+    """Copied over, digiKam's list kept the old keywords beside the set the write put there."""
+    raw = _raw_with_xmp(
+        tmp_path / "IMG.orf",
+        **{"XMP-digiKam:TagsList": "Old", "XMP-xmp:Rating": "4"},
+    )
+
+    ok, _ = write_metadata_everywhere(
+        raw,
+        KeywordSet(subject=["New"], replace=True),
+        backup=False,
+        sidecar_mode="all",
+    )
+
+    assert ok
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:TagsList", "XMP:Rating"])
+    assert "XMP:TagsList" not in tags
+    assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rest of the RAW's XMP still comes along
+
+
+def test_a_percent_in_a_raw_s_name_seeds_its_own_sidecar(tmp_path: Path) -> None:
+    """ExifTool read %o in an output name as a code, and wrote the copy to another file."""
+    raw = _raw_with_xmp(tmp_path / "sale_50%off.orf", **{"XMP-xmp:Rating": "4"})
+
+    ok, _ = write_metadata_everywhere(raw, KeywordSet(subject=["Heron"]), sidecar_mode="all")
+
+    assert ok
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "sale_50%off.orf",
+        "sale_50%off.xmp",
+    ]
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "sale_50%off.xmp")], ["XMP:Rating"])
+    assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rating the RAW carried
+
+
+def test_a_raw_without_xmp_starts_a_plain_sidecar_without_a_warning(tmp_path: Path) -> None:
+    """Most RAWs carry no XMP; that logged a warning for every one of them."""
+    raw = _write_jpeg(tmp_path / "IMG.jpg").rename(tmp_path / "IMG.orf")
+    warnings: list[str] = []
+    handler = logger.add(
+        lambda message: warnings.append(message.record["message"]),
+        level="WARNING",
+    )
+    try:
+        ok, _ = write_metadata_everywhere(raw, KeywordSet(subject=["Heron"]), sidecar_mode="all")
+    finally:
+        logger.remove(handler)
+
+    assert ok
+    assert "raw_xmp_not_copied" not in warnings
+    assert (tmp_path / "IMG.xmp").exists()
+
+
+def test_a_sidecar_seed_that_fails_halfway_leaves_no_partial_file(tmp_path: Path) -> None:
+    """A full disk left a truncated sidecar that the write then took for a good start."""
+    from pathlib import Path as RealPath  # noqa: PLC0415 - Path is a type-only import here
+
+    from photo_tagger.metadata import write as write_module  # noqa: PLC0415 - private helper
+
+    class _Helper:
+        def execute(self, *_params: str, raw_bytes: bool = False) -> bytes:
+            assert raw_bytes
+            return b"<x:xmpmeta/>"
+
+    class _FullDiskPath(RealPath):
+        """A path whose file takes three bytes and then runs out of space."""
+
+        def open(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - mirrors Path.open
+            handle = super().open(*args, **kwargs)
+            real_write = handle.write
+
+            def write(data: bytes) -> int:
+                real_write(data[:3])
+                raise OSError(28, "No space left on device")
+
+            handle.write = write
+            return handle
+
+    sidecar = _FullDiskPath(tmp_path / "IMG.xmp")
+
+    seeded = write_module._seed_sidecar_from_raw(_Helper(), tmp_path / "IMG.orf", sidecar)  # type: ignore[arg-type]  # noqa: SLF001
+
+    assert not seeded
+    assert not sidecar.exists()
