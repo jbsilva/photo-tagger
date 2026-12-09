@@ -35,6 +35,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QObject, Qt, QThread
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -4097,6 +4098,28 @@ def test_grid_thumbnails_share_the_context_menu(window: gui.MainWindow) -> None:
     """The folder grid asks for the same custom context menu as the tree."""
     policy = window._folder_grid._list.contextMenuPolicy()  # noqa: SLF001
     assert policy == Qt.ContextMenuPolicy.CustomContextMenu
+
+
+def test_enter_on_a_thumbnail_opens_it(window: gui.MainWindow) -> None:
+    """Enter on a focused thumbnail did nothing, so the grid needed a mouse."""
+    from PySide6.QtWidgets import QListWidgetItem  # noqa: PLC0415
+
+    grid = window._folder_grid  # noqa: SLF001
+    opened: list[str] = []
+    grid.photo_activated.connect(opened.append)
+    cell = QListWidgetItem("a.jpg")
+    cell.setData(PATH_ROLE, "/a.jpg")
+    grid._list.addItem(cell)  # noqa: SLF001
+    grid._list.itemActivated.emit(cell)  # noqa: SLF001
+    assert opened == ["/a.jpg"]
+
+    # The key itself, not the signal: on macOS Return never becomes itemActivated.
+    grid._list.setCurrentItem(cell)  # noqa: SLF001
+    grid.show()
+    grid._list.setFocus()  # noqa: SLF001
+    QTest.keyClick(grid._list, Qt.Key.Key_Return)  # noqa: SLF001
+    assert opened[-1] == "/a.jpg"
+    assert len(opened) >= 2  # noqa: PLR2004 - the signal above, then the key
 
 
 def test_help_menu_links_the_documentation(window: gui.MainWindow) -> None:

@@ -6,7 +6,7 @@
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -140,6 +140,11 @@ class FolderGrid(QWidget):
         grid.setWordWrap(True)
         grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         grid.itemClicked.connect(self._on_thumb_activated)
+        # Enter (or Return) on a focused thumbnail opens it, as a click does. itemActivated covers
+        # a double click and Cmd+O, but on macOS the view keeps Return for renaming and never
+        # activates on it, so both keys are bound here too.
+        grid.itemActivated.connect(self._on_thumb_activated)
+        grid.installEventFilter(self)
         grid.itemChanged.connect(self._on_item_changed)
         # Thumbnails answer to the same right-click menu as their row in the tree.
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -338,6 +343,18 @@ class FolderGrid(QWidget):
     def _clear_check_toggled(self) -> None:
         """Reset the checkbox-click marker once the current event dispatch has finished."""
         self._check_toggled = False
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override.
+        """Open the focused thumbnail on Return or Enter, which the view keeps for itself."""
+        if (
+            watched is self._list
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}
+            and (cell := self._list.currentItem()) is not None
+        ):
+            self.photo_activated.emit(cell.data(PATH_ROLE))
+            return True
+        return super().eventFilter(watched, event)
 
     def _on_thumb_activated(self, cell: QListWidgetItem) -> None:
         """Open the clicked photo, unless the click was on its checkbox or builds a selection."""
