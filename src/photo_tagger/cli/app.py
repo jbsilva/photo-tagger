@@ -27,6 +27,7 @@ from cyclopts import App
 from loguru import logger
 
 from photo_tagger import __version__, telemetry
+from photo_tagger.cli.config_command import config_command
 from photo_tagger.cli.config_source import CONFIG_SOURCE
 from photo_tagger.cli.fields import set_fields, show
 from photo_tagger.cli.options import (
@@ -130,6 +131,7 @@ app.command(set_fields, name="set")
 app.command(vocabulary)
 app.command(undo)
 app.command(telemetry_command, name="telemetry")
+app.command(config_command, name="config")
 app.default(tag)
 app.command(watch)
 

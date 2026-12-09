@@ -15,7 +15,7 @@ precedence rules and TOML layout.
 
 ## Commands
 
-Running `photo-tagger` with image inputs tags them (the default command). Eight subcommands exist:
+Running `photo-tagger` with image inputs tags them (the default command). Nine subcommands exist:
 
 | Command                   | Description                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -27,7 +27,14 @@ Running `photo-tagger` with image inputs tags them (the default command). Eight 
 | `photo-tagger watch`      | Watch folders and tag photos as they arrive (see [Watching a folder](#watching-a-folder)).                       |
 | `photo-tagger undo`       | Put back what the last run wrote (see [Undoing a run](#undoing-a-run)).                                          |
 | `photo-tagger telemetry`  | Say whether telemetry is on and why, turn it `on` or `off`, or `preview` a beacon (see [Telemetry](#telemetry)). |
+| `photo-tagger config`     | Print the settings a command uses and where each comes from, or the `path` of the configuration file.            |
 | `photo-tagger gui`        | Launch the optional desktop GUI. Requires the `gui` extra. See [Desktop GUI](gui.md).                            |
+
+`photo-tagger config` prints every setting as TOML, with a comment that names where its value came
+from: `file`, `environment`, or `default`. A flag that you type still wins over all three. It hides
+the API key, and the password and query values of a URL. `photo-tagger config path` prints only the
+path of the file, or where photo-tagger looks for one, so `$EDITOR "$(photo-tagger config path)"`
+opens it.
 
 `doctor` accepts `--provider`, `-m/--model`, `-u/--url`, and `-k/--api-key` (same meanings as below)
 and honors the same configuration file and environment variables. If a tagging run will not start,

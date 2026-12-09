@@ -7,10 +7,11 @@ vocabulary objects. Neither Qt nor cyclopts is imported here, so the GUI never d
 layer.
 """
 
+import os
 import typing
 from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from loguru import logger
 
@@ -554,3 +555,100 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
         ),
         exiftool_path=exiftool_path_in(merged),
     )
+
+
+type SettingSource = Literal["file", "environment", "default"]
+
+
+@dataclass(slots=True, frozen=True)
+class EffectiveSetting:
+    """One setting as a run sees it: its value, and the layer it came from."""
+
+    table: str
+    key: str
+    value: object
+    source: SettingSource
+
+
+# The table each settings group is shown under. [copyright] shows the fields that OutputSettings
+# inherits, so [output] leaves them out.
+_SHOWN_TABLES = (
+    "provider",
+    "output",
+    "copyright",
+    "inference",
+    "log",
+    "display",
+    "artifacts",
+    "filter",
+    "telemetry",
+    "pacing",
+)
+_COPYRIGHT_FIELDS = tuple(typing.get_type_hints(CopyrightSettings))
+
+
+def _shown_fields(table: str) -> tuple[str, ...]:
+    """Name the fields shown under *table*, in the order the dataclass declares them."""
+    names = tuple(typing.get_type_hints(CONFIG_TABLES[table]))
+    if table == "output":
+        return tuple(name for name in names if name not in _COPYRIGHT_FIELDS)
+    return names
+
+
+def _file_tables(table: str) -> tuple[str, ...]:
+    """Name the file tables a field of *table* can be read from: [output] still feeds copyright."""
+    return ("copyright", "output") if table == "copyright" else (table,)
+
+
+def _source(
+    file_config: dict[str, Any],
+    env_tables: dict[str, dict[str, object]],
+    table: str,
+    key: str,
+) -> SettingSource:
+    """Name the layer that set *table*.*key*: the environment, the file, or neither."""
+    if key in env_tables.get(table, {}):
+        return "environment"
+    if any(key in table_entries(file_config, name) for name in _file_tables(table)):
+        return "file"
+    # telemetry_allowed also reads a top-level `telemetry = false`.
+    if table == "telemetry" and not isinstance(file_config.get("telemetry", {}), dict):
+        return "file"
+    return "default"
+
+
+def effective_settings(file_config: dict[str, Any]) -> list[EffectiveSetting]:
+    """
+    List every setting with the value a command without flags uses, and where that value came from.
+
+    The environment wins over the file, as for the CLI. A value the file holds but cannot use (out
+    of range, the wrong type) still says "file": loading it already logged a warning.
+    """
+    merged = merge_env_overrides(file_config)
+    defaults = load_defaults(merged)
+    env_tables = env_config_overrides(provider_name=defaults.provider.provider_name)
+    groups = {table: getattr(defaults, table) for table in CONFIG_TABLES if table != "copyright"}
+    groups["copyright"] = defaults.output
+    rows: list[EffectiveSetting] = []
+    for table in _SHOWN_TABLES:
+        for key in _shown_fields(table):
+            source = _source(file_config, env_tables, table, key)
+            rows.append(EffectiveSetting(table, key, getattr(groups[table], key), source))
+    for key in TOP_LEVEL_KEYS:
+        source = "file" if key in file_config else "default"
+        rows.append(EffectiveSetting("", key, getattr(defaults, key), source))
+    rows.append(_exiftool_setting(file_config, defaults.exiftool_path))
+    return rows
+
+
+def _exiftool_setting(file_config: dict[str, Any], from_file: str | None) -> EffectiveSetting:
+    """
+    Show the ExifTool a run uses: an exported PHOTO_TAGGER_EXIFTOOL wins over the file.
+
+    The start of a command copies the file's path into that variable when it is unset, so the
+    variable counts as the source only when it holds another path.
+    """
+    if (env := os.getenv("PHOTO_TAGGER_EXIFTOOL")) and env != from_file:
+        return EffectiveSetting("", "exiftool_path", env, "environment")
+    source: SettingSource = "file" if "exiftool_path" in file_config else "default"
+    return EffectiveSetting("", "exiftool_path", from_file, source)

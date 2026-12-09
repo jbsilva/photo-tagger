@@ -50,22 +50,22 @@ def telemetry_command(action: TelemetryAction = "status", /) -> None:
         raise SystemExit(1)
     if action in {"on", "off"}:
         telemetry.write_gui_pref(enabled=action == "on")
-    consent = _consent()
+    consent = current_consent()
     if action == "preview":
         console.print_json(json.dumps(_preview(consent.reason)))
         if not consent.send:
             console.print("Telemetry is off, so photo-tagger does not send this.")
         return
     state = "on" if consent.send else "off"
-    console.print(f"Telemetry is {state}. {_reason(consent.reason)}", markup=False)
+    console.print(f"Telemetry is {state}. {consent_reason(consent.reason)}", markup=False)
 
 
-def _consent() -> telemetry.Consent:
+def current_consent() -> telemetry.Consent:
     """Decide as a command with no --telemetry flag does."""
     return telemetry.resolve_consent(enabled=telemetry_enabled_for([]))
 
 
-def _reason(reason: str) -> str:
+def consent_reason(reason: str) -> str:
     """Say which switch decided, telling a stored opt-out from the configuration file's."""
     if reason == telemetry.CONSENT_SETTING_OFF:
         return _STORED_OFF if telemetry.read_gui_pref() is False else _CONFIG_OFF

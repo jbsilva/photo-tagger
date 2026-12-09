@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `photo-tagger config` prints each setting and where its value came from (the file, the
+  environment, or the default), and `config path` prints the path of the file.
 - `--vocabulary` matches a keyword that lacks an accent to the term the file spells with one
   (`Sao Paulo` to `São Paulo`), unless the file holds both spellings (`Ano` and `Año`).
 - `photo-tagger telemetry` says whether beacons are sent and which switch decides. `telemetry off`
