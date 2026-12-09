@@ -391,6 +391,7 @@ class MainWindow(QMainWindow):
             self._defaults.output,
             preview_year=self._preview_year,
         )
+        self._field_tags_read: object = None  # the tags the sources were read for, see below
         self._copyright_dialog.changed.connect(self._on_copyright_changed)
         self._on_copyright_changed()
         # How hard a run may push the machine, from the config file's [pacing] table.
@@ -2098,6 +2099,22 @@ class MainWindow(QMainWindow):
         """Follow an edit in the Copyright dialog: the toggle, the Save tooltips, the open photo."""
         self._save_options_menu.set_copyright_usable(usable=self._copyright_dialog.usable)
         self._refresh_save_tooltips()
+        # A new template can read tags the last one did not ({city}, say): what each photo's
+        # sources hold was read for the old one, so it is read again, the open photo at once.
+        fields = self._copyright_dialog.fields
+        # A template half typed (fields is None) reads nothing new, and a template that only
+        # drops tags needs no read: what was read still covers it. Only new tags cost a read,
+        # which then happens once, not on every keystroke.
+        tags = set(field_tags_to_read(fields)) if fields is not None else set()
+        known = set(self._field_tags_read or ())
+        if fields is not None and not tags <= known:
+            self._field_tags_read = tuple(sorted(tags | known))
+            for item in self._items.values():
+                item.field_sources_read = False
+            current = self._current
+            # Not "loaded": a save marks the open photo for a reread, and it is still on screen.
+            if current is not None and not current.metadata_unreadable:
+                self._ensure_field_sources(current)
         self._detail.refresh_planned_copyright()
 
     def _preview_year(self) -> int:

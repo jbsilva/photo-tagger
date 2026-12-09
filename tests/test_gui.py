@@ -8976,3 +8976,49 @@ def test_a_run_holds_back_the_connection_test_and_the_model_list(window: gui.Mai
     assert window._connection_bar._refresh_button.isEnabled()  # noqa: SLF001
     window._hold_for_chain()  # noqa: SLF001 - the pause before an extra pass
     assert not window._test_action.isEnabled()  # noqa: SLF001
+
+
+def test_a_new_copyright_template_rereads_the_tags_it_needs(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """A template naming a tag the old one did not kept showing the old read's empty value."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    item.field_sources_read = True
+    window._field_tags_read = ("XMP:SomethingElse",)  # noqa: SLF001 - as if read for another one
+
+    window._on_copyright_changed()  # noqa: SLF001
+
+    assert item.field_sources_read is False
+
+
+def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each keystroke could start a read; and the open photo, saved, was skipped as not loaded."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    window._current = item  # noqa: SLF001 - open, and saved: no longer marked loaded
+    item.loaded = False
+    reads: list[Path] = []
+    monkeypatch.setattr(window, "_ensure_field_sources", lambda photo, **_k: reads.append(photo))
+
+    real_fields = type(window._copyright_dialog).fields  # noqa: SLF001
+    parses = [False]
+    monkeypatch.setattr(
+        type(window._copyright_dialog),  # noqa: SLF001
+        "fields",
+        property(lambda self: real_fields.fget(self) if parses[0] else None),
+    )
+    window._on_copyright_changed()  # noqa: SLF001
+    assert reads == []  # a template that does not parse reads nothing
+
+    parses[0] = True
+    window._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
+    window._on_copyright_changed()  # noqa: SLF001
+    assert reads == [item]
