@@ -116,6 +116,30 @@ def test_read_battery_sysfs_skips_a_peripheral_battery(tmp_path: Path) -> None:
     assert read_battery_sysfs(tmp_path) == BatteryState(percent=62, on_ac=False)
 
 
+def test_read_battery_sysfs_combines_two_batteries_by_their_energy(tmp_path: Path) -> None:
+    """A laptop with BAT0 and BAT1 has both, and the bigger one counts for more."""
+    _supply(tmp_path, "BAT0", type="Battery", capacity="10", energy_now="2", energy_full="20")
+    _supply(tmp_path, "BAT1", type="Battery", capacity="100", energy_now="60", energy_full="60")
+
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=78, on_ac=False)
+
+
+def test_read_battery_sysfs_averages_when_a_battery_has_no_energy(tmp_path: Path) -> None:
+    """Without the energy of each, the percentages are averaged."""
+    _supply(tmp_path, "BAT0", type="Battery", capacity="20")
+    _supply(tmp_path, "BAT1", type="Battery", capacity="60", energy_now="1", energy_full="2")
+
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=40, on_ac=False)
+
+
+def test_read_battery_sysfs_skips_an_empty_bay(tmp_path: Path) -> None:
+    """A removed second battery says present 0, and its stale capacity must not count."""
+    _supply(tmp_path, "BAT0", type="Battery", capacity="80")
+    _supply(tmp_path, "BAT1", type="Battery", present="0", capacity="0")
+
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=80, on_ac=False)
+
+
 def test_read_battery_sysfs_counts_a_usb_c_charger(tmp_path: Path) -> None:
     """A laptop charged over USB-C lists its charger as a USB supply, not as Mains."""
     _supply(tmp_path, "BAT0", type="Battery", capacity="40", status="Unknown")
@@ -609,3 +633,29 @@ def test_a_run_started_on_a_low_battery_rests_before_its_first_photo() -> None:
     )
     assert pacer.wait_before_next() is True
     assert pacer.rested_seconds > 0
+
+
+def test_read_battery_sysfs_survives_nonsense_sizes(tmp_path: Path) -> None:
+    """A full size of 0 divided by zero; a negative level gave a negative percent."""
+    _supply(tmp_path, "BAT0", type="Battery", capacity="50", energy_now="-1", energy_full="0")
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=50, on_ac=False)
+
+
+def test_read_battery_sysfs_never_adds_energy_to_charge(tmp_path: Path) -> None:
+    """Watt-hours and amp-hours only agree at one voltage, so such a pair is averaged instead."""
+    _supply(tmp_path, "BAT0", type="Battery", energy_now="48000000", energy_full="48000000")
+    _supply(tmp_path, "BAT1", type="Battery", charge_now="0", charge_full="4000000")
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=50, on_ac=False)
+
+
+def test_read_battery_sysfs_reads_a_battery_with_no_capacity_file(tmp_path: Path) -> None:
+    """Its energy alone gives the charge; it used to count as no battery at all."""
+    _supply(tmp_path, "BAT0", type="Battery", energy_now="30", energy_full="60")
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=50, on_ac=False)
+
+
+def test_a_waiting_second_battery_is_no_charger(tmp_path: Path) -> None:
+    """One battery drains while the other waits as Full: that read as a laptop on its charger."""
+    _supply(tmp_path, "BAT0", type="Battery", capacity="100", status="Full")
+    _supply(tmp_path, "BAT1", type="Battery", capacity="40", status="Discharging")
+    assert read_battery_sysfs(tmp_path) == BatteryState(percent=70, on_ac=False)

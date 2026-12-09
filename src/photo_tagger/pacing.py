@@ -26,7 +26,6 @@ Reading the battery is best-effort on every platform. A machine with no battery,
 cannot read, simply never rests for battery reasons; the duty cycle still applies.
 """
 
-import contextlib
 import platform
 import re
 import subprocess  # nosec B404 - only used to ask macOS for the battery charge
@@ -197,18 +196,67 @@ def _first_line(path: Path) -> str:
 _ON_CHARGER_STATUSES = frozenset({"Charging", "Full", "Not charging"})
 
 
+def _number(path: Path) -> int | None:
+    """Read one integer sysfs value, or None when it is missing or not a number."""
+    try:
+        return int(_first_line(path))
+    except ValueError:
+        return None
+
+
+def _combined_percent(batteries: list[Path]) -> int | None:
+    """
+    Return the charge of all *batteries* together, or None when none reports one.
+
+    By energy (or charge) when every battery reports both its level and its full size in the same
+    unit, since a small second battery should not count as much as the main one; else by the mean of
+    their percentages. Energy (watt-hours) and charge (amp-hours) are never added together: they
+    only agree at one voltage.
+    """
+    levels: list[tuple[str, int, int]] = []
+    percents: list[float] = []
+    for battery in batteries:
+        level = next(
+            (
+                (unit, now, full)
+                for unit in ("energy", "charge")
+                if (now := _number(battery / f"{unit}_now")) is not None
+                and (full := _number(battery / f"{unit}_full")) is not None
+                and now >= 0
+                and full > 0
+            ),
+            None,
+        )
+        if level is not None:
+            levels.append(level)
+        if (capacity := _number(battery / "capacity")) is not None:
+            percents.append(capacity)
+        elif level is not None:
+            percents.append(100 * level[1] / level[2])
+    if not batteries or not percents:
+        return None
+    if len(levels) == len(batteries) and len({unit for unit, _, _ in levels}) == 1:
+        percent = 100 * sum(now for _, now, _ in levels) / sum(full for _, _, full in levels)
+    else:
+        percent = sum(percents) / len(percents)
+    return round(min(100.0, max(0.0, percent)))
+
+
 def read_battery_sysfs(root: Path = _POWER_SUPPLY_ROOT) -> BatteryState | None:
     """
     Read the charge from Linux sysfs; None when nothing under *root* is the machine's battery.
 
-    Every power supply the kernel knows sits under one directory, each declaring its ``type``. The
-    first ``Battery`` that is not a peripheral's (a mouse reports ``scope`` ``Device``) gives the
-    charge. A charger is an online ``Mains`` or USB supply (a USB-C charger reports ``USB``). Only
+    Every power supply the kernel knows sits under one directory, each declaring its ``type``. Each
+    ``Battery`` that is not a peripheral's (a mouse reports ``scope`` ``Device``) and is present
+    counts: a laptop with two (``BAT0`` and ``BAT1``) has their combined charge, weighed by their
+    energy when both say it, else their average. An empty bay (``present`` ``0``) counts for
+    nothing. A charger is an online ``Mains`` or USB supply (a USB-C charger reports ``USB``). Only
     on a laptop that lists no charger at all does a battery that says it is charging, or held full,
     count as one.
     """
-    percent: int | None = None
-    charger_listed = charger_online = charging = False
+    batteries: list[Path] = []
+    statuses: set[str] = set()
+    charger_listed = charger_online = False
     try:
         supplies = sorted(root.iterdir())
     except OSError:
@@ -216,16 +264,22 @@ def read_battery_sysfs(root: Path = _POWER_SUPPLY_ROOT) -> BatteryState | None:
     for supply in supplies:
         kind = _first_line(supply / "type")
         if kind == "Battery" and _first_line(supply / "scope") != "Device":
-            if percent is None:
-                with contextlib.suppress(ValueError):
-                    percent = int(_first_line(supply / "capacity"))
-            charging = charging or _first_line(supply / "status") in _ON_CHARGER_STATUSES
+            if _first_line(supply / "present") == "0":
+                continue
+            batteries.append(supply)
+            statuses.add(_first_line(supply / "status"))
         elif kind == "Mains" or kind.startswith("USB"):
             charger_listed = True
             charger_online = charger_online or _first_line(supply / "online") == "1"
+    percent = _combined_percent(batteries)
     if percent is None:
         return None
-    # A listed charger is the authority: some firmware says "Not charging" while on battery.
+    # A listed charger is the authority: some firmware says "Not charging" while on battery. With
+    # none listed, a battery that discharges means no charger: a laptop with two drains them one
+    # at a time, and the one waiting its turn says "Not charging" or "Full".
+    charging = "Charging" in statuses or (
+        bool(statuses & _ON_CHARGER_STATUSES) and "Discharging" not in statuses
+    )
     return BatteryState(percent=percent, on_ac=charger_online if charger_listed else charging)
 
 

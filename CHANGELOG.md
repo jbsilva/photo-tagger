@@ -51,6 +51,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Pacing on Linux reads the charge of every battery a laptop has, and skips an empty bay. Before, it
+  read the first battery only.
 - Log lines print above the progress bar instead of breaking it in two.
 - The CLI's `--csv-file` fills `existing_title` and `existing_description`. They were always empty.
 - A run with nothing left to tag writes zeros to `--summary-file`. Before, the file kept the numbers
