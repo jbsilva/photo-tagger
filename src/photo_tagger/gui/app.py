@@ -10,6 +10,7 @@ Everything here runs once per process, before (or around) the Qt event loop.
 import os
 import sys
 import time
+from typing import TYPE_CHECKING
 
 from loguru import logger
 from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
@@ -27,6 +28,10 @@ from photo_tagger.gui_state import ensure_path_dirs, login_shell_path
 from photo_tagger.logging_setup import setup_logging
 from photo_tagger.observability import configure_tracing
 from photo_tagger.settings import load_defaults
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def launch(argv: list[str] | None = None) -> int:
@@ -82,10 +87,57 @@ def launch(argv: list[str] | None = None) -> int:
         if qt_translator.load(QLocale(language), "qtbase", "_", translations_dir):
             app.installTranslator(qt_translator)
 
-    def _report_crash(exc: BaseException, *, block: bool) -> None:
-        # The persisted toggle (or the config default) decides, as it does for the window itself;
-        # emit_crash enforces the environment switches on top.
-        enabled, opted_in = telemetry.gui_choice(config_enabled=defaults.telemetry.enabled)
+    crashes = _CrashReporter(config_enabled=defaults.telemetry.enabled)
+    # Qt swallows exceptions raised inside slots (they reach sys.excepthook and the loop keeps
+    # running), so an unhandled slot crash never propagates out of app.exec(). Chain a hook that
+    # fires an anonymous crash beacon (type and stack trace, never the message) first.
+    previous_hook = sys.excepthook
+
+    def _crash_hook(exc_type: type[BaseException], exc: BaseException, tb: object) -> None:
+        crashes.report(exc, block=False)
+        previous_hook(exc_type, exc, tb)  # type: ignore[arg-type]
+
+    sys.excepthook = _crash_hook
+
+    # The exit code, if startup or teardown raises before the event loop returns one.
+    code = 1
+    try:
+        window = MainWindow(raw_config=raw_config, defaults=defaults)
+        crashes.live_choice = window.telemetry_choice
+        window.show()
+        startup_seconds = time.monotonic() - started
+        window.maybe_show_telemetry_notice()
+        window.report_launch(startup_seconds)
+        code = app.exec()
+    except Exception as exc:
+        # A crash outside the event loop (startup, teardown) kills the process; flush the beacon.
+        crashes.report(exc, block=True)
+        raise
+    finally:
+        sys.excepthook = previous_hook
+        _drain_threads_or_exit(code)
+    return code
+
+
+class _CrashReporter:
+    """Send a crash beacon under the telemetry toggle, once the disclosure has been shown."""
+
+    def __init__(self, *, config_enabled: bool) -> None:
+        """Start on the saved choice; the window's live toggle takes over once there is one."""
+        self._config_enabled = config_enabled
+        self.live_choice: Callable[[], tuple[bool, bool]] | None = None
+
+    def report(self, exc: BaseException, *, block: bool) -> None:
+        """
+        Send *exc* as a crash beacon, if the toggle allows it.
+
+        The live toggle, not the saved one: an opt-out whose save failed (a read-only home) must
+        still hold for this session. emit_crash enforces the environment switches on top.
+        """
+        if self.live_choice is not None:
+            enabled, opted_in = self.live_choice()
+        else:
+            enabled, opted_in = telemetry.gui_choice(config_enabled=self._config_enabled)
         if telemetry.notice_due(interface="gui"):
             # The window has not shown its disclosure yet, so nothing may be sent before it has.
             return
@@ -97,35 +149,6 @@ def launch(argv: list[str] | None = None) -> int:
             opted_in=opted_in,
             block=block,
         )
-
-    # Qt swallows exceptions raised inside slots (they reach sys.excepthook and the loop keeps
-    # running), so an unhandled slot crash never propagates out of app.exec(). Chain a hook that
-    # fires an anonymous crash beacon (type and stack trace, never the message) first.
-    previous_hook = sys.excepthook
-
-    def _crash_hook(exc_type: type[BaseException], exc: BaseException, tb: object) -> None:
-        _report_crash(exc, block=False)
-        previous_hook(exc_type, exc, tb)  # type: ignore[arg-type]
-
-    sys.excepthook = _crash_hook
-
-    # The exit code, if startup or teardown raises before the event loop returns one.
-    code = 1
-    try:
-        window = MainWindow(raw_config=raw_config, defaults=defaults)
-        window.show()
-        startup_seconds = time.monotonic() - started
-        window.maybe_show_telemetry_notice()
-        window.report_launch(startup_seconds)
-        code = app.exec()
-    except Exception as exc:
-        # A crash outside the event loop (startup, teardown) kills the process; flush the beacon.
-        _report_crash(exc, block=True)
-        raise
-    finally:
-        sys.excepthook = previous_hook
-        _drain_threads_or_exit(code)
-    return code
 
 
 def _drain_threads_or_exit(code: int) -> None:

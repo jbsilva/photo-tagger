@@ -3254,6 +3254,10 @@ class MainWindow(QMainWindow):
 
     # --- telemetry --------------------------------------------------------------------------------
 
+    def telemetry_choice(self) -> tuple[bool, bool]:
+        """Return the live ``(enabled, opted_in)`` toggle, for the crash hook outside the window."""
+        return self._settings_menu.telemetry_choice()
+
     def maybe_show_telemetry_notice(self) -> None:
         """
         Show the one-time telemetry disclosure on the first run telemetry is active.
