@@ -80,7 +80,9 @@ module owns one part of that pipeline:
   it writes, reusing `analyze_photo()` and `build_vocabulary()` on background threads.
   `gui/main_window.py` holds the window, `gui/workers.py` holds the background jobs, and
   `gui/app.py` holds `launch`. Each part of the window has a module of its own: a dialog, a menu, or
-  a pane such as `detail_pane.py` or `folder_grid.py`. `gui_state/` holds its Qt-free logic
+  a pane such as `detail_pane.py` or `folder_grid.py`. `gui/run_coordinator.py` drives the runs
+  (generate, the passes and harmonization a batch chains, and the saves) and knows when the window
+  is busy; it reads the window through the `RunHost` protocol. `gui_state/` holds its Qt-free logic
   (including `usage.py` for telemetry tracking), with unit tests. The GUI only adds to the pipeline:
   no pipeline code knows about Qt. PySide6 is in the `[gui]` extra, and the code imports it lazily.
 - `telemetry/` (outside the package): the collector. It holds the Cloudflare Worker, its D1
