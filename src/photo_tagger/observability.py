@@ -35,6 +35,8 @@ from photo_tagger.providers import redact_url
 
 
 if TYPE_CHECKING:
+    from urllib.parse import SplitResult
+
     from opentelemetry.sdk.trace import TracerProvider
 
 
@@ -47,6 +49,18 @@ _INSTALL_HINT = "Install it with: pip install 'photo-tagger[otel]'"
 _configured = False
 
 
+def _split_http_url(url: str) -> SplitResult | None:
+    """Split *url*, or return None when it is not http(s) with a host or cannot be split at all."""
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname
+        _ = parts.port  # "localhost:abc" or a port past 65535 raises here, not in the exporter
+    except ValueError:
+        # A broken IPv6 host ("http://[::1") raises here, and is refused like any other bad URL.
+        return None
+    return parts if host and parts.scheme in {"http", "https"} else None
+
+
 def _checked_url(url: str) -> str:
     """
     Return *url* as an OTLP/HTTP traces endpoint, or refuse one the exporter could never reach.
@@ -55,8 +69,8 @@ def _checked_url(url: str) -> str:
     look traced while nothing arrives. A URL with no path gets the standard ``/v1/traces``: posting
     to a collector's root answers 404 on every batch.
     """
-    parts = urlsplit(url.strip())
-    if parts.scheme not in {"http", "https"} or not parts.hostname:
+    parts = _split_http_url(url)
+    if parts is None:
         msg = f"--otel endpoint {redact_url(url)!r} is not an http:// or https:// URL with a host"
         raise ObservabilityError(msg)
     if parts.path in {"", "/"}:

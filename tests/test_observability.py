@@ -238,7 +238,17 @@ def test_the_endpoint_is_a_traces_url(given: str, expected: str) -> None:
     assert observability._resolve_endpoint(given) == expected  # noqa: SLF001
 
 
-@pytest.mark.parametrize("given", ["localhost:4318", "collector/v1/traces", "ftp://x/v1/traces"])
+@pytest.mark.parametrize(
+    "given",
+    [
+        "localhost:4318",
+        "collector/v1/traces",
+        "ftp://x/v1/traces",
+        "http://[::1/v1/traces",
+        "http://localhost:abc/v1/traces",
+        "http://localhost:99999/v1/traces",
+    ],
+)
 def test_an_endpoint_that_cannot_work_is_refused(given: str) -> None:
     """A URL the exporter could never reach stops the run instead of failing in the background."""
     with pytest.raises(ObservabilityError, match="not an http"):
