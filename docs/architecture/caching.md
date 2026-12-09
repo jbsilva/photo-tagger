@@ -117,7 +117,7 @@ photo-tagger -i ~/Photos --lock-file ~/Photos/.photo-tagger.lock
 
 ## Related pages
 
-- [Processing pipeline](pipeline.md) shows where the cache lookup sits in `process_photo()`. The
+- [Processing pipeline](pipeline.md) shows where the cache lookup sits in `_process_photo()`. The
     lock is taken before that, when the command starts.
 - [CLI reference](../usage/cli-reference.md) lists `--cache-file` and `--lock-file` with their
     defaults.

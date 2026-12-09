@@ -266,7 +266,7 @@ def read_image_context(
     """
     Fetch every read-only tag the pipeline needs in a single exiftool call.
 
-    This is the production read path, used by both the CLI's ``process_photo`` and the GUI worker.
+    This is the production read path, used by both the CLI's ``_process_photo`` and the GUI worker.
 
     When *include_content_hash* is set, the same call also reads ImageDataHash so callers can key a
     cache on the image content rather than the whole file. It is off by default because hashing the

@@ -115,7 +115,11 @@ from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
 from photo_tagger.pipeline import (
     analysis as pipeline_analysis,
+    analyzer as pipeline_analyzer,
     batch as pipeline_batch,
+    passes as pipeline_passes,
+    photo as pipeline_photo,
+    sessions as pipeline_sessions,
 )
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
 from photo_tagger.vocabulary import (
@@ -150,7 +154,16 @@ def _patch_gui(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> Non
     module that makes the call. Patching every one keeps a test from depending on which module that
     is, and failing when none has the name catches a patch that would otherwise quietly do nothing.
     """
-    targets = [*_gui_modules(), pipeline_analysis, pipeline_batch, vocabulary_build]
+    targets = [
+        *_gui_modules(),
+        pipeline_analysis,
+        pipeline_analyzer,
+        pipeline_batch,
+        pipeline_passes,
+        pipeline_photo,
+        pipeline_sessions,
+        vocabulary_build,
+    ]
     patched = [module for module in targets if hasattr(module, name)]
     assert patched, f"no GUI module uses {name}"
     for module in patched:

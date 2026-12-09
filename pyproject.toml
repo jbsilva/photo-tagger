@@ -555,6 +555,18 @@ layers = [
     "photo_tagger.vocabulary.trim",
 ]
 
+[[tool.importlinter.contracts]]
+# A batch is built in layers: a pass runs photos, shoot mode runs passes, the batch runs both.
+name = "The batch modules import only the layers below them"
+type = "layers"
+layers = [
+    "photo_tagger.pipeline.batch",
+    "photo_tagger.pipeline.sessions",
+    "photo_tagger.pipeline.passes",
+    "photo_tagger.pipeline.photo",
+    "photo_tagger.pipeline.context",
+]
+
 [tool.pycroscope]
 # Directory to analyze (relative to pyproject.toml) and the import root for the src layout
 paths = ["src/photo_tagger"]

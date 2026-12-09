@@ -55,7 +55,7 @@ their sidecars) in one batched ExifTool call via `find_tagged_images()`. See
 
 ## Per-photo steps
 
-`run_batch()` orchestrates the run, and `process_photo()` does the work for a single image. Every
+`run_batch()` orchestrates the run, and `_process_photo()` does the work for a single image. Every
 photo goes through the same ordered steps inside a managed ExifTool helper.
 
 ```mermaid

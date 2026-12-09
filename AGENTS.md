@@ -31,11 +31,13 @@ module owns one part of that pipeline:
 - `ai.py`: builds the pydantic-ai `Agent` from a backend and runs inference.
 - `pipeline/`: `types.py` (the options, outcomes, and totals), `analysis.py` (`analyze_photo()`),
   `analyzer.py` (`Analyzer`: a run's agents, one per worker thread, its cache, and their teardown;
-  the CLI batch and the GUI's generate worker both analyze through it), and `batch.py`
-  (`run_batch()`: serial and thread-pool passes, the retry pass, usage accounting). The package
-  loads all but the types lazily, so importing the types never loads the model SDKs. `failures.py`
-  names why a photo failed (a coarse bucket and the exception), for the CLI, the GUI, and telemetry
-  alike.
+  the CLI batch and the GUI's generate worker both analyze through it), and the batch in four
+  layers, each importing only the ones before it: `context.py` (the state a batch shares),
+  `photo.py` (`_process_photo()`: analyze and write one photo), `passes.py` (one pass, serial or on
+  a thread pool), `sessions.py` (shoot mode), and `batch.py` (`run_batch()`: the passes, the retry
+  pass, and the totals). The package loads all but the types lazily, so importing the types never
+  loads the model SDKs. `failures.py` names why a photo failed (a coarse bucket and the exception),
+  for the CLI, the GUI, and telemetry alike.
 - `metadata/`: all ExifTool reads and writes, split into `tags.py` (the field table: which tags a
   read looks at and a write sets), `codec.py` (pure payload/IPTC and diff logic), `exiftool_io.py`,
   `scan.py`, `read.py`, `write.py` (one file), `write_plan.py`, `photo_write.py`, and `undo.py`.

@@ -1,0 +1,401 @@
+"""One photo of a batch: analyze it, then write it, or keep the answer for the retry pass."""
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from loguru import logger
+
+from photo_tagger.failures import FAILURE_METADATA_WRITE, classify_failure, is_permanent_failure
+from photo_tagger.keywords import merge_keywords
+from photo_tagger.metadata import (
+    ImageContext,
+    PhotoChanges,
+    WritePolicy,
+    managed_helper,
+    write_photo,
+)
+from photo_tagger.metadata.write_plan import plan_writes
+from photo_tagger.models import KeywordSet
+from photo_tagger.providers import redact_urls_in, scrubbed_traceback
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+
+
+from photo_tagger.pipeline.context import _BatchContext, _emit_outcome, _PendingWrite, _PhotoRecord
+from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
+
+
+def _apply_session_vocabulary(
+    keywords: list[str],
+    ctx: _BatchContext,
+    image_path: Path,
+) -> list[str]:
+    """
+    Snap keywords onto the vocabulary this photo's session settled on, if it has one yet.
+
+    Only the retry pass finds one: while a session is being analyzed there is nothing to agree with
+    yet, and the flush that follows harmonizes the whole session at once. A photo that comes back
+    through the retry pass afterwards still lands on the same terms as the rest of its shoot.
+    """
+    if ctx.session_plan is None:
+        return keywords
+    vocabulary = ctx.session_plan.vocabulary_for(image_path)
+    if not vocabulary:
+        return keywords
+    return vocabulary.snap(keywords).keywords
+
+
+def _resolve_extra_tags(
+    image_path: Path,
+    context: ImageContext,
+    options: ProcessingOptions,
+) -> dict[str, str]:
+    """
+    Render this photo's copyright and ``--set`` tags from the tags its template reads.
+
+    Those tags were read with the rest of *context* (see :func:`_field_tags`), so a notice dated per
+    photo costs no extra exiftool call.
+    """
+    if options.extra_fields is None or options.extra_fields.is_empty:
+        return {}
+    sources = context.field_sources
+    targets = plan_writes(image_path, options.sidecar_mode, options.sidecar_overrides)
+    return options.extra_fields.resolve(
+        sources.values,
+        existing=sources.written(
+            targets,
+            include_photo_for_sidecar=options.extra_fields.preserve_from_photo,
+        ),
+        photo=str(image_path),
+    )
+
+
+def _process_photo(
+    image_path: Path,
+    ctx: _BatchContext,
+    *,
+    et: ExifToolHelper | None = None,
+    record: _PhotoRecord | None = None,
+) -> bool:
+    """
+    Convert an image to JPEG bytes in memory, query the model, and persist metadata.
+
+    Args:
+        image_path: Image to process.
+        ctx: Shared batch context (analyzer, options, usage).
+        et: Optional pre-opened ExifToolHelper. Reused for every read/write in this call
+            when supplied, otherwise one helper is opened for the duration of this photo.
+            Concurrent callers must NOT share a helper across threads (the underlying
+            -stay_open subprocess uses a single stdin/stdout pipe); a concurrent pass hands
+            each thread its own (see :class:`_WorkerHelperPool`).
+        record: Optional record of what this call learns (the context, the answer, the merged
+            keywords, the review flag), so the caller can build an ImageOutcome without
+            retracing the work.
+
+    Returns:
+        True if every step succeeded, False if metadata writing failed. In session mode the write
+        is deferred (see :class:`_PendingWrite`), so True there means "analyzed, queued to write".
+    """
+    logger.info("processing_photo")
+    record = record if record is not None else _PhotoRecord()
+    options = ctx.options
+    with ctx.pending_lock:
+        unwritten = ctx.unwritten.pop(image_path, None)
+    if unwritten is not None:
+        return _retry_write(image_path, unwritten, ctx, record=record, et=et)
+
+    def _stash_context(context: ImageContext) -> None:
+        # Stash the read context early so even a photo that fails during inference still carries
+        # its EXIF/existing-keyword columns into the CSV report.
+        record.context = context
+
+    with managed_helper(et) as helper:
+        analysis = ctx.analyzer.analyze(
+            image_path,
+            et=helper,
+            callbacks=AnalysisCallbacks(
+                on_context=_stash_context,
+                on_inference=ctx.usage.add,
+                on_failed_usage=ctx.usage.add_failed_usage,
+                on_cache_hit=ctx.usage.add_cache_hit,
+                on_repair=ctx.usage.add_repair,
+            ),
+        )
+        record.inference = analysis.inference
+        record.from_cache = analysis.from_cache
+        if analysis.foreign_terms:
+            ctx.usage.add_review(image_path)
+            record.foreign_terms = list(analysis.foreign_terms)
+        if analysis.vocabulary_mapped or analysis.vocabulary_dropped:
+            ctx.usage.add_vocabulary(
+                mapped=analysis.vocabulary_mapped,
+                dropped=analysis.vocabulary_dropped,
+            )
+
+        keywords = _apply_session_vocabulary(analysis.keywords, ctx, image_path)
+        context = analysis.context
+        pending = _PendingWrite(
+            keywords=keywords,
+            title=analysis.inference.title,
+            description=analysis.inference.description,
+            existing=context.existing_keywords if options.preserve_existing_kw else KeywordSet(),
+            record=record,
+            existing_title=context.existing_title,
+            existing_description=context.existing_description,
+            extra_tags=_resolve_extra_tags(image_path, context, options),
+        )
+        if ctx.pending is not None:
+            # Session mode: hold the analysis until the whole shoot has one shared vocabulary.
+            with ctx.pending_lock:
+                ctx.pending[image_path] = pending
+            return True
+
+        written = _write_pending(image_path, pending, ctx, et=helper)
+        if not written and image_path not in ctx.permanently_failed:
+            # Keep the answer: the retry pass only has to write again, not ask the model again.
+            with ctx.pending_lock:
+                ctx.unwritten[image_path] = pending
+        return written
+
+
+def _retry_write(
+    image_path: Path,
+    pending: _PendingWrite,
+    ctx: _BatchContext,
+    *,
+    record: _PhotoRecord,
+    et: ExifToolHelper | None,
+) -> bool:
+    """
+    Write an answer from an earlier pass whose write failed, without a second model call.
+
+    Without a cache file (the default) the retry pass used to run the model again for a photo whose
+    only failure was the write, paying twice for one answer.
+    """
+    logger.info("retrying_the_write_only")
+    old = pending.record
+    record.context, record.inference, record.from_cache = old.context, old.inference, old.from_cache
+    record.foreign_terms = old.foreign_terms
+    with managed_helper(et) as helper:
+        return _write_pending(image_path, replace(pending, record=record), ctx, et=helper)
+
+
+def _caption_to_write(
+    generated: str,
+    existing: str | None,
+    *,
+    write: bool,
+    preserve: bool,
+) -> str | None:
+    """
+    Decide what a title or a description field puts on the file, None meaning "leave it alone".
+
+    One place, so the dry-run preview and the real write cannot disagree.
+    """
+    if not write:
+        return None
+    if preserve and existing:
+        return None
+    # An empty answer writes nothing: "" would clear the field the file already fills.
+    return generated or None
+
+
+def _write_pending(
+    image_path: Path,
+    pending: _PendingWrite,
+    ctx: _BatchContext,
+    *,
+    et: ExifToolHelper | None = None,
+) -> bool:
+    """
+    Merge one analyzed photo's keywords with what is already on it and write the result.
+
+    Split out of :func:`_process_photo` so session mode can run it later, after harmonization had
+    its say over ``pending.keywords``. Returns True on a successful write or a dry run.
+    """
+    options = ctx.options
+    # An empty set when keywords are disabled, so write_metadata emits no keyword tags and
+    # leaves whatever is already on the file untouched (e.g. refresh only title/description).
+    # The user's vocabulary spelled its own terms; the session vocabulary only mirrors what the
+    # model said, so only the former overrides the merge step's capitalization.
+    verbatim = options.vocabulary.exact if options.vocabulary else None
+    merged_keywords = (
+        merge_keywords(pending.existing, pending.keywords, verbatim=verbatim)
+        if options.write_keywords
+        else KeywordSet()
+    )
+    if options.write_keywords and not options.preserve_existing_kw:
+        merged_keywords.replace = True
+    pending.record.merged_keywords = merged_keywords
+    title = _caption_to_write(
+        pending.title,
+        pending.existing_title,
+        write=options.write_title,
+        preserve=options.preserve_existing_title,
+    )
+    description = _caption_to_write(
+        pending.description,
+        pending.existing_description,
+        write=options.write_description,
+        preserve=options.preserve_existing_description,
+    )
+
+    if options.dry_run:
+        logger.info(
+            "dry_run_preview",
+            file=image_path.name,
+            title=title,
+            description=description,
+            subject_keywords=merged_keywords.subject,
+            hierarchical_keywords=merged_keywords.hierarchical,
+            extra_tags=pending.extra_tags,
+        )
+        return True
+
+    changes = PhotoChanges(
+        keywords=merged_keywords,
+        title=title,
+        description=description,
+        extra=pending.extra_tags,
+    )
+    policy = WritePolicy(
+        sidecar_mode=options.sidecar_mode,
+        sidecar_overrides=options.sidecar_overrides,
+        backup=options.backup_xmp,
+        keep_current=options.preserve_existing_kw,
+    )
+    # A change that keeps every field as the photo has it saves without a write: sent to the
+    # writer as a failure, the empty write made the retry pass pay for a second answer.
+    saved, _written = write_photo(
+        image_path,
+        changes,
+        policy,
+        et=et,
+        journal=ctx.journal,
+        on_refused=lambda _target: _refused(ctx, image_path),
+    )
+    return saved
+
+
+def _refused(ctx: _BatchContext, image_path: Path) -> None:
+    """
+    Mark a photo whose write ExifTool refused as failed for good.
+
+    The retry pass would write the same refused value again: it waited 5 seconds, rewrote the file,
+    and added a second history event, only to be refused once more.
+    """
+    with ctx.permanently_failed_lock:
+        ctx.permanently_failed[image_path] = FAILURE_METADATA_WRITE
+
+
+def _rest_before_photo(ctx: _BatchContext, image_file: Path) -> bool:
+    """
+    Let a paced run rest before *image_file* starts; False means the run is stopping.
+
+    Every worker thread calls this, and they all rest together: the pacer lets one of them do the
+    sleeping while the rest queue behind it.
+    """
+    if ctx.pacer is None or ctx.pacer.wait_before_next():
+        return True
+    logger.info("photo_not_started", file=image_file.name)
+    return False
+
+
+def _record_processing_exception(
+    image_file: Path,
+    ctx: _BatchContext,
+    record: _PhotoRecord,
+    exc: Exception,
+    *,
+    retry: bool,
+) -> None:
+    """Log, classify, and report an exception raised while processing *image_file*."""
+    event = "processing_retry_exception" if retry else "processing_exception"
+    # The log and the reports print this text, and an SDK error can quote the URL with its key, or
+    # the key itself when a proxy echoes the request headers.
+    key = ctx.analyzer.api_key()
+    error = redact_urls_in(str(exc), api_key=key)
+    # Not logger.exception: the traceback carries the causes too, and an SDK error's cause quotes
+    # the request URL. The scrubbed traceback goes in as text instead.
+    logger.error(event, error=error, traceback=scrubbed_traceback(exc, api_key=key))
+    record.error = error or type(exc).__name__
+    if retry:
+        # Only the retry pass records a kind: it is the photo's final failure.
+        ctx.usage.add_failure(classify_failure(exc), exc)
+    elif is_permanent_failure(exc):
+        # No retry pass could recover this one (e.g. a rejected credential). This is its final
+        # failure too, so classify it now and flag it so run_batch routes it straight to the tally
+        # instead of into a pass doomed to repeat it.
+        kind = classify_failure(exc)
+        ctx.usage.add_failure(kind, exc)
+        with ctx.permanently_failed_lock:
+            ctx.permanently_failed[image_file] = kind
+    _emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
+
+
+def _execute_process(  # noqa: PLR0913 - photo context plus retry and helper hooks.
+    image_file: Path,
+    ctx: _BatchContext,
+    *,
+    index: str,
+    retry: bool = False,
+    et: ExifToolHelper | None = None,
+    et_factory: Callable[[], ExifToolHelper | None] | None = None,
+) -> bool:
+    """
+    Run _process_photo once with consistent logging and error handling.
+
+    A paced run may rest here first, before the photo starts: this is the photo boundary, the one
+    place where stopping costs nothing. A rest that gets cancelled means the run is ending, so the
+    photo is left untouched and reported as still pending.
+    """
+    if not _rest_before_photo(ctx, image_file):
+        return False
+
+    context_kwargs: dict[str, Any] = {"file": image_file.name}
+    if retry:
+        context_kwargs["retry"] = True
+
+    record = _PhotoRecord()
+    with logger.contextualize(**context_kwargs):
+        try:
+            helper = et
+            if helper is None and et_factory is not None:
+                helper = et_factory()
+            ok = _process_photo(
+                image_file,
+                ctx,
+                et=helper,
+                record=record,
+            )
+        except Exception as exc:  # noqa: BLE001 - _process_photo wraps several SDKs
+            _record_processing_exception(image_file, ctx, record, exc, retry=retry)
+            return False
+
+        if ok:
+            event = "retry_success" if retry else "processing_success"
+            logger.info(event, index=index)
+            if ctx.pending is None:
+                # In session mode the photo is only analyzed at this point; the flush emits its
+                # outcome once the write has actually happened and can be reported truthfully.
+                _emit_outcome(ctx.on_image_result, image_file, record, success=True, retry=retry)
+            return True
+
+        record.error = "metadata write failed"
+        if retry:
+            logger.error("retry_failed", index=index)
+            # A clean False from _process_photo means every step up to the write succeeded.
+            ctx.usage.add_failure(FAILURE_METADATA_WRITE)
+        elif image_file in ctx.permanently_failed:
+            # ExifTool refused a value: this is the photo's final failure, as a retry's would be.
+            ctx.usage.add_failure(FAILURE_METADATA_WRITE)
+            logger.error("processing_failed", index=index, queued_for_retry=False)
+        else:
+            logger.error("processing_failed", index=index, queued_for_retry=True)
+        _emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
+        return False
