@@ -271,6 +271,22 @@ SETTING_ENV_VARS: tuple[str, ...] = (
 )
 
 
+# The names the settings variables had before the PHOTO_TAGGER_ prefix, mapped to the new ones.
+# Never read: `doctor` names the ones still set, since a run silently ignores them.
+LEGACY_SETTING_ENV_VARS: dict[str, str] = {
+    "MODEL_NAME": MODEL_NAME_ENV,
+    **{
+        spec[0].removeprefix("PHOTO_TAGGER_"): spec[0]
+        for spec in (*_INT_ENV_SPECS, *_FLOAT_ENV_SPECS)
+    },
+}
+
+
+def legacy_env_vars_set() -> list[tuple[str, str]]:
+    """Return each old settings variable that is set, with its new name, for `doctor`'s hint."""
+    return [(old, new) for old, new in LEGACY_SETTING_ENV_VARS.items() if os.getenv(old)]
+
+
 # OpenTelemetry's own variables, in the precedence its spec gives them: the traces-specific one is a
 # complete URL, the general one is a base that the signal path hangs off.
 OTEL_TRACES_ENDPOINT_ENV = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"

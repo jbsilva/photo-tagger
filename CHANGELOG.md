@@ -59,15 +59,21 @@ This file lists all notable changes to this project. The format follows the
   alike, so a value such as `temperature = 2.5` now stops the run.
 - Environment variables now beat `config.toml` in the CLI. The order is CLI, then environment, then
   configuration file, then built-in default, `OTEL_EXPORTER_OTLP_*` included. The desktop app takes
-  its settings from the configuration file only.
+  its settings from the configuration file only. If you export a variable such as `OPENAI_API_KEY`
+  and also set that value in the file, the exported one now wins. The log names each setting the
+  environment changed.
 - With `--preserve-copyright`, a sidecar write also keeps a notice embedded in the photo, so the
   sidecar cannot hide it. `--no-preserve-copyright-from-photo` checks only the sidecar.
 
 ### Removed
 
-- The settings environment variables now start with `PHOTO_TAGGER_`: `PHOTO_TAGGER_MODEL`,
-  `PHOTO_TAGGER_TEMPERATURE`, and so on. The old bare names (`MODEL_NAME`, `TEMPERATURE`) no longer
-  work. Provider URL and key variables such as `OPENAI_API_KEY` keep their names.
+- The settings environment variables now start with `PHOTO_TAGGER_`, and the old bare names no
+  longer work. To migrate, add the prefix: `TEMPERATURE` becomes `PHOTO_TAGGER_TEMPERATURE`, and so
+  on for `RETRIES`, `MAX_TOKENS`, `JPEG_DIMENSIONS`, `JPEG_QUALITY`, `TIMEOUT_SECONDS`,
+  `FREQUENCY_PENALTY`, `DUTY_PERCENT`, `BATTERY_FLOOR`, `BATTERY_RESUME`, `WORK_MINUTES`, and
+  `MAX_PAUSE_MINUTES`. The one exception is `MODEL_NAME`, which becomes `PHOTO_TAGGER_MODEL`.
+  `doctor` names each old variable that is still set. Provider URL and key variables such as
+  `OPENAI_API_KEY` keep their names.
 - photo-tagger no longer reads `.photo-tagger.toml` from the current folder, because an untrusted
   folder could change `exiftool_path`, provider URLs, or prompts. A warning names the ignored file;
   set `PHOTO_TAGGER_CONFIG` to it or move it to `~/.config/photo-tagger/config.toml`.

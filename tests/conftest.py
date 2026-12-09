@@ -76,9 +76,10 @@ def _isolate_telemetry_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     # Clear every other variable photo-tagger reads (model, keys, URLs, numbers, OTLP, ExifTool),
     # so an export in the developer's shell can't sway a test. The config path stays: it is pinned
     # to the empty file above.
+    from photo_tagger.config import LEGACY_SETTING_ENV_VARS  # noqa: PLC0415 - keep import light.
     from photo_tagger.telemetry.facts import KNOWN_ENV_VARS  # noqa: PLC0415 - keep conftest import light.
 
-    for name in KNOWN_ENV_VARS:
+    for name in (*KNOWN_ENV_VARS, *LEGACY_SETTING_ENV_VARS):
         if name != "PHOTO_TAGGER_CONFIG":
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("httpx2.post", lambda *_a, **_k: None)

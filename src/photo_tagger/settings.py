@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
 from typing import TYPE_CHECKING, Annotated, Any
 
+from loguru import logger
+
 from photo_tagger import i18n
 from photo_tagger.config import (
     BATTERY_FLOOR_BOUNDS,
@@ -303,7 +305,12 @@ def merge_env_overrides(
         return file_config
     merged = dict(file_config)
     for table, values in env_tables.items():
-        merged[table] = {**table_entries(file_config, table), **values}
+        file_values = table_entries(file_config, table)
+        for key, value in values.items():
+            if key in file_values and file_values[key] != value:
+                # In 0.10 the file won. Names only: the value can be an API key.
+                logger.info("environment_overrides_config_file", setting=f"{table}.{key}")
+        merged[table] = {**file_values, **values}
     return merged
 
 

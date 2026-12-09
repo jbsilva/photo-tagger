@@ -223,6 +223,23 @@ def test_doctor_fails_a_config_file_that_is_not_toml(
     assert result.problem == diagnostics.PROBLEM_INVALID_CONFIG
 
 
+def test_doctor_names_the_old_settings_variables_that_are_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run ignores MODEL_NAME since the prefix; doctor says so, and still passes the check."""
+    monkeypatch.setenv("MODEL_NAME", "qwen")
+    monkeypatch.setenv("TEMPERATURE", "0.2")
+    result = diagnostics.check_config()
+    assert result.ok is True
+    assert "MODEL_NAME (now PHOTO_TAGGER_MODEL)" in result.detail
+    assert "TEMPERATURE (now PHOTO_TAGGER_TEMPERATURE)" in result.detail
+
+
+def test_doctor_adds_nothing_when_no_old_variable_is_set() -> None:
+    """The hint is only for an upgrade that left an export behind."""
+    assert "no longer reads" not in diagnostics.check_config().detail
+
+
 def test_render_report_returns_true_when_all_pass() -> None:
     """A clean checklist renders OK marks and returns True."""
     buf = io.StringIO()

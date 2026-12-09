@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.markup import escape as escape_markup
 
 from photo_tagger import __version__
-from photo_tagger.config import PROVIDER_API_KEY_ENV, exiftool_executable
+from photo_tagger.config import PROVIDER_API_KEY_ENV, exiftool_executable, legacy_env_vars_set
 from photo_tagger.config_file import (
     PATH_KEYS,
     config_file_problem,
@@ -169,7 +169,13 @@ def check_config() -> CheckResult:
             problem=PROBLEM_INVALID_CONFIG,
         )
     path = find_config_file()
-    return CheckResult("Configuration", ok=True, detail=str(path) if path else "none (defaults)")
+    detail = str(path) if path else "none (defaults)"
+    if legacy := legacy_env_vars_set():
+        # Not a failure: another tool may own TEMPERATURE. But a user upgrading from 0.10 whose
+        # export stopped working looks here first.
+        renames = ", ".join(f"{old} (now {new})" for old, new in legacy)
+        detail += f"; photo-tagger no longer reads {renames}"
+    return CheckResult("Configuration", ok=True, detail=detail)
 
 
 def run_checks(

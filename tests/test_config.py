@@ -379,6 +379,33 @@ def test_a_typed_provider_never_takes_the_file_s_url_or_key(
     assert merge_env_overrides(saved, cli_provider="openai")["provider"]["api_key"] == "sk-real"
 
 
+def test_an_environment_variable_that_beats_a_file_value_is_logged_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In 0.10 the file won, so the flip is logged; the value stays out, as it can be a key."""
+    from loguru import logger  # noqa: PLC0415
+
+    from photo_tagger.settings import merge_env_overrides  # noqa: PLC0415
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    monkeypatch.setenv("PHOTO_TAGGER_TEMPERATURE", "0.3")
+    saved = {
+        "provider": {"provider_name": "openai", "api_key": "sk-file"},
+        "inference": {"temperature": 0.3},
+    }
+    records: list[dict[str, object]] = []
+    handler = logger.add(lambda message: records.append(message.record["extra"]), level="INFO")
+    try:
+        merged = merge_env_overrides(saved)
+    finally:
+        logger.remove(handler)
+    assert merged["provider"]["api_key"] == "sk-env"
+    # Only the key differed; an equal temperature is no override worth a line.
+    assert [r["setting"] for r in records if "setting" in r] == ["provider.api_key"]
+    assert "sk-env" not in str(records)
+    assert "sk-file" not in str(records)
+
+
 def test_the_otlp_base_endpoint_keeps_its_query_and_ignores_blanks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
