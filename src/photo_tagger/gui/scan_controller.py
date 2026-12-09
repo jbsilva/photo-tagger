@@ -253,6 +253,8 @@ class ScanController(QObject):
 
     def stop(self) -> None:
         """Let go of the scan in flight, waiting for it only a short while."""
+        # Its progress row would otherwise appear in a window that is closing.
+        self._show_timer.stop()
         if self._worker is not None:
             # Between batches the worker checks this, so a detached scan below stops reading the
             # rest of the library instead of running it out in the background.

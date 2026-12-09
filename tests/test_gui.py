@@ -4731,6 +4731,15 @@ class _FakeScanThread(QObject):
         self.deleted = True
 
 
+def test_stop_scan_stops_its_pending_progress_row(window: gui.MainWindow) -> None:
+    """The row's timer fired after close, into a window that was going away."""
+    window._scan._show_timer.start()  # noqa: SLF001
+
+    window._scan.stop()  # noqa: SLF001
+
+    assert not window._scan._show_timer.isActive()  # noqa: SLF001
+
+
 def test_stop_scan_deletes_immediately_when_it_finishes_in_time(
     window: gui.MainWindow,
 ) -> None:
@@ -9076,75 +9085,6 @@ def test_check_only_untagged_waits_for_the_scan(window: gui.MainWindow, tmp_path
     assert "has not read 1 photo" in window._status.text()  # noqa: SLF001
 
 
-def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
-    window: gui.MainWindow,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each keystroke could start a read; and the open photo, saved, was skipped as not loaded."""
-    img = _jpeg(tmp_path / "a.jpg")
-    _add_dir(window, {"a": img})
-    item = window._items[str(img)]  # noqa: SLF001
-    window._current = item  # noqa: SLF001 - open, and saved: no longer marked loaded
-    item.loaded = False
-    reads: list[Path] = []
-    monkeypatch.setattr(window, "_ensure_field_sources", lambda photo, **_k: reads.append(photo))
-
-    real_fields = type(window._copyright_dialog).fields  # noqa: SLF001
-    parses = [False]
-    monkeypatch.setattr(
-        type(window._copyright_dialog),  # noqa: SLF001
-        "fields",
-        property(lambda self: real_fields.fget(self) if parses[0] else None),
-    )
-    window._on_copyright_changed()  # noqa: SLF001
-    assert reads == []  # a template that does not parse reads nothing
-
-    parses[0] = True
-    window._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
-    window._on_copyright_changed()  # noqa: SLF001
-    assert reads == [item]
-
-
-def test_a_photo_the_scan_could_not_read_does_not_block_the_selection(
-    window: gui.MainWindow,
-    tmp_path: Path,
-) -> None:
-    """One unreadable photo kept Untagged waiting forever for a scan that had already ended."""
-    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
-    _add_dir(window, {"a": a, "b": b})
-    window._items[str(a)].known_fields = set()  # noqa: SLF001
-    window._items[str(b)].known_fields = None  # noqa: SLF001
-    window._scan._tried.add(str(b))  # noqa: SLF001 - tried, and could not be read
-
-    window._select_scanned(lambda item: item.path == a, verb="only", phrase="Untagged")  # noqa: SLF001
-
-    assert "has not read" not in window._status.text()  # noqa: SLF001
-    assert window._items[str(a)].selected  # noqa: SLF001
-
-
-def test_a_photo_still_opens_when_exiftool_cannot_start(
-    window: gui.MainWindow,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A missing ExifTool escaped the click as a traceback and left the pane on the last photo."""
-    img = _jpeg(tmp_path / "a.jpg")
-    _add_dir(window, {"a": img})
-
-    def missing(_et: object) -> object:
-        msg = "exiftool not found"
-        raise FileNotFoundError(msg)
-
-    _patch_gui(monkeypatch, "managed_helper", missing)
-    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
-
-    item = window._items[str(img)]  # noqa: SLF001
-    assert item.metadata_unreadable
-    assert "exiftool not found" in item.error
-    assert window._detail._item is item  # noqa: SLF001
-
-
 def test_an_undo_clears_the_tagged_cell_until_the_scan_reads_again(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -9234,3 +9174,72 @@ def test_an_undo_failure_is_reported_and_a_second_undo_waits(
 
     assert "disk gone" in dialog._details.toPlainText()  # noqa: SLF001
     assert dialog._undo_button.isEnabled()  # noqa: SLF001 - the buttons come back
+
+
+def test_a_photo_still_opens_when_exiftool_cannot_start(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ExifTool escaped the click as a traceback and left the pane on the last photo."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+
+    def missing(_et: object) -> object:
+        msg = "exiftool not found"
+        raise FileNotFoundError(msg)
+
+    _patch_gui(monkeypatch, "managed_helper", missing)
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    item = window._items[str(img)]  # noqa: SLF001
+    assert item.metadata_unreadable
+    assert "exiftool not found" in item.error
+    assert window._detail._item is item  # noqa: SLF001
+
+
+def test_a_photo_the_scan_could_not_read_does_not_block_the_selection(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """One unreadable photo kept Untagged waiting forever for a scan that had already ended."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].known_fields = set()  # noqa: SLF001
+    window._items[str(b)].known_fields = None  # noqa: SLF001
+    window._scan._tried.add(str(b))  # noqa: SLF001 - tried, and could not be read
+
+    window._select_scanned(lambda item: item.path == a, verb="only", phrase="Untagged")  # noqa: SLF001
+
+    assert "has not read" not in window._status.text()  # noqa: SLF001
+    assert window._items[str(a)].selected  # noqa: SLF001
+
+
+def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each keystroke could start a read; and the open photo, saved, was skipped as not loaded."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    window._current = item  # noqa: SLF001 - open, and saved: no longer marked loaded
+    item.loaded = False
+    reads: list[Path] = []
+    monkeypatch.setattr(window, "_ensure_field_sources", lambda photo, **_k: reads.append(photo))
+
+    real_fields = type(window._copyright_dialog).fields  # noqa: SLF001
+    parses = [False]
+    monkeypatch.setattr(
+        type(window._copyright_dialog),  # noqa: SLF001
+        "fields",
+        property(lambda self: real_fields.fget(self) if parses[0] else None),
+    )
+    window._on_copyright_changed()  # noqa: SLF001
+    assert reads == []  # a template that does not parse reads nothing
+
+    parses[0] = True
+    window._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
+    window._on_copyright_changed()  # noqa: SLF001
+    assert reads == [item]

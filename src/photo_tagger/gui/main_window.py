@@ -295,6 +295,7 @@ class MainWindow(QMainWindow):
         self._init_worker_state()
         self._syncing = False
         self._closing = False
+        self._focus_watched = False
         # What this window does, for its telemetry: runs, saves, features, busy and idle time.
         self._usage = GuiUsage(time.monotonic())
         # The size the model sees, from [inference] jpeg_dimensions. The window used to hardcode
@@ -3174,6 +3175,15 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._closing = True
+        # The application outlives the window: its focus signal, left connected, would call into
+        # a window being destroyed, and the timers would fire into it.
+        app = QApplication.instance()
+        if app is not None and self._focus_watched:
+            app.focusChanged.disconnect(self._touch)
+            self._focus_watched = False
+        self._search_timer.stop()
+        self._pass_timer.stop()
+        self._run_bar.stop_clock()
         if self._worker is not None:
             self._worker.stop()
         if self._save_worker is not None:
@@ -3230,6 +3240,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.focusChanged.connect(self._touch)
+            self._focus_watched = True
 
     def _telemetry_settings(self) -> telemetry.Settings:
         """Snapshot the window's settings as the bounded values telemetry reports."""
