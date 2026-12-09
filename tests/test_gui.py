@@ -34,7 +34,7 @@ pytest.importorskip("PySide6")
 # Must be set before the first QApplication is created.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QObject, Qt, QThread
+from PySide6.QtCore import QObject, QPoint, Qt, QThread
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -2600,6 +2600,25 @@ def test_clicking_a_thumbnail_opens_the_detail(
 
     assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
     assert window._current is window._items[str(a)]  # noqa: SLF001
+
+
+def test_a_thumbnail_the_search_hides_in_the_list_still_opens(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grid shows every photo of the folder; one the search hid from the list did nothing."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _search(window, "a.jpg")
+    assert window._tree.leaf_for(b) is None  # noqa: SLF001
+
+    window._on_grid_photo_activated(str(b))  # noqa: SLF001
+
+    assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window._current is window._items[str(b)]  # noqa: SLF001
 
 
 def test_thumbnail_worker_emits_bytes(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -9243,3 +9262,45 @@ def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
     window._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
     window._on_copyright_changed()  # noqa: SLF001
     assert reads == [item]
+
+
+def test_a_grid_photo_the_search_hides_takes_the_highlight_off_its_folder(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left on the folder row, the highlight made Remove take the whole folder away."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _search(window, "a.jpg")
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - the folder, to its grid
+
+    window._on_grid_photo_activated(str(b))  # noqa: SLF001
+
+    assert window._tree.currentItem() is None  # noqa: SLF001
+    assert window._current is window._items[str(b)]  # noqa: SLF001
+
+
+def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A left click on it opened the photo, but a right click showed no menu at all."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    monkeypatch.setattr(window._tree, "leaf_for", lambda _path: None)  # noqa: SLF001 - hidden
+    asked: list[str] = []
+
+    def single_menu(path: str, *, is_dir: bool) -> SimpleNamespace:
+        asked.append(path)
+        assert not is_dir
+        return SimpleNamespace(exec=lambda _where: None, deleteLater=lambda: None)
+
+    monkeypatch.setattr(window, "_single_context_menu", single_menu)
+
+    window._on_grid_context_menu(QPoint(0, 0), str(img), [str(img)])  # noqa: SLF001
+
+    assert asked == [str(img)]

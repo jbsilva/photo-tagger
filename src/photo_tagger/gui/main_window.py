@@ -1240,6 +1240,10 @@ class MainWindow(QMainWindow):
         clicked_in_selection = any(str(item.path) == path for item in selected)
         if not is_dir and len(selected) > 1 and clicked_in_selection:
             return self._build_bulk_context_menu(selected)
+        return self._single_context_menu(path, is_dir=is_dir)
+
+    def _single_context_menu(self, path: str, *, is_dir: bool) -> QMenu:
+        """Build the right-click menu for one photo or one folder, by its path."""
         return build_single_context_menu(
             self._tree,
             path=path,
@@ -1289,8 +1293,11 @@ class MainWindow(QMainWindow):
         if len(selected) > 1 and key in selected:
             items = [self._items[chosen] for chosen in selected if chosen in self._items]
             menu: QMenu | None = self._build_bulk_context_menu(items)
+        elif (leaf := self._tree.leaf_for(Path(key))) is not None:
+            menu = self._build_tree_context_menu(leaf)
         else:
-            menu = self._build_tree_context_menu(self._tree.leaf_for(Path(key)))
+            # The search hides its row in the tree, as a left click on it already allows for.
+            menu = self._single_context_menu(key, is_dir=False) if key in self._items else None
         if menu is not None:
             try:
                 menu.exec(where)
@@ -1770,6 +1777,11 @@ class MainWindow(QMainWindow):
         leaf = self._tree.leaf_for(Path(key))
         if leaf is not None:
             self._tree.setCurrentItem(leaf)  # routes to the detail page
+        elif key in self._items:
+            # The search hides its row, but the grid shows every photo of the folder: open it
+            # anyway, or the click did nothing. Through _show_location, which takes the tree's
+            # highlight off the folder: left there, Remove took the whole folder away.
+            self._show_location(Location(path=Path(key), is_dir=False))
 
     def _show_item(self, item: PhotoItem) -> None:
         """Read what *item* carries, if that is not done yet, and show it in the detail pane."""

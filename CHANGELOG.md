@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: a thumbnail opens its photo even when the search hides that photo's row in the list. Before,
+  the click did nothing.
 - GUI: **Select > Check Only > Untagged** (or **No copyright**) leaves a photo the scan could not
   read as it was. Before, it unchecked it as if it were tagged.
 - GUI: **Add Photos...** adds the picked photos when the **File types** box is blank. Before, it
