@@ -81,7 +81,7 @@ jobs:
 
   gui-tests:
     # The offscreen Qt suite: without this job the [gui] extra never gets installed in CI, so
-    # tests/test_gui.py importorskips PySide6 and the whole desktop app ships untested.
+    # tests/gui importorskips PySide6 and the whole desktop app ships untested.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -123,7 +123,7 @@ jobs:
         # The coverage of the Qt shell goes to its own report: the unit run leaves the package out.
         run: >-
           uv run --locked --no-build --no-binary-package photo-tagger
-          pytest tests/test_gui.py -m gui -n 0
+          pytest tests/gui -m gui -n 0
           --cov-config=tests/coverage-gui.toml --cov-report=xml:reports/coverage-gui.xml
 
       - name: Upload GUI coverage to Codecov

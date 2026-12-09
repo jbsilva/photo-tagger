@@ -1,0 +1,371 @@
+# mypy: ignore-errors
+"""Headless tests of the PySide6 window: the dialogs, the menus, and the settings."""
+
+import os
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+pytest.importorskip("PySide6")
+# Must be set before the first QApplication is created.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from gui_helpers import (
+    _add_dir,
+    _jpeg,
+    _patch_gui,
+    _services,
+    _stub_reads,
+    _use_services,
+)
+from PySide6.QtCore import Qt, QThread
+from PySide6.QtWidgets import (
+    QApplication,
+    QLineEdit,
+)
+
+from photo_tagger import gui
+from photo_tagger.gui import (
+    select_menu,
+)
+from photo_tagger.gui_state.selection import (
+    TaggedCriterion,
+)
+from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
+from photo_tagger.vocabulary.trim import (
+    TrimRules,
+)
+
+
+# Each test process opens a Qt app that talks to the window server, so several in parallel stall
+# the desktop. The default run leaves these out; `poe test-gui` runs them in one process.
+pytestmark = pytest.mark.gui
+
+
+def test_window_builds_with_capitalized_providers(window: gui.MainWindow) -> None:
+    """The combo shows capitalized labels but carries the internal names as data."""
+    assert "Photo Tagger" in window.windowTitle()
+    combo = window._connection_bar._provider  # noqa: SLF001
+    names = [combo.itemData(i) for i in range(combo.count())]
+    labels = [combo.itemText(i) for i in range(combo.count())]
+    assert names == list(PROVIDER_NAMES)
+    assert labels == [PROVIDER_LABELS[n] for n in PROVIDER_NAMES]
+    assert "LM Studio" in labels
+
+
+def test_provider_name_returns_internal_value(window: gui.MainWindow) -> None:
+    """Selecting a label resolves back to the internal provider name."""
+    window._connection_bar._provider.setCurrentIndex(list(PROVIDER_NAMES).index("openai"))  # noqa: SLF001
+    assert window._connection_bar.connection().provider == "openai"  # noqa: SLF001
+
+
+def test_refresh_models_populates_combo_vision_first(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refresh queries the backend and lists models, vision-likely ones first."""
+    fake = SimpleNamespace(
+        default_base_url="http://localhost/v1",
+        resolve_api_key=lambda _k: None,
+        list_models=lambda _base, _key: ["llama3", "qwen3-vl-30b"],
+    )
+    _patch_gui(monkeypatch, "get_backend", lambda _name: fake)
+    window._connection_bar.refresh_models()  # noqa: SLF001
+    combo = window._connection_bar._model  # noqa: SLF001
+    items = [combo.itemText(i) for i in range(combo.count())]
+    assert items[0] == "qwen3-vl-30b"
+    assert "llama3" in items
+
+
+def test_api_key_value_strips_and_blank_is_none(window: gui.MainWindow) -> None:
+    """A typed key is trimmed; a blank field means "use the env var" (None)."""
+    window._connection_bar._api_key.setText("  sk-typed  ")  # noqa: SLF001
+    assert window._connection_bar.connection().api_key == "sk-typed"  # noqa: SLF001
+    window._connection_bar._api_key.setText("   ")  # noqa: SLF001
+    assert window._connection_bar.connection().api_key is None  # noqa: SLF001
+
+
+def test_api_key_field_is_masked(window: gui.MainWindow) -> None:
+    """The key field hides its contents so a shoulder-surfer cannot read it."""
+    assert window._connection_bar._api_key.echoMode() == QLineEdit.EchoMode.Password  # noqa: SLF001
+
+
+def test_already_tagged_menu_actions_route_to_each_preset(window: gui.MainWindow) -> None:
+    """Each preset in the Select menu asks for its own criterion (no late-binding bug)."""
+    actions = window.library.select_menu._tagged_menu.actions()  # noqa: SLF001
+    assert len(actions) == len(select_menu._TAGGED_PRESETS)  # noqa: SLF001
+
+    captured: list[TaggedCriterion] = []
+    window.library.select_menu.tagged_requested.connect(captured.append)
+    for action in actions:
+        action.trigger()
+
+    assert captured == [criterion for _label, criterion in select_menu._TAGGED_PRESETS]  # noqa: SLF001
+
+
+def test_menu_bar_has_file_tools_settings_help(window: gui.MainWindow) -> None:
+    """The window carries a real menu bar with File, Tools, Settings, and Help menus."""
+    titles = [action.text() for action in window.menuBar().actions()]
+    assert "File" in titles
+    assert "Tools" in titles
+    assert "Settings" in titles
+    assert "Help" in titles
+
+
+def test_tools_menu_offers_every_library_job(window: gui.MainWindow) -> None:
+    """Building, harmonizing, watching, and undoing all live one click away."""
+    entries = [action.text() for action in window._menus.tools.actions()]  # noqa: SLF001
+    assert entries == [
+        "Build Vocabulary...",
+        "Harmonize Shoots Now",
+        "",  # separator
+        "Watch Folder...",
+        "",  # separator
+        "Undo Writes...",
+    ]
+
+
+def test_notify_toggles_default_off_and_gate_each_other(window: gui.MainWindow) -> None:
+    """Alerts start off, and the sound sub-toggle is only reachable once alerts are on."""
+    alert = window._settings_menu._notify_action  # noqa: SLF001
+    sound = window._settings_menu._notify_sound_action  # noqa: SLF001
+    assert alert.isChecked() is False
+    assert sound.isEnabled() is False
+
+    alert.setChecked(True)
+    assert sound.isEnabled() is True
+
+    alert.setChecked(False)
+    assert sound.isEnabled() is False
+
+
+def test_alert_is_skipped_while_the_toggle_is_off(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default window still calls notify, but with enabled=False, which spawns nothing."""
+    calls: list[bool] = []
+    _use_services(
+        window,
+        _services(notify=lambda _t, _m, **kwargs: calls.append(kwargs["enabled"])),
+    )
+
+    window.runs._on_generate_finished()  # noqa: SLF001
+
+    assert calls == [False]
+
+
+def test_language_menu_lists_system_default_and_catalogs(window: gui.MainWindow) -> None:
+    """The Settings > Language menu offers System Default plus every shipped language."""
+    labels = [action.text() for action in window._settings_menu._language_menu.actions()]  # noqa: SLF001
+    assert labels[0] == "System Default"
+    assert "English" in labels
+    assert "Português (Brasil)" in labels
+    # No explicit choice saved: the system-default entry starts checked.
+    assert window._settings_menu._language_menu.actions()[0].isChecked()  # noqa: SLF001
+
+
+def test_language_choice_persists_to_the_config_file(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Picking a language writes the config key; picking System Default removes it."""
+    target = tmp_path / "config.toml"
+    target.write_text('# keep me\nextensions = "jpg"\n', encoding="utf-8")
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+
+    window._settings_menu.set_language("pt_BR")  # noqa: SLF001
+    text = target.read_text(encoding="utf-8")
+    assert 'interface_language = "pt_BR"' in text
+    assert "# keep me" in text
+    assert "Restart" in window._status.text()  # noqa: SLF001
+
+    window._settings_menu.set_language("auto")  # noqa: SLF001
+    assert "interface_language" not in target.read_text(encoding="utf-8")
+
+
+def test_output_language_menu_lists_english_first_then_other(window: gui.MainWindow) -> None:
+    """
+    The menu offers one-click language entries: English (checked) first, Other...
+
+    last.
+    """
+    actions = window._settings_menu._output_language_menu.actions()  # noqa: SLF001
+    labels = [action.text() for action in actions if not action.isSeparator()]
+    assert labels[0] == "English"
+    assert labels[-1] == "Other..."
+    assert "Brazilian Portuguese" in labels
+    # No explicit choice saved: the default entry starts checked.
+    assert window._settings_menu._output_language_actions["English"].isChecked()  # noqa: SLF001
+
+
+def test_output_language_defaults_to_english_and_persists(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The metadata language starts at English; a choice persists and English unpins it."""
+    assert window._settings_menu.output_language == "English"  # noqa: SLF001
+    target = tmp_path / "config.toml"
+    target.write_text('# keep me\nextensions = "jpg"\n', encoding="utf-8")
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+
+    window._settings_menu.set_output_language("Brazilian Portuguese")  # noqa: SLF001
+    text = target.read_text(encoding="utf-8")
+    assert 'output_language = "Brazilian Portuguese"' in text
+    assert "# keep me" in text
+    assert window._settings_menu.output_language == "Brazilian Portuguese"  # noqa: SLF001
+    assert window._settings_menu._output_language_actions["Brazilian Portuguese"].isChecked()  # noqa: SLF001
+    assert "Brazilian Portuguese" in window._status.text()  # noqa: SLF001
+
+    window._settings_menu.set_output_language("English")  # noqa: SLF001
+    assert "output_language" not in target.read_text(encoding="utf-8")
+    assert window._settings_menu._output_language_actions["English"].isChecked()  # noqa: SLF001
+
+
+def test_output_language_blank_means_the_default(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """
+    A blank Other...
+
+    entry falls back to English instead of sending an empty language.
+    """
+    target = tmp_path / "config.toml"
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    window._settings_menu.set_output_language("German")  # noqa: SLF001
+    window._settings_menu.set_output_language("   ")  # noqa: SLF001
+    assert window._settings_menu.output_language == "English"  # noqa: SLF001
+    assert window._settings_menu._output_language_actions["English"].isChecked()  # noqa: SLF001
+    assert "output_language" not in target.read_text(encoding="utf-8")
+
+
+def test_help_menu_links_the_documentation(window: gui.MainWindow) -> None:
+    """Help offers a Documentation entry pointing at the hosted docs."""
+    texts = [action.text() for action in window._menus.help.actions()]  # noqa: SLF001
+    assert "Documentation" in texts
+
+
+def test_single_row_right_click_keeps_the_per_photo_menu(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """With one row selected, the menu is the per-photo one (Generate, reveal, ...)."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a})
+    leaf = window._tree.leaf_for(a)  # noqa: SLF001
+    assert leaf is not None
+    window._tree.setCurrentItem(leaf)  # noqa: SLF001 - selects just this row
+
+    menu = window.library._build_tree_context_menu(leaf)  # noqa: SLF001
+    assert menu is not None
+    texts = [action.text() for action in menu.actions() if action.text()]
+    assert texts[0] == "Generate"
+
+
+def test_starting_a_build_uses_the_dialog_settings(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rules the dialog shows are the rules the build runs with."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": photo})
+    monkeypatch.setattr(QThread, "start", lambda *_a, **_k: None)
+    window._builder_dialog._output.setText(str(tmp_path / "v.txt"))  # noqa: SLF001
+    window._builder_dialog._min_uses.setValue(5)  # noqa: SLF001
+    window._builder_dialog._max_terms.setValue(0)  # noqa: SLF001 - "no cap"
+    window._builder_dialog._digits.setChecked(True)  # noqa: SLF001
+
+    window._builder_dialog._start()  # noqa: SLF001
+
+    worker = window._builder_dialog._job.worker  # noqa: SLF001
+    assert worker is not None
+    req = worker._request  # noqa: SLF001
+    assert req.rules == TrimRules(min_uses=5, max_terms=None, allow_digits=True)
+    assert req.photo_paths == (photo,)
+    assert req.provider_name is None  # organizing was left off
+    assert not window._builder_dialog._button.isEnabled()  # noqa: SLF001
+
+
+def test_window_reads_the_image_size_from_the_config(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured jpeg_dimensions is what the window's runs use."""
+    config = tmp_path / "config.toml"
+    config.write_text("[inference]\njpeg_dimensions = 896\n", encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    window = gui.MainWindow()
+    try:
+        assert window._model_image_size == 896  # noqa: SLF001, PLR2004 - window state.
+    finally:
+        window.close()
+
+
+def test_keyboard_input_on_the_list_counts_as_time_in_use(window: gui.MainWindow) -> None:
+    """A key press in the photo list reaches the activity clock through the input watcher."""
+    from PySide6.QtCore import QEvent  # noqa: PLC0415 - the GUI tests import Qt lazily
+    from PySide6.QtGui import QKeyEvent  # noqa: PLC0415
+
+    before = window._usage.clock.split(time.monotonic()).engaged  # noqa: SLF001
+    QApplication.sendEvent(
+        window._tree,  # noqa: SLF001
+        QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Down, Qt.KeyboardModifier.NoModifier),
+    )
+    after = window._usage.clock.split(time.monotonic() + 1).engaged  # noqa: SLF001
+    assert after > before
+
+
+def test_connection_bar_isolates_credentials_per_provider(window: gui.MainWindow) -> None:
+    """Switching providers never sends one provider's API key or URL to another."""
+    bar = window._connection_bar  # noqa: SLF001
+    openai_idx = bar._provider.findData("openai")  # noqa: SLF001
+    ollama_idx = bar._provider.findData("ollama")  # noqa: SLF001
+    bar._provider.setCurrentIndex(openai_idx)  # noqa: SLF001
+    bar._url.setText("https://api.openai.com/v1")  # noqa: SLF001
+    bar._api_key.setText("sk-secret-openai-key")  # noqa: SLF001
+
+    bar._provider.setCurrentIndex(ollama_idx)  # noqa: SLF001
+    assert bar.connection().api_key is None
+    assert bar.connection().api_base_url is None
+
+    bar._provider.setCurrentIndex(openai_idx)  # noqa: SLF001
+    assert bar.connection().api_key == "sk-secret-openai-key"
+    assert bar.connection().api_base_url == "https://api.openai.com/v1"
+
+
+def test_switching_provider_forgets_the_old_model_list(window: gui.MainWindow) -> None:
+    """The listed models belonged to the provider just left."""
+    bar = window._connection_bar  # noqa: SLF001
+    bar._model.addItems(["llava:latest", "qwen:7b"])  # noqa: SLF001
+    bar._model.setCurrentText("llava:latest")  # noqa: SLF001
+    bar._provider.setCurrentIndex((bar._provider.currentIndex() + 1) % bar._provider.count())  # noqa: SLF001
+    assert bar._model.count() == 0  # noqa: SLF001
+    assert bar._model.currentText() == "llava:latest"  # noqa: SLF001
+
+
+def test_a_language_the_config_file_refused_leaves_the_menu_as_it_was(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The menu showed the new language although the file still held the old one."""
+    menu = window._settings_menu  # noqa: SLF001
+    monkeypatch.setattr(menu, "_rewrite_config", lambda _rewrite: False)
+    before = menu._output_language  # noqa: SLF001
+
+    menu.set_output_language("Klingon")
+
+    assert menu._output_language == before  # noqa: SLF001
+    checked = [a for a in menu._output_language_group.actions() if a.isChecked()]  # noqa: SLF001
+    assert all("Klingon" not in action.text() for action in checked)

@@ -149,17 +149,20 @@ people maintain by hand agree with it.
   A part of the window reports back to the window through Qt signals: `status` for the status line,
   `used` for a feature count in telemetry, and a signal for each request. It asks the window for
   what it needs through callables that its constructor takes. The window owns the photos and the
-  runs, and connects the parts to each other. A new part follows the same pattern. The tests patch a
-  module-level name through `_patch_gui`, which patches every GUI module that imports it.
+  runs, and connects the parts to each other. A new part follows the same pattern. The tests give
+  the window fakes through `GuiServices`; for a core name a job calls deeper down (a metadata read),
+  `_patch_gui` in `tests/gui_helpers.py` patches every module that imports it.
 
   Each background job runs through a `WorkerRunner` from `gui/threads.py`, one per kind of job. It
   starts the thread, and its `join` or `release` cuts the worker loose and frees the thread. Never
   create a `QThread` by hand.
 
-  `tests/test_gui.py` keeps a `# mypy: ignore-errors` header: its test doubles stand in for Qt
-  threads, menus, and workers, which strict typing would refuse. To test the GUI, run
-  `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The file
-  carries the `gui` marker, so `poe test` leaves it out: several Qt processes in parallel froze the
+  The GUI tests live in `tests/gui/`, one file per area (generation, saving, navigation, dialogs,
+  the watch, the window), with their fixtures in `tests/gui/conftest.py` and shared helpers in
+  `tests/gui_helpers.py`. Each keeps a `# mypy: ignore-errors` header: its test doubles stand in for
+  Qt threads, menus, and workers, which strict typing would refuse. To test the GUI, run
+  `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The files
+  carry the `gui` marker, so `poe test` leaves them out: several Qt processes in parallel froze the
   desktop. Those tests call `importorskip` for PySide6, so the suite stays green without the extra.
 
 ## Tasks

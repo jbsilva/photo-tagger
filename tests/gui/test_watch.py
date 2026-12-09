@@ -1,0 +1,473 @@
+# mypy: ignore-errors
+"""Headless tests of the PySide6 window: the folder watch."""
+
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+pytest.importorskip("PySide6")
+# Must be set before the first QApplication is created.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from gui_helpers import (
+    _add_dir,
+    _begin_batch,
+    _drain_open,
+    _FakeScanThread,
+    _jpeg,
+    _run_undo,
+    _save_two_photos,
+    _select,
+    _settled,
+    _SharedPacer,
+    _stub_generation,
+    _stub_reads,
+    _two_ready_photos,
+    _window_with_missing_prompt,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QMessageBox,
+)
+
+from photo_tagger import gui
+from photo_tagger.gui import (
+    workers,
+)
+from photo_tagger.gui_state.items import (
+    FAILED,
+    READY,
+    WORKING,
+)
+from photo_tagger.gui_state.runs import (
+    RERUN_FAILED,
+    GenerateOptions,
+    WatchSettings,
+)
+from photo_tagger.gui_state.usage import (
+    TRIGGER_BATCH,
+    TRIGGER_WATCH,
+)
+
+
+# Each test process opens a Qt app that talks to the window server, so several in parallel stall
+# the desktop. The default run leaves these out; `poe test-gui` runs them in one process.
+pytestmark = pytest.mark.gui
+
+
+def test_after_an_undo_the_photo_buttons_and_a_queued_watch_batch_come_back(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Told of the undo while it was busy, the window turned the buttons off for good."""
+    a, _b = _save_two_photos(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    taken: list[bool] = []
+    monkeypatch.setattr(window._watch, "take_queued", lambda: taken.append(True))  # noqa: SLF001
+    window._undo_dialog.refresh()  # noqa: SLF001
+
+    _run_undo(window, dry_run=False)
+
+    # The undo rewrote the open photo, which is read again: its fields and buttons wait for that
+    # read, or what was typed meanwhile would be lost to it (REV5-03).
+    if window.review._open_reads_job.running:  # noqa: SLF001
+        assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+    _drain_open(window)
+    assert window._detail.save_button.isEnabled()  # noqa: SLF001
+    assert window._detail.generate_button.isEnabled()  # noqa: SLF001
+    assert taken == [True]
+
+
+def test_watch_worker_emits_a_batch_and_stops(qapp: QApplication, tmp_path: Path) -> None:
+    """The worker hands finished photos to the window and ends when it is told to."""
+    photo = _settled(tmp_path / "a.jpg")
+    worker = workers.WatchWorker(
+        WatchSettings(folders=(tmp_path,), extensions="jpg", interval=0.0, settle=0.0),
+    )
+    batches: list[list[Path]] = []
+    worker.batch.connect(lambda paths: (batches.append(paths), worker.stop()))
+
+    worker.run()
+
+    assert batches == [[photo]]
+
+
+def test_a_detached_watch_cannot_reach_the_next_one(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """A late batch or finish from a watch the timeout let go must not touch a newer watch."""
+    stale = workers.WatchWorker(
+        WatchSettings(folders=(tmp_path,), extensions="jpg", interval=0.0, settle=0.0),
+    )
+    batches: list[object] = []
+    stale.batch.connect(batches.append)  # a slot outside the window stays connected
+    stale.batch.connect(window._watch._on_batch)  # noqa: SLF001
+    stale.finished.connect(window._watch._on_finished)  # noqa: SLF001
+    window._watch._job.thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
+    window._watch._job.worker = stale  # noqa: SLF001
+    window._watch.teardown()  # noqa: SLF001
+
+    newer = WatchSettings(folders=(tmp_path,), extensions="jpg", interval=0.0, settle=0.0)
+    window._watch._settings = newer  # noqa: SLF001
+    stale.batch.emit([_jpeg(tmp_path / "a.jpg")])
+    stale.finished.emit()
+
+    assert window._watch._settings is newer  # noqa: SLF001
+    assert window._items == {}  # noqa: SLF001
+    assert len(batches) == 1
+
+
+def test_watching_adds_new_photos_and_generates_them(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo that lands in the folder joins the list and is generated for review."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    window.library.extensions.setText("jpg")
+    generated: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda items, **_k: generated.append([item.path for item in items]),
+    )
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+
+    window._watch._on_batch([photo])  # noqa: SLF001
+
+    assert str(photo) in window._items  # noqa: SLF001
+    assert generated == [[photo]]
+    assert "1 photo added" in window._status.text()  # noqa: SLF001
+
+
+def test_a_watch_batch_keeps_the_file_types_the_watch_started_with(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Emptying the File types field mid-watch must not drop every photo the watch finds."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    monkeypatch.setattr(window.runs, "run_generation", lambda _items, **_k: None)
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+    window.library.extensions.setText("")
+
+    window._watch._on_batch([photo])  # noqa: SLF001
+
+    assert str(photo) in window._items  # noqa: SLF001
+
+
+def test_watching_queues_photos_that_land_mid_run(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo arriving during a run waits for it rather than starting a second one."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    window.library.extensions.setText("jpg")
+    generated: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda items, **_k: generated.append([item.path for item in items]),
+    )
+    monkeypatch.setattr(window.runs, "busy", lambda: True)
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+
+    window._watch._on_batch([photo])  # noqa: SLF001
+    assert generated == []
+    assert window._watch._pending == [str(photo)]  # noqa: SLF001
+
+    monkeypatch.setattr(window.runs, "busy", lambda: False)
+    window._watch.take_queued()  # noqa: SLF001
+    assert generated == [[photo]]
+
+
+def test_watching_can_save_without_reviewing(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unattended import: opt in, and each generated photo in the batch is written."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    for path in (a, b):
+        window._items[str(path)].status = READY  # noqa: SLF001
+    _begin_batch(window, [str(a), str(b)], by_watch=True)  # photos this watch batch generated
+    saved: list[int] = []
+    monkeypatch.setattr(window.runs, "_run_save", lambda items: saved.append(len(items)))
+    window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
+
+    window.runs._continue_after_run()  # noqa: SLF001
+
+    assert saved == [2]
+
+
+def test_watch_autosave_leaves_unrelated_manual_proposals_alone(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saving watch writes only its own batch, never manual proposals awaiting review."""
+    manual, watched = _two_ready_photos(window, tmp_path, monkeypatch)
+    for path in (manual, watched):
+        window._items[str(path)].status = READY  # noqa: SLF001
+    _begin_batch(window, [str(watched)], by_watch=True)
+    saved: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs,
+        "_run_save",
+        lambda items: saved.append([item.path for item in items]),
+    )
+    window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
+
+    window.runs._continue_after_run()  # noqa: SLF001
+
+    assert saved == [[watched]]
+
+
+def test_cancelling_a_save_does_not_restart_it_under_a_watch(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Cancel must stop the batch, not pause it for one event-loop turn.
+
+    _reset_working puts the photos the save never reached back to READY, which is precisely what a
+    chained save under the watch treats as "unsaved, write them", so an unattended watch used to
+    rewrite them immediately and the cancel wrote every file anyway.
+    """
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    for path in (a, b):
+        window._items[str(path)].status = WORKING  # noqa: SLF001 - a save is mid-batch
+    saved: list[int] = []
+    monkeypatch.setattr(window.runs, "_run_save", lambda items: saved.append(len(items)))
+    window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
+    window.runs._cancelling = True  # noqa: SLF001 - the user pressed Cancel
+
+    window.runs._on_save_finished()  # noqa: SLF001
+
+    assert saved == []
+    assert not window.runs._cancelling  # noqa: SLF001 - and the flag is cleared for the next run
+
+
+def test_watching_leaves_saving_to_the_user_by_default(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review-before-write is the window's whole point, so a watch does not write by itself."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    for path in (a, b):
+        window._items[str(path)].status = READY  # noqa: SLF001
+    saved: list[int] = []
+    monkeypatch.setattr(window.runs, "_run_save", lambda items: saved.append(len(items)))
+    window._watch._settings = WatchSettings(folders=(tmp_path,))  # noqa: SLF001
+
+    window.runs._continue_after_run()  # noqa: SLF001
+
+    assert saved == []
+
+
+def test_starting_and_stopping_a_watch_flips_the_menu_action(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """One menu entry both starts and stops the watch, and says which it will do."""
+    window._watch.start(  # noqa: SLF001
+        WatchSettings(folders=(tmp_path,), extensions="jpg", interval=1.0),
+    )
+    assert window._watch.action.text() == "Stop Watching"  # noqa: SLF001
+
+    window._watch.toggle()  # noqa: SLF001
+
+    assert window._watch._settings is None  # noqa: SLF001
+    assert window._watch._job.thread is None  # noqa: SLF001
+    assert window._watch.action.text() == "Watch Folder..."  # noqa: SLF001
+    assert "Stopped watching." in window._status.text()  # noqa: SLF001
+
+
+def test_the_watch_dialog_starts_the_watch_it_describes(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the dialog holds when Start is pressed is the watch that runs."""
+    started: list[WatchSettings] = []
+    monkeypatch.setattr(window._watch, "start", started.append)  # noqa: SLF001
+    window.library.extensions.setText("jpg,cr3")
+    dialog = window._watch._dialog  # noqa: SLF001
+    dialog._folder.setText(str(tmp_path))  # noqa: SLF001
+    dialog._save.setChecked(True)  # noqa: SLF001
+    monkeypatch.setattr(dialog, "exec", lambda: QDialog.DialogCode.Accepted)
+
+    window._watch.toggle()  # noqa: SLF001
+
+    assert len(started) == 1
+    assert started[0].folders == (tmp_path,)
+    assert started[0].extensions == "jpg,cr3"
+    assert started[0].save is True
+
+
+def test_cancelling_the_watch_dialog_starts_nothing(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancel means no watch, whatever the dialog holds."""
+    started: list[WatchSettings] = []
+    monkeypatch.setattr(window._watch, "start", started.append)  # noqa: SLF001
+    monkeypatch.setattr(window._watch._dialog, "exec", lambda: QDialog.DialogCode.Rejected)  # noqa: SLF001
+
+    window._watch.toggle()  # noqa: SLF001
+
+    assert started == []
+
+
+def test_starting_a_watch_needs_a_folder(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty folder field is a mistake worth naming, not an empty watch."""
+    warned: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda _parent, title, _text: warned.append(title),
+    )
+    window._watch._dialog._folder.setText("")  # noqa: SLF001
+
+    window._watch._dialog._on_start()  # noqa: SLF001
+
+    assert warned == ["Pick a folder"]
+    assert window._watch._settings is None  # noqa: SLF001
+
+
+def test_a_watch_batch_carries_on_with_the_watch_s_pacer(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The batch reports only its own rests, hears its rests, and unbinds + pauses when done."""
+    services = _stub_generation(monkeypatch)
+    pacer = _SharedPacer()
+    options = GenerateOptions(pacer=pacer)
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [Path("/a.jpg")],
+        options=options,
+        services=services,
+    )
+    worker.file_done.connect(lambda _p: None)
+    worker.run()
+
+    assert worker.rest_totals() == (5.0, 1)
+    assert pacer.listeners[0] is not None
+    assert pacer.listener is None  # unbound in finally so a deleted worker is never called
+    assert pacer.paused == 1
+
+
+def test_the_watch_shares_one_pacer_and_renews_a_spent_one(window: gui.MainWindow) -> None:
+    """Every batch of one watch gets the same pacer; a cancelled one is replaced."""
+    window._pacing_dialog._duty_spin.setValue(50)  # noqa: SLF001
+    assert window._watch.pacer_for(TRIGGER_WATCH) is None  # noqa: SLF001 - no watch running
+    window._watch._settings = object()  # noqa: SLF001 - any running watch
+
+    first = window._watch.pacer_for(TRIGGER_WATCH)  # noqa: SLF001
+    assert first is not None
+    assert window._watch.pacer_for(TRIGGER_WATCH) is first  # noqa: SLF001
+    assert window._watch.pacer_for(TRIGGER_BATCH) is None  # noqa: SLF001
+
+    first.cancel()
+    assert window._watch.pacer_for(TRIGGER_WATCH) is not first  # noqa: SLF001
+
+
+def test_a_watch_batch_s_extra_pass_keeps_the_watch_trigger(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The retry pass after a watch batch rests on the watch's pacer, not a fresh one."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    window._items[str(img)].status = FAILED  # noqa: SLF001
+    window._autosave_action.setChecked(True)  # noqa: SLF001 - the passes serve a chained save
+    _begin_batch(window, [str(img)])
+    window._usage.run = SimpleNamespace(trigger=TRIGGER_WATCH)  # noqa: SLF001
+    window.runs._pending_pass = RERUN_FAILED  # noqa: SLF001
+    started: list[str] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda _items, **kwargs: started.append(kwargs["trigger"]),
+    )
+
+    window.runs._run_pending_pass()  # noqa: SLF001
+    window._usage.run = None  # noqa: SLF001 - the stand-in cannot be closed like a real run
+
+    assert started == [TRIGGER_WATCH]
+
+
+def test_a_cancelled_generation_lets_the_watch_queue_go_ahead(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Photos the watch queued during the run were not part of what Cancel stopped."""
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+    window._watch._pending = ["queued.jpg"]  # noqa: SLF001
+    window.runs._cancelling = True  # noqa: SLF001
+    drained: list[int] = []
+    monkeypatch.setattr(window._watch, "_generate_queued", lambda: drained.append(1))  # noqa: SLF001
+
+    window.runs._on_generate_finished()  # noqa: SLF001
+    window._watch._settings = None  # noqa: SLF001
+
+    assert drained == [1]
+
+
+def test_a_watch_is_warned_once_about_its_prompt_file(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each batch a watch finds fails the same way, but only the first raises a modal warning."""
+    w = _window_with_missing_prompt(tmp_path)
+    try:
+        _stub_reads(monkeypatch, keywords=[])
+        a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+        _add_dir(w, {"a": a, "b": b})
+        warnings: list[tuple[object, ...]] = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+        w._watch._settings = WatchSettings(folders=(tmp_path,))  # noqa: SLF001
+
+        w.runs.run_generation([w._items[str(a)]], trigger=TRIGGER_WATCH)  # noqa: SLF001
+        w.runs.run_generation([w._items[str(b)]], trigger=TRIGGER_WATCH)  # noqa: SLF001
+        w.runs.run_generation([w._items[str(b)]])  # noqa: SLF001 - a click still gets told
+
+        assert len(warnings) == 2  # noqa: PLR2004 - the watch once, the click once
+        assert "prompt file" in w._status.text()  # noqa: SLF001
+        w._watch._settings = None  # noqa: SLF001
+    finally:
+        w.close()
+
+
+def test_the_watch_dialog_will_not_save_without_generating(window: gui.MainWindow) -> None:
+    """Save without Generate has nothing to save, so the box goes off and out of reach."""
+    from photo_tagger.gui.watch_dialog import WatchDialog  # noqa: PLC0415
+
+    dialog = WatchDialog(window, recursive=False)
+    dialog._save.setChecked(True)  # noqa: SLF001
+    dialog._generate.setChecked(False)  # noqa: SLF001
+    assert dialog._save.isChecked() is False  # noqa: SLF001
+    assert dialog._save.isEnabled() is False  # noqa: SLF001
+    dialog._generate.setChecked(True)  # noqa: SLF001
+    assert dialog._save.isEnabled() is True  # noqa: SLF001

@@ -1,0 +1,2239 @@
+# mypy: ignore-errors
+"""Headless tests of the PySide6 window: the photo list, the grid, the detail pane, history."""
+
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+pytest.importorskip("PySide6")
+# Must be set before the first QApplication is created.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from gui_helpers import (
+    _STOP_THUMBS_BUDGET_S,
+    _add_dir,
+    _add_two_shoots,
+    _check_state,
+    _criterion,
+    _drain_open,
+    _drain_preview,
+    _grid_order,
+    _gui_modules,
+    _jpeg,
+    _keyword_file,
+    _leaf_order,
+    _open_grid,
+    _patch_gui,
+    _raise_oserror,
+    _scan_reports,
+    _search,
+    _select,
+    _select_submenu,
+    _stopping_scan,
+    _stub_reads,
+    _unwrapped,
+    _viewer,
+)
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QApplication,
+    QInputDialog,
+)
+
+from photo_tagger import gui, image_io
+from photo_tagger.errors import MetadataReadError
+from photo_tagger.gui import (
+    detail_pane,
+    review_controller,
+    select_menu,
+    viewer,
+    workers,
+)
+from photo_tagger.gui.common import IS_DIR_ROLE, PATH_ROLE, VIEW_LIST, VIEW_TREE
+from photo_tagger.gui.run_coordinator import RunCoordinator
+from photo_tagger.gui.window_menus import open_logs
+from photo_tagger.gui_state.columns import SORT_STATUS
+from photo_tagger.gui_state.items import (
+    FAILED,
+    PENDING,
+    READY,
+    SAVED,
+)
+from photo_tagger.gui_state.navigation import Location
+from photo_tagger.gui_state.selection import (
+    FILTER_FAILED,
+    FILTER_SAVED,
+    FILTER_UNTAGGED,
+    SELECT_CHECK,
+    SELECT_UNCHECK,
+)
+from photo_tagger.gui_state.viewer import MAX_ZOOM
+from photo_tagger.metadata import (
+    FIELD_DESCRIPTION,
+    FIELD_KEYWORDS,
+    FIELD_TITLE,
+    SOURCE_IMAGE,
+    SOURCE_SIDECAR,
+    CaptionValue,
+    ImageContext,
+)
+from photo_tagger.models import KeywordSet
+
+
+# Each test process opens a Qt app that talks to the window server, so several in parallel stall
+# the desktop. The default run leaves these out; `poe test-gui` runs them in one process.
+pytestmark = pytest.mark.gui
+
+
+def test_add_inputs_builds_a_nested_tree(window: gui.MainWindow, tmp_path: Path) -> None:
+    """A folder with a subfolder nests under one top node."""
+    (tmp_path / "sub").mkdir()
+    files = {"a": _jpeg(tmp_path / "a.jpg"), "b": _jpeg(tmp_path / "sub" / "b.jpg")}
+    _add_dir(window, files)
+
+    assert len(window._items) == 2  # noqa: SLF001, PLR2004 - two photos
+    assert window._tree.topLevelItemCount() == 1  # noqa: SLF001
+    top = window._tree.topLevelItem(0)  # noqa: SLF001
+    assert top is not None
+    assert bool(top.data(0, IS_DIR_ROLE))
+    # One file leaf and one "sub" folder under the top.
+    kinds = {bool(top.child(i).data(0, IS_DIR_ROLE)) for i in range(top.childCount())}
+    assert kinds == {True, False}
+
+
+def test_unchecking_folder_deselects_descendants(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Unchecking the top folder deselects every photo beneath it."""
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg"), "b": _jpeg(tmp_path / "b.jpg")})
+    top = window._tree.topLevelItem(0)  # noqa: SLF001
+    assert top is not None
+    top.setCheckState(0, Qt.CheckState.Unchecked)
+    assert all(not item.selected for item in window._items.values())  # noqa: SLF001
+
+
+def test_unchecking_a_subfolder_repaints_its_ancestors(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """A folder toggle has to walk up too: its parents are no longer fully checked."""
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg"), "b": _jpeg(sub / "b.jpg")})
+    top_row = window._tree._folder_rows[str(tmp_path)]  # noqa: SLF001
+    assert top_row.checkState(0) == Qt.CheckState.Checked
+
+    window._tree._folder_rows[str(sub)].setCheckState(0, Qt.CheckState.Unchecked)  # noqa: SLF001
+
+    # "a" is still checked and "b" is not, so the top folder is neither on nor off.
+    assert top_row.checkState(0) == Qt.CheckState.PartiallyChecked
+
+
+def test_remove_selected_folder_drops_its_files(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Removing a folder node removes all photos under it (not just deselects)."""
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg"), "b": _jpeg(tmp_path / "b.jpg")})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
+    assert window._items == {}  # noqa: SLF001
+    assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
+
+
+def test_remove_selected_file_drops_one(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Removing a single file leaf leaves the rest in place."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a, "b": _jpeg(tmp_path / "b.jpg")})
+    leaf = window._tree.leaf_for(a)  # noqa: SLF001
+    assert leaf is not None
+    window._tree.setCurrentItem(leaf)  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
+    assert str(a) not in window._items  # noqa: SLF001
+    assert len(window._items) == 1  # noqa: SLF001
+
+
+def test_remove_menu_drops_checked_or_unchecked_photos(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The Remove arrow drops photos by checkbox, whatever the tree has highlighted."""
+    a, b, c = (_jpeg(tmp_path / f"{name}.jpg") for name in "abc")
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    window._items[str(b)].selected = False  # noqa: SLF001
+    menu = window.library._build_remove_menu()  # noqa: SLF001
+    actions = {action.text(): action for action in menu.actions()}
+
+    actions["Remove Unchecked"].trigger()
+    assert set(window._items) == {str(a), str(c)}  # noqa: SLF001
+
+    actions["Remove Unchecked"].trigger()
+    assert window._status.text() == "No unchecked photos to remove."  # noqa: SLF001
+
+    actions["Remove Checked"].trigger()
+    assert window._items == {}  # noqa: SLF001
+    assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
+
+
+def test_row_index_covers_every_folder_and_leaf(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Both lookups read an index built during the rebuild, nested folders included."""
+    nested = tmp_path / "sub"
+    nested.mkdir()
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(nested / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    assert set(window._tree._leaf_rows) == {str(a), str(b)}  # noqa: SLF001
+    assert set(window._tree._folder_rows) == {str(tmp_path), str(nested)}  # noqa: SLF001
+    window._tree.select_row(str(nested), is_dir=True)  # noqa: SLF001
+    assert window._tree.currentItem() is window._tree._folder_rows[str(nested)]  # noqa: SLF001
+
+
+def test_the_tree_is_emptied_row_by_row_never_with_clear(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A rebuild takes the rows out; QTreeWidget.clear() is off limits.
+
+    clear() frees rows that Python still references without emitting the removal, which leaves any
+    QTreeWidgetItemIterator registered with QTreeModel pointing at freed memory.
+    """
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    forbidden: list[int] = []
+    monkeypatch.setattr(window._tree, "clear", lambda: forbidden.append(1))  # noqa: SLF001
+
+    window.library.rebuild_tree()
+
+    assert not forbidden, "_rebuild_tree fell back to QTreeWidget.clear()"
+    assert window._tree.topLevelItemCount() == 1  # noqa: SLF001
+    assert set(window._tree._leaf_rows) == {str(a), str(b)}  # noqa: SLF001
+
+
+def test_emptying_the_tree_drops_the_rows_and_the_index(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Emptying the tree leaves nothing behind in the widget or the lookup."""
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
+    window._tree.empty()  # noqa: SLF001
+    assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
+    assert not window._tree._folder_rows  # noqa: SLF001
+    assert not window._tree._leaf_rows  # noqa: SLF001
+
+
+def test_gui_does_not_use_the_tree_item_iterator() -> None:
+    """
+    QTreeWidgetItemIterator is banned here: PySide never destroys one.
+
+    Python does not own the C++ iterator, so it stays registered with QTreeModel forever with a
+    pointer to whatever row it stopped on. The next teardown frees that row, and the removal after
+    it dereferences the dangling pointer inside QTreeModel::beginRemoveItems.
+    """
+    assert not [m.__name__ for m in _gui_modules() if hasattr(m, "QTreeWidgetItemIterator")]
+
+
+def test_tree_sorts_by_name(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Clicking the Photos header orders leaves by name, not creation order."""
+    for name in ("c.jpg", "a.jpg", "b.jpg"):  # created out of order
+        _jpeg(tmp_path / name)
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
+
+    window._tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)  # noqa: SLF001
+
+    assert _leaf_order(window) == ["a.jpg", "b.jpg", "c.jpg"]
+
+
+def test_tree_sorts_by_status_using_lifecycle_rank(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Sorting the Status column uses the lifecycle rank, not the alphabetical label."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    c = _jpeg(tmp_path / "c.jpg")
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
+    window._items[str(a)].status = FAILED  # noqa: SLF001
+    window._items[str(b)].status = PENDING  # noqa: SLF001
+    window._items[str(c)].status = READY  # noqa: SLF001
+    for path in (a, b, c):
+        window.refresh_status_cell(window._items[str(path)])  # noqa: SLF001
+
+    window._tree.sortByColumn(2, Qt.SortOrder.AscendingOrder)  # noqa: SLF001 - Status column
+
+    # Ascending lifecycle: pending(b) < ready(c) < failed(a). Alphabetical-by-label would differ.
+    assert _leaf_order(window) == ["b.jpg", "c.jpg", "a.jpg"]
+
+
+def test_tree_keeps_folders_above_files(window: gui.MainWindow, tmp_path: Path) -> None:
+    """A subfolder stays grouped above sibling files even when its name sorts after them."""
+    (tmp_path / "zzz").mkdir()
+    _jpeg(tmp_path / "a.jpg")  # top-level file, name sorts before "zzz"
+    _jpeg(tmp_path / "zzz" / "deep.jpg")
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
+
+    window._tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)  # noqa: SLF001
+
+    top = window._tree.topLevelItem(0)  # noqa: SLF001
+    assert top is not None
+    first = top.child(0)
+    assert bool(first.data(0, IS_DIR_ROLE))
+    assert first.text(0) == "zzz"
+
+
+def test_deselect_tagged_field_aware_keeps_keyword_only_photos(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """'Title and description' skips photos that have both, keeping keyword-only ones selected."""
+    a = _jpeg(tmp_path / "a.jpg")  # already has a title and a description
+    b = _jpeg(tmp_path / "b.jpg")  # only keywords -> must stay selected for description generation
+    _add_dir(window, {"a": a, "b": b})
+    _scan_reports(
+        window,
+        {"a.jpg": {FIELD_TITLE, FIELD_DESCRIPTION}, "b.jpg": {FIELD_KEYWORDS}},
+    )
+
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion(
+            {FIELD_TITLE, FIELD_DESCRIPTION},
+            match_all=True,
+            phrase="a title and a description",
+        ),
+    )
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._items[str(b)].selected is True  # noqa: SLF001
+    # The rendered tree checkbox, not just the model flag, must reflect the deselection.
+    assert _check_state(window, a) == Qt.CheckState.Unchecked
+    assert _check_state(window, b) == Qt.CheckState.Checked
+    assert "Unchecked 1" in window._status.text()  # noqa: SLF001
+    assert "a title and a description" in window._status.text()  # noqa: SLF001
+
+
+def test_deselect_tagged_any_metadata_uses_or_semantics(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The 'any metadata' criterion deselects a photo that has even one indicator field."""
+    a = _jpeg(tmp_path / "a.jpg")  # keywords only
+    b = _jpeg(tmp_path / "b.jpg")  # nothing
+    _add_dir(window, {"a": a, "b": b})
+    _scan_reports(window, {"a.jpg": {FIELD_KEYWORDS}})
+
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion(
+            {FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS},
+            match_all=False,
+            phrase="any metadata",
+        ),
+    )
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._items[str(b)].selected is True  # noqa: SLF001
+
+
+def test_deselect_tagged_reports_when_none_match(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """When no checked photo has the field, the action says so instead of 'Unchecked 0'."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a})
+    _scan_reports(window, {})  # scanned, and no photo has any field
+
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion({FIELD_DESCRIPTION}, match_all=True, phrase="a description"),
+    )
+
+    assert window._items[str(a)].selected is True  # noqa: SLF001
+    assert "No checked photos have a description" in window._status.text()  # noqa: SLF001
+
+
+def test_deselect_tagged_waits_for_the_metadata_scan(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A pick made before the Tagged column is known is parked until the scan reaches the end.
+
+    Regression test: this used to run its own batched exiftool read straight from the click handler,
+    which froze the window for minutes on a few thousand photos on a network share.
+    """
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    started: list[int] = []
+    monkeypatch.setattr(window._scan, "start", lambda: started.append(1))  # noqa: SLF001
+
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
+    )
+
+    assert started  # it asked the scan to run instead of reading anything itself
+    assert window._items[str(a)].selected is True  # noqa: SLF001 - nothing decided yet
+    assert "Reading metadata" in window._status.text()  # noqa: SLF001
+
+    _scan_reports(window, {"a.jpg": {FIELD_TITLE}})
+    window._scan._on_finished()  # noqa: SLF001
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._items[str(b)].selected is True  # noqa: SLF001
+    assert "Unchecked 1" in window._status.text()  # noqa: SLF001
+    assert window._scan._pending is None  # noqa: SLF001
+
+
+def test_stopping_the_scan_abandons_the_waiting_uncheck(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stop leaves every checkbox alone and says so, rather than acting on a half-read list."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a})
+    monkeypatch.setattr(window._scan, "start", lambda: None)  # noqa: SLF001
+    window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
+    )
+
+    window._scan.cancel()  # noqa: SLF001
+    _scan_reports(window, {"a.jpg": {FIELD_TITLE}})  # the batch already in flight still lands
+    window._scan._on_finished()  # noqa: SLF001
+
+    assert window._items[str(a)].selected is True  # noqa: SLF001
+    assert "Stopped reading metadata" in window._status.text()  # noqa: SLF001
+    assert window._scan._pending is None  # noqa: SLF001
+    assert window._scan.row.isHidden()  # noqa: SLF001
+
+
+def test_an_uncheck_picked_while_the_scan_stops_waits_for_a_new_scan(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pick made after Stop is a new request: it is not dropped with the stopped scan."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a})
+    started = _stopping_scan(window, monkeypatch)
+    criterion = _criterion({FIELD_TITLE}, match_all=True, phrase="a title")
+
+    window.library._deselect_tagged(criterion)  # noqa: SLF001
+    window._scan._on_finished()  # noqa: SLF001
+
+    assert started == [1]
+    assert window._scan._pending is criterion  # noqa: SLF001
+    assert "Stopped reading metadata" not in window._status.text()  # noqa: SLF001
+
+
+def test_removing_the_unscanned_photos_settles_a_waiting_uncheck(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Taking the unscanned photos off the list must not leave the pick waiting forever."""
+    a = _jpeg(tmp_path / "a.jpg")  # scanned, has a title
+    b = _jpeg(tmp_path / "b.jpg")  # the one the scan had not reached
+    _add_dir(window, {"a": a, "b": b})
+    window._scan._on_done({str(a): {FIELD_TITLE}})  # noqa: SLF001 - only a was read
+    monkeypatch.setattr(window._scan, "start", lambda: None)  # noqa: SLF001
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
+    )
+
+    window.library.remove_items([str(b)])
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._scan._pending is None  # noqa: SLF001
+    assert "Unchecked 1" in window._status.text()  # noqa: SLF001
+
+
+def test_deselect_tagged_with_no_photos_nags(window: gui.MainWindow) -> None:
+    """With nothing added, the action reports it instead of starting a scan."""
+    window.library._deselect_tagged(  # noqa: SLF001
+        _criterion({FIELD_TITLE}, match_all=True, phrase="a title"),
+    )
+    assert "Add photos" in window._status.text()  # noqa: SLF001
+
+
+def test_select_menu_checks_and_unchecks_all(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Uncheck All clears every checkbox (model and rendered tree); Check All restores them."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+
+    window.library._set_all_checked(checked=False)  # noqa: SLF001
+    assert all(not item.selected for item in window._items.values())  # noqa: SLF001
+    assert _check_state(window, a) == Qt.CheckState.Unchecked
+
+    window.library._set_all_checked(checked=True)  # noqa: SLF001
+    assert all(item.selected for item in window._items.values())  # noqa: SLF001
+    assert _check_state(window, b) == Qt.CheckState.Checked
+
+
+def test_set_all_checked_with_no_photos_nags(window: gui.MainWindow) -> None:
+    """With nothing added, the bulk-select actions report it instead of rebuilding the tree."""
+    window.library._set_all_checked(checked=False)  # noqa: SLF001
+    assert "Add photos" in window._status.text()  # noqa: SLF001
+
+
+def test_search_narrows_the_tree_to_the_matches(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Typing a name leaves the matching photos (under their folders) and hides the rest."""
+    first, second = _add_two_shoots(window, tmp_path)
+    other = tmp_path / "shoot1" / "sunset.jpg"
+    _jpeg(other)
+    window.library.add_inputs([other])
+
+    _search(window, "DSC")
+
+    assert set(window._tree._leaf_rows) == {str(first), str(second)}  # noqa: SLF001
+    # The folders holding a match survive; nothing else does.
+    assert set(window._tree._folder_rows) == {  # noqa: SLF001
+        str(tmp_path),
+        str(first.parent),
+        str(second.parent),
+    }
+    assert "Showing 2 of 3 photos" in window._status.text()  # noqa: SLF001
+
+
+def test_search_matches_wildcards_and_clears(window: gui.MainWindow, tmp_path: Path) -> None:
+    """A glob filters like the Select menu's patterns do, and emptying the box restores the list."""
+    first, second = _add_two_shoots(window, tmp_path)
+    edit = tmp_path / "shoot1" / "sunset_edit.jpg"
+    _jpeg(edit)
+    window.library.add_inputs([edit])
+
+    _search(window, "*_edit.jpg")
+    assert set(window._tree._leaf_rows) == {str(edit)}  # noqa: SLF001
+
+    _search(window, "")
+    assert set(window._tree._leaf_rows) == {str(first), str(second), str(edit)}  # noqa: SLF001
+    assert "Showing" not in window._status.text()  # noqa: SLF001
+
+
+def test_search_narrows_the_flat_list_too(window: gui.MainWindow, tmp_path: Path) -> None:
+    """The two view modes filter the same way; only the grouping differs."""
+    first, second = _add_two_shoots(window, tmp_path)
+    other = tmp_path / "shoot1" / "sunset.jpg"
+    _jpeg(other)
+    window.library.add_inputs([other])
+    window.library.view_actions[VIEW_LIST].setChecked(True)
+
+    _search(window, "DSC")
+
+    assert set(window._tree._leaf_rows) == {str(first), str(second)}  # noqa: SLF001
+    assert window._tree._folder_rows == {}  # noqa: SLF001
+
+
+def test_search_hides_photos_without_dropping_them_from_a_run(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The search is a view filter, not a selection.
+
+    A checked photo the box is hiding is still generated, the same way the thumbnail grid's own
+    filter never changed what a run picks up. Nothing about the list itself is lost either.
+    """
+    first, _second = _add_two_shoots(window, tmp_path)
+    hidden = tmp_path / "shoot1" / "sunset.jpg"
+    _jpeg(hidden)
+    window.library.add_inputs([hidden])
+
+    _search(window, "DSC")
+
+    assert str(hidden) not in window._tree._leaf_rows  # noqa: SLF001 - off screen
+    assert window._items[str(hidden)].selected is True  # noqa: SLF001 - still checked
+    started: list[list[str]] = []
+    monkeypatch.setattr(
+        RunCoordinator,
+        "run_generation",
+        lambda _self, items, **_kw: started.append([item.path.name for item in items]),
+    )
+
+    window.runs.generate()
+
+    assert sorted(started[0]) == ["DSC_0042.jpg", "DSC_0042.jpg", "sunset.jpg"]
+    assert str(first) in window._tree._leaf_rows  # noqa: SLF001
+
+
+def test_view_button_offers_the_two_layouts_with_tree_active(window: gui.MainWindow) -> None:
+    """The quiet view button carries both layouts, exclusive, and starts on the folder tree."""
+    labels = [action.text() for action in window.library.view_menu.actions()]
+    assert labels == ["View as Tree", "View as List"]
+    assert all(action.isCheckable() for action in window.library.view_menu.actions())
+    assert window.library.view_actions[VIEW_TREE].isChecked()
+    assert window.library.flat_list() is False
+    # The button says nothing on its face, so the tooltip has to name the active layout.
+    assert "View as Tree" in _unwrapped(window.library.view_button.toolTip())
+
+    window.library.view_actions[VIEW_LIST].setChecked(True)
+
+    # Picking one mode drops the other: the two are one exclusive group.
+    assert window.library.view_actions[VIEW_TREE].isChecked() is False
+    assert window.library.flat_list() is True
+    assert "View as List" in _unwrapped(window.library.view_button.toolTip())
+
+
+def test_flat_list_toggles_back_to_the_folder_tree(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Switching back restores the grouping, and a checkbox changed while flat survives it."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
+
+    leaf = window._tree.leaf_for(first)  # noqa: SLF001
+    assert leaf is not None
+    leaf.setCheckState(0, Qt.CheckState.Unchecked)
+    assert window._items[str(first)].selected is False  # noqa: SLF001
+
+    window.library.view_actions[VIEW_TREE].setChecked(True)
+
+    assert _check_state(window, first) == Qt.CheckState.Unchecked
+    # The folder rows are back, and the one holding the unchecked photo says so.
+    folder_row = window._tree._folder_rows[str(first.parent)]  # noqa: SLF001
+    assert folder_row.checkState(0) == Qt.CheckState.Unchecked
+
+
+def test_flat_list_keeps_the_open_photo_selected(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Flipping the view is not navigation: the photo being reviewed stays open and highlighted."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    _select(window, window._tree.leaf_for(first))  # noqa: SLF001
+
+    window.library.view_actions[VIEW_LIST].setChecked(True)
+
+    assert window.review.current is not None
+    assert window.review.current.path == first
+    assert window._tree.currentItem() is window._tree.leaf_for(first)  # noqa: SLF001
+
+
+def test_flat_list_still_opens_the_enclosing_folder(window: gui.MainWindow, tmp_path: Path) -> None:
+    """With no folder rows to click, Go > Enclosing Folder still reaches the thumbnail grid."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
+    _select(window, window._tree.leaf_for(first))  # noqa: SLF001
+
+    window.review._go_up()  # noqa: SLF001
+
+    assert window._folder_grid.folder == first.parent  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
+
+
+def test_flat_list_up_stops_at_the_folder_the_photos_share(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Up climbed past every photo to the drive's root, through grids that showed nothing."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window.library.view_actions[VIEW_LIST].setChecked(True)
+    _select(window, window._tree.leaf_for(first))  # noqa: SLF001
+    window.review._go_up()  # noqa: SLF001 - the shoot's folder
+    window.review._go_up()  # noqa: SLF001 - the folder both shoots share
+    shared = window._folder_grid.folder  # noqa: SLF001
+
+    window.review._go_up()  # noqa: SLF001
+
+    assert window._folder_grid.folder == shared  # noqa: SLF001 - stayed put
+    assert first.is_relative_to(shared)
+
+
+def test_select_by_file_type_lists_what_is_in_the_list(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """
+    Check Only > File Type > dng leaves exactly the RAW files checked.
+
+    The DNG+JPEG folder this exists for: the file-type entries are built when the menu opens, so
+    they name the types actually present, with a count each.
+    """
+    raw = _jpeg(tmp_path / "IMG_0001.dng")  # a real JPEG under a RAW name: only the suffix matters
+    photo = _jpeg(tmp_path / "IMG_0001.jpg")
+    window.library.extensions.setText("jpg,dng")
+    window.library.add_inputs([tmp_path])
+
+    types = _select_submenu(window, "Check Only").actions()[0].menu()
+    types.aboutToShow.emit()
+    labels = [action.text() for action in types.actions()]
+    assert labels == ["dng (1)", "jpg (1)"]
+    next(action for action in types.actions() if action.text() == "dng (1)").trigger()
+
+    assert window._items[str(raw)].selected is True  # noqa: SLF001
+    assert window._items[str(photo)].selected is False  # noqa: SLF001
+    assert _check_state(window, photo) == Qt.CheckState.Unchecked
+    assert "Changed 1 photo (dng)" in window._status.text()  # noqa: SLF001
+
+
+def test_select_by_status_reuses_the_grid_filters(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Uncheck > Status > Failed clears the failures and leaves the rest of the batch checked."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].status = FAILED  # noqa: SLF001
+
+    status = _select_submenu(window, "Uncheck").actions()[1].menu()
+    next(action for action in status.actions() if action.text() == "Failed").trigger()
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._items[str(b)].selected is True  # noqa: SLF001
+    assert "Changed 1 photo (Failed)" in window._status.text()  # noqa: SLF001
+
+
+def test_select_by_name_pattern_asks_and_remembers_the_pattern(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed pattern unchecks what it matches and comes back prefilled next time."""
+    edit = _jpeg(tmp_path / "sunset_edit.jpg")
+    keep = _jpeg(tmp_path / "sunset.jpg")
+    _add_dir(window, {"edit": edit, "keep": keep})
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("*_edit.jpg", True))
+
+    window.library._select_by_pattern(SELECT_UNCHECK)  # noqa: SLF001
+
+    assert window._items[str(edit)].selected is False  # noqa: SLF001
+    assert window._items[str(keep)].selected is True  # noqa: SLF001
+    assert window.library._last_name_pattern == "*_edit.jpg"  # noqa: SLF001
+
+
+def test_select_by_name_pattern_that_matches_nothing_says_so(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A criterion nothing matched reads differently from one that changed nothing."""
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("IMG", True))
+
+    window.library._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
+    assert "No photos match IMG." in window._status.text()  # noqa: SLF001
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("a.jpg", True))
+    window.library._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
+    assert "Nothing to change for a.jpg" in window._status.text()  # noqa: SLF001
+
+
+def test_select_by_pattern_cancelled_changes_nothing(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dismissing the dialog, or leaving it blank, leaves every checkbox alone."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a})
+    for reply in (("a.jpg", False), ("   ", True)):
+        monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: reply)  # noqa: B023
+        window.library._select_by_pattern(SELECT_UNCHECK)  # noqa: SLF001
+        assert window._items[str(a)].selected is True  # noqa: SLF001
+
+
+def test_select_by_criteria_with_no_photos_nags(window: gui.MainWindow) -> None:
+    """Every criterion path reports an empty list rather than acting on nothing."""
+    types = _select_submenu(window, "Check").actions()[0].menu()
+    types.aboutToShow.emit()
+    assert [action.isEnabled() for action in types.actions()] == [False]
+
+    window.library._select_by_pattern(SELECT_CHECK)  # noqa: SLF001
+    assert "Add photos" in window._status.text()  # noqa: SLF001
+
+
+def test_apply_skip_file_unchecks_listed_photos(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """A skip-list file deselects every photo it names, by bare filename or full path."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    c = _jpeg(tmp_path / "c.jpg")
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    skip = tmp_path / "skip.txt"
+    skip.write_text(f"a.jpg\n{c}\n", encoding="utf-8")
+
+    window.library._apply_skip_file(skip)  # noqa: SLF001
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._items[str(b)].selected is True  # noqa: SLF001
+    assert window._items[str(c)].selected is False  # noqa: SLF001
+    # The rendered tree must repaint: a and c unchecked, b still checked.
+    assert _check_state(window, a) == Qt.CheckState.Unchecked
+    assert _check_state(window, b) == Qt.CheckState.Checked
+    assert _check_state(window, c) == Qt.CheckState.Unchecked
+    assert "Unchecked 2" in window._status.text()  # noqa: SLF001
+
+
+def test_selecting_a_photo_loads_and_populates(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selecting a file shows existing metadata and seeds the editable fields."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    _add_dir(window, {"a": img})
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf is not None
+    window._tree.setCurrentItem(leaf)  # noqa: SLF001 - triggers _on_current_changed
+
+    # The reads run in the background, and nothing can be typed until they land.
+    assert not window._detail._title.isEnabled()  # noqa: SLF001
+    _drain_open(window)
+    assert window._detail._title.isEnabled()  # noqa: SLF001
+    assert window._detail._existing_title.text() == "Old Title"  # noqa: SLF001
+    assert "Beach" in window._detail._existing_keywords.toPlainText()  # noqa: SLF001
+    assert window._detail._title.text() == "Old Title"  # noqa: SLF001
+    assert window._detail._keywords.toPlainText() == "Beach"  # noqa: SLF001
+
+
+def test_hierarchy_preview_updates_from_keywords(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Editing the keywords field refreshes the resulting-hierarchy preview."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._save_options_menu.overwrite_actions[FIELD_KEYWORDS].setChecked(True)  # noqa: SLF001
+    window._detail._keywords.setPlainText("Duck<Bird<Animal")  # noqa: SLF001 - triggers textChanged
+    assert window._detail._hierarchy.toPlainText() == "Animal\n└─ Bird\n   └─ Duck"  # noqa: SLF001
+
+
+def test_detail_columns_line_up_row_by_row(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Each row's Existing and New widget share a top edge, which is the point of the two columns.
+
+    The source notes broke this once by being nested in their field's grid cell: the grid then sized
+    the row by the read-only box's sizeHint rather than its minimum, stretching the Description row
+    and leaving the New box floating in the middle of it.
+    """
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(
+        monkeypatch,
+        keywords=["Beach"],
+        captions={
+            FIELD_TITLE: [CaptionValue("A Title", SOURCE_SIDECAR)],
+            FIELD_DESCRIPTION: [
+                CaptionValue("A real caption.", SOURCE_SIDECAR),
+                CaptionValue("default", SOURCE_IMAGE),
+            ],
+        },
+    )
+    _add_dir(window, {"a": img})
+    window.resize(1200, 900)
+    window.show()
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    QApplication.processEvents()
+
+    rows = (
+        (window._detail._existing_title, window._detail._title),  # noqa: SLF001
+        (window._detail._existing_description, window._detail._description),  # noqa: SLF001
+        (window._detail._existing_keywords, window._detail._keywords),  # noqa: SLF001
+    )
+    assert [existing.y() for existing, _new in rows] == [new.y() for _existing, new in rows]
+
+
+def test_detail_pane_hides_the_source_note_for_a_field_no_file_carries(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty note would still cost a line of the pane, so it is hidden instead."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(
+        monkeypatch,
+        keywords=[],
+        captions={FIELD_TITLE: [], FIELD_DESCRIPTION: []},
+    )
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    # isHidden, not isVisible: nothing is visible in a window the test never shows, but only an
+    # explicit hide sets isHidden.
+    assert window._detail._title_source.isHidden()  # noqa: SLF001
+    assert window._detail._description_source.isHidden()  # noqa: SLF001
+
+
+def test_opening_a_photo_seeds_the_new_column_like_the_existing_one(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo opened without generating starts with its own keywords, chains and all."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _patch_gui(
+        monkeypatch,
+        "read_caption_values",
+        lambda _p, **_k: {FIELD_TITLE: [], FIELD_DESCRIPTION: []},
+    )
+    _patch_gui(
+        monkeypatch,
+        "read_image_context",
+        lambda _p, **_kwargs: ImageContext(
+            existing_keywords=KeywordSet(
+                subject=["Animal", "Bird", "Duck", "Sky"],
+                hierarchical=["Animal|Bird|Duck"],
+            ),
+        ),
+    )
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    # Both columns render the same way, so they can be read line by line.
+    assert window._detail._keywords.toPlainText() == window._detail._existing_keywords.toPlainText()  # noqa: SLF001
+    assert window._detail._keywords.toPlainText() == "Duck<Bird<Animal\nSky"  # noqa: SLF001
+
+
+def test_selecting_shows_metadata_source(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Source field reports where the existing metadata was read from."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    _patch_gui(monkeypatch, "read_metadata_sources", lambda _p, **_k: ["XMP sidecar"])
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    assert window._detail._existing_source.text() == "(from XMP sidecar)"  # noqa: SLF001
+
+
+def test_removing_the_open_photo_returns_to_the_empty_state(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Removing the photo being inspected drops back to the placeholder, not a stale form."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001 - open it -> detail page
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
+
+    window._tree.setCurrentItem(window._tree.leaf_for(img))  # noqa: SLF001
+    window.library._remove_selected()  # noqa: SLF001
+
+    assert window.review.current is None
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
+
+
+def test_file_failure_surfaces_reason_on_the_open_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed photo records its reason, shows the error banner, and tooltips the tree cell."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001 - open the photo
+
+    window.runs._on_file_failed(str(img), "model unreachable")  # noqa: SLF001
+
+    item = window._items[str(img)]  # noqa: SLF001
+    assert item.status == FAILED
+    assert item.error == "model unreachable"
+    assert not window._detail._error_banner.isHidden()  # noqa: SLF001
+    assert "model unreachable" in window._detail._error_banner.text()  # noqa: SLF001
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf is not None
+    assert leaf.toolTip(2) == "model unreachable"  # Status column
+
+
+def test_opening_a_healthy_photo_hides_the_error_banner(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The banner only shows for the failed photo; opening a healthy one clears it."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a, "b": b})
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    window.runs._on_file_failed(str(a), "boom")  # noqa: SLF001
+    assert not window._detail._error_banner.isHidden()  # noqa: SLF001
+
+    _select(window, window._tree.leaf_for(b))  # noqa: SLF001 - healthy photo
+    assert window._detail._error_banner.isHidden()  # noqa: SLF001
+
+
+def test_open_logs_creates_the_folder_and_reveals_it(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Open logs makes sure the folder exists and hands it to the OS file browser."""
+    folder = tmp_path / "logs"
+    _patch_gui(monkeypatch, "LOG_FOLDER", folder)
+    opened: list[str] = []
+    _patch_gui(
+        monkeypatch,
+        "QDesktopServices",
+        SimpleNamespace(openUrl=lambda url: opened.append(url.toLocalFile()) or True),
+    )
+    open_logs(window._count)  # noqa: SLF001
+    assert folder.is_dir()
+    assert opened == [str(folder)]
+
+
+def test_reveal_falls_back_to_the_folder_when_the_browser_will_not_start(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file browser that fails to spawn opens the folder instead of crashing the window."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    opened: list[str] = []
+    _patch_gui(
+        monkeypatch,
+        "QDesktopServices",
+        SimpleNamespace(openUrl=lambda url: opened.append(url.toLocalFile()) or True),
+    )
+    _patch_gui(monkeypatch, "reveal_command", lambda _path, _platform: ["/bin/nope"])
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        _raise_oserror,
+    )
+
+    window.library._reveal(photo)  # noqa: SLF001
+
+    assert opened == [str(tmp_path)]
+
+
+def test_selecting_a_folder_shows_the_thumbnail_grid(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selecting a folder switches the right pane to a grid of its photos."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    grid = window._folder_grid  # noqa: SLF001
+    monkeypatch.setattr(grid, "_start_thumbs", lambda _paths: None)  # no background thread
+    _add_dir(window, {"a": a, "b": b})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - the folder node
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
+    assert window._folder_grid._list.count() == 2  # noqa: SLF001, PLR2004 - two photos in the folder
+
+
+def test_clicking_a_thumbnail_opens_the_detail(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Activating a grid item selects that photo and shows its detail page."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    grid_item = window._folder_grid._list.item(0)  # noqa: SLF001
+
+    window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
+    assert window.review.current is window._items[str(a)]  # noqa: SLF001
+
+
+def test_a_thumbnail_the_search_hides_in_the_list_still_opens(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grid shows every photo of the folder; one the search hid from the list did nothing."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _search(window, "a.jpg")
+    assert window._tree.leaf_for(b) is None  # noqa: SLF001
+
+    window.review._on_grid_photo_activated(str(b))  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
+    assert window.review.current is window._items[str(b)]  # noqa: SLF001
+
+
+def test_a_thumbnail_for_a_removed_photo_is_dropped(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A detached job outlives the list it was started for; its late results are not cached."""
+    a = _jpeg(tmp_path / "a.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": _jpeg(tmp_path / "b.jpg")})
+    window.library.remove_items([str(a)])
+
+    window._folder_grid._on_thumb_ready(str(a), a.read_bytes())  # noqa: SLF001
+
+    assert str(a) not in window._folder_grid._thumbs  # noqa: SLF001
+
+
+def test_opening_a_photo_decodes_its_preview_in_the_background(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pane says it is loading, then draws the preview once the decode lands."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+
+    window.review.show_item(window._items[str(a)])  # noqa: SLF001
+
+    assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
+    _drain_preview(window)
+    assert window._detail._preview.pixmap() is not None  # noqa: SLF001
+    assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
+    assert str(a) in window._detail._preview_cache  # noqa: SLF001
+
+
+def test_a_late_preview_is_not_drawn_over_the_photo_on_show(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preview that lands after the user moved on is kept, but not drawn; one removed is not."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a, "b": b})
+    monkeypatch.setattr(window._detail, "_start_preview", lambda _path: None)  # noqa: SLF001
+    window.review.show_item(window._items[str(b)])  # noqa: SLF001
+
+    window._detail._on_preview_ready(str(a), a.read_bytes())  # noqa: SLF001
+
+    assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
+    assert str(a) in window._detail._preview_cache  # noqa: SLF001
+    window._detail._preview_decoding = str(b)  # noqa: SLF001 - as if b were decoding
+    window.library.remove_items([str(b)])
+    window._detail._on_preview_ready(str(b), b.read_bytes())  # noqa: SLF001
+    assert str(b) not in window._detail._preview_cache  # noqa: SLF001
+
+
+def test_browsing_fast_decodes_one_preview_at_a_time(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo opened while a decode runs waits for it, and the photos skipped are never decoded."""
+    a, b, c = (_jpeg(tmp_path / f"{name}.jpg") for name in "abc")
+    decoding = threading.Event()
+    release = threading.Event()
+    decoded: list[str] = []
+    real_prepare = image_io.prepare_image_for_agent
+
+    def slow_decode(path: Path, *_args: object, **kwargs: object) -> object:
+        decoded.append(path.name)
+        if path == a:
+            decoding.set()
+            release.wait(10.0)
+        return real_prepare(path, **kwargs)
+
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
+    window.review.show_item(window._items[str(a)])  # noqa: SLF001
+    assert decoding.wait(5.0), "the worker never reached the decode"
+    window.review.show_item(window._items[str(b)])  # noqa: SLF001
+    window.review.show_item(window._items[str(c)])  # noqa: SLF001
+
+    release.set()
+    _drain_preview(window)
+    _drain_preview(window)  # the decode of c, started when a's ended
+
+    assert decoded == ["a.jpg", "c.jpg"]
+    assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
+
+
+def test_stopping_thumbnails_does_not_block_on_a_slow_decode(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Navigation must not wait out the decode in flight.
+
+    The worker only checks its stop flag between photos, so _stop_thumbs detaches rather than
+    blocking the UI thread for however long one photo takes.
+    """
+    decoding = threading.Event()
+    release = threading.Event()
+
+    def slow_decode(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        decoding.set()
+        release.wait(10.0)
+        return SimpleNamespace(data=b"")
+
+    _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - opens the grid, starts the job
+    assert window._folder_grid._thumbs_job.thread is not None  # noqa: SLF001
+    detached = window._folder_grid._thumbs_job.thread  # noqa: SLF001
+    # The stop flag is only read between photos, so the freeze needs a decode already running.
+    assert decoding.wait(5.0), "the worker never reached the decode"
+
+    started = time.monotonic()
+    try:
+        window._folder_grid.stop_thumbs()  # noqa: SLF001
+        elapsed = time.monotonic() - started
+        assert elapsed < _STOP_THUMBS_BUDGET_S, f"_stop_thumbs blocked for {elapsed:.1f}s"
+        assert window._folder_grid._thumbs_job.thread is None  # noqa: SLF001
+    finally:
+        release.set()
+        detached.wait(5000)
+
+
+def test_grid_sorts_by_name_by_default(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A freshly shown grid orders thumbnails by name, not the order they were added."""
+    files = {name: _jpeg(tmp_path / f"{name}.jpg") for name in ("c", "a", "b")}
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, files)
+
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg", "c.jpg"]
+
+
+def test_grid_sort_direction_toggle_reverses_order(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flipping the direction toggle re-sorts the visible grid from A-Z to Z-A in place."""
+    files = {name: _jpeg(tmp_path / f"{name}.jpg") for name in ("c", "a", "b")}
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, files)
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    window._folder_grid._sort_dir.setChecked(True)  # noqa: SLF001 - ascending -> descending
+
+    assert _grid_order(window) == ["c.jpg", "b.jpg", "a.jpg"]
+
+
+def test_grid_sort_by_status_uses_lifecycle_rank(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Choosing the Status sort orders thumbnails by lifecycle, mirroring the tree's Status sort."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    c = _jpeg(tmp_path / "c.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    window._items[str(a)].status = FAILED  # noqa: SLF001
+    window._items[str(b)].status = PENDING  # noqa: SLF001
+    window._items[str(c)].status = READY  # noqa: SLF001
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    combo = window._folder_grid._sort_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(SORT_STATUS))
+
+    # Ascending lifecycle: pending(b) < ready(c) < failed(a), not the alphabetical file order.
+    assert _grid_order(window) == ["b.jpg", "c.jpg", "a.jpg"]
+
+
+def test_grid_sort_survives_navigating_between_folders(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The chosen sort persists as the user moves between folders within a session."""
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    _jpeg(tmp_path / "one" / "b.jpg")
+    _jpeg(tmp_path / "one" / "a.jpg")
+    _jpeg(tmp_path / "two" / "d.jpg")
+    _jpeg(tmp_path / "two" / "c.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    window.library.extensions.setText("jpg")
+    window.library.add_inputs([tmp_path])
+    _select(window, window._tree.topLevelItem(0).child(0))  # noqa: SLF001 - first subfolder
+    window._folder_grid._sort_dir.setChecked(True)  # noqa: SLF001 - descending
+
+    _select(window, window._tree.topLevelItem(0).child(1))  # noqa: SLF001 - second subfolder
+
+    assert _grid_order(window) == ["d.jpg", "c.jpg"]
+
+
+def test_grid_filter_shows_only_matching_photos(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Show filter hides photos not in the chosen state, leaving the rest in the list."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    c = _jpeg(tmp_path / "c.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    window._items[str(a)].status = SAVED  # noqa: SLF001
+    window._items[str(b)].status = SAVED  # noqa: SLF001
+    window._items[str(c)].status = FAILED  # noqa: SLF001
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_SAVED))
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg"]
+    assert len(window._items) == 3  # noqa: SLF001, PLR2004 - filtered from the grid, not removed
+
+
+def test_grid_filter_follows_a_status_change(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo saved under the Saved filter stayed out of the grid until the filter was reset."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].status = SAVED  # noqa: SLF001
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_SAVED))
+    assert _grid_order(window) == ["a.jpg"]
+
+    item = window._items[str(b)]  # noqa: SLF001
+    item.status = SAVED
+    window.refresh_status_cell(item)
+    assert window.review._grid_refilter_timer.isActive()  # noqa: SLF001 - once, after the whole run
+    window.review._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg"]
+
+
+def test_grid_filter_status_message_reports_hidden_count(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With a filter active, the status bar shows how many of the folder's photos are visible."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].status = FAILED  # noqa: SLF001
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_FAILED))
+
+    text = window._status.text()  # noqa: SLF001
+    assert "1" in text
+    assert "2" in text
+
+
+def test_grid_filter_untagged_refreshes_after_metadata_scan(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Untagged filter re-evaluates when the background scan reports, not just at build time."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_UNTAGGED))
+    # Nothing is scanned yet (known_fields is None), so no photo is hidden or shown as untagged.
+    assert _grid_order(window) == []
+
+    window._scan._on_done({str(a): set(), str(b): {FIELD_TITLE}})  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg"]  # only the scanned-empty photo
+
+
+def test_grid_combos_are_sized_to_their_widest_label(window: gui.MainWindow) -> None:
+    """Both grid combos reserve room for their longest entry so no label is clipped."""
+    for combo in (window._folder_grid._filter_combo, window._folder_grid._sort_combo):  # noqa: SLF001
+        widest = max(len(combo.itemText(i)) for i in range(combo.count()))
+        assert combo.minimumContentsLength() == widest
+
+
+def test_back_returns_from_a_photo_to_the_grid_it_was_opened_from(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Grid -> thumbnail -> Back lands on the grid again, with the folder row selected."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+
+    window._folder_grid._on_thumb_activated(window._folder_grid._cells[str(files["a.jpg"])])  # noqa: SLF001
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
+
+    window.review._go_back()  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
+    assert window._folder_grid.folder == tmp_path  # noqa: SLF001
+    current = window._tree.currentItem()  # noqa: SLF001
+    assert current is not None
+    assert current.data(0, PATH_ROLE) == str(tmp_path)
+
+
+def test_back_and_forward_walk_between_two_photos(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Back returns to the photo seen before this one, and Forward comes back to it."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
+    _select(window, window._tree.leaf_for(files["b.jpg"]))  # noqa: SLF001
+
+    window.review._go_back()  # noqa: SLF001
+    assert window.review.current is window._items[str(files["a.jpg"])]  # noqa: SLF001
+
+    window.review._go_forward()  # noqa: SLF001
+    assert window.review.current is window._items[str(files["b.jpg"])]  # noqa: SLF001
+
+
+def test_back_keeps_the_edits_typed_before_leaving(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stepping back commits the open photo's fields, like any other navigation."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
+    _select(window, window._tree.leaf_for(files["b.jpg"]))  # noqa: SLF001
+    window._detail._hint.setText("the second frame")  # noqa: SLF001
+
+    window.review._go_back()  # noqa: SLF001
+
+    assert window._items[str(files["b.jpg"])].hint == "the second frame"  # noqa: SLF001
+
+
+def test_nav_arrows_are_disabled_until_there_is_somewhere_to_go(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both arrows start gray, Back arms on the second place, Forward only after a Back."""
+    assert not window.review._back_button.isEnabled()  # noqa: SLF001
+    assert not window.review._forward_button.isEnabled()  # noqa: SLF001
+
+    files = _open_grid(window, tmp_path, monkeypatch)
+    assert not window.review._back_button.isEnabled()  # noqa: SLF001 - the grid is the first place
+
+    _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
+    assert window.review._back_button.isEnabled()  # noqa: SLF001
+    assert not window.review._forward_button.isEnabled()  # noqa: SLF001
+
+    window.review._go_back()  # noqa: SLF001
+    assert window.review._forward_button.isEnabled()  # noqa: SLF001
+
+
+def test_nav_arrows_name_their_target_and_the_crumb_says_where_you_are(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hints name the place they lead to, so the arrows are not two mystery buttons."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
+
+    assert tmp_path.name in window.review._back_button.toolTip()  # noqa: SLF001
+    assert "a.jpg" in window.review._crumb.text()  # noqa: SLF001
+
+    window.review._go_back()  # noqa: SLF001
+
+    assert "a.jpg" in window.review._forward_button.toolTip()  # noqa: SLF001
+    assert window.review._crumb.text() == tmp_path.name  # noqa: SLF001
+
+
+def test_back_skips_a_photo_that_left_the_list(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Removing a photo takes it out of the trail, so Back never opens a dead row."""
+    files = _open_grid(window, tmp_path, monkeypatch, names=("a.jpg", "b.jpg", "c.jpg"))
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        _select(window, window._tree.leaf_for(files[name]))  # noqa: SLF001
+
+    window.library.remove_items([str(files["b.jpg"])])
+    window.review._go_back()  # noqa: SLF001
+
+    assert window.review.current is window._items[str(files["a.jpg"])]  # noqa: SLF001
+
+
+def test_removing_the_open_photo_leaves_back_pointing_at_it_no_more(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pane empties, and Back returns to the grid rather than the removed photo."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
+
+    window.library.remove_items([str(files["a.jpg"])])
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
+
+    window.review._go_back()  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
+
+
+def test_back_on_an_empty_trail_does_nothing(window: gui.MainWindow) -> None:
+    """The keyboard shortcut still fires when there is nothing behind; it must be a no-op."""
+    window.review._go_back()  # noqa: SLF001
+    window.review._go_forward()  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
+
+
+def test_enclosing_folder_opens_the_grid_of_the_open_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo picked straight from the tree can still jump up to its contact sheet."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
+
+    window.review._go_up()  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
+    assert window._folder_grid.folder == tmp_path  # noqa: SLF001
+
+
+def test_enclosing_folder_at_the_top_says_so(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The top folder has nothing above it in the list, and the status bar explains that."""
+    _open_grid(window, tmp_path, monkeypatch)
+
+    window.review._go_up()  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001 - stayed put
+    assert window._status.text() != ""  # noqa: SLF001
+
+
+def test_enclosing_folder_with_nothing_open_is_a_no_op(window: gui.MainWindow) -> None:
+    """Nothing is open, so there is no enclosing folder to show."""
+    window.review._go_up()  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
+
+
+def test_go_menu_holds_the_navigation_actions(window: gui.MainWindow) -> None:
+    """The three moves are in the menu bar, which is also what arms their shortcuts."""
+    actions = [action for action in window._menus.go.actions() if not action.isSeparator()]  # noqa: SLF001
+    assert actions == [
+        window.review.back_action,
+        window.review.forward_action,
+        window.review.up_action,
+    ]
+    assert all(not action.shortcut().isEmpty() for action in actions)
+
+
+def test_an_unreadable_photo_is_read_once_per_opening(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It stays unloaded, but the window does not read it again and again while it is open."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    reads: list[Path] = []
+
+    def unreadable(path: Path, **_kwargs: object) -> ImageContext:
+        reads.append(path)
+        msg = "bad file"
+        raise MetadataReadError(msg)
+
+    _patch_gui(monkeypatch, "read_image_context", unreadable)
+    _add_dir(window, {"a": img})
+
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    assert reads == [img]
+    assert window._items[str(img)].metadata_unreadable  # noqa: SLF001
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+
+
+def test_a_read_that_crashes_still_ends_the_reading_state(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only ExifTool's own errors were caught: any other one left the photo reading for good."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+
+    def crash(_path: Path, **_kwargs: object) -> ImageContext:
+        msg = "a bug"
+        raise RuntimeError(msg)
+
+    _patch_gui(monkeypatch, "read_image_context", crash)
+    _add_dir(window, {"a": img})
+
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    assert not window._detail.reading  # noqa: SLF001
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    ("configured", "checked"),
+    [("pt-br", "pt_BR"), ("pt_BR.UTF-8", "pt_BR"), ("xx", "auto"), ("auto", "auto")],
+)
+def test_the_language_menu_checks_the_language_in_effect(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    configured: str,
+    checked: str,
+) -> None:
+    """A code spelled another way, or one no catalog serves, left no entry checked."""
+    from photo_tagger.gui.settings_menu import SettingsMenu  # noqa: PLC0415
+
+    menu = SettingsMenu(
+        window,
+        raw_config={"interface_language": configured},
+        defaults=window._defaults,  # noqa: SLF001
+        cache_file=tmp_path / "cache.db",
+    )
+
+    assert [a.data() for a in menu._language_group.actions() if a.isChecked()] == [checked]  # noqa: SLF001
+
+
+def test_output_language_custom_value_gets_its_own_checked_entry(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """
+    A language typed via Other...
+
+    joins the menu as a new checked entry above Other.
+    """
+    target = tmp_path / "config.toml"
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+
+    window._settings_menu.set_output_language("Swahili")  # noqa: SLF001
+
+    action = window._settings_menu._output_language_actions["Swahili"]  # noqa: SLF001
+    assert action.isChecked()
+    menu_actions = window._settings_menu._output_language_menu.actions()  # noqa: SLF001
+    assert action in menu_actions
+    assert menu_actions.index(action) < len(menu_actions) - 1  # above the Other... row
+    assert 'output_language = "Swahili"' in target.read_text(encoding="utf-8")
+
+
+def test_details_disclosure_expands_and_collapses(window: gui.MainWindow) -> None:
+    """The keyword-change details start collapsed and follow the disclosure toggle."""
+    assert window._detail._details_panel.isHidden()  # noqa: SLF001
+    window._detail._details_toggle.setChecked(True)  # noqa: SLF001
+    assert not window._detail._details_panel.isHidden()  # noqa: SLF001
+    assert window._detail._details_toggle.arrowType() == Qt.ArrowType.DownArrow  # noqa: SLF001
+    window._detail._details_toggle.setChecked(False)  # noqa: SLF001
+    assert window._detail._details_panel.isHidden()  # noqa: SLF001
+    assert window._detail._details_toggle.arrowType() == Qt.ArrowType.RightArrow  # noqa: SLF001
+
+
+def test_details_toggle_summarizes_keyword_changes(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The collapsed disclosure still shows how many keywords a save would add or remove."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    window._detail._keywords.setPlainText("Beach\nEagle")  # noqa: SLF001 - one new keyword
+    assert "+1" in window._detail._details_toggle.text()  # noqa: SLF001
+
+    window._detail._keywords.setPlainText("Beach")  # noqa: SLF001 - back to the existing set
+    assert "no change" in window._detail._details_toggle.text()  # noqa: SLF001
+
+
+def test_grid_thumbnails_share_the_context_menu(window: gui.MainWindow) -> None:
+    """The folder grid asks for the same custom context menu as the tree."""
+    policy = window._folder_grid._list.contextMenuPolicy()  # noqa: SLF001
+    assert policy == Qt.ContextMenuPolicy.CustomContextMenu
+
+
+def test_enter_on_a_thumbnail_opens_it_and_icon_buttons_have_names(
+    window: gui.MainWindow,
+) -> None:
+    """Enter on a focused thumbnail did nothing, and screen readers met nameless icons."""
+    from PySide6.QtWidgets import QListWidgetItem  # noqa: PLC0415
+
+    grid = window._folder_grid  # noqa: SLF001
+    opened: list[str] = []
+    grid.photo_activated.connect(opened.append)
+    cell = QListWidgetItem("a.jpg")
+    cell.setData(PATH_ROLE, "/a.jpg")
+    grid._list.addItem(cell)  # noqa: SLF001
+    grid._list.itemActivated.emit(cell)  # noqa: SLF001
+    assert opened == ["/a.jpg"]
+
+    # The key itself, not the signal: on macOS Return never becomes itemActivated.
+    grid._list.setCurrentItem(cell)  # noqa: SLF001
+    grid.show()
+    grid._list.setFocus()  # noqa: SLF001
+    QTest.keyClick(grid._list, Qt.Key.Key_Return)  # noqa: SLF001
+    assert opened[-1] == "/a.jpg"
+    assert len(opened) >= 2  # noqa: PLR2004 - the signal above, then the key
+    assert grid._sort_dir.accessibleName()  # noqa: SLF001
+
+    assert window.review._back_button.accessibleName() == "Back"  # noqa: SLF001
+    assert window.review._forward_button.accessibleName() == "Forward"  # noqa: SLF001
+    assert window.library.view_button.accessibleName()
+
+
+def test_grid_checkbox_unchecks_photo_and_tree(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unchecking a thumbnail deselects the photo and repaints its tree row."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    grid_item = window._folder_grid._cells[str(a)]  # noqa: SLF001
+    assert grid_item.checkState() == Qt.CheckState.Checked
+    grid_item.setCheckState(Qt.CheckState.Unchecked)  # fires itemChanged
+
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert _check_state(window, a) == Qt.CheckState.Unchecked
+    # The parent folder is now partially checked.
+    top = window._tree.topLevelItem(0)  # noqa: SLF001
+    assert top is not None
+    assert top.checkState(0) == Qt.CheckState.PartiallyChecked
+
+
+def test_tree_uncheck_reflects_in_grid_checkboxes(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unchecking the folder in the tree unchecks every visible thumbnail."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    top = window._tree.topLevelItem(0)  # noqa: SLF001
+    assert top is not None
+    top.setCheckState(0, Qt.CheckState.Unchecked)
+
+    states = {item.checkState() for item in window._folder_grid._cells.values()}  # noqa: SLF001
+    assert states == {Qt.CheckState.Unchecked}
+
+
+def test_grid_checkbox_click_does_not_open_the_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Toggling a thumbnail checkbox swallows the click; a later plain click still opens."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    grid_item = window._folder_grid._cells[str(img)]  # noqa: SLF001
+
+    grid_item.setCheckState(Qt.CheckState.Unchecked)  # the toggle half of the click
+    window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001 - the click half
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001 - stayed in the grid
+
+    window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001 - a later plain click
+    assert window.review._right.currentIndex() == review_controller._PAGE_DETAIL  # noqa: SLF001
+
+
+def test_modifier_click_on_thumbnail_keeps_the_grid(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shift/cmd click is building a selection, so it must not navigate away."""
+    img = _jpeg(tmp_path / "a.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _patch_gui(monkeypatch, "selection_modifiers_active", lambda: True)
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+
+    window._folder_grid._on_thumb_activated(window._folder_grid._cells[str(img)])  # noqa: SLF001
+
+    assert window.review._right.currentIndex() == review_controller._PAGE_GRID  # noqa: SLF001
+
+
+def test_bulk_context_menu_checks_unchecks_and_removes(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Right-clicking inside a multi-selection offers bulk check/uncheck/remove."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    c = _jpeg(tmp_path / "c.jpg")
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    for path in (a, b):
+        leaf = window._tree.leaf_for(path)  # noqa: SLF001
+        assert leaf is not None
+        leaf.setSelected(True)
+
+    leaf_a = window._tree.leaf_for(a)  # noqa: SLF001
+    menu = window.library._build_tree_context_menu(leaf_a)  # noqa: SLF001
+    assert menu is not None
+    actions = {action.text(): action for action in menu.actions() if action.text()}
+    assert "Uncheck 2 Photos" in actions
+    assert "Check 2 Photos" in actions
+
+    actions["Uncheck 2 Photos"].trigger()
+    assert window._items[str(a)].selected is False  # noqa: SLF001
+    assert window._items[str(b)].selected is False  # noqa: SLF001
+    assert window._items[str(c)].selected is True  # noqa: SLF001 - not in the selection
+    top = window._tree.topLevelItem(0)  # noqa: SLF001
+    assert top is not None
+    assert top.checkState(0) == Qt.CheckState.PartiallyChecked
+
+    actions["Remove From List"].trigger()
+    assert str(a) not in window._items  # noqa: SLF001
+    assert str(b) not in window._items  # noqa: SLF001
+    assert str(c) in window._items  # noqa: SLF001
+
+
+def test_the_context_menu_remove_drops_a_folder_and_counts_the_use(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Remove From List on a folder row takes its photos off and counts as a Remove, like Delete."""
+    (tmp_path / "shoot").mkdir()
+    keep = _jpeg(tmp_path / "keep.jpg")
+    gone = _jpeg(tmp_path / "shoot" / "a.jpg")
+    also_gone = _jpeg(tmp_path / "shoot" / "b.jpg")
+    window.library.add_inputs([keep, gone, also_gone])
+    row = window._tree.row_for(Location(path=tmp_path / "shoot", is_dir=True))  # noqa: SLF001
+    assert row is not None
+
+    menu = window.library._build_tree_context_menu(row)  # noqa: SLF001
+    assert menu is not None
+    actions = {action.text(): action for action in menu.actions() if action.text()}
+    actions["Remove From List"].trigger()
+
+    assert list(window._items) == [str(keep)]  # noqa: SLF001
+    assert window._usage.features["remove"] == 1  # noqa: SLF001
+
+
+def test_select_menu_inverts_the_checkboxes(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Invert Checked flips every checkbox, model and rendered tree alike."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].selected = False  # noqa: SLF001
+    texts = [action.text() for action in window.library.select_menu.actions()]
+    assert "Invert Checked" in texts
+
+    window.library._invert_checked()  # noqa: SLF001
+
+    assert window._items[str(a)].selected is True  # noqa: SLF001
+    assert window._items[str(b)].selected is False  # noqa: SLF001
+    assert _check_state(window, a) == Qt.CheckState.Checked
+    assert _check_state(window, b) == Qt.CheckState.Unchecked
+
+
+def test_remove_selected_drops_every_selected_row(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Delete acts on the whole selection, not only the current row."""
+    a = _jpeg(tmp_path / "a.jpg")
+    b = _jpeg(tmp_path / "b.jpg")
+    c = _jpeg(tmp_path / "c.jpg")
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    for path in (a, c):
+        leaf = window._tree.leaf_for(path)  # noqa: SLF001
+        assert leaf is not None
+        leaf.setSelected(True)
+
+    window.library._remove_selected()  # noqa: SLF001
+
+    assert sorted(window._items) == [str(b)]  # noqa: SLF001
+
+
+def test_reopening_the_builder_during_a_build_keeps_its_working_line(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reopened while a build ran, the dialog cleared "Working..." and looked idle."""
+    dialog = window._builder_dialog  # noqa: SLF001
+    monkeypatch.setattr(dialog, "exec", lambda: None)
+    dialog._status.setText("Working...")  # noqa: SLF001
+    dialog._job.thread = object()  # noqa: SLF001 - as if a build were running
+
+    dialog.show_for(3)
+
+    assert dialog._status.text() == "Working..."  # noqa: SLF001
+    dialog._job.thread = None  # noqa: SLF001
+
+
+def test_keyword_rules_persist_to_the_config_file(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Save Settings as Defaults carries the rules over to CLI runs too."""
+    listing = _keyword_file(tmp_path)
+    window._keyword_rules_dialog.load_vocabulary(listing)  # noqa: SLF001
+    window._keyword_rules_dialog._strict_box.setChecked(True)  # noqa: SLF001
+    window._keyword_rules_dialog._session_gap_box.setValue(45.0)  # noqa: SLF001
+
+    values = window._current_config_values()  # noqa: SLF001
+
+    assert values.vocabulary == listing
+    assert values.vocabulary_strict is True
+    assert values.session_gap_minutes == 45.0  # noqa: PLR2004 - the value just set
+
+
+def test_viewer_opens_fitted_to_the_window(qapp: QApplication) -> None:
+    """A photo larger than the window starts scaled down so all of it is visible."""
+    dialog = _viewer(qapp)
+    try:
+        assert dialog._fit_to_window  # noqa: SLF001
+        assert dialog._zoom < 1.0  # noqa: SLF001 - 400x300 does not fit a 200x200 window
+        assert dialog.windowTitle() == "a.jpg"
+    finally:
+        dialog.close()
+
+
+def test_viewer_zoom_leaves_fit_mode_and_scales_the_canvas(qapp: QApplication) -> None:
+    """Zooming in enlarges the drawn pixmap and stops the window resize from refitting."""
+    dialog = _viewer(qapp)
+    try:
+        dialog._set_zoom(1.0)  # noqa: SLF001
+        assert not dialog._fit_to_window  # noqa: SLF001
+        assert dialog._canvas.pixmap().width() == 400  # noqa: SLF001, PLR2004 - 1:1 with the source
+        assert dialog._zoom_label.text() == "100%"  # noqa: SLF001
+
+        dialog._zoom_by(1)  # noqa: SLF001
+        assert dialog._canvas.pixmap().width() > 400  # noqa: SLF001, PLR2004 - a notch larger
+    finally:
+        dialog.close()
+
+
+def test_viewer_double_click_toggles_between_fit_and_actual_size(qapp: QApplication) -> None:
+    """The double-click shortcut swings to 1:1 and back to fit."""
+    dialog = _viewer(qapp)
+    try:
+        dialog._toggle_fit()  # noqa: SLF001
+        assert dialog._zoom == 1.0  # noqa: SLF001
+        dialog._toggle_fit()  # noqa: SLF001
+        assert dialog._fit_to_window  # noqa: SLF001
+        assert dialog._zoom < 1.0  # noqa: SLF001
+    finally:
+        dialog.close()
+
+
+def test_viewer_zoom_stops_at_the_ceiling(qapp: QApplication) -> None:
+    """Holding zoom in cannot grow the pixmap without bound."""
+    dialog = _viewer(qapp)
+    try:
+        for _ in range(30):
+            dialog._zoom_by(1)  # noqa: SLF001
+        assert dialog._zoom == MAX_ZOOM  # noqa: SLF001
+    finally:
+        dialog.close()
+
+
+def test_preview_click_opens_the_viewer(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clicking the detail pane's preview opens the full-size viewer on the open photo."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+
+    opened: list[Path] = []
+    monkeypatch.setattr(
+        viewer.ImageViewerDialog,
+        "exec",
+        lambda self: opened.append(self.windowTitle()),
+    )
+    window._detail._preview.clicked.emit()  # noqa: SLF001
+
+    assert opened == ["a.jpg"]
+
+
+def test_preview_click_without_an_open_photo_does_nothing(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The placeholder preview is clickable but has nothing to open."""
+    opened: list[str] = []
+    monkeypatch.setattr(viewer.ImageViewerDialog, "exec", lambda _self: opened.append("opened"))
+    window._detail._preview.clicked.emit()  # noqa: SLF001
+    assert opened == []
+
+
+def test_viewer_falls_back_to_the_preview_when_the_full_decode_fails(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo that will not decode at viewer size still opens, on the small preview."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+    item = window._items[str(a)]  # noqa: SLF001
+
+    def _fail_big(path: Path, max_size: int = 0, **_kwargs: object) -> object:
+        if max_size == detail_pane._VIEWER_MAX:  # noqa: SLF001
+            msg = "no decoder"
+            raise OSError(msg)
+        return _real_prepare(path, max_size=max_size)
+
+    _real_prepare = image_io.prepare_image_for_agent
+    _patch_gui(monkeypatch, "prepare_image_for_agent", _fail_big)
+
+    pixmap = window._detail._viewer_pixmap(item)  # noqa: SLF001
+
+    assert pixmap is not None
+    assert not pixmap.isNull()
+    assert window._detail._viewer_cache is None  # noqa: SLF001 - a fallback is not cached as the full size
+
+
+def test_the_detail_pane_says_when_the_text_mixes_writing_systems(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The note sits over the editable fields and clears for a photo with nothing wrong."""
+    flagged = _jpeg(tmp_path / "a.jpg")
+    clean = _jpeg(tmp_path / "b.jpg")
+    window.library.add_inputs([flagged, clean])
+    items = window._items  # noqa: SLF001
+    items[str(flagged)].foreign_terms = ["陶笛"]
+
+    window.review.show_item(items[str(flagged)])
+    assert "陶笛" in window._detail._review_note.text()  # noqa: SLF001
+
+    window.review.show_item(items[str(clean)])
+    assert window._detail._review_note.text() == ""  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    ("label", "dialog"),
+    [
+        ("Keyword Rules...", "_keyword_rules_dialog"),
+        ("Copyright...", "_copyright_dialog"),
+        ("Pacing...", "_pacing_dialog"),
+    ],
+)
+def test_settings_menu_entries_open_their_dialogs(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    dialog: str,
+) -> None:
+    """Each Settings entry reaches the window's own dialog, the one that holds the setting."""
+    opened: list[str] = []
+    monkeypatch.setattr(getattr(window, dialog), "exec", lambda: opened.append(dialog))
+    actions = window._settings_menu.actions()  # noqa: SLF001
+
+    next(action for action in actions if action.text() == label).trigger()
+
+    assert opened == [dialog]
+
+
+def test_uncheck_already_tagged_settles_when_only_unreadable_photos_are_left(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo no scan can read must not keep the pick waiting: it settles on what is known."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    window._items[str(img)].known_fields = None  # noqa: SLF001
+    window._scan._tried = {str(img)}  # noqa: SLF001
+
+    window.library._deselect_tagged(select_menu._TAGGED_PRESETS[0][1])  # noqa: SLF001
+
+    assert window._scan._pending is None  # noqa: SLF001
+    assert "Reading metadata" not in window._status.text()  # noqa: SLF001
+
+
+def test_check_only_untagged_waits_for_the_scan(window: gui.MainWindow, tmp_path: Path) -> None:
+    """A photo the scan had not read matched neither way, and Check Only unchecked it."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].known_fields = set()  # noqa: SLF001 - scanned, untagged
+    window._items[str(b)].known_fields = None  # noqa: SLF001 - not scanned yet
+
+    window.library._select_scanned(lambda _item: False, verb="only", phrase="Untagged")  # noqa: SLF001
+
+    assert window._items[str(b)].selected  # noqa: SLF001 - left as it was
+    assert "has not read 1 photo" in window._status.text()  # noqa: SLF001
+
+
+def test_a_photo_still_opens_when_exiftool_cannot_start(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ExifTool escaped the click as a traceback and left the pane on the last photo."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+
+    def missing(_et: object) -> object:
+        msg = "exiftool not found"
+        raise FileNotFoundError(msg)
+
+    _patch_gui(monkeypatch, "managed_helper", missing)
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    item = window._items[str(img)]  # noqa: SLF001
+    assert item.metadata_unreadable
+    assert "exiftool not found" in item.error
+    assert window._detail._item is item  # noqa: SLF001
+
+
+def test_a_photo_the_scan_could_not_read_does_not_block_the_selection(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """One unreadable photo kept Untagged waiting forever for a scan that had already ended."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].known_fields = set()  # noqa: SLF001
+    window._items[str(b)].known_fields = None  # noqa: SLF001
+    window._scan._tried.add(str(b))  # noqa: SLF001 - tried, and could not be read
+
+    window.library._select_scanned(lambda item: item.path == a, verb="only", phrase="Untagged")  # noqa: SLF001
+
+    assert "has not read" not in window._status.text()  # noqa: SLF001
+    assert window._items[str(a)].selected  # noqa: SLF001
+
+
+def test_a_grid_photo_the_search_hides_takes_the_highlight_off_its_folder(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left on the folder row, the highlight made Remove take the whole folder away."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _search(window, "a.jpg")
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - the folder, to its grid
+
+    window.review._on_grid_photo_activated(str(b))  # noqa: SLF001
+
+    assert window._tree.currentItem() is None  # noqa: SLF001
+    assert window.review.current is window._items[str(b)]  # noqa: SLF001
+
+
+def test_a_grid_refilter_keeps_the_status_line(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grid posted its count 200 ms after a save, over the line that said what was saved."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_SAVED))
+    window._status.setText("Saved 1 photo.")  # noqa: SLF001
+
+    item = window._items[str(a)]  # noqa: SLF001
+    item.status = SAVED
+    window.refresh_status_cell(item)
+    window.review._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg"]
+    assert window._status.text() == "Saved 1 photo."  # noqa: SLF001
+
+
+def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A left click on it opened the photo, but a right click showed no menu at all."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    monkeypatch.setattr(window._tree, "leaf_for", lambda _path: None)  # noqa: SLF001 - hidden
+    asked: list[str] = []
+
+    def single_menu(path: str, *, is_dir: bool) -> SimpleNamespace:
+        asked.append(path)
+        assert not is_dir
+        return SimpleNamespace(exec=lambda _where: None, deleteLater=lambda: None)
+
+    monkeypatch.setattr(window.library, "_single_context_menu", single_menu)
+
+    window.library.show_grid_context_menu(QPoint(0, 0), str(img), [str(img)])
+
+    assert asked == [str(img)]
+
+
+def test_the_preview_is_scaled_again_when_its_box_is_resized(window: gui.MainWindow) -> None:
+    """Scaled once when drawn, it kept its first size, and a wide one held the splitter open."""
+    from PySide6.QtGui import QPixmap  # noqa: PLC0415
+
+    detail = window._detail  # noqa: SLF001
+    source = QPixmap(1200, 800)
+    detail._preview_key = "/a.jpg"  # noqa: SLF001
+    detail._cache_preview("/a.jpg", source)  # noqa: SLF001
+    # Hidden, the label gets no resize event of its own: the test sends the signal it emits.
+    detail._preview.resize(300, 300)  # noqa: SLF001
+    detail._preview.resized.emit()  # noqa: SLF001
+    first = detail._preview.pixmap().width()  # noqa: SLF001
+
+    detail._preview.resize(600, 600)  # noqa: SLF001
+    detail._preview.resized.emit()  # noqa: SLF001
+
+    assert detail._preview.pixmap().width() > first > 0  # noqa: SLF001
+
+
+def test_the_fields_sit_below_the_preview_not_over_it(window: gui.MainWindow) -> None:
+    """With height to spare, the layout gave the preview 0 px and drew the fields over it."""
+    from PySide6.QtGui import QPixmap  # noqa: PLC0415
+
+    detail = window._detail  # noqa: SLF001
+    detail._preview.setPixmap(QPixmap(1200, 800))  # noqa: SLF001
+    window.resize(1300, 1000)
+    window.show()
+    QApplication.processEvents()
+
+    preview = detail._preview  # noqa: SLF001
+    title_top = detail._title.mapTo(detail.widget(), QPoint(0, 0)).y()  # noqa: SLF001
+    assert preview.height() >= preview.minimumHeight()
+    assert title_top > preview.geometry().bottom()

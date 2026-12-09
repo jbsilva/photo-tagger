@@ -163,7 +163,7 @@ executor = { group = "test" }
 
 [tool.poe.tasks.test-gui]
 help = "Run the GUI tests headless (installs the gui extra)"
-cmd = "pytest tests/test_gui.py -m gui --numprocesses=0 --cov-config=tests/coverage-gui.toml"
+cmd = "pytest tests/gui -m gui --numprocesses=0 --cov-config=tests/coverage-gui.toml"
 env = { QT_QPA_PLATFORM = "offscreen" }
 executor = { extra = "gui", group = "test" }
 
@@ -255,7 +255,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/{test_*.py,conftest.py,fakes.py}" = [
+"**/tests/{**/test_*.py,**/conftest.py,fakes.py,gui_helpers.py}" = [
     "S101",   # Allow assert in tests
     "S105",   # Allow hardcoded password in strings in tests
     "S106",   # Allow hardcoded password in function calls in tests
@@ -668,5 +668,5 @@ pytest_add_cli_args = [
 # CI suite (no display, and the [gui] extra is intentionally not installed there).
 # Its testable, Qt-free logic lives in the gui_state package, which is covered normally;
 # the gui package is the widget/event-loop shell, exercised manually and by the
-# offscreen-guarded tests in test_gui.py when PySide6 is present.
+# offscreen-guarded tests in tests/gui when PySide6 is present.
 omit = ["src/photo_tagger/gui/*"]
