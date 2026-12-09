@@ -198,7 +198,12 @@ def reports_status(item: PhotoItem, job: SaveJob) -> bool:
     It is for a photo with a proposal, and for text written by hand (Save This Photo on a photo that
     was never generated). A copyright stamp alone is not: see :func:`apply_write_result`.
     """
-    return item.has_proposal or bool(fields_written(job.title, job.description, job.keywords))
+    return (
+        item.has_proposal
+        or bool(fields_written(job.title, job.description, job.keywords))
+        # Clearing every keyword by hand is text written too, though it leaves no field behind.
+        or job.keywords.writes_something()
+    )
 
 
 def with_notice_written(job: SaveJob, extra: Mapping[str, str]) -> SaveJob:
@@ -241,19 +246,36 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
             item.existing_title = job.title
         if job.description is not None:
             item.existing_description = job.description
-        if not job.keywords.is_empty():
+        clears_everywhere = _cleared_every_keyword_source(item, job)
+        if job.keywords.writes_something() and (not job.keywords.is_empty() or clears_everywhere):
             item.existing_keywords = job.keywords
         _note_written_sources(item, job)
         if job.notice is not None:
             item.existing_copyright = job.notice
         if item.known_fields is not None:
             item.known_fields = item.known_fields | job.fields
+            if clears_everywhere:
+                # The save cleared every keyword, so the Tagged column must stop showing them.
+                item.known_fields = item.known_fields - {FIELD_KEYWORDS}
         # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
         # re-read them the next time this photo is opened.
         item.loaded = False
         item.caption_sources_read = False
         item.field_sources_read = False
         item.sources_read = False
+
+
+def _cleared_every_keyword_source(item: PhotoItem, job: SaveJob) -> bool:
+    """
+    Say whether *job* cleared the keywords in every file that held them.
+
+    A clear in sidecar mode with no sidecar writes nothing, and one that writes the sidecar leaves
+    the photo's own keywords: in both, the photo is still tagged.
+    """
+    if not (job.keywords.replace and job.keywords.is_empty()) or not job.written:
+        return False
+    cleared = {SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written}
+    return cleared >= set(item.existing_sources)
 
 
 def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
@@ -264,6 +286,7 @@ def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
     would otherwise go unmentioned. Only a title, a description, or keywords count, the same tags
     the read looks for; a copyright stamp alone does not.
     """
+    # A cleared keyword list puts no text on the file, so it names no new source.
     if job.title is None and job.description is None and job.keywords.is_empty():
         return
     found = set(item.existing_sources)
@@ -344,7 +367,12 @@ def writes_nothing(job: SaveJob, extra: Mapping[str, str]) -> bool:
     That happens when the copyright is the only thing to write and the photo already has it. The
     writer refuses an empty write, but here it is not a failure: the photo is as asked.
     """
-    return job.keywords.is_empty() and job.title is None and job.description is None and not extra
+    return (
+        not job.keywords.writes_something()
+        and job.title is None
+        and job.description is None
+        and not extra
+    )
 
 
 def write_save_job(

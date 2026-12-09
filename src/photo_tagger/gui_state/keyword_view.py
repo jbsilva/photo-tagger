@@ -47,7 +47,10 @@ def keywords_to_save(
     exists to prevent. The CLI's own write path passes the same index.
     """
     base = KeywordSet() if overwrite else existing
-    return merge_keywords(base, edited_keywords, verbatim=verbatim)
+    merged = merge_keywords(base, edited_keywords, verbatim=verbatim)
+    # Overwrite clears what the file holds beyond these keywords, an emptied list included.
+    merged.replace = overwrite
+    return merged
 
 
 # A nested name -> children mapping used to fold cumulative hierarchy paths into one tree.

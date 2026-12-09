@@ -3185,3 +3185,63 @@ def test_login_shell_path_handles_banners_windows_and_fish(
 
     monkeypatch.setattr("photo_tagger.gui_state.environment.sys.platform", "win32")
     assert login_shell_path() == []
+
+
+def test_clearing_every_keyword_with_overwrite_on_is_a_real_save() -> None:
+    """An empty keyword list under Overwrite clears the file's keywords; it is not "nothing"."""
+    item = PhotoItem(path=Path("/a.jpg"), existing_keywords=KeywordSet(subject=["Old"]))
+    job = build_save_job(item, SaveOptions(overwrite_keywords=True))
+    assert job.keywords.replace is True
+    assert not writes_nothing(job, {})
+
+
+def test_a_merge_save_with_no_keywords_still_writes_nothing() -> None:
+    """Without Overwrite, an empty list keeps the file's keywords, so there is nothing to write."""
+    item = PhotoItem(path=Path("/a.jpg"), existing_keywords=KeywordSet())
+    job = build_save_job(item, SaveOptions(overwrite_keywords=False))
+    assert writes_nothing(job, {})
+
+
+def test_clearing_every_keyword_updates_the_tagged_column_and_the_status() -> None:
+    """
+    A cleared keyword list is a save: the photo says SAVED, and Tagged stops showing keywords.
+
+    It also writes no text, so it names no new source in the Existing column.
+    """
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        existing_keywords=KeywordSet(subject=["Old"]),
+        known_fields={FIELD_KEYWORDS},
+        existing_sources=[SOURCE_SIDECAR],
+    )
+    job = build_save_job(item, SaveOptions(overwrite_keywords=True))
+    sidecar = WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=True)
+    job = with_targets_written(job, [sidecar])
+    assert reports_status(item, job)
+    apply_write_result(item, job, ok=True)
+    assert item.status == SAVED
+    assert FIELD_KEYWORDS not in (item.known_fields or set())
+    assert item.existing_keywords.is_empty()
+    assert item.existing_sources == [SOURCE_SIDECAR]
+
+
+@pytest.mark.parametrize("written", [(), ("sidecar",)])
+def test_a_clear_that_left_keywords_somewhere_keeps_the_photo_tagged(
+    written: tuple[str, ...],
+) -> None:
+    """
+    A clear with no sidecar to write wrote nothing, and one of the sidecar left the photo's own.
+
+    Both dropped the keywords from the Tagged column, though the photo still had them.
+    """
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        existing_keywords=KeywordSet(subject=["Old"]),
+        known_fields={FIELD_KEYWORDS},
+        existing_sources=[SOURCE_IMAGE],
+    )
+    job = build_save_job(item, SaveOptions(overwrite_keywords=True))
+    targets = [WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=False) for _ in written]
+    apply_write_result(item, with_targets_written(job, targets), ok=True)
+    assert FIELD_KEYWORDS in (item.known_fields or set())
+    assert item.existing_keywords.subject == ["Old"]

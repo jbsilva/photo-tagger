@@ -100,10 +100,19 @@ class KeywordSet:
     subject: list[str] = field(default_factory=list)
     hierarchical: list[str] = field(default_factory=list)
     weighted: list[str] = field(default_factory=list)
+    # True when these keywords replace the file's instead of joining them (--overwrite-keywords).
+    # A writer then clears a view this set leaves empty: otherwise an old HierarchicalSubject
+    # stayed beside new flat keywords, and Lightroom and the next merge brought the old ones back.
+    # Not part of equality: it says how to write the keywords, not which keywords they are.
+    replace: bool = field(default=False, compare=False)
 
     def is_empty(self) -> bool:
         """Return True when none of the three views holds a keyword."""
         return not (self.subject or self.hierarchical or self.weighted)
+
+    def writes_something(self) -> bool:
+        """Return True when a write of this set changes keywords: it holds some, or clears them."""
+        return self.replace or not self.is_empty()
 
 
 @dataclass(slots=True, frozen=True)

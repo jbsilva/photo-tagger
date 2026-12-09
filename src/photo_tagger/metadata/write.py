@@ -199,6 +199,11 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
     if not payload:
         logger.warning("no_data_to_write", file=image_path.name)
         return WriteResult.FAILED
+    if not target_path.exists() and all(value in ("", []) for value in payload.values()):
+        # Only deletes (a cleared keyword list), and no file yet to delete from: creating a sidecar
+        # that holds nothing but its own History would be the one change this write makes.
+        logger.info("metadata_unchanged", target=str(target_path))
+        return WriteResult.UNCHANGED
 
     try:
         safe_target = _safe_exiftool_path(target_path)

@@ -474,14 +474,17 @@ def _build_write_payload(
     applied last, so a user who names a tag by hand overrides what the generated fields put there.
     """
     payload: dict[str, str | list[str]] = {}
-    if subjects := keywords.subject:
+    # A replacing set writes every view, an empty one as "" (ExifTool's delete), so nothing of the
+    # file's old keywords survives beside the new ones. A merging set writes only what it holds.
+    clear: str | list[str] | None = "" if keywords.replace else None
+    if (subjects := keywords.subject or clear) is not None:
         payload["XMP-dc:Subject"] = subjects
         if not use_sidecar:
             # Lightroom prioritizes IPTC:Keywords for JPEGs, so mirror the Subject list there.
             payload[TAG_IPTC_KEYWORDS] = subjects
-    if hierarchical := keywords.hierarchical:
+    if (hierarchical := keywords.hierarchical or clear) is not None:
         payload["XMP-lr:HierarchicalSubject"] = hierarchical
-    if weighted := keywords.weighted:
+    if (weighted := keywords.weighted or clear) is not None:
         payload[TAG_XMP_WEIGHTED_FLAT_SUBJECT] = weighted
     if description:
         payload[f"XMP-dc:Description{LANG_DEFAULT}"] = description

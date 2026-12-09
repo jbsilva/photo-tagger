@@ -865,3 +865,35 @@ def test_a_caption_only_in_iptc_counts_and_is_mirrored(tmp_path: Path) -> None:
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
         block = et.get_tags(files=[str(img)], tags=["IPTC:Caption-Abstract"])[0]
     assert block["IPTC:Caption-Abstract"] == "A woman by a lake"
+
+
+def test_overwriting_keywords_clears_the_old_hierarchy(tmp_path: Path) -> None:
+    """
+    A replacing set with flat keywords only left XMP-lr:HierarchicalSubject as it was.
+
+    Lightroom rebuilds keywords from that list, and the next merge run brought the old ones back.
+    """
+    img = _write_jpeg(tmp_path / "over.jpg")
+    old = KeywordSet(subject=["Old"], hierarchical=["Places|Old"])
+    assert write_metadata(img, old, backup=False, use_sidecar=False)
+    new = KeywordSet(subject=["Beach", "Sunset"], replace=True)
+    assert write_metadata(img, new, backup=False, use_sidecar=False)
+    keywords = read_image_context(img).existing_keywords
+    assert sorted(keywords.subject) == ["Beach", "Sunset"]
+    assert keywords.hierarchical == []
+
+
+def test_an_emptied_replacing_set_removes_every_keyword(tmp_path: Path) -> None:
+    """Clearing all keywords with Overwrite on used to write nothing and report the save done."""
+    img = _write_jpeg(tmp_path / "clear.jpg")
+    assert write_metadata(img, KeywordSet(subject=["Old"]), backup=False, use_sidecar=False)
+    assert write_metadata(img, KeywordSet(replace=True), backup=False, use_sidecar=False)
+    assert read_image_context(img).existing_keywords.is_empty()
+
+
+def test_clearing_keywords_creates_no_empty_sidecar(tmp_path: Path) -> None:
+    """With no sidecar yet, a write of deletes only made one holding nothing but its History."""
+    img = _write_jpeg(tmp_path / "plain.jpg")
+    result = write_metadata(img, KeywordSet(replace=True), backup=False, use_sidecar=True)
+    assert result == WriteResult.UNCHANGED
+    assert not (tmp_path / "plain.xmp").exists()

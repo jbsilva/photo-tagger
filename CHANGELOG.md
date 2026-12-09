@@ -37,6 +37,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--overwrite-keywords` (and Overwrite in the window) now replaces every keyword list, including
+  the Lightroom hierarchy, and clearing all keywords removes them. Before, old keywords could come
+  back.
 - A caption stored only in IPTC (`Caption-Abstract`) is read, kept by `--preserve-description`, and
   shown by `show`. A save writes the new description there too, so the old one no longer lingers.
 - HEIC and HEIF photos, the format iPhones save, can be tagged. Before, every one failed with

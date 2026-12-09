@@ -990,6 +990,8 @@ def _write_pending(
         if options.write_keywords
         else KeywordSet()
     )
+    if options.write_keywords and not options.preserve_existing_kw:
+        merged_keywords.replace = True
     pending.record.merged_keywords = merged_keywords
     title = _caption_to_write(
         pending.title,
