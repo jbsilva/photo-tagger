@@ -13,6 +13,12 @@ on:
 
 permissions: {}
 
+# A release and its tag push start this twice. Queue the second run behind the first, never cancel
+# it: a publish stopped halfway leaves PyPI with part of the release.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build distribution
