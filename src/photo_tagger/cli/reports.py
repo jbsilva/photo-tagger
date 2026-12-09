@@ -128,6 +128,7 @@ def outcome_to_report_row(outcome: ImageOutcome) -> ReportRow:
         from_cache=outcome.from_cache,
         retry=outcome.retry,
         foreign_terms=list(outcome.foreign_terms),
+        error=outcome.error,
     )
 
 

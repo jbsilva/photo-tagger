@@ -14,6 +14,7 @@ from pydantic_ai import BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
 
 from photo_tagger.ai import _attach_partial_usage
+from photo_tagger.cache import content_cache_key
 from photo_tagger.errors import BatchError
 from photo_tagger.failures import FAILURE_METADATA_WRITE, FAILURE_MODEL_API
 from photo_tagger.fields import ExtraFields
@@ -22,15 +23,20 @@ from photo_tagger.metadata.undo import UndoJournal
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import Pacer, PacingPlan
 from photo_tagger.pipeline import (
+    AnalysisCallbacks,
+    AnalysisConfig,
     ImageOutcome,
     ProcessingOptions,
+    _analysis_config,
     _BatchContext,
     _drain_after_interrupt,
     _emit_outcome,
     _notify_success,
     _PhotoRecord,
-    _resolve_inference,
+    _resolve_photo_inference,
     _UsageAccumulator,
+    _WorkerHelperPool,
+    analyze_photo,
     execute_process,
     process_photo,
     run_batch,
@@ -212,7 +218,7 @@ def test_process_photo_keeps_a_preserved_caption_the_photo_already_has(
         process_photo(image, _ctx(options=options))
 
     kwargs = patched_pipeline["write"].call_args.kwargs
-    assert (kwargs["title"], kwargs["description"]) == written
+    assert (kwargs["title"], kwargs["description"]) == written  # NOSONAR S3415
 
 
 def test_process_photo_replaces_an_existing_caption_by_default(
@@ -620,9 +626,10 @@ def test_run_batch_concurrent_processes_all_files(tmp_path: Path) -> None:
         )
 
     assert totals.success == _CONCURRENT_BATCH_SIZE
-    # Each task must have received et=None so it opens its own helper inside process_photo.
-    for call in proc.call_args_list:
-        assert call.kwargs["et"] is None
+    # Each worker thread receives a reusable thread-local ExifTool helper (at most `workers` open).
+    helpers = {id(call.kwargs["et"]) for call in proc.call_args_list}
+    assert all(call.kwargs["et"] is not None for call in proc.call_args_list)
+    assert len(helpers) <= 2  # noqa: PLR2004 - workers=2 above
 
 
 def test_run_batch_concurrent_calls_on_success_per_image(tmp_path: Path) -> None:
@@ -697,6 +704,31 @@ class _DictCache:
         self.store[key] = result
 
 
+def _resolve_for_ctx(
+    path: Path,
+    ctx: _BatchContext,
+    *,
+    contextual_prompt: str,
+    content_key: str,
+) -> tuple[InferenceResult, bool]:
+    inference, from_cache, _replayed, _repaired = _resolve_photo_inference(
+        path,
+        ctx.agent,
+        _analysis_config(ctx),
+        contextual_prompt=contextual_prompt,
+        cache=ctx.cache,
+        content_key=content_key,
+        inflight=(ctx.inflight, ctx.inflight_lock),
+        callbacks=AnalysisCallbacks(
+            on_inference=ctx.usage.add,
+            on_failed_usage=ctx.usage.add_failed_usage,
+            on_cache_hit=ctx.usage.add_cache_hit,
+            on_repair=ctx.usage.add_repair,
+        ),
+    )
+    return inference, from_cache
+
+
 def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None:
     """
     Concurrent misses on the same content key share one model call.
@@ -725,7 +757,7 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         leader = pool.submit(
-            _resolve_inference,
+            _resolve_for_ctx,
             tmp_path / "a.cr3",
             ctx,
             contextual_prompt="p",
@@ -733,7 +765,7 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
         )
         assert leader_started.wait(timeout=5.0)
         follower = pool.submit(
-            _resolve_inference,
+            _resolve_for_ctx,
             tmp_path / "b.cr3",
             ctx,
             contextual_prompt="p",
@@ -776,7 +808,7 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         leader = pool.submit(
-            _resolve_inference,
+            _resolve_for_ctx,
             tmp_path / "a.cr3",
             ctx,
             contextual_prompt="p",
@@ -784,7 +816,7 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
         )
         assert leader_started.wait(timeout=5.0)
         follower = pool.submit(
-            _resolve_inference,
+            _resolve_for_ctx,
             tmp_path / "b.cr3",
             ctx,
             contextual_prompt="p",
@@ -1784,6 +1816,8 @@ def test_run_batch_session_defers_success_until_the_write(
     assert [(o.file, o.success) for o in outcomes] == [(files[0], True), (files[1], False)]
     # The outcome carries the merged keywords, which only exist after the deferred write.
     assert outcomes[0].written_keywords == ["Animal", "Bird", "Osprey"]
+    # The failed write says why, so the report does not show a failure with no reason.
+    assert outcomes[1].error == "metadata write failed"
 
 
 def test_run_batch_session_write_failure_is_final(
@@ -2822,6 +2856,35 @@ def test_a_ctrl_c_in_the_retry_pass_marks_the_batch_interrupted(
     assert exc_info.value.args[0].interrupted
 
 
+def test_concurrent_exiftool_start_failure_emits_outcome_and_failure_bucket(
+    tmp_path: Path,
+) -> None:
+    """With workers > 1, ExifTool startup failure still reports outcomes and failure buckets."""
+    images = [tmp_path / "a.jpg", tmp_path / "b.jpg"]
+    for img in images:
+        img.write_text("x")
+    outcomes: list[ImageOutcome] = []
+
+    with (
+        patch("photo_tagger.pipeline.managed_helper", side_effect=FileNotFoundError("no exiftool")),
+        pytest.raises(BatchError) as exc_info,
+    ):
+        run_batch(
+            images,
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            workers=2,
+            on_image_result=outcomes.append,
+        )
+
+    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415
+
+    assert len([o for o in outcomes if o.retry]) == 2  # noqa: PLR2004
+    assert all(not o.success and "no exiftool" in o.error for o in outcomes)
+    assert isinstance(exc_info.value.totals, BatchTotals)
+    assert exc_info.value.totals.failure_kinds
+
+
 def test_broken_pipe_in_on_image_result_stops_batch_immediately(tmp_path: Path) -> None:
     """A BrokenPipeError from --json | head aborts tagging instead of continuing the folder."""
     images = [tmp_path / f"img_{i}.jpg" for i in range(4)]
@@ -2846,3 +2909,146 @@ def test_broken_pipe_in_on_image_result_stops_batch_immediately(tmp_path: Path) 
         )
 
     assert len(seen) == 1
+
+
+def test_worker_helper_pool_gives_each_thread_one_helper_and_closes_them_all() -> None:
+    """A thread reuses its helper across photos, and close() shuts down every one it opened."""
+    opened: list[object] = []
+    closed: list[object] = []
+
+    @contextlib.contextmanager
+    def fake_helper(_et: object | None) -> Iterator[object]:
+        helper = object()
+        opened.append(helper)
+        yield helper
+        closed.append(helper)
+
+    pool = _WorkerHelperPool()
+    with (
+        patch("photo_tagger.pipeline.managed_helper", fake_helper),
+        ThreadPoolExecutor(max_workers=1) as other,
+    ):
+        mine = pool.get()
+        assert pool.get() is mine
+        theirs = other.submit(pool.get).result()
+
+    assert theirs is not mine
+    assert closed == []
+    pool.close()
+    assert sorted(map(id, closed)) == sorted(map(id, opened)) == sorted([id(mine), id(theirs)])
+    pool.close()  # A second close has nothing left to shut down.
+    assert len(closed) == 2  # noqa: PLR2004 - one helper per thread
+
+
+_HASHED = ImageContext(content_hash="pixels")
+_FRESH = InferenceResult(title="Fresh", description="D.", keywords=["New"])
+_STALE = InferenceResult(title="Stale", description="D.", keywords=["Old"])
+
+
+def _analyze(
+    tmp_path: Path,
+    config: AnalysisConfig,
+    *,
+    cache: _DictCache | None = None,
+    callbacks: AnalysisCallbacks | None = None,
+) -> tuple[Any, dict[str, Any]]:
+    """Run analyze_photo with every I/O stubbed; return the analysis and the model's arguments."""
+    seen: dict[str, Any] = {}
+
+    def fake_model(**kwargs: Any) -> InferenceResult:  # noqa: ANN401
+        seen.update(kwargs)
+        return _FRESH
+
+    with (
+        patch("photo_tagger.pipeline.read_image_context", return_value=_HASHED) as read,
+        patch("photo_tagger.pipeline.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.analyze_image_with_ai", side_effect=fake_model),
+    ):
+        analysis = analyze_photo(
+            tmp_path / "a.jpg",
+            _FAKE_AGENT,
+            config,
+            cache=cast("Any", cache),
+            callbacks=callbacks,
+        )
+    seen["include_content_hash"] = read.call_args.kwargs["include_content_hash"]
+    return analysis, seen
+
+
+def test_analyze_photo_refresh_skips_the_cached_answer_but_stores_the_new_one(
+    tmp_path: Path,
+) -> None:
+    """The GUI's refresh replaces a bad cached answer instead of replaying it."""
+    cache = _DictCache()
+    key = content_cache_key(tmp_path / "a.jpg", "pixels")
+    assert key is not None
+    cache.store[key] = _STALE
+
+    analysis, seen = _analyze(tmp_path, AnalysisConfig(bypass_cache_read=True), cache=cache)
+
+    assert seen["user_prompt"]
+    assert analysis.inference == _FRESH
+    assert not analysis.from_cache
+    assert cache.store[key] == _FRESH
+
+
+def test_analyze_photo_with_a_one_off_hint_leaves_the_cache_alone(tmp_path: Path) -> None:
+    """A per-photo hint neither replays nor overwrites the answer cached without it."""
+    cache = _DictCache()
+    key = content_cache_key(tmp_path / "a.jpg", "pixels")
+    assert key is not None
+    cache.store[key] = _STALE
+
+    analysis, seen = _analyze(tmp_path, AnalysisConfig(bypass_cache_all=True), cache=cache)
+
+    assert analysis.inference == _FRESH
+    assert cache.store == {key: _STALE}
+    # No cache key is needed, so the read skips the content hash.
+    assert seen["include_content_hash"] is False
+
+
+def test_analyze_photo_puts_the_hint_before_the_vocabulary(tmp_path: Path) -> None:
+    """A hint rebuilds the prompt from the raw one, so the hint comes before the vocabulary."""
+    vocabulary = Vocabulary.from_entries(["Osprey"])
+    config = AnalysisConfig(
+        user_prompt="Already built.",
+        raw_user_prompt="Describe.",
+        hint="Shot at dawn",
+        vocabulary=vocabulary,
+    )
+
+    _analysis, seen = _analyze(tmp_path, config)
+
+    prompt = seen["user_prompt"]
+    assert "Already built." not in prompt
+    assert prompt.index("Describe.") < prompt.index("Shot at dawn") < prompt.index("Osprey")
+
+
+def test_analyze_photo_without_a_hint_uses_the_built_prompt(tmp_path: Path) -> None:
+    """The raw prompt only matters when a hint has to be slotted in."""
+    config = AnalysisConfig(user_prompt="Already built.", raw_user_prompt="Describe.")
+
+    _analysis, seen = _analyze(tmp_path, config)
+
+    assert "Already built." in seen["user_prompt"]
+    assert "Describe." not in seen["user_prompt"]
+
+
+def test_analyze_photo_hands_over_the_context_before_the_model_runs(tmp_path: Path) -> None:
+    """The caller gets the read context even when the model call fails afterwards."""
+    received: list[ImageContext] = []
+
+    with (
+        patch("photo_tagger.pipeline.read_image_context", return_value=_HASHED),
+        patch("photo_tagger.pipeline.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.analyze_image_with_ai", side_effect=TimeoutError("slow")),
+        pytest.raises(TimeoutError),
+    ):
+        analyze_photo(
+            tmp_path / "a.jpg",
+            _FAKE_AGENT,
+            AnalysisConfig(),
+            callbacks=AnalysisCallbacks(on_context=received.append),
+        )
+
+    assert received == [_HASHED]

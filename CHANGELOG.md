@@ -8,6 +8,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- With `--workers`, each worker reuses one ExifTool process instead of starting one per photo.
 - Numeric settings are checked against their range from flags, the environment, and `config.toml`
   alike, so a value such as `temperature = 2.5` now stops the run.
 - Environment variables now beat `config.toml` in the CLI. The order is CLI, then environment, then
@@ -24,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- With `--workers`, a photo whose ExifTool could not start now fails with its reason in the reports,
+  and the CSV report's `error` column is filled.
 - `vocabulary` reads Lightroom's CSV keyword export and counts a shared parent once per photo.
   `--organize` keeps the keyword itself, and one parent path, when a chain is too deep.
 - A reader that stops early, as in `--json | head`, now ends the run at once and quietly. Before,
