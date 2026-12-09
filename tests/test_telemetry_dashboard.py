@@ -1,0 +1,303 @@
+"""Unit tests for the decomposed telemetry dashboard modules (client, transforms, demo)."""
+
+import importlib.util
+import sqlite3
+import sys
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import TYPE_CHECKING
+
+import pytest
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+_TELEMETRY = Path(__file__).resolve().parent.parent / "telemetry"
+
+
+def _load(name: str) -> ModuleType:
+    module_name = f"telemetry_{name}"
+    spec = importlib.util.spec_from_file_location(module_name, _TELEMETRY / f"{name}.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def client() -> ModuleType:
+    """Load telemetry/client.py."""
+    return _load("client")
+
+
+@pytest.fixture(scope="module")
+def transforms() -> ModuleType:
+    """Load telemetry/transforms.py."""
+    return _load("transforms")
+
+
+@pytest.fixture(scope="module")
+def demo() -> ModuleType:
+    """Load telemetry/demo.py."""
+    return _load("demo")
+
+
+def test_resolve_dashboard_config_prefers_read_token(client: ModuleType) -> None:
+    """CLOUDFLARE_TELEMETRY_READ_TOKEN takes precedence over broad CLOUDFLARE_API_TOKEN."""
+    cfg = client.resolve_dashboard_config(
+        {
+            "CLOUDFLARE_ACCOUNT_ID": "acct-1",
+            "CLOUDFLARE_API_TOKEN": "broad-token",
+            "CLOUDFLARE_TELEMETRY_READ_TOKEN": "read-only-token",
+            "CLOUDFLARE_D1_DATABASE_ID": "db-1",
+        },
+    )
+    assert cfg.source == "d1"
+    assert cfg.api_token == "read-only-token"
+
+
+_READ_ONLY_SQL = [
+    "SELECT * FROM events LIMIT 10;",
+    "SELECT * FROM events LIMIT 10 ;  -- trailing comment",
+    "SELECT 1; /* trailing block comment */",
+    "-- comment\nWITH x AS (SELECT 1) SELECT * FROM x",
+    "EXPLAIN QUERY PLAN SELECT * FROM events",
+    "EXPLAIN SELECT 1",
+    "select model from events",
+    "SELECT 'DELETE FROM events' AS note",
+    "SELECT 'it''s; DROP TABLE events' AS note",
+    'SELECT 1 AS "a"";DROP"',
+    "SELECT 1 AS `a``; DELETE`",
+    "SELECT 1 AS [a;b]",
+    "SELECT 1 AS [DELETE]",
+    "SELECT replace(model, 'a', 'b') FROM events",
+    "SELECT REPLACE /* why */ (model, 'a', 'b') FROM events",
+    "SELECT id AS deleted_at, payload AS updated FROM events",
+    "SELECT '/*' AS a, '*/' AS b",
+    "SELECT '--' AS a",
+]
+
+_REFUSED_SQL = [
+    "SELECT 1 AS `--`; DELETE FROM events",
+    "SELECT 1 AS [/*]; DELETE FROM events; SELECT 1 AS [*/]",
+    "SELECT 1 AS [--]; DELETE FROM events",
+    'SELECT 1 AS "--"; DELETE FROM events',
+    "SELECT '--'; DELETE FROM events",
+    "SELECT '/*'; DROP TABLE events; -- */",
+    "SELECT 'a''; DELETE FROM events; --'; DELETE FROM events",
+    "SELECT 1 AS `a``b`; DELETE FROM events",
+    "SELECT 1; DROP TABLE events",
+    "SELECT 1;\nDELETE FROM events",
+    "WITH gone AS (SELECT 1) DELETE FROM events",
+    "WITH gone AS (SELECT 1) REPLACE INTO events (id) VALUES (1)",
+    "EXPLAIN DELETE FROM events",
+    "DELETE FROM events",
+    "DROP TABLE events;",
+    "INSERT INTO events VALUES (1)",
+    "REPLACE INTO events (id) VALUES (1)",
+    "UPDATE events SET event='x'",
+    "CREATE TABLE t (x)",
+    "ALTER TABLE events ADD COLUMN x",
+    "ATTACH DATABASE ':memory:' AS other",
+    "DETACH DATABASE other",
+    "PRAGMA writable_schema = ON",
+    "PRAGMA table_info(events)",
+    "VACUUM",
+    "REINDEX",
+    "ANALYZE",
+    "BEGIN",
+    "COMMIT",
+    "ROLLBACK",
+    "SAVEPOINT s",
+    "RELEASE s",
+    "SELECT 'unterminated",
+    'SELECT "unterminated',
+    "SELECT `unterminated",
+    "SELECT [unterminated",
+    "SELECT /* unterminated",
+    "VALUES (1)",
+    "SELECT 1;;",
+    ";SELECT 1",
+    "",
+    " ; -- nothing\n",
+]
+
+
+@pytest.fixture
+def events_db() -> Iterator[sqlite3.Connection]:
+    """Yield an in-memory database with a small events table."""
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE events (id INTEGER PRIMARY KEY, model TEXT, payload TEXT)")
+    db.execute("INSERT INTO events (model) VALUES ('llava'), ('qwen')")
+    yield db
+    db.close()
+
+
+@pytest.mark.parametrize(
+    ("sql", "expected"),
+    [
+        # The dashboard's own starter query names FORMAT in a comment only.
+        (
+            "-- Read-only SQL (FORMAT JSON appended automatically).\nSELECT 1",
+            "-- Read-only SQL (FORMAT JSON appended automatically).\nSELECT 1\nFORMAT JSON",
+        ),
+        ("SELECT 1; -- done", "SELECT 1 -- done\nFORMAT JSON"),
+        ("SELECT 'FORMAT' AS word;", "SELECT 'FORMAT' AS word\nFORMAT JSON"),
+        ("SELECT 1 FORMAT TabSeparated", "SELECT 1 FORMAT TabSeparated"),
+    ],
+)
+def test_an_ae_query_gets_format_json_unless_it_names_a_format(
+    client: ModuleType,
+    sql: str,
+    expected: str,
+) -> None:
+    """A FORMAT in a comment or a string is no clause, and a ";" before a comment still goes."""
+    assert client.as_json_ae_query(sql) == expected
+
+
+@pytest.mark.parametrize("sql", _READ_ONLY_SQL)
+def test_is_read_only_sql_accepts_single_reads(
+    client: ModuleType,
+    events_db: sqlite3.Connection,
+    sql: str,
+) -> None:
+    """A single SELECT/WITH/EXPLAIN passes, and SQLite runs it as one statement with no write."""
+    assert client.is_read_only_sql(sql) is True
+    # execute() refuses more than one statement, so this also proves SQLite sees exactly one.
+    events_db.execute(sql).fetchall()
+    assert events_db.execute("SELECT count(*) FROM events").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("sql", _REFUSED_SQL)
+def test_is_read_only_sql_refuses_writes_and_extra_statements(
+    client: ModuleType,
+    sql: str,
+) -> None:
+    """Writes, schema or connection changes, extra statements, and open quotes are refused."""
+    assert client.is_read_only_sql(sql) is False
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 1 AS `--`; DELETE FROM events",
+        "SELECT 1 AS [/*]; DELETE FROM events; SELECT 1 AS [*/]",
+        "SELECT 'a''; DELETE FROM events; --'; DELETE FROM events",
+    ],
+)
+def test_refused_quote_tricks_really_write_in_sqlite(
+    client: ModuleType,
+    events_db: sqlite3.Connection,
+    sql: str,
+) -> None:
+    """The quote tricks are real attacks: SQLite runs the hidden DELETE when given the script."""
+    events_db.executescript(sql)
+    assert events_db.execute("SELECT count(*) FROM events").fetchone() == (0,)
+    assert client.is_read_only_sql(sql) is False
+
+
+def test_client_checks_d1_success_flag_and_blocks_writes(
+    client: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """query_d1 refuses mutating SQL and raises when Cloudflare returns success=false."""
+    cf = client.TelemetryClient("acct", "tok", database_id="db")
+    with pytest.raises(ValueError, match="read-only"):
+        cf.query_d1("DELETE FROM events")
+
+    monkeypatch.setattr(
+        client.httpx2,
+        "post",
+        lambda *_a, **_k: SimpleNamespace(
+            status_code=200,
+            json=lambda: {"success": False, "errors": [{"message": "bad token"}]},
+            text="",
+        ),
+    )
+    with pytest.raises(RuntimeError, match="reported failure"):
+        cf.query_d1("SELECT 1")
+
+
+def test_distinct_install_counts_are_unweighted_and_exclude_blank_ids(
+    transforms: ModuleType,
+) -> None:
+    """Distinct install counts weight each install as 1, deduplicate screens, and ignore ''."""
+    raw = [
+        {
+            "ts": "2026-09-01T10:00:00Z",
+            "install_id": "u1",
+            "sample_weight": 50,
+            "display": {"screen": "1920x1080@1"},
+            "os": "Darwin",
+        },
+        {
+            "ts": "2026-09-02T10:00:00Z",
+            "install_id": "u1",
+            "sample_weight": 100,
+            "display": {"screen": "2560x1440@2"},
+            "os": "Darwin",
+        },
+        {
+            "ts": "2026-09-02T11:00:00Z",
+            "install_id": "",
+            "sample_weight": 10,
+            "display": {"screen": "9999x9999@1"},
+            "os": "Linux",
+        },
+        {
+            "ts": "2026-09-02T12:00:00Z",
+            "install_id": "u2",
+            "sample_weight": -5,
+            "display": {"screen": "2560x1440@2"},
+            "os": "Linux",
+        },
+    ]
+    events = [transforms.normalize_event(item) for item in raw]
+    assert transforms.active_install_count(events) == 2  # noqa: PLR2004
+    # Negative sample_weight clamped to >= 1.0
+    assert events[-1]["weight"] == 1.0
+    screens = transforms.distinct_install_counts(events, "display.screen")
+    assert screens == [
+        {"display.screen": "2560x1440@2", "installs": 2, "share": 1.0, "label": "2 (100%)"},
+    ]
+
+
+def test_rich_metric_summaries_and_demo_events(
+    transforms: ModuleType,
+    demo: ModuleType,
+) -> None:
+    """Demo events populate token, retry, vocabulary, pacing, and quality summaries."""
+    events = [transforms.normalize_event(item) for item in demo.demo_events(30)]
+    runs = [ev for ev in events if ev["event"] == "run" and ev["job"] != "save"]
+    assert runs
+    tok = transforms.token_summary(runs)
+    assert tok["input_tokens"] > 0
+    assert tok["output_tokens"] > 0
+    assert tok["tokens_per_second"] > 0
+    ret = transforms.retry_and_recovery_summary(runs)
+    assert ret["initial_failures"] >= ret["retry_successes"] >= 0
+    vp = transforms.vocabulary_and_pacing_summary(runs)
+    assert vp["vocabulary_mapped"] >= 0
+    assert vp["rests_taken"] >= 0
+    qual = transforms.output_quality_summary(runs)
+    assert qual["photo_seconds_p90"] >= qual["photo_seconds_p50"] > 0
+    assert qual["title_chars_mean"] > 0
+    assert qual["description_chars_mean"] > 0
+
+
+def test_a_setting_turned_off_or_zero_still_counts_its_install(transforms: ModuleType) -> None:
+    """Every value at or below zero was dropped, so False and a UTC offset of 0 counted nobody."""
+    events = [
+        {"ts": "2026-09-01T10:00:00Z", "install_id": "u1", "backup": False, "memory_gb": 0},
+        {"ts": "2026-09-01T10:00:00Z", "install_id": "u2", "backup": True, "memory_gb": 16},
+    ]
+
+    backups = transforms.distinct_install_counts(events, "backup")
+    memory = transforms.distinct_install_counts(events, "memory_gb")
+
+    assert sum(row["installs"] for row in backups) == 2  # noqa: PLR2004 - both installs
+    assert [row["memory_gb"] for row in memory] == [16]  # zero memory is "not measured"

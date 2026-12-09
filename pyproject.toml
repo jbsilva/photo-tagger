@@ -271,6 +271,9 @@ ignore = [
     "PLC0415", # Intentional in-function imports (selftest probes; lazy Qt launch)
     "F401",    # selftest imports modules only to confirm they were bundled
 ]
+"telemetry/*.py" = [
+    "INP001", # Standalone telemetry scripts/helpers outside src/, not an installed package
+]
 # The telemetry dashboard is a marimo notebook: every cell is a `def _(dep, ...)` whose parameters
 # are dependencies marimo injects from other cells, and imports live inside a cell by design. That
 # shape trips a fixed set of rules that do not apply to notebook code.

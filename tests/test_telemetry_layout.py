@@ -140,3 +140,17 @@ def test_worker_allowlist_covers_all_emitted_fields_and_blocks_sample_weight() -
     emitted |= set(telemetry.build_crash_payload(ValueError("x"), interface="cli"))
     missing = emitted - allowed
     assert not missing, f"Fields missing from worker.js ALLOWED_TOP_LEVEL_KEYS: {sorted(missing)}"
+
+
+def test_dashboard_client_derives_the_layout_from_schema_json() -> None:
+    """The dashboard reads AE through client.py, whose columns and names come from schema.json."""
+    raw = json.loads((_TELEMETRY / "schema.json").read_text(encoding="utf-8"))
+    client = _load_script("client")
+    schema = client.TelemetryClient("account", "token").schema
+    assert (schema.dataset, schema.json_blob) == (raw["dataset"], raw["json_blob"])
+    assert (list(schema.blobs), list(schema.doubles)) == (raw["blobs"], raw["doubles"])
+    assert _slots(schema.ae_columns_sql) == _schema_slots()
+
+    dashboard = (_TELEMETRY / "dashboard.py").read_text(encoding="utf-8")
+    assert "telemetry_client.TelemetryClient(" in dashboard
+    assert "schema=" not in dashboard, "the dashboard must use the schema.json layout"

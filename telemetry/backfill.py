@@ -10,8 +10,9 @@ AE keeps three months; D1 keeps everything. Run it once, after the Worker starts
 
 Only rows from before the second of the first D1 row are copied, so no event is stored twice and a
 second run copies nothing. An event that only AE has and that arrived in that same second is
-skipped. Needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (Account Analytics: Read and D1: Read),
-and CLOUDFLARE_D1_DATABASE_ID. Pass --before ISO_TIMESTAMP to pick the cutoff yourself.
+skipped. Needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, and a token with Account
+Analytics: Read and D1: Read in CLOUDFLARE_TELEMETRY_READ_TOKEN (or else CLOUDFLARE_API_TOKEN). Pass
+--before ISO_TIMESTAMP to pick the cutoff yourself.
 """
 
 import argparse
@@ -45,6 +46,21 @@ def _env(name: str) -> str:
     if value := os.environ.get(name, ""):
         return value
     sys.exit(f"Set {name} first (see telemetry/README.md).")
+
+
+def _read_token(environ: dict[str, str] | None = None) -> str:
+    """
+    Return the token to read with, the narrow read-only one first, as the dashboard does.
+
+    CLOUDFLARE_TELEMETRY_READ_TOKEN lets the backfill run in a shell where CLOUDFLARE_API_TOKEN
+    holds the deploy token that wrangler needs for the second step.
+    """
+    env = os.environ if environ is None else environ
+    if token := env.get("CLOUDFLARE_TELEMETRY_READ_TOKEN", "").strip():
+        return token
+    if token := env.get("CLOUDFLARE_API_TOKEN", "").strip():
+        return token
+    sys.exit("Set CLOUDFLARE_TELEMETRY_READ_TOKEN first (see telemetry/README.md).")
 
 
 def _post(url: str, token: str, *, sql: str, as_json: bool) -> dict[str, object]:
@@ -172,7 +188,7 @@ def main() -> None:
     parser.add_argument("--before", help="copy AE rows older than this ISO 8601 time")
     args = parser.parse_args()
     account = _env("CLOUDFLARE_ACCOUNT_ID")
-    token = _env("CLOUDFLARE_API_TOKEN")
+    token = _read_token()
     if args.before:
         before = parse_time(args.before)
     else:

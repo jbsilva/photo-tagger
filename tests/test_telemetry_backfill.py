@@ -148,3 +148,12 @@ def test_a_d1_reply_that_reports_failure_stops_the_backfill(
     monkeypatch.setattr(backfill.httpx2, "post", lambda *_a, **_k: _reply({}, status=403))
     with pytest.raises(SystemExit, match="403"):
         backfill.first_d1_event("acct", "tok", "db")
+
+
+def test_the_read_only_token_wins_over_the_broad_one(backfill: ModuleType) -> None:
+    """Like the dashboard, the backfill reads with CLOUDFLARE_TELEMETRY_READ_TOKEN when set."""
+    both = {"CLOUDFLARE_TELEMETRY_READ_TOKEN": "read", "CLOUDFLARE_API_TOKEN": "deploy"}
+    assert backfill._read_token(both) == "read"  # noqa: SLF001 - the token choice itself.
+    assert backfill._read_token({"CLOUDFLARE_API_TOKEN": "deploy"}) == "deploy"  # noqa: SLF001
+    with pytest.raises(SystemExit, match="CLOUDFLARE_TELEMETRY_READ_TOKEN"):
+        backfill._read_token({"CLOUDFLARE_TELEMETRY_READ_TOKEN": " "})  # noqa: SLF001

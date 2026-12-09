@@ -21,6 +21,9 @@ make it send, and the ways to turn it off. The client code is in
 | [`backfill.py`](backfill.py)         | Copies the events that Analytics Engine still holds into D1.       |
 | [`queries.sql`](queries.sql)         | Starter SQL for each question the telemetry exists to answer.      |
 | [`dashboard.py`](dashboard.py)       | A marimo dashboard over the stored events.                         |
+| [`client.py`](client.py)             | Reads D1 and AE for the dashboard, with its read-only SQL guard.   |
+| [`transforms.py`](transforms.py)     | Turns the stored events into the dashboard's tables and figures.   |
+| [`demo.py`](demo.py)                 | Made-up v3 events for the dashboard's demo mode.                   |
 
 ## What it stores
 
@@ -115,7 +118,7 @@ After an apply that makes a new token, put its value where it is used:
 ```bash
 # The deploy token is the CLOUDFLARE_API_TOKEN secret of the CI workflow's production environment.
 tofu -chdir=telemetry/infra output -raw deploy_token | gh secret set CLOUDFLARE_API_TOKEN --env production
-# The read-only token is the CLOUDFLARE_API_TOKEN of the dashboard and the backfill.
+# The read-only token is the CLOUDFLARE_TELEMETRY_READ_TOKEN of the dashboard and the backfill.
 tofu -chdir=telemetry/infra output -raw dashboard_token
 # The database id goes in wrangler.toml and in CLOUDFLARE_D1_DATABASE_ID. It is not a secret.
 tofu -chdir=telemetry/infra output -raw d1_database_id
@@ -141,7 +144,8 @@ npx wrangler deploy
 
 A new D1 database starts empty, but Analytics Engine still has the last three months. After the
 Worker starts to write to a new database, copy that history. Run these commands from this directory,
-the script with the read-only token and wrangler with the deploy token:
+the script with the read-only token in `CLOUDFLARE_TELEMETRY_READ_TOKEN` and wrangler with the
+deploy token in `CLOUDFLARE_API_TOKEN`:
 
 ```bash
 uv run backfill.py > backfill.sql
@@ -194,14 +198,14 @@ The notebook is a self-contained [PEP 723](https://peps.python.org/pep-0723/) sc
 reads these environment variables:
 
 1. `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account id.
-2. `CLOUDFLARE_API_TOKEN`: the read-only token from OpenTofu. It has Account Analytics Read and D1
-   Read, and nothing more.
+2. `CLOUDFLARE_TELEMETRY_READ_TOKEN`: the read-only token from OpenTofu. It has Account Analytics
+   Read and D1 Read, and nothing more. If it is not set, the dashboard uses `CLOUDFLARE_API_TOKEN`.
 3. `CLOUDFLARE_D1_DATABASE_ID`: the id of the database. Without it, the dashboard reads Analytics
    Engine.
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=...
-export CLOUDFLARE_API_TOKEN="$(tofu -chdir=telemetry/infra output -raw dashboard_token)"
+export CLOUDFLARE_TELEMETRY_READ_TOKEN="$(tofu -chdir=telemetry/infra output -raw dashboard_token)"
 export CLOUDFLARE_D1_DATABASE_ID="$(tofu -chdir=telemetry/infra output -raw d1_database_id)"
 uv run poe dashboard         # uvx marimo run --sandbox telemetry/dashboard.py
 uv run poe dashboard-edit    # The same notebook in marimo edit, to change it
