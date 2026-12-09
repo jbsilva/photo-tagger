@@ -2213,8 +2213,9 @@ def test_process_photo_journals_both_targets(
     ctx = _ctx(options=ProcessingOptions(sidecar_mode="both"))
     ctx.journal = journal
 
-    def fake_write(image_path: Path, _keywords: KeywordSet, **_kwargs: Any) -> bool:  # noqa: ANN401
-        image_path.with_suffix(".xmp").write_text("written")
+    def fake_write(image_path: Path, _keywords: KeywordSet, **kwargs: Any) -> bool:  # noqa: ANN401
+        if kwargs["use_sidecar"]:  # the photo's own write makes no sidecar
+            image_path.with_suffix(".xmp").write_text("written")
         return True
 
     patched_pipeline["write"].side_effect = fake_write

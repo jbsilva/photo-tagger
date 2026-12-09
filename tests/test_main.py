@@ -2645,6 +2645,26 @@ def test_set_passes_the_sidecar_overrides_to_the_writer(tmp_path: Path) -> None:
     assert write.call_args.kwargs["sidecar_overrides"] == {".dng": "photo"}
 
 
+def _recording_write(*results: object) -> Any:  # noqa: ANN401 - a mock side effect.
+    """
+    Stand in for write_metadata_everywhere: give back *results* in turn, recording each target.
+
+    The real function records each file in the journal it is given, under that file's lock.
+    """
+    queue = list(results)
+
+    def fake(image: Path, _keywords: object, **kwargs: Any) -> tuple[bool, list[Any]]:  # noqa: ANN401
+        result = queue.pop(0)
+        if isinstance(result, BaseException) or result is KeyboardInterrupt:
+            raise result  # type: ignore[misc]
+        ok, targets = result  # type: ignore[misc]
+        if (journal := kwargs.get("journal")) is not None:
+            journal.record_writes(image, targets, backup=kwargs["backup"])
+        return ok, targets
+
+    return fake
+
+
 def test_set_records_its_writes_for_undo(tmp_path: Path) -> None:
     """A run that went to the wrong folder is one `photo-tagger undo` away."""
     image = _make_jpeg(tmp_path / "img.cr3")
@@ -2658,7 +2678,11 @@ def test_set_records_its_writes_for_undo(tmp_path: Path) -> None:
             "read_field_sources",
             return_value={image.resolve(): _taken(2025)},
         ),
-        patch.object(cli_fields, "write_metadata_everywhere", return_value=(True, [target])),
+        patch.object(
+            cli_fields,
+            "write_metadata_everywhere",
+            side_effect=_recording_write((True, [target])),
+        ),
         patch.object(cli_fields, "open_journal", return_value=journal),
     ):
         _run_app(["set", "--input", str(image), "--artist", "Ada"])
@@ -2685,7 +2709,7 @@ def test_a_stopped_set_says_what_it_wrote_and_where_undo_finds_it(
         patch.object(
             cli_fields,
             "write_metadata_everywhere",
-            side_effect=[(True, [target]), KeyboardInterrupt],
+            side_effect=_recording_write((True, [target]), KeyboardInterrupt),
         ),
         patch.object(cli_fields, "open_journal", return_value=journal),
         pytest.raises(SystemExit) as exit_info,

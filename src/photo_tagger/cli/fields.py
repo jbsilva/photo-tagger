@@ -334,7 +334,7 @@ def _write_extra(
 ) -> bool:
     """Write one photo's resolved fields and journal the files it touched."""
     backup = output.backup_xmp
-    ok, targets = write_metadata_everywhere(
+    ok, _targets = write_metadata_everywhere(
         image_file,
         KeywordSet(),
         extra=extra,
@@ -342,9 +342,8 @@ def _write_extra(
         sidecar_mode=resolve_sidecar_mode(output),
         sidecar_overrides=resolve_sidecar_overrides(output),
         et=et,
+        journal=journal,
     )
-    if journal is not None:
-        journal.record_writes(image_file, targets, backup=backup)
     return ok
 
 

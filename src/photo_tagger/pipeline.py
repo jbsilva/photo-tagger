@@ -1096,7 +1096,7 @@ def _write_pending(
         )
         return True
 
-    written, targets = write_metadata_everywhere(
+    written, _targets = write_metadata_everywhere(
         image_path,
         merged_keywords,
         description=description,
@@ -1107,10 +1107,9 @@ def _write_pending(
         sidecar_overrides=options.sidecar_overrides,
         et=et,
         keep_current=options.preserve_existing_kw,
+        journal=ctx.journal,
         on_refused=lambda _target: _refused(ctx, image_path),
     )
-    if ctx.journal is not None:
-        ctx.journal.record_writes(image_path, targets, backup=options.backup_xmp)
     return written
 
 

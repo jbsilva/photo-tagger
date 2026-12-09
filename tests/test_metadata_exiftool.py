@@ -1059,6 +1059,26 @@ def test_a_value_exiftool_refuses_is_reported(tmp_path: Path) -> None:
     assert any("XMP-xmp:Rating" in reason for reason in refused)
 
 
+def test_a_refused_value_fails_the_photo_but_journals_the_write(tmp_path: Path) -> None:
+    """Reported as written, the photo was rewritten on every run and never held the value."""
+    img = _write_jpeg(tmp_path / "rating.jpg")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    ok, written = write_metadata_everywhere(
+        img,
+        KeywordSet(),
+        title="Ok",
+        extra={"XMP-xmp:Rating": "five"},
+        backup=True,
+        sidecar_mode="none",
+        journal=journal,
+    )
+
+    assert not ok
+    assert [target.path for target in written] == [img]  # the title did land, so undo needs it
+    assert read_journal(journal.path)
+
+
 def test_a_minor_warning_is_no_refusal_in_any_case() -> None:
     """ExifTool writes "[Minor]" in some warnings, and the check only knew "[minor]"."""
     from photo_tagger.metadata.exiftool_io import _is_refusal  # noqa: PLC0415 - private helper
@@ -1141,3 +1161,38 @@ def test_a_strict_read_refuses_a_gone_photo_whose_sidecar_stayed(tmp_path: Path)
 
     with pytest.raises(MetadataReadError, match="gone"):
         read_image_context(tmp_path / "IMG.cr3", strict=True)
+
+
+def test_a_pair_saved_in_parallel_is_undone_without_a_stray_backup(tmp_path: Path) -> None:
+    """
+    Two photos sharing one new sidecar, saved by two workers, then undone.
+
+    Planned before the lock, both saw no sidecar and no backup, and the backup the second write made
+    was recorded as part of a new file. Undo deleted the sidecar and left the backup behind.
+    """
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    for attempt in range(5):
+        folder = tmp_path / str(attempt)
+        folder.mkdir()
+        photos = [_write_jpeg(folder / "IMG.jpg"), _write_jpeg(folder / "IMG.jpeg")]
+        journal = UndoJournal(folder / "run.jsonl")
+
+        def save(photo: Path, journal: UndoJournal = journal) -> bool:
+            with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+                ok, _ = write_metadata_everywhere(
+                    photo,
+                    KeywordSet(subject=[photo.suffix.lstrip(".")]),
+                    backup=True,
+                    sidecar_mode="all",
+                    et=et,
+                    journal=journal,
+                )
+            return ok
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert all(pool.map(save, photos))
+        undo_run(read_journal(journal.path))
+
+        assert not (folder / "IMG.xmp").exists()
+        assert not (folder / ("IMG.xmp" + BACKUP_SUFFIX)).exists()

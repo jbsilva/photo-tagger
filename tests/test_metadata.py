@@ -2327,9 +2327,14 @@ def test_plan_writes_notes_a_backup_that_predates_the_write(tmp_path: Path) -> N
 
     assert target.had_backup is True
     assert target.made_backup(backup=True) is False
-    (fresh,) = plan_writes(tmp_path / "other.jpg", "none")
+    other = tmp_path / "other.jpg"
+    other.write_bytes(b"x")
+    (fresh,) = plan_writes(other, "none")
     assert fresh.made_backup(backup=True) is True
     assert fresh.made_backup(backup=False) is False
+    # A file the write creates has nothing to back up, so no backup is its own.
+    (new,) = plan_writes(tmp_path / "new.jpg", "none")
+    assert new.made_backup(backup=True) is False
 
 
 def test_managed_helper_searches_path_for_a_configured_bare_name(

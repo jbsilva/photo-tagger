@@ -496,12 +496,16 @@ class SaveWorker(QObject):
                     extra = resolve_extra_tags(self._options, job.path, sources)
                     resolved_job = with_notice_written(job, extra)
                     kept = writes_nothing(job, extra)
-                    ok, targets = write_save_job(job, extra, self._options, et=helper)
+                    ok, targets = write_save_job(
+                        job,
+                        extra,
+                        self._options,
+                        et=helper,
+                        journal=self._journal,
+                    )
             except Exception as exc:  # noqa: BLE001 - one photo's failure never stops the batch.
                 logger.exception("gui_save_failed", file=job.path.name, error=str(exc))
                 ok, targets = False, []
-            if self._journal is not None:
-                self._journal.record_writes(job.path, targets, backup=self._options.backup)
             self._emitted += 1
             resolved_job = with_targets_written(resolved_job, targets)
             self.file_done.emit(str(job.path), ok, resolved_job, kept)

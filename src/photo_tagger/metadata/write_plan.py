@@ -115,9 +115,24 @@ class WriteTarget:
     # writes the file anyway, so that backup holds an older state, not what this write replaced.
     had_backup: bool = False
 
+    @classmethod
+    def now(cls, path: Path, *, use_sidecar: bool) -> WriteTarget:
+        """Describe *path* as it is on disk at this moment, before a write."""
+        return cls(
+            path=path,
+            use_sidecar=use_sidecar,
+            existed=path.exists(),
+            # lexists: a dangling link at the backup's name still blocks a backup of our own.
+            had_backup=os.path.lexists(path.with_name(path.name + "_original")),
+        )
+
     def made_backup(self, *, backup: bool) -> bool:
-        """Say whether a write with backups set to *backup* left a backup of its own behind."""
-        return backup and not self.had_backup
+        """
+        Say whether a write with backups set to *backup* left a backup of its own behind.
+
+        A file the write created had nothing to back up, so no backup is its own.
+        """
+        return backup and self.existed and not self.had_backup
 
 
 # What each --sidecar-override target writes, as use_sidecar values: photo before sidecar, the
@@ -198,13 +213,5 @@ def plan_writes(
         if path in seen:
             continue
         seen.add(path)
-        targets.append(
-            WriteTarget(
-                path=path,
-                use_sidecar=use_sidecar,
-                existed=path.exists(),
-                # lexists: a dangling link at the backup's name still blocks a backup of our own.
-                had_backup=os.path.lexists(path.with_name(path.name + "_original")),
-            ),
-        )
+        targets.append(WriteTarget.now(path, use_sidecar=use_sidecar))
     return targets

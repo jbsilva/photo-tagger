@@ -2163,13 +2163,11 @@ class MainWindow(QMainWindow):
         try:
             extra = self._copyright_tags_for(options, item)
             job = with_notice_written(job, extra)
-            ok, targets = write_save_job(job, extra, options)
+            ok, targets = write_save_job(job, extra, options, journal=self._single_save_journal())
         except Exception as exc:  # noqa: BLE001 - exiftool itself failing to start must surface
             # as a failed save, not an uncaught exception Qt swallows into the log unseen.
             logger.exception("gui_save_single_failed", error=str(exc), file=str(job.path))
             ok, targets = False, []
-        if (journal := self._single_save_journal()) is not None:
-            journal.record_writes(job.path, targets, backup=options.backup)
         self._apply_write_result(item, with_targets_written(job, targets), ok=ok)
         return ok
 

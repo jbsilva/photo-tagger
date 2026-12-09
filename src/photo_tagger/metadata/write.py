@@ -30,7 +30,7 @@ from photo_tagger.metadata.exiftool_io import (
     managed_helper,
 )
 from photo_tagger.metadata.tags import WriteResult
-from photo_tagger.metadata.undo import BACKUP_SUFFIX
+from photo_tagger.metadata.undo import BACKUP_SUFFIX, UndoJournal
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes, write_target
 from photo_tagger.models import KeywordSet
 
@@ -56,6 +56,7 @@ def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are c
     sidecar_overrides: SidecarOverrides | None = None,
     et: ExifToolHelper | None = None,
     keep_current: bool = False,
+    journal: UndoJournal | None = None,
     on_refused: Callable[[Path], None] | None = None,
 ) -> tuple[bool, list[WriteTarget]]:
     """
@@ -67,6 +68,10 @@ def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are c
     Returns whether every target was saved, and the ones that were written, for the caller's undo
     journal. A target that already carried every value counts as saved but was not touched, so it is
     left out. A partial failure under "both" still reports what landed, so undo can revert it.
+
+    Each file is looked at, written, and recorded in *journal* under its own lock. A RAW+JPEG pair
+    shares one sidecar: planned before the lock, both photos saw no sidecar and no backup, so the
+    second write's backup was recorded as part of a new file, and undo left it behind.
 
     *on_refused* is told of each target where ExifTool refused a tag or value: the same write would
     be refused again, so a caller that retries failures must not retry this one.
@@ -87,25 +92,29 @@ def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are c
         if target.use_sidecar and idle_sidecar:
             saved += 1
             continue
-        result = write_metadata(
-            image_path,
-            keywords,
-            description=description,
-            title=title,
-            extra=extra,
-            backup=backup,
-            use_sidecar=target.use_sidecar,
-            et=et,
-            keep_current=keep_current,
-        )
-        if not result:
-            continue
-        if result != WriteResult.UNCHANGED:
-            written.append(target)
-        if result != WriteResult.REFUSED:
-            saved += 1
-        elif on_refused is not None:
-            on_refused(target.path)
+        with _target_lock(target.path):
+            now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
+            result = write_metadata(
+                image_path,
+                keywords,
+                description=description,
+                title=title,
+                extra=extra,
+                backup=backup,
+                use_sidecar=target.use_sidecar,
+                et=et,
+                keep_current=keep_current,
+            )
+            if not result:
+                continue
+            if result != WriteResult.UNCHANGED:
+                written.append(now)
+                if journal is not None:
+                    journal.record_writes(image_path, [now], backup=backup)
+            if result != WriteResult.REFUSED:
+                saved += 1
+            elif on_refused is not None:
+                on_refused(target.path)
     return (saved == len(targets), written)
 
 

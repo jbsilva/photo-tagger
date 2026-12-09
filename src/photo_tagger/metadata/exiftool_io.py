@@ -21,6 +21,7 @@ from photo_tagger.programs import find_program
 
 
 if TYPE_CHECKING:
+    import _thread
     from collections.abc import Generator, Sequence
 
 
@@ -47,19 +48,23 @@ _BULK_READ_BATCH_SIZE = 200
 # Per-target write locks serialize concurrent writes to the same file (for example, a RAW+JPEG pair
 # sharing one .xmp sidecar under workers > 1). Weak values let unused locks evaporate automatically.
 _TARGET_LOCKS_GUARD = threading.Lock()
-_TARGET_LOCKS: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
+_TARGET_LOCKS: weakref.WeakValueDictionary[str, _thread.RLock] = weakref.WeakValueDictionary()
 
 
-def _target_lock(path: Path) -> threading.Lock:
-    """Return the per-path lock serializing writes to *path* across worker threads."""
-    try:
-        key = str(path.resolve())
-    except OSError:
-        key = str(path)
+def _target_lock(path: Path) -> _thread.RLock:
+    """
+    Return the per-path lock serializing writes to *path* across worker threads.
+
+    Re-entrant: a save holds it across the plan, the write, and the undo record of one file, and
+    the write takes it again inside. Keyed by the real path in one case: macOS and Windows volumes
+    ignore case, so IMG.xmp and img.XMP are one file there (``os.path.normcase`` folds nothing on
+    macOS). On a volume that keeps case, two such names only share a lock, which costs a wait.
+    """
+    key = os.path.realpath(path).casefold()
     with _TARGET_LOCKS_GUARD:
         lock = _TARGET_LOCKS.get(key)
         if lock is None:
-            lock = threading.Lock()
+            lock = threading.RLock()
             _TARGET_LOCKS[key] = lock
         return lock
 

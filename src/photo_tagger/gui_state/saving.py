@@ -46,6 +46,8 @@ if TYPE_CHECKING:
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 
+    from photo_tagger.metadata.undo import UndoJournal
+
 
 @dataclass(frozen=True, slots=True)
 class SaveOptions:
@@ -387,11 +389,14 @@ def write_save_job(
     options: SaveOptions,
     *,
     et: ExifToolHelper | None = None,
+    journal: UndoJournal | None = None,
 ) -> tuple[bool, list[WriteTarget]]:
     """
     Write one resolved job, the same way for a single save and a batch.
 
-    Returns whether the save worked and the files it wrote, for the undo journal. A job with nothing
+    Each file written is recorded in *journal* as it is written, under its lock (see
+    :func:`~photo_tagger.metadata.write_metadata_everywhere`). Returns whether the save worked and
+    the files it wrote. A job with nothing
     to write (see :func:`writes_nothing`) succeeds and touches no file. ExifTool failing to start
     raises, and each caller logs that in its own words.
     """
@@ -410,6 +415,7 @@ def write_save_job(
         # RAW+JPEG pair shares one sidecar, so saving the second photo must not drop the keywords
         # the first just wrote. Edits made in another app since the read are kept the same way.
         keep_current=not options.overwrite_keywords,
+        journal=journal,
         et=et,
     )
 
