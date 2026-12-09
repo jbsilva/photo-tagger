@@ -51,6 +51,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A photo whose metadata write failed is written again in the retry pass without a second model
+  call. Before, the model was asked again, and a paid API billed both answers.
 - Failed photos are sorted into the right category in summaries and telemetry: provider errors,
   connection drops, and unreadable metadata used to count as "other". A photo that cannot be
   decoded, is gone, or may not be opened is not retried.

@@ -4,7 +4,7 @@ import contextlib
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
@@ -377,6 +377,8 @@ class _BatchContext:
     # outcome) checks this flag rather than firing early.
     pending: dict[Path, _PendingWrite] | None = None
     pending_lock: threading.Lock = field(default_factory=threading.Lock)
+    # Answers whose write failed, kept so the retry pass writes them again without a model call.
+    unwritten: dict[Path, _PendingWrite] = field(default_factory=dict)
     # Records every file this run writes, so `photo-tagger undo` can put it back.
     journal: UndoJournal | None = None
     # Set when the run is paced (see photo_tagger.pacing): it decides, at each photo boundary,
@@ -895,6 +897,10 @@ def process_photo(
     logger.info("processing_photo")
     record = record if record is not None else _PhotoRecord()
     options = ctx.options
+    with ctx.pending_lock:
+        unwritten = ctx.unwritten.pop(image_path, None)
+    if unwritten is not None:
+        return _retry_write(image_path, unwritten, ctx, record=record, et=et)
 
     def _stash_context(context: ImageContext) -> None:
         # Stash the read context early so even a photo that fails during inference still carries
@@ -946,7 +952,34 @@ def process_photo(
                 ctx.pending[image_path] = pending
             return True
 
-        return _write_pending(image_path, pending, ctx, et=helper)
+        written = _write_pending(image_path, pending, ctx, et=helper)
+        if not written and image_path not in ctx.permanently_failed:
+            # Keep the answer: the retry pass only has to write again, not ask the model again.
+            with ctx.pending_lock:
+                ctx.unwritten[image_path] = pending
+        return written
+
+
+def _retry_write(
+    image_path: Path,
+    pending: _PendingWrite,
+    ctx: _BatchContext,
+    *,
+    record: _PhotoRecord,
+    et: ExifToolHelper | None,
+) -> bool:
+    """
+    Write an answer from an earlier pass whose write failed, without a second model call.
+
+    Without a cache file (the default) the retry pass used to run the model again for a photo whose
+    only failure was the write, paying twice for one answer.
+    """
+    logger.info("retrying_the_write_only")
+    old = pending.record
+    record.context, record.inference, record.from_cache = old.context, old.inference, old.from_cache
+    record.foreign_terms = old.foreign_terms
+    with managed_helper(et) as helper:
+        return _write_pending(image_path, replace(pending, record=record), ctx, et=helper)
 
 
 def _caption_to_write(

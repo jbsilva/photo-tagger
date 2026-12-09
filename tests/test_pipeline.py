@@ -3077,6 +3077,24 @@ def test_analyze_photo_hands_over_the_context_before_the_model_runs(tmp_path: Pa
     assert received == [_HASHED]
 
 
+def test_a_failed_write_is_retried_without_asking_the_model_again(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    Without a cache file, the retry pass ran the model again for a photo whose write failed.
+
+    That paid twice for one answer. The pass now writes the kept answer again.
+    """
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    patched_pipeline["write"].side_effect = [False, True]
+    totals = run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions())
+    assert patched_pipeline["analyze"].call_count == 1
+    assert patched_pipeline["write"].call_count == 2  # noqa: PLR2004 - the first try and the retry
+    assert totals.retry_successes == 1
+
+
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
