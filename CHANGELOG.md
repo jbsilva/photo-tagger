@@ -44,7 +44,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
-- A provider URL with a query string keeps it.
+- A provider URL with a query string keeps it, and a malformed URL or port gives a clear error
+  instead of a traceback.
 - A `--provider` that differs from the one in `config.toml` no longer takes that file's URL or API
   key. Before, an OpenAI key could go to a saved LM Studio address, or a saved key to Ollama.
 - GUI: cancelling a run puts each photo it did not reach back in its old state. Before, a saved

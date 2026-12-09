@@ -106,8 +106,14 @@ def redact_url(url: str) -> str:
 
 def _validate_listing_url(url: str, *, event_prefix: str) -> None:
     """Reject malformed URLs before we hit the network."""
-    parsed = urllib.parse.urlparse(url)
     safe_url = redact_url(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+        _ = parsed.port  # a port that is not a number raises here, not deep inside httpx
+    except ValueError as exc:
+        msg = f"Invalid URL {safe_url}: {exc}"
+        logger.error(f"{event_prefix}_invalid_url", url=safe_url, error=str(exc))
+        raise ProviderError(msg) from None
     if parsed.scheme not in {"http", "https"}:
         msg = f"Invalid URL scheme {parsed.scheme!r} for {safe_url}"
         logger.error(f"{event_prefix}_invalid_scheme", url=safe_url, scheme=parsed.scheme)
@@ -138,10 +144,13 @@ def _fetch_listing(
     safe_url = redact_url(url)
     try:
         response = httpx2.get(url, headers=headers, timeout=_LISTING_TIMEOUT_SECONDS)
-    except httpx2.HTTPError as exc:
-        safe_error = _redact_secret(str(exc), api_key)
+    # InvalidURL is not an HTTPError: a bad host or port used to escape as a traceback.
+    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
+        # The message can quote the URL, user:password included, and the key.
+        safe_error = _redact_secret(str(exc), api_key).replace(url, safe_url)
         logger.error(f"{event_prefix}_error", error=safe_error, url=safe_url)
-        raise ProviderError(safe_error) from exc
+        # from None: the raw exception would carry the secret text into a traceback.
+        raise ProviderError(safe_error) from None
 
     if response.status_code != HTTPStatus.OK:
         # A misbehaving or malicious server can echo the request back, Authorization header
@@ -288,9 +297,10 @@ class ProviderBackend:
 
     def list_models(self, base_url: str, api_key: str | None) -> list[str]:
         """Query the backend and return the model ids it currently exposes."""
-        url = self.build_listing_url(base_url)
         event_prefix = f"{self.name}_model_listing"
-        _validate_listing_url(url, event_prefix=event_prefix)
+        # The base URL first: building the listing URL from a malformed one raises on its own.
+        _validate_listing_url(base_url, event_prefix=event_prefix)
+        url = self.build_listing_url(base_url)
         listing = _fetch_listing(url, api_key, event_prefix=event_prefix)
         return self.parse_models(listing)
 

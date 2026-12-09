@@ -316,3 +316,10 @@ def test_listing_urls_keep_a_gateway_s_query_string() -> None:
     url = "https://gw.example.com/v1?api-key=abc"
     assert _openai_listing_url(url) == "https://gw.example.com/v1/models?api-key=abc"
     assert _ollama_listing_url(url) == "https://gw.example.com/api/tags?api-key=abc"
+
+
+@pytest.mark.parametrize("url", ["http://[::1/v1", "http://localhost:badport/v1"])
+def test_a_malformed_url_is_a_provider_error_not_a_traceback(url: str) -> None:
+    """Both used to escape as ValueError or httpx2.InvalidURL and crash the CLI."""
+    with pytest.raises(ProviderError):
+        get_backend("lmstudio").list_models(url, None)
