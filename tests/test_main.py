@@ -3938,3 +3938,25 @@ def test_a_boolean_set_to_false_is_recorded_as_its_negative(
     with setup, create_agent, run_batch:
         _run_app(["--input", str(image), flag])
     assert recorded in cli_options.CONFIG_SOURCE.invocation.cli_flags
+
+
+def test_closing_a_run_setup_closes_the_agent_s_client() -> None:
+    """The agent's HTTP client stayed open after the run, its sockets left to the collector."""
+    client = object()
+    agent = MagicMock(model=MagicMock(client=client))
+    setup = cli_run.RunSetup(
+        run=MagicMock(),
+        options=MagicMock(),
+        agent=agent,
+        beacons=MagicMock(),
+        agent_factory=None,
+        user_prompt="",
+        workers=1,
+        notify_enabled=False,
+        notify_sound=False,
+        journal_enabled=False,
+    )
+    with patch("photo_tagger.cli.run.close_on_current_loop") as close:
+        setup.close()
+
+    close.assert_called_once_with(client)

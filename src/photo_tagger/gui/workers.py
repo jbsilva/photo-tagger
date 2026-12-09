@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
-from photo_tagger.ai import create_agent
+from photo_tagger.ai import client_of_agent, close_on_current_loop, close_thread_loop, create_agent
 from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
 from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.errors import PhotoTaggerError
@@ -266,6 +266,9 @@ class GenerateWorker(QObject):
         finally:
             if cache is not None:
                 cache.close()
+            # This thread made a loop for the agent's calls; it ends with the run, so both go.
+            close_on_current_loop(client_of_agent(agent))
+            close_thread_loop()
             if self._shared_pacer is not None:
                 # Detach this worker's callback before releasing it so the watch's pacer never
                 # calls into a deleted QObject, and pause the work clock until the next batch.
@@ -687,6 +690,7 @@ class VocabularyBuildWorker(QObject):
                 self.failed.emit(
                     _("No keywords found: there is nothing to build a vocabulary from."),
                 )
+                close_thread_loop()
                 self.finished.emit()
                 return
             result = outcome.result
@@ -705,6 +709,8 @@ class VocabularyBuildWorker(QObject):
                 ),
                 len(result.kept),
             )
+        # The organize pass closed its clients on this thread's loop; the loop goes too.
+        close_thread_loop()
         self.finished.emit()
 
 

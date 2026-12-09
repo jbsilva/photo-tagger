@@ -1,5 +1,6 @@
 """Tests for AI agent wiring that don't require a live model."""
 
+import threading
 from http import HTTPStatus
 from types import SimpleNamespace
 from typing import Any
@@ -66,6 +67,21 @@ def test_create_agent_ollama_validates_and_builds_agent(monkeypatch: pytest.Monk
     )
     assert agent is not None
     assert [url for url, _ in requests] == ["http://localhost:11434/api/tags"]
+
+
+def test_a_worker_s_agent_skips_the_model_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The batch checked the model once; a GET /models per worker thread could hit a rate limit."""
+    requests = _patch_listing(monkeypatch, {"models": [{"name": "test-model"}]})
+    agent = ai_module.create_agent(
+        "ollama",
+        "test-model",
+        api_base_url="http://localhost:11434/v1",
+        api_key=None,
+        retries=2,
+        validate=False,
+    )
+    assert agent is not None
+    assert requests == []
 
 
 def test_create_agent_lmstudio_validates_and_builds_agent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -462,3 +478,77 @@ def test_requests_per_photo_counts_retries_and_length_attempts() -> None:
 def test_a_run_is_not_capped_by_pydantic_ai_request_limit() -> None:
     """The attempts share one usage counter, so the default cap of 50 must not stop a photo."""
     assert ai_module._NO_REQUEST_CAP.request_limit is None  # noqa: SLF001 - the setting under test.
+
+
+def test_a_thread_model_that_fails_to_build_leaves_no_open_loop() -> None:
+    """The loop made for the thread was never closed when the build raised."""
+    import asyncio  # noqa: PLC0415
+
+    loops: list[asyncio.AbstractEventLoop] = []
+
+    def build() -> object:
+        loops.append(asyncio.get_event_loop())
+        msg = "no such model"
+        raise ProviderError(msg)
+
+    holder = ai_module.ThreadModels(build, ai_module.client_of_model)
+    raised: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            holder.get()
+        except ProviderError as exc:
+            raised.append(exc)
+
+    # On a worker thread, as in a run: on this one, get() would replace the loop an earlier test
+    # left here, and that loop would warn as unclosed in whichever test ran next.
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+
+    assert raised
+    assert loops[0].is_closed()
+
+
+def test_close_thread_loop_closes_the_loop_a_run_left_behind() -> None:
+    """A GUI worker thread kept its loop, and the sockets behind it, one more per run."""
+    import asyncio  # noqa: PLC0415
+
+    seen: list[asyncio.AbstractEventLoop] = []
+
+    def worker() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        seen.append(loop)
+        ai_module.close_thread_loop()
+        ai_module.close_thread_loop()  # a second call finds none, and does nothing
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+
+    assert seen[0].is_closed()
+
+
+def test_a_thread_asking_after_close_gets_a_new_model() -> None:
+    """After close, the thread still held its old model, whose client was closed."""
+    built: list[object] = []
+
+    def build() -> object:
+        built.append(object())
+        return built[-1]
+
+    holder = ai_module.ThreadModels(build, ai_module.client_of_model)
+    answers: list[object] = []
+
+    def worker() -> None:
+        answers.append(holder.get())
+        holder.close()
+        answers.append(holder.get())
+        holder.close()
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+
+    assert answers[0] is not answers[1]

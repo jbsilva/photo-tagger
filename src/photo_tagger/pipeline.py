@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from photo_tagger.ai import analyze_image_with_ai, partial_usage_from, requests_per_photo
+from photo_tagger.ai import (
+    ThreadModels,
+    analyze_image_with_ai,
+    client_of_agent,
+    partial_usage_from,
+    requests_per_photo,
+)
 from photo_tagger.cache import InferenceCache, content_cache_key, safe_cache_get, safe_cache_put
 from photo_tagger.config import (
     DEFAULT_DIMENSIONS,
@@ -347,6 +353,10 @@ class _BatchContext:
     user_prompt: str
     usage: _UsageAccumulator
     cache: InferenceCache | None = None
+    # Builds one agent per worker thread (see thread_agent). None: every thread uses `agent`.
+    agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None
+    _thread_agents: ThreadModels[Agent[None, GeneratedMetadata]] | None = None
+    _owner_thread: int = field(default_factory=threading.get_ident)
     on_success: OnSuccess | None = None
     on_image_result: OnImageResult | None = None
     progress: ProgressCallback | None = None
@@ -372,6 +382,26 @@ class _BatchContext:
     # Set when the run is paced (see photo_tagger.pacing): it decides, at each photo boundary,
     # whether the machine has earned a rest. None means the run works flat out.
     pacer: Pacer | None = None
+
+    def thread_agent(self) -> Agent[None, GeneratedMetadata]:
+        """
+        Return the agent the calling thread must use: its own, in a worker thread.
+
+        pydantic-ai runs each call on the calling thread's event loop. An HTTP connection pool
+        shared between those loops fails with "bound to a different event loop", which failed a
+        third of the photos of a ``--workers`` run. The thread that built the batch keeps ``agent``.
+        """
+        if self.agent_factory is None or threading.get_ident() == self._owner_thread:
+            return self.agent
+        with self.pending_lock:
+            if self._thread_agents is None:
+                self._thread_agents = ThreadModels(self.agent_factory, client_of_agent)
+        return self._thread_agents.get()
+
+    def close_thread_agents(self) -> None:
+        """Close the worker threads' agents, their clients and loops, once the batch is over."""
+        if self._thread_agents is not None:
+            self._thread_agents.close()
 
 
 def _invoke_model(
@@ -872,7 +902,7 @@ def process_photo(
     with managed_helper(et) as helper:
         analysis = analyze_photo(
             image_path,
-            ctx.agent,
+            ctx.thread_agent(),
             _analysis_config(ctx),
             et=helper,
             cache=ctx.cache,
@@ -1358,6 +1388,9 @@ def _run_pass_concurrent(
     finally:
         pool.shutdown(wait=True)
         helper_pool.close()
+        # This pass's threads are gone, and the next pass (a session, the retry) starts new ones:
+        # their clients and loops would otherwise pile up until the batch ends.
+        ctx.close_thread_agents()
     return tally.successes, tally.failed, interrupted
 
 
@@ -1750,9 +1783,14 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     session_plan: SessionPlan | None = None,
     journal: UndoJournal | None = None,
     pacer: Pacer | None = None,
+    agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
 ) -> BatchTotals:
     """
     Run the initial pass plus a single retry pass and return summary totals.
+
+    With *workers* above 1, pass *agent_factory* too (a callable that builds a fresh agent):
+    each worker thread then gets an agent with its own HTTP connections. Without it every thread
+    shares *agent*, and its connection pool fails across their event loops.
 
     When workers == 1 a single ExifToolHelper is opened for the whole batch so every metadata read
     and write reuses one long-running exiftool subprocess. When workers > 1 the tasks run on a
@@ -1811,11 +1849,13 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         session_plan=session_plan,
         journal=journal,
         pacer=pacer,
+        agent_factory=agent_factory,
     )
 
     try:
         passes = _run_all_passes(image_files, ctx, workers=workers)
     finally:
+        ctx.close_thread_agents()
         # Waiting for the next batch of a watch is not work.
         if pacer is not None:
             pacer.pause()

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Self
 
 from loguru import logger
 
-from photo_tagger.ai import create_agent
+from photo_tagger.ai import client_of_agent, close_on_current_loop, create_agent
 from photo_tagger.cache import build_cache_namespace, open_cache
 from photo_tagger.cli.options import (
     LogConfig,
@@ -217,6 +217,7 @@ class RunSetup:
     user_prompt: str
     workers: int
     beacons: Beacons
+    agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None
     # Resolved from the two --notify flags, not the group itself: --notify-sound implies --notify,
     # and the batch runner should not have to know that.
     notify_enabled: bool
@@ -263,6 +264,8 @@ class RunSetup:
         """Release everything the run opened, ensuring every resource closes even on error."""
         with contextlib.ExitStack() as stack:
             stack.callback(self._report_journal)
+            # The agent's HTTP client, used on this thread: left open, its sockets lingered.
+            stack.callback(close_on_current_loop, client_of_agent(self.agent))
             if self.csv_writer is not None:
                 stack.callback(self.csv_writer.close)
             if self.cache is not None:
@@ -316,14 +319,20 @@ def build_run_setup(
     # Validate the provider and model before opening the cache or truncating the CSV report, and
     # close everything cleanly on any BaseException (including KeyboardInterrupt).
     with contextlib.ExitStack() as cleanup:
-        agent = create_agent(
-            provider.provider_name,
-            provider.model_name,
-            api_base_url=provider.api_base_url,
-            api_key=provider.api_key,
-            retries=provider.retries,
-            output_language=inference.output_language,
-        )
+
+        def build_agent(*, validate: bool = False) -> Agent[None, GeneratedMetadata]:
+            # Only the first build checks the model: the worker threads' copies reuse that check.
+            return create_agent(
+                provider.provider_name,
+                provider.model_name,
+                api_base_url=provider.api_base_url,
+                api_key=provider.api_key,
+                retries=provider.retries,
+                output_language=inference.output_language,
+                validate=validate,
+            )
+
+        agent = build_agent(validate=True)
         cache = open_cache(artifacts.cache_file, namespace=cache_namespace)
         if cache is not None:
             cleanup.callback(cache.close)
@@ -341,6 +350,9 @@ def build_run_setup(
             run=run,
             options=options,
             agent=agent,
+            # Each --workers thread builds its own agent: one HTTP connection pool shared between
+            # the threads' event loops fails a third of the photos.
+            agent_factory=build_agent if run.workers > 1 else None,
             user_prompt=user_prompt,
             workers=max(1, run.workers),
             beacons=beacons,
@@ -473,6 +485,7 @@ def process_batch(image_files: list[Path], setup: RunSetup) -> None:
             session_plan=plan,
             journal=setup.journal,
             pacer=setup.pacer,
+            agent_factory=setup.agent_factory,
         )
 
 

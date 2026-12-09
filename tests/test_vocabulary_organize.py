@@ -1,5 +1,7 @@
 """Tests for the optional model pass that folds synonyms and assigns a hierarchy."""
 
+import threading
+import time
 from collections import Counter
 from itertools import pairwise
 from typing import Any, cast
@@ -470,6 +472,90 @@ def test_organize_forwards_the_retry_count_to_every_request() -> None:
         )
 
     assert [call.kwargs["retries"] for call in request.call_args_list] == [5, 5]
+
+
+def test_each_organize_worker_thread_gets_its_own_chat_model() -> None:
+    """
+    One chat model shared by worker threads fails across their event loops.
+
+    That is the --workers bug of the tagging pipeline; the organizer had the same pool.
+    """
+    seen: dict[int, set[int]] = {}
+    lock = threading.Lock()
+
+    def record(model: object, *_args: object, **_kwargs: object) -> None:
+        with lock:
+            seen.setdefault(threading.get_ident(), set()).add(id(model))
+        time.sleep(0.01)  # let every worker take a chunk
+
+    terms = [f"Term{i:03d}" for i in range(240)]  # four chunks of 60
+    with (
+        patch(
+            "photo_tagger.vocabulary.organize.build_chat_model",
+            side_effect=lambda *_a, **_k: object(),
+        ),
+        patch("photo_tagger.vocabulary.organize.choose_categories", return_value=[]),
+        patch("photo_tagger.vocabulary.organize._organize_chunk", side_effect=record),
+    ):
+        organize(
+            _result(*terms),
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+            workers=4,
+        )
+    models_by_thread = list(seen.values())
+    assert all(len(models) == 1 for models in models_by_thread)
+    all_models = set().union(*models_by_thread)
+    assert len(all_models) == len(models_by_thread)
+
+
+def test_one_worker_builds_and_checks_one_model() -> None:
+    """A pool of one ran on its own thread, so it built (and checked) a second model and client."""
+    terms = [f"Term{i:03d}" for i in range(120)]  # two chunks
+    with (
+        patch(
+            "photo_tagger.vocabulary.organize.build_chat_model",
+            side_effect=lambda *_a, **_k: object(),
+        ) as build,
+        patch("photo_tagger.vocabulary.organize.choose_categories", return_value=[]),
+        patch("photo_tagger.vocabulary.organize._organize_chunk", return_value=None),
+    ):
+        organize(
+            _result(*terms),
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+            workers=1,
+        )
+    assert build.call_count == 1
+
+
+def test_an_interrupted_category_pick_still_closes_the_client() -> None:
+    """The pick ran before the try, so Ctrl+C there left the model's client open."""
+    model = object()
+    catalog = _result("Bird")
+    with (
+        patch("photo_tagger.vocabulary.organize.build_chat_model", return_value=model),
+        patch(
+            "photo_tagger.vocabulary.organize.choose_categories",
+            side_effect=KeyboardInterrupt,
+        ),
+        patch("photo_tagger.vocabulary.organize.client_of_model", return_value="client") as client,
+        patch("photo_tagger.vocabulary.organize.close_on_current_loop") as close,
+        pytest.raises(KeyboardInterrupt),
+    ):
+        organize(
+            catalog,
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+        )
+    client.assert_called_with(model)
+    close.assert_called_once_with("client")
 
 
 def test_a_category_spelled_like_the_root_in_another_case_is_not_added_again() -> None:

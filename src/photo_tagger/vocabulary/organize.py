@@ -33,6 +33,7 @@ the sprawl this command exists to end.
 """
 
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -42,7 +43,12 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModelSettings
 
-from photo_tagger.ai import build_chat_model
+from photo_tagger.ai import (
+    ThreadModels,
+    build_chat_model,
+    client_of_model,
+    close_on_current_loop,
+)
 from photo_tagger.vocabulary import loose_key
 from photo_tagger.vocabulary.build import DROP_SYNONYM, Dropped, TrimResult
 
@@ -475,23 +481,51 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
         api_base_url=api_base_url,
         api_key=api_key,
     )
-    categories = choose_categories(
-        chat_model,
-        result.kept,
-        fold_plurals=result.fold_plurals,
-        retries=retries,
+    # One chat model per worker thread: pydantic-ai runs each call on the calling thread's event
+    # loop, and one connection pool shared between those loops fails ("bound to a different event
+    # loop"). The thread that checked the model keeps the first one.
+    owner = threading.get_ident()
+    per_thread = ThreadModels(
+        lambda: build_chat_model(
+            provider_name,
+            model_name,
+            api_base_url=api_base_url,
+            api_key=api_key,
+            validate=False,  # checked once, when the first model was built
+        ),
+        client_of_model,
     )
-    chunks = _chunks(result.kept)
-    logger.info("vocabulary_organize_started", chunks=len(chunks), terms=len(result.kept))
+
+    def model_for_thread() -> OpenAIChatModel:
+        return chat_model if threading.get_ident() == owner else per_thread.get()
 
     def run_chunk(chunk: list[str]) -> _Applied:
-        replies = _organize_chunk(chat_model, chunk, categories, retries=retries)
+        replies = _organize_chunk(model_for_thread(), chunk, categories, retries=retries)
         if replies is None:
             return _Applied(failed=True)
         return _apply_groups(replies.groups, chunk, categories, fold_plurals=result.fold_plurals)
 
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        applied_chunks = list(pool.map(run_chunk, chunks))
+    # The try starts here: an interrupt during the category pick must close the client too.
+    try:
+        categories = choose_categories(
+            chat_model,
+            result.kept,
+            fold_plurals=result.fold_plurals,
+            retries=retries,
+        )
+        chunks = _chunks(result.kept)
+        logger.info("vocabulary_organize_started", chunks=len(chunks), terms=len(result.kept))
+        if workers <= 1:
+            # On this thread, with the model already built: a pool of one would run on a thread
+            # of its own and build (and check) a second model and client for nothing.
+            applied_chunks = [run_chunk(chunk) for chunk in chunks]
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                applied_chunks = list(pool.map(run_chunk, chunks))
+    finally:
+        per_thread.close()
+        # The GUI runs this on a worker thread that lives on, so its client is closed here too.
+        close_on_current_loop(client_of_model(chat_model))
 
     stats = OrganizeStats(model_name=model_name, categories=list(categories))
     synonyms: dict[str, list[str]] = {}

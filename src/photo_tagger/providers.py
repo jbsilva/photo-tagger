@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal
 
 import httpx2
 from loguru import logger
+from openai import AsyncOpenAI
 from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
@@ -204,25 +205,32 @@ def _ollama_model_names(listing: Mapping[str, object]) -> list[str]:
 
 # --- provider factories -------------------------------------------------------------------------
 
-
-def _make_ollama(base_url: str, api_key: str | None) -> ChatProvider:
-    """Build the native Ollama provider."""
-    return OllamaProvider(base_url=base_url, api_key=api_key)
-
-
 # What a backend without a key sends instead, as pydantic-ai's own Ollama provider does.
 _NO_API_KEY = "api-key-not-set"
 
 
-def _make_openai(base_url: str, api_key: str | None) -> ChatProvider:
+def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
     """
-    Build an OpenAI-compatible provider (LM Studio, llama.cpp, and hosted OpenAI use this).
+    Build the SDK client one provider talks through, with its own connection pool.
 
-    Never hand the SDK ``None``: it then reads ``OPENAI_API_KEY`` itself, and a real OpenAI key
-    would go, as a Bearer token, to the LM Studio or llama.cpp host. Hosted OpenAI is unaffected:
-    its key was already resolved from ``OPENAI_API_KEY`` before this point.
+    Never hand the SDK ``None`` for the key: it then reads ``OPENAI_API_KEY`` itself, and a real
+    OpenAI key would go, as a Bearer token, to the LM Studio or llama.cpp host. Hosted OpenAI is
+    unaffected: its key was already resolved from ``OPENAI_API_KEY`` before this point.
     """
-    return OpenAIProvider(base_url=base_url, api_key=api_key or _NO_API_KEY)
+    return AsyncOpenAI(
+        base_url=base_url,
+        api_key=api_key or _NO_API_KEY,
+    )
+
+
+def _make_ollama(base_url: str, api_key: str | None) -> ChatProvider:
+    """Build the native Ollama provider."""
+    return OllamaProvider(openai_client=_openai_client(base_url, api_key))
+
+
+def _make_openai(base_url: str, api_key: str | None) -> ChatProvider:
+    """Build an OpenAI-compatible provider (LM Studio, llama.cpp, and hosted OpenAI use this)."""
+    return OpenAIProvider(openai_client=_openai_client(base_url, api_key))
 
 
 @dataclass(frozen=True, slots=True)

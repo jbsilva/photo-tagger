@@ -1,6 +1,8 @@
 """Vision-language agent setup and inference helpers."""
 
+import asyncio
 import contextlib
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -27,6 +29,8 @@ from photo_tagger.providers import ProviderName, get_backend, redact_url
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pydantic_ai import BinaryContent
 
 
@@ -44,6 +48,7 @@ def build_chat_model(
     *,
     api_base_url: str | None,
     api_key: str | None,
+    validate: bool = True,
 ) -> OpenAIChatModel:
     """
     Resolve a backend, check the model is served, and return the chat model to build an Agent on.
@@ -51,6 +56,9 @@ def build_chat_model(
     Split out of :func:`create_agent` because the provider plumbing (URL defaults, key resolution,
     the served-model check) is the same whatever the agent is for. The vocabulary organizer builds a
     text-only agent with a different output schema on top of this.
+
+    *validate* False skips the served-model check, for a worker thread's own copy of a model the
+    batch already checked: one ``GET /models`` per thread could trip a rate limit mid-batch.
     """
     backend = get_backend(provider_name)
     resolved_url = api_base_url or backend.default_base_url
@@ -73,9 +81,123 @@ def build_chat_model(
         logger.error("provider_api_key_required", provider=provider_name)
         raise ProviderError(msg)
 
+    if not validate:
+        return OpenAIChatModel(
+            model_name=model_name,
+            provider=backend.build_provider(resolved_url, resolved_api_key),
+        )
     backend.validate_model(resolved_url, model_name, resolved_api_key)
     provider = backend.build_provider(resolved_url, resolved_api_key)
     return OpenAIChatModel(model_name=model_name, provider=provider)
+
+
+class ThreadModels[T]:
+    """
+    One model (or agent) per worker thread, each on an event loop of its own, closed together.
+
+    pydantic-ai runs a call on the calling thread's event loop, and a connection pool shared between
+    those loops fails ("bound to a different event loop"), so each worker thread needs its own
+    client. Those clients were never closed: their sockets lingered until the garbage collector
+    found them, a watch or session run piled them up, and their ResourceWarnings broke unrelated
+    tests. Here each thread gets a loop this object owns, set as the thread's loop before the first
+    call (pydantic-ai then uses it), and :meth:`close` shuts each client on its own loop once the
+    threads are done.
+    """
+
+    def __init__(self, build: Callable[[], T], client_of: Callable[[T], object]) -> None:
+        """Make models with *build*; *client_of* names the SDK client a model talks through."""
+        self._build = build
+        self._client_of = client_of
+        self._local = threading.local()
+        self._made: list[tuple[asyncio.AbstractEventLoop, T]] = []
+        self._lock = threading.Lock()
+
+    def get(self) -> T:
+        """Return the calling thread's model, built on first use."""
+        made: T | None = getattr(self._local, "model", None)
+        if made is None:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                made = self._build()
+            except BaseException:
+                asyncio.set_event_loop(None)
+                loop.close()
+                raise
+            self._local.model = made
+            with self._lock:
+                self._made.append((loop, made))
+        return made
+
+    def close(self) -> None:
+        """
+        Close every thread's client and loop.
+
+        Call it once no worker uses them any more. A loop that is not running may be driven from
+        another thread, which is how the clients are closed after the pool has finished. Nothing
+        here may fail a run that is over.
+        """
+        with self._lock:
+            made, self._made = self._made, []
+            # A thread that asks again after this builds afresh: its old model's client is closed.
+            self._local = threading.local()
+        for loop, model in made:
+            close = getattr(self._client_of(model), "close", None)
+            if loop.is_running() or loop.is_closed():
+                continue
+            if close is not None:
+                with contextlib.suppress(Exception):
+                    loop.run_until_complete(close())
+            loop.close()
+
+
+def close_on_current_loop(client: object) -> None:
+    """
+    Close an SDK *client* on the calling thread's event loop, the one its calls ran on.
+
+    Best effort, never raising: there is nothing left to do with a client being closed, and a loop
+    that is gone (or running) leaves the client to the garbage collector.
+    """
+    close = getattr(client, "close", None)
+    if close is None:
+        return
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        return
+    if loop.is_running() or loop.is_closed():
+        return
+    with contextlib.suppress(Exception):
+        loop.run_until_complete(close())
+
+
+def close_thread_loop() -> None:
+    """
+    Close the calling thread's event loop, the one pydantic-ai's ``run_sync`` made for it.
+
+    A worker thread of the GUI lives for one run: its loop, and the sockets behind it, were left to
+    the garbage collector, one more per run. Close the clients first (see
+    :func:`close_on_current_loop`); a loop that is running, or none at all, is left alone.
+    """
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        return
+    if loop.is_running():
+        return
+    if not loop.is_closed():
+        loop.close()
+    asyncio.set_event_loop(None)
+
+
+def client_of_model(model: object) -> object:
+    """Return the SDK client an ``OpenAIChatModel`` talks through, or None."""
+    return getattr(model, "client", None)
+
+
+def client_of_agent(agent: object) -> object:
+    """Return the SDK client an agent's model talks through, or None."""
+    return client_of_model(getattr(agent, "model", None))
 
 
 def create_agent(  # noqa: PLR0913 - each kwarg is an independent provider/agent knob
@@ -86,18 +208,20 @@ def create_agent(  # noqa: PLR0913 - each kwarg is an independent provider/agent
     api_key: str | None,
     retries: int,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    validate: bool = True,
 ) -> Agent[None, GeneratedMetadata]:
     """
     Build a configured pydantic-ai Agent backed by the requested provider.
 
     *output_language* is the language the system prompt asks for in every generated field (title,
-    description, keywords, hierarchy segments).
+    description, keywords, hierarchy segments). *validate* is passed to :func:`build_chat_model`.
     """
     chat_model = build_chat_model(
         provider_name,
         model_name,
         api_base_url=api_base_url,
         api_key=api_key,
+        validate=validate,
     )
     logger.debug("agent_output_language", output_language=output_language)
     # pydantic-ai's Agent constructor does not propagate `output_type` into its
