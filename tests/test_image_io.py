@@ -1,6 +1,7 @@
 """Tests for image preparation helpers using synthetic in-memory images."""
 
 from io import BytesIO
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -106,6 +107,7 @@ def test_open_image_uses_rawpy_for_raw_extension(tmp_path: Path) -> None:
     raw_ctx.__enter__ = MagicMock(return_value=raw_ctx)
     raw_ctx.__exit__ = MagicMock(return_value=False)
     raw_ctx.postprocess.return_value = fake_rgb
+    raw_ctx.sizes = SimpleNamespace(width=8, height=4)
 
     src = tmp_path / "photo.cr3"
     src.write_bytes(b"raw-data")
@@ -115,6 +117,36 @@ def test_open_image_uses_rawpy_for_raw_extension(tmp_path: Path) -> None:
 
     assert img.size == (8, 4)  # numpy shape (h, w, c) -> PIL (w, h)
     mock_rawpy.imread.assert_called_once()
+
+
+@pytest.mark.parametrize(("width", "half"), [(6000, True), (1200, False)])
+def test_a_raw_decodes_at_half_size_only_when_that_is_still_big_enough(
+    tmp_path: Path,
+    *,
+    width: int,
+    half: bool,
+) -> None:
+    """Half size is several times faster, but must not leave the model a smaller image."""
+    raw_ctx = MagicMock()
+    raw_ctx.__enter__ = MagicMock(return_value=raw_ctx)
+    raw_ctx.__exit__ = MagicMock(return_value=False)
+    raw_ctx.postprocess.return_value = np.zeros((4, 8, 3), dtype=np.uint8)
+    raw_ctx.sizes = SimpleNamespace(width=width, height=width * 2 // 3)
+    src = tmp_path / "photo.cr3"
+    src.write_bytes(b"raw-data")
+    with patch("photo_tagger.image_io.rawpy") as mock_rawpy:
+        mock_rawpy.imread.return_value = raw_ctx
+        _open_image(src, max_size=1024)
+    assert raw_ctx.postprocess.call_args.kwargs["half_size"] is half
+
+
+def test_a_large_jpeg_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
+    """The DCT draft keeps the long side at least max_size and skips most of the pixels."""
+    full, wanted = 4000, 640
+    src = tmp_path / "big.jpg"
+    Image.new("RGB", (full, full * 3 // 4), "red").save(src)
+    img = _open_image(src, max_size=wanted)
+    assert wanted <= max(img.size) < full
 
 
 def test_open_image_falls_back_to_pil_when_rawpy_fails(tmp_path: Path) -> None:
@@ -207,3 +239,14 @@ def test_an_image_with_premultiplied_alpha_is_put_on_white() -> None:
     """An RGBa image (TIFF with associated alpha) is transparent too: it must not come out black."""
     clear = Image.new("RGBA", (4, 4), (0, 0, 0, 0)).convert("RGBa")
     assert _to_rgb(clear).getpixel((0, 0)) == (255, 255, 255)
+
+
+def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
+    """Asked for a square, the panorama's short side could not be reached, so it decoded in full."""
+    src = tmp_path / "panorama.jpg"
+    Image.new("RGB", (8000, 1000), "red").save(src)
+
+    img = _open_image(src, max_size=1000)
+
+    assert max(img.size) < 8000  # noqa: PLR2004 - decoded at a reduced scale
+    assert max(img.size) >= 1000  # noqa: PLR2004 - still at least what the model asked for
