@@ -4,8 +4,6 @@ import pytest
 
 from photo_tagger.config import (
     DEFAULT_OUTPUT_LANGUAGE,
-    _env_float,
-    _env_int,
     build_repair_prompt,
     build_system_prompt,
     exiftool_executable,
@@ -50,51 +48,6 @@ def test_exiftool_executable_returns_env_path(monkeypatch: pytest.MonkeyPatch) -
     assert exiftool_executable() == "/opt/et/exiftool"
 
 
-def test_env_int_returns_default_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An absent or blank env var falls back to the supplied default."""
-    monkeypatch.delenv("PT_TEST_INT", raising=False)
-    assert _env_int("PT_TEST_INT", 42) == 42  # noqa: PLR2004 - asserting default arg
-    monkeypatch.setenv("PT_TEST_INT", "")
-    assert _env_int("PT_TEST_INT", 42) == 42  # noqa: PLR2004 - asserting default arg
-
-
-def test_env_int_parses_valid_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A numeric string is converted to int."""
-    monkeypatch.setenv("PT_TEST_INT", "7")
-    assert _env_int("PT_TEST_INT", 0) == 7  # noqa: PLR2004 - asserting parsed value
-
-
-def test_env_int_warns_and_falls_back_on_garbage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A non-numeric value emits a RuntimeWarning and uses the default; no crash."""
-    monkeypatch.setenv("PT_TEST_INT", "high")
-    with pytest.warns(RuntimeWarning, match="PT_TEST_INT"):
-        result = _env_int("PT_TEST_INT", 80)
-    assert result == 80  # noqa: PLR2004 - asserting default fallback
-
-
-def test_env_in_range_falls_back_on_a_value_outside_the_range() -> None:
-    """DUTY_PERCENT=0 would be a run that may never work, so it warns and uses the default."""
-    from photo_tagger.config import _env_in_range  # noqa: PLC0415
-
-    with pytest.warns(RuntimeWarning, match="DUTY_PERCENT"):
-        assert _env_in_range("DUTY_PERCENT", 0, 100, 1, 100) == 100  # noqa: PLR2004
-    assert _env_in_range("DUTY_PERCENT", 70, 100, 1, 100) == 70  # noqa: PLR2004
-
-
-def test_env_float_parses_valid_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A float-shaped string is converted to float."""
-    monkeypatch.setenv("PT_TEST_FLOAT", "0.42")
-    assert _env_float("PT_TEST_FLOAT", 0.0) == pytest.approx(0.42)
-
-
-def test_env_float_warns_and_falls_back_on_garbage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A non-numeric float value emits a RuntimeWarning and uses the default."""
-    monkeypatch.setenv("PT_TEST_FLOAT", "warm")
-    with pytest.warns(RuntimeWarning, match="PT_TEST_FLOAT"):
-        result = _env_float("PT_TEST_FLOAT", 0.2)
-    assert result == pytest.approx(0.2)
-
-
 def test_repair_prompt_quotes_the_answer_and_names_the_terms() -> None:
     """The follow-up gives the model everything it needs to edit rather than start over."""
     prompt = build_repair_prompt(
@@ -122,3 +75,107 @@ def test_repair_prompt_asks_for_the_chosen_language() -> None:
     assert "must be written in German" in prompt
     assert "Not in German" in prompt
     assert "English" not in prompt
+
+
+def test_env_config_overrides_enforce_bounds_and_beat_config_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Valid env overrides win over config file values; out-of-range env vars warn and drop."""
+    from photo_tagger.config import env_config_overrides  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    monkeypatch.setenv("MODEL_NAME", "env-model")
+    monkeypatch.setenv("TEMPERATURE", "0.75")
+    monkeypatch.setenv("JPEG_QUALITY", "999")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gw.example.com/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+
+    with pytest.warns(RuntimeWarning, match="JPEG_QUALITY"):
+        overrides = env_config_overrides(provider_name="openai")
+
+    assert overrides["provider"]["model_name"] == "env-model"
+    assert overrides["provider"]["api_base_url"] == "https://gw.example.com/v1"
+    assert overrides["provider"]["api_key"] == "sk-env"
+    assert overrides["inference"]["temperature"] == pytest.approx(0.75)
+    assert "jpeg_quality" not in overrides["inference"]
+
+    # Default load_defaults() (used by the GUI) must NOT inject env credentials into widgets.
+    gui_defaults = load_defaults(
+        {
+            "provider": {
+                "provider_name": "openai",
+                "model_name": "cfg-model",
+                "api_base_url": "https://cfg.example.com/v1",
+            },
+            "inference": {"temperature": 0.1, "jpeg_quality": 90},
+        },
+    )
+    assert gui_defaults.provider.model_name == "cfg-model"
+    assert gui_defaults.provider.api_base_url == "https://cfg.example.com/v1"
+    assert gui_defaults.provider.api_key is None
+
+
+def test_load_defaults_ignores_malformed_non_dict_tables() -> None:
+    """A non-table TOML entry (e.g. provider = 'lmstudio') degrades cleanly instead of crashing."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    defaults = load_defaults({"provider": "lmstudio", "inference": 123, "output": []})
+    assert defaults.provider.provider_name == "lmstudio"
+
+
+@pytest.mark.parametrize(
+    ("raw", "problem"),
+    [("high", "is not a valid integer"), ("999", "is outside 1..100")],
+)
+def test_a_bad_numeric_env_var_says_what_happens_instead(
+    monkeypatch: pytest.MonkeyPatch,
+    raw: str,
+    problem: str,
+) -> None:
+    """The warning names the variable, the problem, and that the override is dropped."""
+    from photo_tagger.config import env_config_overrides  # noqa: PLC0415
+
+    monkeypatch.setenv("JPEG_QUALITY", raw)
+    with pytest.warns(RuntimeWarning) as caught:
+        overrides = env_config_overrides()
+
+    assert "jpeg_quality" not in overrides.get("inference", {})
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert message.startswith(f"JPEG_QUALITY={raw!r} {problem}; ignoring it")
+    # Attributed to the caller (this test), not to a line inside photo-tagger.
+    assert caught[0].filename == __file__
+
+
+def test_load_defaults_ignores_the_environment_even_at_import() -> None:
+    """
+    The GUI saves load_defaults() as config.toml, so no exported variable may reach it.
+
+    Runs in a fresh interpreter with the variables set before the import, because the leak this
+    guards against came from defaults read once at import time.
+    """
+    import os  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415 - test-local, fixed argv.
+    import sys  # noqa: PLC0415
+
+    code = (
+        "from photo_tagger.settings import load_defaults\n"
+        "d = load_defaults({})\n"
+        "print(d.provider.model_name, d.inference.temperature, d.pacing.duty,"
+        " d.provider.api_key)\n"
+    )
+    env = {
+        **os.environ,
+        "MODEL_NAME": "env-model",
+        "TEMPERATURE": "0.9",
+        "DUTY_PERCENT": "40",
+        "LM_STUDIO_API_KEY": "sk-env",
+    }
+    proc = subprocess.run(  # noqa: S603 - fixed sys.executable and a static script.
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    assert proc.stdout.split() == ["qwen/qwen3-vl-30b", "0.2", "100", "None"]

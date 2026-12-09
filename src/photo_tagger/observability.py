@@ -29,6 +29,7 @@ from urllib.parse import urlsplit, urlunsplit
 from loguru import logger
 
 from photo_tagger import __version__
+from photo_tagger.config import OTEL_ENDPOINT_ENV, OTEL_TRACES_ENDPOINT_ENV, otel_env_endpoint
 from photo_tagger.errors import ObservabilityError
 
 
@@ -36,10 +37,6 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.trace import TracerProvider
 
 
-# The OTLP environment variables, read in the precedence the OpenTelemetry spec gives them: the
-# traces-specific one is a complete URL, the general one is a base that the signal path hangs off.
-_ENV_TRACES_ENDPOINT = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
-_ENV_ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT"
 _ENV_SERVICE_NAME = "OTEL_SERVICE_NAME"
 
 _INSTALL_HINT = "Install it with: pip install 'photo-tagger[otel]'"
@@ -74,15 +71,14 @@ def _resolve_endpoint(endpoint: str | None) -> str:
     assume a collector is running there, and "I passed --otel and saw nothing" is a worse afternoon
     than an error naming the two ways to fix it.
     """
-    if endpoint:
-        return _checked_url(endpoint)
-    if signal_endpoint := os.environ.get(_ENV_TRACES_ENDPOINT):
-        return _checked_url(signal_endpoint)
-    if base := os.environ.get(_ENV_ENDPOINT):
-        return _checked_url(f"{base.rstrip('/')}/v1/traces")
+    # The CLI has already folded the environment into *endpoint* (see env_config_overrides); the
+    # GUI has not, and reads the variables here.
+    if resolved := endpoint or otel_env_endpoint():
+        return _checked_url(resolved)
     msg = (
         "--otel needs somewhere to send traces. Pass --otel-endpoint URL, or set "
-        f"{_ENV_TRACES_ENDPOINT} (a full URL ending in /v1/traces) or {_ENV_ENDPOINT} (its base)."
+        f"{OTEL_TRACES_ENDPOINT_ENV} (a full URL ending in /v1/traces) or {OTEL_ENDPOINT_ENV} "
+        "(its base)."
     )
     raise ObservabilityError(msg)
 

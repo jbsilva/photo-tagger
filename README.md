@@ -130,9 +130,9 @@ photo-tagger does not read a `.photo-tagger.toml` in the current folder: a folde
 you used one, it logs a warning; set `PHOTO_TAGGER_CONFIG` to its path, or move it to the user-wide
 location.
 
-CLI flags override configuration file values, and the configuration file overrides built-in
-defaults. If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, photo-tagger logs a warning
-and reads no configuration file at all.
+CLI flags override environment variables, environment variables override configuration file values,
+and the configuration file overrides built-in defaults. If `$PHOTO_TAGGER_CONFIG` names a file that
+does not exist, photo-tagger logs a warning and reads no configuration file at all.
 
 Example `config.toml`:
 
@@ -478,8 +478,9 @@ run's photos as soon as that run finishes.
 A photo that fails turns red and shows why. You can retry it from its right-click menu. **Help >
 Open Logs** opens the run log folder.
 
-The GUI reads the same configuration file and environment variables as the CLI, and **Settings >
-Save Settings as Defaults...** writes them back. PySide6 is only pulled in by the `gui` extra, so
+The GUI reads its settings from the same configuration file as the CLI. It ignores the environment
+variables that set CLI defaults (see [Configuration](#configuration)), and **Settings > Save
+Settings as Defaults...** writes its settings back. PySide6 is only pulled in by the `gui` extra, so
 the plain CLI install stays lightweight.
 
 **Settings > Copyright...** holds your credit and copyright notice, written by every save next to

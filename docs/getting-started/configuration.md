@@ -12,23 +12,17 @@ not take effect the way you expect, this order explains why.
 When the same setting comes from more than one source, the one higher in this list wins:
 
 1. **CLI flag** (for example `--temperature 0.3`)
-2. **Configuration file** (a `[section]` key in TOML)
-3. **Environment variable** (for example `TEMPERATURE`)
+2. **Environment variable** (for example `TEMPERATURE`)
+3. **Configuration file** (a `[section]` key in TOML)
 4. **Built-in default** (the value baked into the code)
 
-So a CLI flag always beats the configuration file, the configuration file beats an environment
-variable, and an environment variable beats the built-in default. This lets you set a stable
-baseline in a configuration file or your shell profile. You can still override one value per run on
-the command line.
+So a CLI flag always beats an environment variable, an environment variable beats the configuration
+file, and the configuration file beats the built-in default. This lets you keep a stable baseline in
+your configuration file and override individual values per shell session or per run.
 
-Three settings do not follow this order. In each of them, the environment beats the configuration
-file:
-
-- An exported `PHOTO_TAGGER_EXIFTOOL` beats the `exiftool_path` key.
-- An exported `PHOTO_TAGGER_LANG` beats the `language` key.
-- A telemetry opt-out in the environment (`PHOTO_TAGGER_TELEMETRY=0` or
-    `PHOTO_TAGGER_NO_TELEMETRY=1`) beats `[telemetry] enabled = true` and the `--telemetry` flag.
-    See [telemetry](../telemetry.md).
+One switch is stricter: a telemetry opt-out in the environment (`PHOTO_TAGGER_TELEMETRY=0` or
+`PHOTO_TAGGER_NO_TELEMETRY=1`) beats both `[telemetry] enabled = true` and the `--telemetry` flag.
+See [telemetry](../telemetry.md).
 
 ## Environment variables
 
@@ -67,9 +61,8 @@ These variables set defaults. Any matching CLI flag still overrides them. See
 | `XDG_CONFIG_HOME`           | `~/.config`                 | Parent folder of the user configuration file (`photo-tagger/config.toml`).         |
 | `XDG_STATE_HOME`            | `~/.local/state`            | Parent folder of the state of photo-tagger: the install id and the undo journals.  |
 
-A value that is not a number is ignored with a warning, and the built-in default applies. The five
-pacing variables (`DUTY_PERCENT` to `MAX_PAUSE_MINUTES`) must also be in their range. A pacing value
-outside its range is ignored in the same way.
+A numeric variable that is not a number or lies outside its valid range is ignored with a warning,
+and the configuration file or built-in default applies.
 
 If you turn on `--otel`, photo-tagger also honors the standard OpenTelemetry variables:
 `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`,
@@ -99,12 +92,11 @@ exists, photo-tagger runs with the environment variables and the built-in defaul
 The sections below mirror the internal option groups. The example shows every section. Most keys
 show their default value. A key in a comment has no fixed default, or shows an example value.
 
-Copy only the keys that you change. Do not copy the whole block: a key in the file beats the
-matching environment variable (see [precedence](#precedence)). For example, a copied `model_name`
-hides `MODEL_NAME`.
+Copy only the keys that you change. Any matching environment variable or CLI flag still overrides
+values in the file (see [precedence](#precedence)).
 
 ```toml
-# .photo-tagger.toml
+# ~/.config/photo-tagger/config.toml
 
 # Top-level keys (these have no section header).
 extensions = "cr3,jpg"   # Comma-separated extensions used when scanning directories.

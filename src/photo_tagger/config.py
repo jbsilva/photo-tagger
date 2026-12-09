@@ -58,116 +58,194 @@ FileTypeTarget = Literal["sidecar", "photo", "both"]
 type SidecarOverrides = Mapping[str, FileTypeTarget]
 
 
-def _env_number[N](name: str, default: N, parse: Callable[[str], N], kind: str) -> N:
-    """Read *name* from the environment with *parse*, warning and falling back if malformed."""
+# Where a warning about the environment points: the first caller outside this package, as for any
+# library warning, rather than at a line of photo-tagger that only passed the variable along.
+_PACKAGE_DIR = str(Path(__file__).parent)
+
+
+def _env_override[N: (int, float)](
+    name: str,
+    parse: Callable[[str], N],
+    kind: str,
+    low: N,
+    high: N,
+) -> N | None:
+    """
+    Read *name* with *parse* when it is set and in ``low..high``; otherwise warn and return None.
+
+    None means "no override", so the config file or the built-in default applies instead, and the
+    warning says exactly that.
+    """
     raw = os.getenv(name)
     if raw is None or raw == "":
-        return default
+        return None
     try:
-        return parse(raw)
+        value = parse(raw)
     except ValueError:
-        warnings.warn(
-            f"{name}={raw!r} is not a valid {kind}; using default {default}",
-            RuntimeWarning,
-            stacklevel=3,
-        )
-        return default
-
-
-def _env_int(name: str, default: int) -> int:
-    """Read *name* from the environment as an int, warning and falling back if malformed."""
-    return _env_number(name, default, int, "integer")
-
-
-def _env_float(name: str, default: float) -> float:
-    """Read *name* from the environment as a float, warning and falling back if malformed."""
-    return _env_number(name, default, float, "float")
-
-
-def _env_in_range[N: (int, float)](name: str, value: N, default: N, low: N, high: N) -> N:
-    """
-    Return *value* when it lies in ``low..high``, else warn and return *default*.
-
-    An environment variable becomes a default, and a default never passes the flag's validator, so
-    ``DUTY_PERCENT=0`` would otherwise reach the pacer as a run that may never work.
-    """
-    if low <= value <= high:
-        return value
+        problem = f"is not a valid {kind}"
+    else:
+        if low <= value <= high:
+            return value
+        problem = f"is outside {low}..{high}"
     warnings.warn(
-        f"{name}={value!r} is outside {low}..{high}; using default {default}",
+        f"{name}={raw!r} {problem}; ignoring it and using the config file or built-in value",
         RuntimeWarning,
-        stacklevel=3,
+        skip_file_prefixes=(_PACKAGE_DIR,),
     )
-    return default
+    return None
 
 
-# Provider URLs and API keys are read from the environment so the user can override them
-# without changing code. Defaults are local-only addresses for Ollama and LM Studio.
-DEFAULT_OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-DEFAULT_OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY")
-DEFAULT_LMSTUDIO_BASE_URL = os.getenv("LM_STUDIO_BASE_URL", "http://localhost:1234/v1")
-# Deliberately does not fall back to OPENAI_API_KEY: LM Studio is the default provider, and a
-# real OpenAI key sitting in the environment for unrelated tooling must never be sent, as a
-# Bearer token, to whatever host --url happens to point at.
-DEFAULT_LMSTUDIO_API_KEY = os.getenv("LM_STUDIO_API_KEY")
+# Built-in defaults for provider URLs, model, inference, and pacing. They are the built-in values
+# only, never the environment: the settings dataclasses take their defaults from here, and the GUI
+# saves those as config.toml, so an exported MODEL_NAME would otherwise end up in the file. The
+# environment applies through env_config_overrides() alone, which only the CLI's config hook
+# calls.
+BUILTIN_OLLAMA_BASE_URL = "http://localhost:11434/v1"
+BUILTIN_LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
 # llama.cpp's llama-server speaks the OpenAI API on port 8080 by default; a key is optional
 # (only checked when the server was started with --api-key).
-DEFAULT_LLAMACPP_BASE_URL = os.getenv("LLAMA_CPP_BASE_URL", "http://localhost:8080/v1")
+BUILTIN_LLAMACPP_BASE_URL = "http://localhost:8080/v1"
+# Hosted, OpenAI-compatible endpoints (the real OpenAI API or any drop-in gateway). Unlike the
+# local providers this one needs a key, so there is no usable local default.
+BUILTIN_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+PROVIDER_BASE_URL_ENV: dict[str, str] = {
+    "ollama": "OLLAMA_BASE_URL",
+    "lmstudio": "LM_STUDIO_BASE_URL",
+    "llamacpp": "LLAMA_CPP_BASE_URL",
+    "openai": "OPENAI_BASE_URL",
+}
+# Each backend reads only its own key. LM Studio deliberately does not fall back to OPENAI_API_KEY:
+# it is the default provider, and a real OpenAI key sitting in the environment for unrelated
+# tooling must never be sent, as a Bearer token, to whatever host --url happens to point at.
+PROVIDER_API_KEY_ENV: dict[str, str] = {
+    "ollama": "OLLAMA_API_KEY",
+    "lmstudio": "LM_STUDIO_API_KEY",
+    "llamacpp": "LLAMA_CPP_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+
+# The environment-resolved values the provider registry reads. They go once nothing reads them.
+DEFAULT_OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", BUILTIN_OLLAMA_BASE_URL)
+DEFAULT_OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY")
+DEFAULT_LMSTUDIO_BASE_URL = os.getenv("LM_STUDIO_BASE_URL", BUILTIN_LMSTUDIO_BASE_URL)
+DEFAULT_LMSTUDIO_API_KEY = os.getenv("LM_STUDIO_API_KEY")
+DEFAULT_LLAMACPP_BASE_URL = os.getenv("LLAMA_CPP_BASE_URL", BUILTIN_LLAMACPP_BASE_URL)
 DEFAULT_LLAMACPP_API_KEY = os.getenv("LLAMA_CPP_API_KEY")
-# Hosted, OpenAI-compatible endpoints (the real OpenAI API or any drop-in gateway).
-# Unlike the local providers this one needs a key, so there is no usable local default.
-DEFAULT_OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+DEFAULT_OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", BUILTIN_OPENAI_BASE_URL)
 DEFAULT_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-DEFAULT_MODEL_NAME = os.getenv("MODEL_NAME", "qwen/qwen3-vl-30b")
-DEFAULT_JPEG_QUALITY = _env_int("JPEG_QUALITY", 80)
+DEFAULT_MODEL_NAME = "qwen/qwen3-vl-30b"
+DEFAULT_JPEG_QUALITY = 80
 # The longest edge of the JPEG the model is shown. Prefill time scales with the pixel count, and
 # it is the largest single lever on how long a photo takes: measured against a local
 # Qwen3-VL-30B, one photo costs 0.49s of prefill at 640, 0.83s at 896, 1.11s at 1024 and 1.80s at
 # 1280, while the rest of the call (about 1.9s to write 200 tokens) does not move. What the extra
 # pixels buy is text inside the frame: 640 is faster, 768 sees more detail, 896 reads large text,
 # 1024 reads fine text. Multiples of 128 line up with the vision tower's patch grid.
-DEFAULT_DIMENSIONS = _env_int("JPEG_DIMENSIONS", 640)
-DEFAULT_TEMPERATURE = _env_float("TEMPERATURE", 0.2)
-DEFAULT_MAX_TOKENS = _env_int("MAX_TOKENS", 1200)
-DEFAULT_RETRIES = _env_int("RETRIES", 5)
+DEFAULT_DIMENSIONS = 640
+DEFAULT_TEMPERATURE = 0.2
+DEFAULT_MAX_TOKENS = 1200
+DEFAULT_RETRIES = 5
 # Hard cap on a single inference HTTP call. A healthy run is a few seconds; this exists
 # only to abort pathological cases (token-repetition loops, model hangs) so the retry
 # path can step in instead of the call burning ten minutes against the OpenAI client
 # default.
-DEFAULT_TIMEOUT_SECONDS = _env_float("TIMEOUT_SECONDS", 60.0)
+DEFAULT_TIMEOUT_SECONDS = 60.0
 # Discourage the model from chanting the same token over and over. At temperature 0.2 with no
 # penalty Qwen3-VL has been observed to repeat a single keyword (e.g. "Human Adult Female") until
 # the token budget is exhausted. 0.5 is mild enough to leave legitimate wording intact while
 # strongly suppressing pathological loops.
-DEFAULT_FREQUENCY_PENALTY = _env_float("FREQUENCY_PENALTY", 0.5)
+DEFAULT_FREQUENCY_PENALTY = 0.5
 
 # Pacing (see photo_tagger.pacing). Nothing here rests a run on its own: a full duty cycle with no
 # battery floor builds no pacer at all, so an ordinary run works flat out exactly as it did before
 # any of this existed. The two windows below are the shape a rest takes once --duty or
 # --battery-floor asks for one, and change nothing until then.
-DEFAULT_DUTY_PERCENT = _env_in_range("DUTY_PERCENT", _env_int("DUTY_PERCENT", 100), 100, 1, 100)
-DEFAULT_BATTERY_FLOOR = _env_in_range("BATTERY_FLOOR", _env_int("BATTERY_FLOOR", 0), 0, 0, 99)
-DEFAULT_BATTERY_RESUME = _env_in_range("BATTERY_RESUME", _env_int("BATTERY_RESUME", 0), 0, 0, 100)
+DEFAULT_DUTY_PERCENT = 100
+DEFAULT_BATTERY_FLOOR = 0
+DEFAULT_BATTERY_RESUME = 0
 # How long a paced run works between rests. Long enough that a rest is worth taking (a few seconds
 # of idling recharges nothing and only gives a model server time to unload), short enough that the
 # battery is looked at often.
-DEFAULT_WORK_MINUTES = _env_in_range(
-    "WORK_MINUTES",
-    _env_float("WORK_MINUTES", 10.0),
-    10.0,
-    0.1,
-    24 * 60.0,
-)
+DEFAULT_WORK_MINUTES = 10.0
 # The ceiling on one rest in a paced run. LM Studio unloads a JIT-loaded model after an hour idle,
 # and a run that sits still any longer looks hung to whoever is watching it.
-DEFAULT_MAX_PAUSE_MINUTES = _env_in_range(
-    "MAX_PAUSE_MINUTES",
-    _env_float("MAX_PAUSE_MINUTES", 15.0),
-    15.0,
-    0.1,
-    24 * 60.0,
+DEFAULT_MAX_PAUSE_MINUTES = 15.0
+
+# Numeric environment variables mapped to their (env_name, table, field, low, high).
+_INT_ENV_SPECS: tuple[tuple[str, str, str, int, int], ...] = (
+    ("RETRIES", "provider", "retries", 0, 20),
+    ("MAX_TOKENS", "inference", "max_tokens", 1, 1_000_000),
+    ("JPEG_DIMENSIONS", "inference", "jpeg_dimensions", 64, 16384),
+    ("JPEG_QUALITY", "inference", "jpeg_quality", 1, 100),
+    ("DUTY_PERCENT", "pacing", "duty", 1, 100),
+    ("BATTERY_FLOOR", "pacing", "battery_floor", 0, 99),
+    ("BATTERY_RESUME", "pacing", "battery_resume", 0, 100),
 )
+_FLOAT_ENV_SPECS: tuple[tuple[str, str, str, float, float], ...] = (
+    ("TEMPERATURE", "inference", "temperature", 0.0, 2.0),
+    ("TIMEOUT_SECONDS", "inference", "timeout_seconds", 1.0, 3600.0),
+    ("FREQUENCY_PENALTY", "inference", "frequency_penalty", -2.0, 2.0),
+    ("WORK_MINUTES", "pacing", "work_minutes", 0.1, 24 * 60.0),
+    ("MAX_PAUSE_MINUTES", "pacing", "max_pause_minutes", 0.1, 24 * 60.0),
+)
+
+
+# OpenTelemetry's own variables, in the precedence its spec gives them: the traces-specific one is a
+# complete URL, the general one is a base that the signal path hangs off.
+OTEL_TRACES_ENDPOINT_ENV = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+OTEL_ENDPOINT_ENV = "OTEL_EXPORTER_OTLP_ENDPOINT"
+
+
+def otel_env_endpoint() -> str | None:
+    """Return the traces endpoint the OTLP environment variables name, or None if neither is set."""
+    if traces := os.getenv(OTEL_TRACES_ENDPOINT_ENV):
+        return traces
+    if base := os.getenv(OTEL_ENDPOINT_ENV):
+        return f"{base.rstrip('/')}/v1/traces"
+    return None
+
+
+def provider_env_base_url(provider_name: str) -> str | None:
+    """Return the exported base-URL env var for *provider_name*, or None when unset."""
+    env_name = PROVIDER_BASE_URL_ENV.get(provider_name)
+    return os.getenv(env_name) or None if env_name else None
+
+
+def provider_env_api_key(provider_name: str) -> str | None:
+    """Return the exported API-key env var for *provider_name*, or None when unset."""
+    env_name = PROVIDER_API_KEY_ENV.get(provider_name)
+    return os.getenv(env_name) or None if env_name else None
+
+
+def env_config_overrides(*, provider_name: str | None = None) -> dict[str, dict[str, object]]:
+    """
+    Collect active, valid environment variable overrides grouped by config table.
+
+    Read at call time, so CLI parsing enforces ``CLI > env > config`` without a module reload.
+    """
+    tables: dict[str, dict[str, object]] = {}
+    if model_name := os.getenv("MODEL_NAME"):
+        tables.setdefault("provider", {})["model_name"] = model_name
+    # Here rather than only in observability, so the OTLP variables beat `[log] otel_endpoint` in
+    # the config file like every other variable does, and --otel-endpoint still beats them.
+    if otel_endpoint := otel_env_endpoint():
+        tables.setdefault("log", {})["otel_endpoint"] = otel_endpoint
+    if provider_name:
+        if env_url := provider_env_base_url(provider_name):
+            tables.setdefault("provider", {})["api_base_url"] = env_url
+        if env_key := provider_env_api_key(provider_name):
+            tables.setdefault("provider", {})["api_key"] = env_key
+    for env_name, table, field_name, low, high in _INT_ENV_SPECS:
+        int_val = _env_override(env_name, int, "integer", low, high)
+        if int_val is not None:
+            tables.setdefault(table, {})[field_name] = int_val
+    for env_name, table, field_name, low, high in _FLOAT_ENV_SPECS:
+        float_val = _env_override(env_name, float, "number", low, high)
+        if float_val is not None:
+            tables.setdefault(table, {})[field_name] = float_val
+    return tables
 
 
 def state_dir() -> Path:

@@ -17,10 +17,12 @@ from loguru import logger
 
 from photo_tagger import i18n, telemetry
 from photo_tagger.cli.options import (
+    RunOptions,
     known_config_keys,
     to_telemetry_settings,
 )
 from photo_tagger.config_file import config_file_kind, load_config
+from photo_tagger.settings import load_defaults, merge_env_overrides
 from photo_tagger.telemetry.facts import (
     changed_settings,
     config_key_names,
@@ -32,7 +34,7 @@ from photo_tagger.telemetry.facts import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from photo_tagger.cli.options import ConfigFileSource, Invocation, RunOptions
+    from photo_tagger.cli.options import ConfigFileSource, Invocation
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
     from photo_tagger.vocabulary.sessions import SessionPlan
 
@@ -50,6 +52,27 @@ def show_notice_if_due(*, enabled: bool) -> None:
     notice = telemetry.first_run_notice()
     if notice is not None:
         sys.stderr.write(notice + "\n")
+
+
+def environment_baseline() -> telemetry.Settings:
+    """Return the settings a run would report with no config file and no flag set."""
+    defaults = load_defaults(merge_env_overrides({}))
+    return to_telemetry_settings(
+        RunOptions(
+            provider=defaults.provider,
+            inference=defaults.inference,
+            output=defaults.output,
+            artifacts=defaults.artifacts,
+            display=defaults.display,
+            filter_=defaults.filter,
+            log=defaults.log,
+            pacing=defaults.pacing,
+            telemetry_enabled=defaults.telemetry.enabled,
+            workers=defaults.workers,
+            extensions=defaults.extensions,
+            recursive=defaults.recursive,
+        ),
+    )
 
 
 def invocation_setup(invocation: Invocation) -> telemetry.Setup:
@@ -79,6 +102,10 @@ class Beacons:
     output_language: str
     settings: telemetry.Settings
     setup: telemetry.Setup
+    # What the settings would be with no config file and no flag: the built-ins under the
+    # environment. ``changed`` is measured from here, so a setting an environment variable moved
+    # shows in ``env_vars`` only, as docs/telemetry.md promises.
+    baseline: telemetry.Settings = field(default_factory=telemetry.Settings)
     started: float = field(default_factory=time.monotonic)
     sent: bool = False
     runs: int = 0
@@ -122,6 +149,7 @@ class Beacons:
             output_language=options.inference.output_language,
             settings=settings,
             setup=invocation_setup(invocation),
+            baseline=environment_baseline(),
         )
 
     def emit(self, event: telemetry.Event) -> None:
@@ -132,7 +160,7 @@ class Beacons:
 
     def described(self) -> telemetry.Setup:
         """Return the setup, naming the settings that differ from the built-in defaults."""
-        return replace(self.setup, changed=changed_settings(self.settings, telemetry.Settings()))
+        return replace(self.setup, changed=changed_settings(self.settings, self.baseline))
 
     def base_run(self) -> telemetry.RunInfo:
         """Return a run of this invocation with nothing done yet, for a call site to fill in."""

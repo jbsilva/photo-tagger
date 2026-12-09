@@ -1,9 +1,10 @@
 """
 Cyclopts-free settings schema shared by the CLI and the desktop GUI.
 
-Holds the option dataclasses, TOML table metadata, ``load_defaults``, and the mappers that turn
-settings into pipeline, pacing, copyright, and vocabulary objects. Neither Qt nor cyclopts is
-imported here, so the GUI never depends on the CLI layer.
+Holds the option dataclasses, TOML table metadata, ``CLI > env > config > built-in`` resolution
+helpers, ``load_defaults``, and the mappers that turn settings into pipeline, pacing, copyright, and
+vocabulary objects. Neither Qt nor cyclopts is imported here, so the GUI never depends on the CLI
+layer.
 """
 
 import typing
@@ -32,6 +33,7 @@ from photo_tagger.config import (
     FileTypeTarget,
     LogLevel,
     SidecarMode,
+    env_config_overrides,
 )
 from photo_tagger.config_file import apply_overrides, load_config
 from photo_tagger.fields import ExtraFields, build_extra_fields
@@ -243,6 +245,31 @@ def table_entries(config: dict[str, Any], name: str) -> dict[str, Any]:
     return entries if isinstance(entries, dict) else {}
 
 
+def merge_env_overrides(
+    file_config: dict[str, Any],
+    *,
+    cli_provider: str | None = None,
+) -> dict[str, Any]:
+    """
+    Layer active environment variables on top of *file_config*.
+
+    Gives uniform ``CLI > env > config > built-in`` precedence for both CLI parsing and the GUI.
+    """
+    raw_provider = table_entries(file_config, "provider").get("provider_name")
+    effective_provider = (
+        cli_provider
+        or (raw_provider if isinstance(raw_provider, str) else None)
+        or ProviderSettings.provider_name
+    )
+    env_tables = env_config_overrides(provider_name=effective_provider)
+    if not env_tables:
+        return file_config
+    merged = dict(file_config)
+    for table, values in env_tables.items():
+        merged[table] = {**table_entries(file_config, table), **values}
+    return merged
+
+
 def resolve_sidecar_mode(output: OutputSettings) -> SidecarMode:
     """
     Fold the two ways of asking for a write target into the one the pipeline uses.
@@ -379,7 +406,7 @@ def to_trim_rules(config: VocabularyBuildSettings) -> TrimRules:
 
 @dataclass(slots=True, frozen=True)
 class Defaults:
-    """The fully-resolved default option groups, after folding in the TOML config."""
+    """The fully-resolved default option groups, after folding in the TOML config and env vars."""
 
     provider: ProviderSettings
     output: OutputSettings
@@ -398,10 +425,14 @@ class Defaults:
 
 def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
     """
-    Build the default settings groups, layering any TOML config over the built-ins.
+    Build the default settings groups, layering the TOML config over built-ins.
 
-    The CLI resolves its config through ``ConfigFileSource`` at parse time instead; this is for
-    callers that never parse a command line, such as the GUI.
+    The CLI resolves its config and environment overrides through ``ConfigFileSource`` at parse time
+    instead; this is for callers that never parse a command line, such as the GUI. It reads no
+    environment variable on purpose: ambient credentials (``OPENAI_API_KEY``, a proxy
+    ``OPENAI_BASE_URL`` with a password in it) must never pre-fill GUI widgets or get written back
+    to ``config.toml`` by Save Settings as Defaults, and the same goes for ``MODEL_NAME`` and the
+    rest.
     """
     merged = load_config() if config is None else config
     return Defaults(

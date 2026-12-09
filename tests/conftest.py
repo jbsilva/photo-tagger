@@ -83,7 +83,7 @@ def _exiftool_found_without_the_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     if programs.find_program("exiftool") is None:
         stand_in = "/usr/bin/exiftool"
         monkeypatch.setattr(
-            "photo_tagger.metadata.find_program",
+            "photo_tagger.metadata.exiftool_io.find_program",
             lambda name: stand_in if name == "exiftool" else programs.find_program(name),
         )
 

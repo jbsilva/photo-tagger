@@ -16,6 +16,7 @@ from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from photo_tagger import i18n, telemetry
+from photo_tagger.config import otel_env_endpoint
 from photo_tagger.config_file import load_config
 from photo_tagger.errors import ObservabilityError
 from photo_tagger.gui.common import LOG_FOLDER
@@ -40,15 +41,15 @@ def launch(argv: list[str] | None = None) -> int:
     # File-only logging: the window carries the live status, so the terminal stays quiet, but a
     # durable log (with full tracebacks for failed photos) is written for the "Open logs" button.
     setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=LOG_FOLDER)
-    # The GUI has no command line to pass --otel on, so tracing is configured from the [log] table
-    # of the config file alone. A misconfigured endpoint must not stop the window from opening: the
-    # reason is logged and the app runs untraced, unlike the CLI, where the user asked in this
-    # breath and deserves to be told the run will not be observed.
+    # The GUI has no command line to pass --otel on, so tracing comes from the [log] table, and the
+    # OTLP variables win as they do in the CLI. A misconfigured endpoint must not stop the window
+    # from opening: the reason is logged and the app runs untraced, unlike the CLI, where the user
+    # asked in this breath and deserves to be told the run will not be observed.
     log_defaults = load_defaults().log
     try:
         configure_tracing(
             enabled=log_defaults.otel,
-            endpoint=log_defaults.otel_endpoint,
+            endpoint=otel_env_endpoint() or log_defaults.otel_endpoint,
             include_content=log_defaults.otel_content,
         )
     except ObservabilityError as exc:

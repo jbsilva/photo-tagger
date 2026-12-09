@@ -8,6 +8,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- Environment variables now beat `config.toml` in the CLI. The order is CLI, then environment, then
+  configuration file, then built-in default, `OTEL_EXPORTER_OTLP_*` included. The desktop app takes
+  its settings from the configuration file only.
 - With `--preserve-copyright`, a sidecar write also keeps a notice embedded in the photo, so the
   sidecar cannot hide it. `--no-preserve-copyright-from-photo` checks only the sidecar.
 
@@ -19,6 +22,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: the window no longer takes `MODEL_NAME`, `TEMPERATURE`, or the pacing variables from the
+  environment as its defaults, so **Save Settings as Defaults** cannot write them into
+  `config.toml`.
 - CSV reports also neutralize a cell that starts with `|`, or with `=` behind a zero-width space. A
   spreadsheet could read either as a command or a formula.
 - Undoing a RAW+JPEG pair that shared a new sidecar no longer leaves an `_original` backup, and undo
@@ -41,6 +47,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- GUI: **Save Settings as Defaults** no longer writes `OPENAI_API_KEY` or `OPENAI_BASE_URL` from the
+  environment into `config.toml`.
 - CSV reports also neutralize a formula after leading spaces, tabs, or line breaks, and EXIF values
   in the prompt are flattened to one line, so photo metadata cannot fake a prompt section.
 - `undo` refuses journal entries that point at a symlink, name a backup outside the photo's folder,

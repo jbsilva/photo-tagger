@@ -2961,6 +2961,33 @@ def _finishing_run_batch(totals: BatchTotals) -> Any:  # noqa: ANN401 - a patch 
     return fake
 
 
+def test_a_setting_moved_by_the_environment_is_not_reported_as_changed(
+    tmp_path: Path,
+    beacons: list[object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """docs/telemetry.md: one moved by an environment variable shows in env_vars instead."""
+    monkeypatch.setenv("TIMEOUT_SECONDS", "99")
+    image = _make_jpeg(tmp_path / "img.cr3")
+    totals = BatchTotals(total_files=1, success=1, workers=1, inference_calls=1)
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=_finishing_run_batch(totals)),
+        pytest.raises(SystemExit),
+    ):
+        main_module.main(["--input", str(image), "--temperature", "0.3"])
+
+    run = beacons[0]
+    assert isinstance(run, telemetry.RunInfo)
+    assert run.settings is not None
+    assert run.settings.timeout_seconds == 99  # noqa: PLR2004 - the variable's value
+    assert run.setup is not None
+    assert "TIMEOUT_SECONDS" in run.setup.env_vars
+    assert "timeout_seconds" not in run.setup.changed.split(",")
+    assert "temperature" in run.setup.changed.split(",")
+
+
 def test_run_beacon_describes_the_batch_and_how_it_was_set_up(
     tmp_path: Path,
     beacons: list[object],
@@ -3330,3 +3357,72 @@ def test_a_gui_crash_is_left_to_the_window_to_report(beacons: list[object]) -> N
         main_module.main(["gui"])
 
     assert crashes == []
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected"),
+    [
+        ([], "http://env:4318/v1/traces"),
+        (["--otel-endpoint", "http://cli:4318/v1/traces"], "http://cli:4318/v1/traces"),
+    ],
+)
+def test_otel_endpoint_takes_cli_then_env_then_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cli_args: list[str],
+    expected: str,
+) -> None:
+    """The OTLP variables beat [log] otel_endpoint, like every other variable; a flag beats both."""
+    _point_config_at(
+        tmp_path,
+        monkeypatch,
+        '[log]\notel = true\notel_endpoint = "http://cfg:4318/v1/traces"\n',
+    )
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://env:4318/")
+    image = _make_jpeg(tmp_path / "img.jpg")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch, patch.object(cli_run, "configure_tracing") as tracing:
+        _run_app(["--input", str(image), *cli_args])
+
+    assert tracing.call_args.kwargs["endpoint"] == expected
+
+
+@pytest.mark.parametrize(
+    ("env", "cli_args", "expected"),
+    [
+        ({}, [], ("cfg-model", 0.1)),
+        ({"MODEL_NAME": "env-model", "TEMPERATURE": "0.7"}, [], ("env-model", 0.7)),
+        (
+            {"MODEL_NAME": "env-model", "TEMPERATURE": "0.7"},
+            ["--model", "cli-model", "--temperature", "1.5"],
+            ("cli-model", 1.5),
+        ),
+    ],
+)
+def test_cli_then_env_then_config_for_a_string_and_a_number(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    cli_args: list[str],
+    expected: tuple[str, float],
+) -> None:
+    """Through the real parser: a flag beats its variable, and the variable beats config.toml."""
+    _point_config_at(
+        tmp_path,
+        monkeypatch,
+        '[provider]\nmodel_name = "cfg-model"\n\n[inference]\ntemperature = 0.1\n',
+    )
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    image = _make_jpeg(tmp_path / "img.jpg")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent as agent_factory, run_batch:
+        _run_app(["--input", str(image), *cli_args])
+
+    model, temperature = expected
+    assert agent_factory.call_args.args[1] == model
+    assert captured["options"].temperature == pytest.approx(temperature)

@@ -78,6 +78,7 @@ from photo_tagger.settings import (
     WatchSettingsConfig,
     known_config_keys,
     load_defaults,
+    merge_env_overrides,
     resolve_notify,
     resolve_sidecar_mode,
     resolve_sidecar_overrides,
@@ -1171,18 +1172,29 @@ def _drop_a_notify_the_sound_implies(overrides: dict[str, Any], typed: tuple[str
         overrides.pop("notify", None)
 
 
+def _cli_provider_token(arguments: ArgumentCollection) -> str | None:
+    """Return the provider name typed via ``--provider`` on the command line, if any."""
+    for argument in arguments:
+        if argument.name == "--provider":
+            for token in argument.tokens:
+                if token.source == "cli" and token.value:
+                    return token.value
+    return None
+
+
 class ConfigFileSource:
     """
-    Cyclopts config hook that fills flags the user did not pass from the TOML config file.
+    Cyclopts config hook that fills flags the user did not pass from env vars and the TOML file.
 
     Cyclopts constructs a fresh option-group instance whenever any flag from that group appears on
     the command line, so config values baked into the *default instances* would be dropped for the
-    group's other fields. Routing the file through cyclopts' config layer instead yields per-field
-    precedence: CLI flag > config file > built-in default.
+    group's other fields. Routing the file and active environment overrides through cyclopts'
+    config layer instead yields per-field precedence: CLI flag > env var > config file > built-in.
 
-    The file is re-read on every invocation, so tests (and long-lived processes) observe changes to
-    ``$PHOTO_TAGGER_CONFIG`` without re-importing ``main``. The hook also records which command ran
-    and which options were typed (:attr:`invocation`), for telemetry.
+    The file and environment are re-read on every invocation, so tests (and long-lived processes)
+    observe changes to ``$PHOTO_TAGGER_CONFIG`` and env vars without re-importing ``main``. The
+    hook also records which command ran and which options were typed (:attr:`invocation`), for
+    telemetry.
     """
 
     def __init__(self) -> None:
@@ -1190,18 +1202,22 @@ class ConfigFileSource:
         self.invocation = Invocation()
 
     def __call__(self, app: App, commands: tuple[str, ...], arguments: ArgumentCollection) -> None:
-        """Feed the flattened config to cyclopts for any argument without CLI tokens."""
+        """Feed env and config overrides to cyclopts for any argument without CLI tokens."""
         self.invocation = Invocation(
             command=commands[-1] if commands else "tag",
             cli_flags=_typed_flags(arguments),
         )
-        overrides = cli_config_overrides(load_config())
+        merged = merge_env_overrides(
+            load_config(),
+            cli_provider=_cli_provider_token(arguments),
+        )
+        overrides = cli_config_overrides(merged)
         _drop_modes_the_shorthand_overrules(overrides, self.invocation.cli_flags)
         _drop_a_notify_the_sound_implies(overrides, self.invocation.cli_flags)
         if not overrides:
             return
         source = find_config_file()
-        source_name = str(source) if source is not None else "config"
+        source_name = str(source) if source is not None else "environment"
         # Keys that share a name with a command never reach the delegate below, so take them out
         # first and apply them by hand.
         shadowed = {key: value for key, value in overrides.items() if key in app}
@@ -1344,10 +1360,10 @@ def validate_pacing(_type: type, config: PacingConfig) -> None:
         raise ValueError(msg)
 
 
-# The user's TOML config (never one in the current folder) is layered onto flags the user does
-# not pass by the ConfigFileSource hook at parse time, giving per-field precedence (CLI flag >
-# config file > built-in). The hook re-reads the file per invocation, so nothing config-dependent
-# is captured at import. It also records the command and the options
+# The user's TOML config (never one in the current folder) and the environment are layered onto
+# flags the user does not pass by the ConfigFileSource hook at parse time, giving per-field
+# precedence (CLI flag > env var > config file > built-in). The hook re-reads both per invocation,
+# so nothing config-dependent is captured at import. It also records the command and the options
 # typed on it, which telemetry reports. One instance serves the whole CLI: cli/app.py builds the
 # app around it, and the commands read what it recorded.
 CONFIG_SOURCE = ConfigFileSource()
