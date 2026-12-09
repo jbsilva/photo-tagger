@@ -53,6 +53,7 @@ from photo_tagger.metadata import (
     sidecar_can_hold,
     write_metadata_everywhere,
 )
+from photo_tagger.metadata.codec import one_spelling_each
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import KeywordSet
@@ -550,6 +551,8 @@ def _preview_fields(
     for image_file in image_files:
         console.print(str(image_file), style="bold", markup=False)
         table = _two_column_table("Tag", "Value")
-        for tag, value in _resolve_for(fields, image_file, sources[image_file], output).items():
+        # One row per tag, as the write sends them: two spellings of one tag are one write.
+        resolved = _resolve_for(fields, image_file, sources[image_file], output)
+        for tag, value in one_spelling_each(resolved).items():
             table.add_row(Text(tag), Text(value))
         console.print(table)

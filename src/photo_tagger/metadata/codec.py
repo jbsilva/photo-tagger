@@ -504,8 +504,41 @@ def _build_write_payload(
         if not use_sidecar:
             payload[TAG_IPTC_OBJECT_NAME] = title
     if extra:
-        payload.update(_sidecar_writable(extra) if use_sidecar else extra)
+        named = _sidecar_writable(extra) if use_sidecar else dict(extra)
+        # A hand-named tag replaces the generated one it reads back as, whatever its spelling:
+        # "xmp-dc:title" against "XMP-dc:Title-x-default". With both kept, the two values fought
+        # and the file was rewritten on every run.
+        overridden = {_same_tag_key(tag) for tag in named}
+        payload = {
+            tag: value for tag, value in payload.items() if _same_tag_key(tag) not in overridden
+        }
+        payload.update(one_spelling_each(named))
     return payload
+
+
+def one_spelling_each[V](tags: Mapping[str, V]) -> dict[str, V]:
+    """
+    Keep one entry per tag of *tags*, the last given, as a repeated flag would.
+
+    --copyright writes XMP-dc:Rights-x-default, and a --set of XMP-dc:Rights names the same tag:
+    both kept, the two values fought and the file was rewritten on every run. Only the spelling
+    is compared: two namespaces that read back as one key (XMP-dc:Rights, XMP-other:Rights) are
+    two tags.
+    """
+    unique = {_without_lang_default(tag).casefold(): (tag, value) for tag, value in tags.items()}
+    return dict(unique.values())
+
+
+def _same_tag_key(tag: str) -> str:
+    """Key two spellings of one tag alike: the read key when known, else the name, casefolded."""
+    return (_read_key(tag) or _without_lang_default(tag)).casefold()
+
+
+def _without_lang_default(tag: str) -> str:
+    """Drop the default-language suffix in any case: ExifTool reads ``-X-Default`` the same."""
+    if tag.casefold().endswith(LANG_DEFAULT.casefold()):
+        return tag[: -len(LANG_DEFAULT)]
+    return tag
 
 
 def _writable_in(target: Path, tags: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
@@ -662,7 +695,7 @@ def _read_key(tag: str) -> str | None:
     The default-language spelling reads back without its suffix: ``XMP-dc:Title-x-default`` is
     ``XMP:Title``.
     """
-    _group, _sep, name = tag.removesuffix(LANG_DEFAULT).rpartition(":")
+    _group, _sep, name = _without_lang_default(tag).rpartition(":")
     family = _READ_GROUPS.get(_tag_family(tag))
     return f"{family}:{name}" if family and name else None
 
@@ -719,7 +752,7 @@ def _read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     option name (such as ``restore_original``) as a CLI flag during the read pass.
     """
     # A read names a lang-alt tag without its language: "XMP-dc:Title-x-default" finds nothing.
-    tags = [tag.removesuffix(LANG_DEFAULT) for tag in payload if _read_key(tag) is not None]
+    tags = [_without_lang_default(tag) for tag in payload if _read_key(tag) is not None]
     if any(_tag_family(tag) == "IPTC" for tag in tags):
         tags.append("IPTC:all")
     return tags

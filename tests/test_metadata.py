@@ -2495,6 +2495,63 @@ def test_check_exiftool_version_refuses_an_exiftool_older_than_13() -> None:
         check_exiftool_version("12.76")
 
 
+@pytest.mark.parametrize("spelling", ["xmp-dc:title", "XMP-dc:Title", "XMP:Title"])
+def test_a_set_tag_replaces_the_generated_one_it_reads_back_as(spelling: str) -> None:
+    """
+    --set xmp-dc:title=Foo beside a generated title kept both keys, and they fought.
+
+    The generated one is written as XMP-dc:Title-x-default, so a match by raw name missed it too.
+    """
+    payload = _build_write_payload(
+        KeywordSet(),
+        None,
+        "Bar",
+        use_sidecar=False,
+        extra={spelling: "Foo"},
+    )
+    assert payload[spelling] == "Foo"
+    assert "XMP-dc:Title-x-default" not in payload
+    assert payload["IPTC:ObjectName"] == "Bar"  # a different tag stays
+
+
+def test_a_set_rights_replaces_the_copyright_flag_s_rights() -> None:
+    """--copyright and --set XMP-dc:Rights=... both landed in extra, and fought on every run."""
+    payload = _build_write_payload(
+        KeywordSet(),
+        None,
+        None,
+        use_sidecar=True,
+        extra={"XMP-dc:Rights-x-default": "(c) Ada", "XMP-dc:Rights": "Custom"},
+    )
+    rights = [tag for tag in payload if tag.casefold().startswith("xmp-dc:rights")]
+    assert rights == ["XMP-dc:Rights"]
+    assert payload["XMP-dc:Rights"] == "Custom"
+
+
+def test_the_default_language_suffix_matches_in_any_case() -> None:
+    """ExifTool reads -X-Default like -x-default, so a match must too."""
+    payload = _build_write_payload(
+        KeywordSet(),
+        None,
+        "Bar",
+        use_sidecar=True,
+        extra={"XMP-dc:Title-X-Default": "Foo"},
+    )
+    assert payload == {"XMP-dc:Title-X-Default": "Foo"}
+
+
+def test_one_spelling_each_keeps_the_last_of_one_tag() -> None:
+    """The preview listed XMP-dc:Rights twice when --copyright and --set both named it."""
+    from photo_tagger.metadata.codec import one_spelling_each  # noqa: PLC0415
+
+    tags = {
+        "XMP-dc:Rights-x-default": "(c) Ada",
+        "XMP-dc:Rights": "Custom",
+        "XMP-other:Rights": "x",
+    }
+    assert one_spelling_each(tags) == {"XMP-dc:Rights": "Custom", "XMP-other:Rights": "x"}
+
+
 def test_a_dash_named_photo_maps_to_its_target_once() -> None:
     """The safe spelling of -photo.jpg is the same Path, so the image was listed twice."""
     from pathlib import Path  # noqa: PLC0415

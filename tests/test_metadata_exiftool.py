@@ -897,3 +897,28 @@ def test_clearing_keywords_creates_no_empty_sidecar(tmp_path: Path) -> None:
     result = write_metadata(img, KeywordSet(replace=True), backup=False, use_sidecar=True)
     assert result == WriteResult.UNCHANGED
     assert not (tmp_path / "plain.xmp").exists()
+
+
+def test_a_set_title_in_another_spelling_leaves_the_file_alone_the_second_time(
+    tmp_path: Path,
+) -> None:
+    """Before, the generated title and the --set one fought, and every run rewrote the file."""
+    img = _write_jpeg(tmp_path / "set.jpg")
+    extra = {"xmp-dc:title": "Foo"}
+    first = write_metadata(
+        img,
+        KeywordSet(),
+        title="Bar",
+        extra=extra,
+        backup=False,
+        use_sidecar=False,
+    )
+    second = write_metadata(
+        img,
+        KeywordSet(),
+        title="Bar",
+        extra=extra,
+        backup=False,
+        use_sidecar=False,
+    )
+    assert (first, second) == (WriteResult.WRITTEN, WriteResult.UNCHANGED)
