@@ -8,6 +8,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A save writes to an existing `IMG.XMP` sidecar instead of creating a second `IMG.xmp` beside it.
 - A damaged DNG whose tags name one large value many times now fails at once. Before, it could read
   a terabyte from a small file.
 - `--vocabulary` now matches `bow tie` to a term `Bow ties`, and no longer reads the `'s` of a term
@@ -16,6 +17,11 @@ This file lists all notable changes to this project. The format follows the
   path. Before, a second run on the same photo added a parent path with the wrong capitalization.
 - A damaged DNG file now fails as an image-read error. Before, some raised another error, asked for
   terabytes of memory, or gave an all-black image.
+
+### Security
+
+- A file name with a line break or a leading `-` can no longer pass options to ExifTool. A bulk scan
+  skips such a file and reads the rest of the folder.
 
 ## [0.10.1](https://github.com/jbsilva/photo-tagger/compare/v0.10.0...v0.10.1) - 2026-10-26
 

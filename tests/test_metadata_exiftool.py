@@ -102,7 +102,8 @@ def test_saving_the_same_values_again_leaves_the_file_alone(
 
 def _iptc(path: Path) -> dict[str, object]:
     """Read the whole IPTC block of *path*, the way photo-tagger reads it."""
-    with ExifToolHelper() as helper:
+    # UTF-8, as photo-tagger runs it: the Windows default code page garbles the rest.
+    with ExifToolHelper(encoding="utf-8") as helper:
         return dict(helper.get_tags(files=[str(path)], tags=["IPTC:all"])[0])
 
 
@@ -129,7 +130,8 @@ def test_a_non_latin_name_reaches_iptc_intact_and_a_rerun_leaves_it(tmp_path: Pa
 def test_switching_iptc_to_utf8_keeps_the_values_already_there(tmp_path: Path) -> None:
     """A Latin-1 caption written by another program reads the same after the block is re-encoded."""
     img = _write_jpeg(tmp_path / "img.jpg")
-    with ExifToolHelper() as helper:
+    # UTF-8, as photo-tagger runs it: the Windows default code page drops the é.
+    with ExifToolHelper(encoding="utf-8") as helper:
         helper.set_tags(
             files=[str(img)],
             tags={"IPTC:Caption-Abstract": "Café crème", "IPTC:City": "Zürich"},
@@ -506,7 +508,8 @@ def test_extra_tags_are_embedded_alongside_the_generated_fields(tmp_path: Path) 
         use_sidecar=False,
     )
 
-    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+    # UTF-8, as photo-tagger runs it: the Windows default code page garbles the ©.
+    with ExifToolHelper(encoding="utf-8") as et:  # type: ignore[no-untyped-call]
         block = et.get_tags(
             files=[str(img)],
             tags=["EXIF:Artist", "XMP:Creator", "IPTC:By-line", "XMP:Rights", "XMP:Marked"],
@@ -658,7 +661,8 @@ def test_the_utf8_switch_keeps_numbers_binary_and_marker_less_utf8_intact(tmp_pa
     text, and the marker-less UTF-8 was encoded a second time ("JosÃ©").
     """
     img = _write_jpeg(tmp_path / "img.jpg")
-    with ExifToolHelper() as helper:
+    # UTF-8, as photo-tagger runs it: the Windows default code page drops the é.
+    with ExifToolHelper(encoding="utf-8") as helper:
         helper.set_tags(
             files=[str(img)],
             tags={"IPTC:Keywords": ["2020", "café"]},

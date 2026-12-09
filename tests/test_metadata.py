@@ -1,6 +1,8 @@
 """Tests for metadata helpers that don't need a real exiftool binary."""
 
 import json
+import pathlib
+import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
@@ -27,6 +29,7 @@ from photo_tagger.metadata import (
     history_event_param,
     iter_field_presence,
     managed_helper,
+    metadata_targets,
     read_all_tags,
     read_caption_values,
     read_capture_times,
@@ -44,7 +47,12 @@ from photo_tagger.metadata.codec import (
     _dedup_preserving_first_case,
     _value_is_present,
 )
-from photo_tagger.metadata.write_plan import parse_sidecar_overrides, plan_writes, use_sidecar_for
+from photo_tagger.metadata.write_plan import (
+    parse_sidecar_overrides,
+    plan_writes,
+    use_sidecar_for,
+    write_target,
+)
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
 
@@ -54,6 +62,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from photo_tagger.config import FileTypeTarget, SidecarMode
+
+
+# Windows refuses a line break in a file name, so no such photo can exist there.
+_POSIX_NAMES_ONLY = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows refuses a line break in a file name",
+)
 
 
 def read_caption(path: Path) -> tuple[str | None, str | None]:
@@ -81,7 +96,7 @@ def test_managed_helper_uses_configured_executable(monkeypatch: pytest.MonkeyPat
         managed_helper(None) as opened,
     ):
         assert opened is helper
-    ctor.assert_called_once_with(executable="/opt/et/exiftool")
+    ctor.assert_called_once_with(executable="/opt/et/exiftool", encoding="utf-8")
 
 
 def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -98,7 +113,7 @@ def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.M
         managed_helper(None),
     ):
         pass
-    ctor.assert_called_once_with(executable="/usr/bin/exiftool")
+    ctor.assert_called_once_with(executable="/usr/bin/exiftool", encoding="utf-8")
 
 
 def test_managed_helper_refuses_an_exiftool_found_nowhere_on_path(
@@ -252,6 +267,41 @@ def test_plan_writes_lists_one_target_per_mode(tmp_path: Path) -> None:
     assert [t.use_sidecar for t in both] == [False, True]
     # Sampled before the write: the photo is there, the sidecar is not.
     assert [t.existed for t in both] == [True, False]
+
+
+@pytest.fixture
+def case_sensitive_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make Path.exists match names exactly, as on Linux, even on a case-insensitive disk."""
+
+    def exists(self: Path, *, follow_symlinks: bool = True) -> bool:
+        del follow_symlinks  # Kept for the signature only.
+        return self.parent.is_dir() and self.name in {p.name for p in self.parent.iterdir()}
+
+    monkeypatch.setattr(pathlib.Path, "exists", exists)
+
+
+@pytest.mark.usefixtures("case_sensitive_names")
+def test_metadata_targets_find_an_uppercase_sidecar(tmp_path: Path) -> None:
+    """Cameras and Windows tools write IMG.XMP: the reads must see it."""
+    img = tmp_path / "IMG.CR3"
+    img.write_text("x")
+    (tmp_path / "IMG.XMP").write_text("<x/>")
+
+    assert metadata_targets(img) == [str(img), str(tmp_path / "IMG.XMP")]
+
+
+@pytest.mark.usefixtures("case_sensitive_names")
+def test_plan_writes_reuses_an_existing_uppercase_sidecar(tmp_path: Path) -> None:
+    """Writing IMG.xmp beside IMG.XMP would leave two sidecars, and the reads find the old one."""
+    img = tmp_path / "IMG.CR3"
+    img.write_text("x")
+    (tmp_path / "IMG.XMP").write_text("<x/>")
+
+    [target] = plan_writes(img, "all")
+
+    assert target.path.name == "IMG.XMP"
+    assert target.existed
+    assert write_target(tmp_path / "NEW.CR3", use_sidecar=True).name == "NEW.xmp"
 
 
 @pytest.mark.parametrize(
@@ -1783,6 +1833,24 @@ def test_read_capture_times_skips_missing_and_malformed_values(tmp_path: Path) -
         assert read_capture_times([blank, broken]) == {}
 
 
+@_POSIX_NAMES_ONLY
+def test_read_capture_times_skips_an_unsafe_filename_alone(tmp_path: Path) -> None:
+    """One filename with a newline must not cost every other photo its capture time."""
+    good = tmp_path / "a.cr3"
+    bad = tmp_path / "evil\n-if.cr3"
+    for path in (good, bad):
+        path.write_text("x")
+    helper = _fake_helper(
+        [{"SourceFile": str(good), "EXIF:DateTimeOriginal": "2026:05:01 09:15:30"}],
+    )
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        times = read_capture_times([good, bad])
+
+    assert times == {good: datetime(2026, 5, 1, 9, 15, 30)}  # noqa: DTZ001
+    assert helper.get_tags.call_args.kwargs["files"] == [str(good)]
+
+
 def test_read_capture_times_returns_empty_for_no_existing_files(tmp_path: Path) -> None:
     """Paths that are not files never reach exiftool."""
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as ctor:
@@ -1887,7 +1955,7 @@ def test_read_fields_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None:
     image.write_bytes(b"\xff\xd8stub")
 
     with patch(
-        "photo_tagger.metadata.scan._batched_get_tags",
+        "photo_tagger.metadata.read._batched_get_tags",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_fields(image, SHOWN_FIELDS) == []
@@ -1899,7 +1967,7 @@ def test_read_all_tags_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None
     image.write_bytes(b"\xff\xd8stub")
 
     with patch(
-        "photo_tagger.metadata.scan.managed_helper",
+        "photo_tagger.metadata.read.managed_helper",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_all_tags(image) == {}
@@ -1963,7 +2031,7 @@ def test_read_field_sources_answers_every_photo_even_when_the_read_fails(tmp_pat
     image.write_bytes(b"x")
     assert read_field_sources([image], ())[image].values == {}
     with patch(
-        "photo_tagger.metadata.scan.managed_helper",
+        "photo_tagger.metadata.read.managed_helper",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_field_sources([image], ("EXIF:Artist",))[image].values == {}
@@ -2095,7 +2163,7 @@ def test_managed_helper_searches_path_for_a_configured_bare_name(
     ):
         pass
     found.assert_called_once_with("exiftool")
-    ctor.assert_called_once_with(executable="/usr/bin/exiftool")
+    ctor.assert_called_once_with(executable="/usr/bin/exiftool", encoding="utf-8")
 
 
 def test_sidecar_can_hold_knows_the_exif_family_one_groups() -> None:
@@ -2105,3 +2173,147 @@ def test_sidecar_can_hold_knows_the_exif_family_one_groups() -> None:
     assert not sidecar_can_hold({"IFD0:Copyright": "c", "ExifIFD:Artist": "a", "IPTC:City": "x"})
     assert not sidecar_can_hold({"IFD2:Copyright": "c", "MakerNotes:OwnerName": "o"})
     assert sidecar_can_hold({"IFD0:Copyright": "c", "XMP-dc:Rights": "r"})
+
+
+@pytest.mark.parametrize("bad_path", ["a\n-if\nsystem(1).jpg", "a\r-o.jpg", "a\x00.jpg", ""])
+def test_safe_exiftool_path_rejects_control_characters(bad_path: str) -> None:
+    """Paths with newlines or NULs cannot split arguments on ExifTool's -stay_open pipe."""
+    from photo_tagger.metadata.exiftool_io import _safe_exiftool_path  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match=r"Unsafe path|Empty path"):
+        _safe_exiftool_path(bad_path)
+
+
+@pytest.mark.parametrize("relative", ["-evil.jpg", "\u2212evil.jpg", "#comment.jpg", " lead.jpg"])
+def test_safe_exiftool_path_prefixes_ambiguous_relative_paths(relative: str) -> None:
+    """Relative paths starting with option or comment markers get a ./ prefix."""
+    import os  # noqa: PLC0415
+
+    from photo_tagger.metadata.exiftool_io import _safe_exiftool_path  # noqa: PLC0415
+
+    assert _safe_exiftool_path(relative) == f".{os.sep}{relative}"
+
+
+def test_metadata_targets_deduplicates_xmp_and_shared_sidecar(tmp_path: Path) -> None:
+    """Passing an .xmp directly is not duplicated, and RAW+JPEG pairs read a shared .xmp once."""
+    from photo_tagger.metadata.exiftool_io import _build_target_index, metadata_targets  # noqa: PLC0415
+
+    raw = tmp_path / "IMG_0001.CR3"
+    jpg = tmp_path / "IMG_0001.JPG"
+    xmp = tmp_path / "IMG_0001.xmp"
+    for p in (raw, jpg, xmp):
+        p.write_bytes(b"x")
+
+    assert metadata_targets(xmp) == [str(xmp)]
+    all_targets, index = _build_target_index([raw, jpg])
+    assert all_targets.count(str(xmp)) == 1
+    assert index[xmp] == [raw, jpg]
+
+
+def test_read_all_tags_salvages_partial_exiftool_failure(tmp_path: Path) -> None:
+    """A corrupt sidecar does not erase the healthy photo's tags in read_all_tags."""
+    from exiftool.exceptions import ExifToolExecuteError  # noqa: PLC0415
+
+    from photo_tagger.metadata import read_all_tags  # noqa: PLC0415
+
+    img = tmp_path / "a.jpg"
+    img.write_bytes(b"x")
+    helper = _fake_helper()
+    helper.get_metadata.side_effect = ExifToolExecuteError(
+        1,
+        json.dumps([{"SourceFile": str(img), "EXIF:Model": "R5"}]),
+        "Error: Bad XMP",
+        [],
+    )
+    tags = read_all_tags(img, et=helper)
+    assert tags[str(img)]["EXIF:Model"] == "R5"
+
+
+@_POSIX_NAMES_ONLY
+def test_find_tagged_images_skips_one_unsafe_filename_without_hiding_folder(
+    tmp_path: Path,
+) -> None:
+    """One filename containing a newline is skipped without blinding the scan for sibling photos."""
+    good = tmp_path / "good.jpg"
+    bad = tmp_path / "bad\nname.jpg"
+    good.write_bytes(b"x")
+    bad.write_bytes(b"x")
+    helper = _fake_helper([{"SourceFile": str(good), "XMP:Subject": ["Sunset"]}])
+
+    tagged = find_tagged_images([bad, good], et=helper)
+
+    assert tagged == {good}
+    helper.get_tags.assert_called_once()
+    assert helper.get_tags.call_args.kwargs["files"] == [str(good)]
+
+
+def test_bulk_reads_go_to_exiftool_in_chunks_of_200(tmp_path: Path) -> None:
+    """Thousands of files in one call can fill the stderr pipe and hang; chunks keep it bounded."""
+    from photo_tagger.metadata.exiftool_io import _batched_get_tags  # noqa: PLC0415
+
+    files = [str(tmp_path / f"{index}.jpg") for index in range(450)]
+    helper = _fake_helper()
+    helper.get_tags.side_effect = lambda files, **_: [{"SourceFile": name} for name in files]
+
+    blocks = _batched_get_tags(helper, files=files, tags=["XMP:Subject"])
+
+    sizes = [len(call.kwargs["files"]) for call in helper.get_tags.call_args_list]
+    assert sizes == [200, 200, 50]
+    assert [block["SourceFile"] for block in blocks] == files
+
+
+def test_target_lock_is_one_lock_per_file(tmp_path: Path) -> None:
+    """Two spellings of one file share a lock; another file gets its own."""
+    from photo_tagger.metadata.exiftool_io import _target_lock  # noqa: PLC0415
+
+    sidecar = tmp_path / "IMG.xmp"
+    lock = _target_lock(sidecar)
+
+    assert _target_lock(tmp_path / "sub" / ".." / "IMG.xmp") is lock
+    assert _target_lock(tmp_path / "other.xmp") is not lock
+
+
+def test_writes_to_one_shared_sidecar_never_overlap(tmp_path: Path) -> None:
+    """A RAW and a JPEG saving IMG.xmp at once must take turns, or ExifTool's writes collide."""
+    import threading  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    raw, jpeg = tmp_path / "IMG.cr3", tmp_path / "IMG.jpg"
+    for photo in (raw, jpeg):
+        photo.write_text("x")
+    active: list[int] = []
+    overlaps: list[int] = []
+    guard = threading.Lock()
+
+    def slow_set(*_args: object) -> None:
+        with guard:
+            active.append(1)
+            overlaps.append(len(active))
+        time.sleep(0.05)
+        with guard:
+            active.pop()
+
+    def save(photo: Path) -> None:
+        helper = _fake_helper([])
+        write_metadata(photo, KeywordSet(subject=["A"]), use_sidecar=True, et=helper)
+
+    with patch("photo_tagger.metadata.write._set_tags", side_effect=slow_set):
+        threads = [threading.Thread(target=save, args=(photo,)) for photo in (raw, jpeg)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+    assert overlaps == [1, 1]
+
+
+def test_a_dash_named_photo_maps_to_its_target_once() -> None:
+    """The safe spelling of -photo.jpg is the same Path, so the image was listed twice."""
+    from pathlib import Path  # noqa: PLC0415
+
+    from photo_tagger.metadata.exiftool_io import _build_target_index  # noqa: PLC0415
+
+    image = Path("-photo.jpg")
+    with patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(image)]):
+        _targets, index = _build_target_index([image])
+    assert index == {image: [image]}

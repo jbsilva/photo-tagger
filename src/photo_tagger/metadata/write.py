@@ -17,7 +17,9 @@ from photo_tagger.metadata.codec import (
 )
 from photo_tagger.metadata.exiftool_io import (
     _EXIFTOOL_ERRORS,
+    _safe_exiftool_path,
     _set_tags,
+    _target_lock,
     managed_helper,
 )
 from photo_tagger.metadata.tags import WriteResult
@@ -96,10 +98,11 @@ def _read_current(
     tags: Iterable[str],
 ) -> dict[str, Any] | None:
     """Read *tags* off *target* as it is now, or None when there is nothing to compare with."""
-    if not target.exists():
+    tag_list = list(tags)
+    if not tag_list or not target.exists():
         return None
     try:
-        blocks = helper.get_tags(files=[str(target)], tags=list(tags))
+        blocks = helper.get_tags(files=[_safe_exiftool_path(target)], tags=tag_list)
     except _EXIFTOOL_ERRORS as exc:
         # A failed read only costs the comparison: the write goes ahead as before.
         logger.warning("metadata_compare_read_failed", target=str(target), error=str(exc))
@@ -157,7 +160,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
         return WriteResult.FAILED
 
     try:
-        with managed_helper(et) as helper:
+        safe_target = _safe_exiftool_path(target_path)
+        with _target_lock(target_path), managed_helper(et) as helper:
             current = _read_current(helper, target_path, _read_list(payload))
             pending = (
                 payload
@@ -175,7 +179,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             recoding = {} if use_sidecar else _iptc_recoding(pending, current)
             set_kwargs: dict[str, Any] = {
                 "tags": pending | stamp | recoding,
-                "files": [str(target_path)],
+                "files": [safe_target],
                 "params": params,
             }
             _set_tags(helper, set_kwargs, target_path)

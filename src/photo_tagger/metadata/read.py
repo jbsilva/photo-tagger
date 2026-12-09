@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from exiftool.exceptions import ExifToolExecuteError
 from loguru import logger
 
 from photo_tagger.config import (
@@ -38,6 +39,9 @@ from photo_tagger.metadata.exiftool_io import (
     _batched_get_tags,
     _build_target_index,
     _images_for_block,
+    _safe_exiftool_path,
+    _safe_exiftool_paths,
+    _salvage_partial_json,
     managed_helper,
 )
 from photo_tagger.metadata.tags import (
@@ -108,8 +112,12 @@ def read_all_tags(
         return {}
 
     try:
+        safe_targets = _safe_exiftool_paths(targets)
         with managed_helper(et) as helper:
-            blocks: list[dict[str, Any]] = helper.get_metadata(files=targets)
+            try:
+                blocks: list[dict[str, Any]] = helper.get_metadata(files=safe_targets)
+            except ExifToolExecuteError as exc:
+                blocks = _salvage_partial_json(exc, file_count=len(safe_targets))
     except _EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_read_all_tags", file=str(image_path), error=str(exc))
         return {}
@@ -271,6 +279,21 @@ def read_image_context(
     )
 
 
+def _is_safe_path(path: Path) -> bool:
+    """
+    Report whether *path* can go to ExifTool, logging the ones that cannot.
+
+    Checked one path at a time, as the bulk scans do: a single filename with a newline in it must
+    not cost every other photo its answer.
+    """
+    try:
+        _safe_exiftool_path(path)
+    except ValueError as exc:
+        logger.warning("unsafe_exiftool_path_skipped", path=str(path), error=str(exc))
+        return False
+    return True
+
+
 def read_capture_times(
     image_paths: Iterable[Path],
     *,
@@ -283,7 +306,7 @@ def read_capture_times(
     and what makes gaps between frames comparable. Paths whose tag is missing, blank, or malformed
     are simply absent from the result, leaving the caller free to fall back to the file mtime.
     """
-    paths = [path for path in image_paths if path.is_file()]
+    paths = [path for path in image_paths if path.is_file() and _is_safe_path(path)]
     if not paths:
         return {}
 

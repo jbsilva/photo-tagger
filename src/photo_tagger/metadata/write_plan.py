@@ -50,6 +50,17 @@ def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:
             return True
 
 
+def existing_sidecar(image_path: Path) -> Path | None:
+    """Return an existing ``.xmp`` or ``.XMP`` sidecar for *image_path*, or None."""
+    if image_path.suffix.casefold() == ".xmp":
+        return None
+    for suffix in (".xmp", ".XMP"):
+        candidate = image_path.with_suffix(suffix)
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def write_target(image_path: Path, *, use_sidecar: bool) -> Path:
     """
     Return the file :func:`write_metadata` will modify for *image_path*.
@@ -57,13 +68,19 @@ def write_target(image_path: Path, *, use_sidecar: bool) -> Path:
     Shared so callers that need to inspect the target before the write (the undo journal, which
     must know whether the sidecar already existed) cannot drift from the writer's own choice.
 
+    A sidecar that already exists is written under its own name, ``.XMP`` included. A new
+    ``.xmp`` next to it would be a second sidecar on a case-sensitive file system, and the reads
+    would go on finding the old one.
+
     Examples:
         >>> write_target(Path("/photos/image.cr3"), use_sidecar=True).name
         'image.xmp'
         >>> write_target(Path("/photos/image.cr3"), use_sidecar=False).name
         'image.cr3'
     """
-    return image_path.with_suffix(".xmp") if use_sidecar else image_path
+    if not use_sidecar:
+        return image_path
+    return existing_sidecar(image_path) or image_path.with_suffix(".xmp")
 
 
 @dataclass(slots=True, frozen=True)

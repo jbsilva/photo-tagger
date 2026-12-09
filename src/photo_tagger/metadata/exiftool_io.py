@@ -2,29 +2,81 @@
 
 import contextlib
 import json
+import os
+import threading
+import weakref
+from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-from exiftool.exceptions import ExifToolExecuteError
+from exiftool.exceptions import ExifToolException, ExifToolExecuteError
 from loguru import logger
 
 from photo_tagger.config import exiftool_executable
 from photo_tagger.metadata.codec import _escaped_line_breaks
 from photo_tagger.metadata.tags import _IGNORE_MINOR_ERRORS, _MINOR_ERROR_MARKER
+from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Sequence
 
 
 # Exception types that pyexiftool raises on bad inputs or subprocess failures.
-# Centralized here to avoid a copy at every call site. FileNotFoundError belongs with them:
-# it is what pyexiftool raises when the binary itself is missing, which is the most basic way for
-# an exiftool call to fail. Without it every read here raised a bare traceback instead of logging
-# and degrading, and every write raised instead of reporting the photo as failed.
-_EXIFTOOL_ERRORS = (FileNotFoundError, ValueError, TypeError, ExifToolExecuteError)
+# Centralized here to avoid a copy at every call site. ExifToolException covers every pyexiftool
+# subclass, and OSError covers missing binaries, permission errors, and broken pipes.
+_EXIFTOOL_ERRORS = (OSError, ValueError, TypeError, ExifToolException)
+
+# Bulk reads are chunked to keep pyexiftool's stdout/stderr pipe from deadlocking when thousands
+# of files emit warnings into stderr before pyexiftool drains stdout.
+_BULK_READ_BATCH_SIZE = 200
+
+# Per-target write locks serialize concurrent writes to the same file (for example, a RAW+JPEG pair
+# sharing one .xmp sidecar under workers > 1). Weak values let unused locks evaporate automatically.
+_TARGET_LOCKS_GUARD = threading.Lock()
+_TARGET_LOCKS: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
+
+
+def _target_lock(path: Path) -> threading.Lock:
+    """Return the per-path lock serializing writes to *path* across worker threads."""
+    try:
+        key = str(path.resolve())
+    except OSError:
+        key = str(path)
+    with _TARGET_LOCKS_GUARD:
+        lock = _TARGET_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _TARGET_LOCKS[key] = lock
+        return lock
+
+
+def _safe_exiftool_path(path: str | Path) -> str:
+    """
+    Validate and normalize a file path before handing it to pyexiftool's ``-stay_open`` stdin pipe.
+
+    pyexiftool sends one argument per line, so an embedded newline or carriage return splits the
+    path into extra ExifTool options (including ``-if`` Perl evaluation). Relative paths starting
+    with ``-``, Unicode minus, ``#``, or whitespace are also misread as options or comments unless
+    prefixed with ``./``.
+    """
+    text = str(path)
+    if "\n" in text or "\r" in text or "\x00" in text:
+        msg = f"Unsafe path for ExifTool (contains newline or NUL): {text!r}"
+        raise ValueError(msg)
+    if not text:
+        msg = "Empty path for ExifTool"
+        raise ValueError(msg)
+    if not Path(text).is_absolute() and (text[0] in ("-", "\u2212", "#") or text[0].isspace()):
+        return f".{os.sep}{text}"
+    return text
+
+
+def _safe_exiftool_paths(paths: Sequence[str | Path]) -> list[str]:
+    """Validate every path in *paths* for safe ExifTool ``-stay_open`` transport."""
+    return [_safe_exiftool_path(path) for path in paths]
 
 
 @contextlib.contextmanager
@@ -48,7 +100,11 @@ def managed_helper(et: ExifToolHelper | None) -> Generator[ExifToolHelper]:
     if executable is None:
         msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
         raise FileNotFoundError(msg)
-    with ExifToolHelper(executable=executable) as own:  # type: ignore[no-untyped-call]
+    # UTF-8 both ways, whatever the locale: a non-ASCII filename or keyword must not be mangled.
+    with ExifToolHelper(  # type: ignore[no-untyped-call]
+        executable=executable,
+        encoding="utf-8",
+    ) as own:
         yield own
 
 
@@ -61,10 +117,9 @@ def metadata_targets(image_path: Path) -> list[str]:
         ['/photos/image.cr3', '/photos/image.xmp']
     """
     targets: list[str] = []
-    xmp_path = image_path.with_suffix(".xmp")
     if image_path.exists():
         targets.append(str(image_path))
-    if xmp_path.exists():
+    if (xmp_path := existing_sidecar(image_path)) is not None:
         targets.append(str(xmp_path))
     return targets
 
@@ -80,13 +135,27 @@ def _build_target_index(paths: list[Path]) -> tuple[list[str], dict[Path, list[P
     A target maps to a *list* because RAW+JPEG pairs sharing a stem (``IMG_0001.CR3`` and
     ``IMG_0001.JPG``) both resolve to the same ``IMG_0001.xmp`` sidecar; a single ``Path`` value
     here would silently drop all but the last image sharing that sidecar.
+
+    Unsafe paths (such as a filename containing a newline or NUL) are skipped individually and
+    logged, so one bad filename in a folder never blinds the bulk scan for the remaining photos.
     """
     all_targets: list[str] = []
+    seen_targets: set[str] = set()
     target_to_images: dict[Path, list[Path]] = {}
     for image_path in paths:
         for target in metadata_targets(image_path):
-            all_targets.append(target)
+            try:
+                safe = _safe_exiftool_path(target)
+            except ValueError as exc:
+                logger.warning("unsafe_exiftool_path_skipped", path=target, error=str(exc))
+                continue
+            if safe not in seen_targets:
+                seen_targets.add(safe)
+                all_targets.append(safe)
             target_to_images.setdefault(Path(target), []).append(image_path)
+            # "./-photo.jpg" and "-photo.jpg" differ as text but are one Path: map it once.
+            if Path(safe) != Path(target):
+                target_to_images.setdefault(Path(safe), []).append(image_path)
     return all_targets, target_to_images
 
 
@@ -101,6 +170,26 @@ def _images_for_block(
     return target_to_images.get(Path(str(source_file)), [])
 
 
+def _salvage_partial_json(
+    exc: ExifToolExecuteError,
+    *,
+    file_count: int,
+) -> list[dict[str, Any]]:
+    """Parse stdout JSON out of a partial ExifTool failure, or re-raise *exc*."""
+    try:
+        blocks = json.loads(exc.stdout or "")
+    except ValueError:
+        raise exc from None
+    if not isinstance(blocks, list):
+        raise exc
+    logger.warning(
+        "exiftool_batch_partial_failure",
+        files=file_count,
+        error=str(exc.stderr).strip(),
+    )
+    return blocks
+
+
 def _batched_get_tags(
     et: ExifToolHelper | None,
     *,
@@ -109,30 +198,30 @@ def _batched_get_tags(
     params: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Run one ``get_tags`` over *files*, salvaging the payload when a single file is unreadable.
+    Run ``get_tags`` over *files* in bounded chunks, salvaging healthy files on partial failures.
 
     exiftool exits non-zero when any file in the batch has a format error, and pyexiftool then
     raises even though the JSON for every file (including the healthy ones) is already on stdout.
-    Without the salvage, one corrupt or zero-byte photo would wipe out the whole folder's read and
-    every image would report "no metadata". The same holds for one photo and its sidecar: a broken
-    sidecar must not hide what the photo itself carries. Re-raises when there is nothing to salvage.
+    Without the salvage, one corrupt or zero-byte photo would wipe out the whole folder's read, and
+    a broken sidecar would hide what the photo itself carries. Chunking also prevents stderr
+    warnings across thousands of files from overflowing the OS pipe buffer before pyexiftool reads
+    stderr.
     """
+    safe_files = _safe_exiftool_paths(files)
+    all_blocks: list[dict[str, Any]] = []
     with managed_helper(et) as helper:
-        try:
-            blocks: list[dict[str, Any]] = helper.get_tags(files=files, tags=tags, params=params)
-        except ExifToolExecuteError as exc:
+        for chunk in batched(safe_files, _BULK_READ_BATCH_SIZE, strict=False):
+            chunk_files = list(chunk)
             try:
-                blocks = json.loads(exc.stdout or "")
-            except ValueError:
-                raise exc from None
-            if not isinstance(blocks, list):
-                raise
-            logger.warning(
-                "exiftool_batch_partial_failure",
-                files=len(files),
-                error=str(exc.stderr).strip(),
-            )
-        return blocks
+                blocks: list[dict[str, Any]] = helper.get_tags(
+                    files=chunk_files,
+                    tags=tags,
+                    params=params,
+                )
+            except ExifToolExecuteError as exc:
+                blocks = _salvage_partial_json(exc, file_count=len(chunk_files))
+            all_blocks.extend(blocks)
+    return all_blocks
 
 
 def _is_minor_error(exc: ExifToolExecuteError) -> bool:
