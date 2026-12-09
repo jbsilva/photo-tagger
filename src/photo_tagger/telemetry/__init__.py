@@ -433,7 +433,15 @@ def build_crash_payload(
         f"{module}:{function}:{line}" for module, function, line in stack_frames(exc.__traceback__)
     ]
     return {
-        **_envelope(EVENT_CRASH, interface=interface, command=command, consent=consent),
+        # The cached hardware facts only: a fresh probe takes up to 4 s, longer than the 2.5 s a
+        # crashing process waits for its beacon, so probing here lost the whole crash report.
+        **_envelope(
+            EVENT_CRASH,
+            interface=interface,
+            command=command,
+            consent=consent,
+            probe_hardware=False,
+        ),
         "exception_type": exception_type,
         "exception_module": type(exc).__module__,
         "exception_chain": exception_chain(exc),

@@ -715,6 +715,21 @@ def test_crash_summary_never_carries_the_message() -> None:
     assert "IMG_0001" not in payload
 
 
+def test_a_crash_beacon_never_waits_for_a_hardware_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A probe takes up to 4 s, longer than a crashing process waits to send its beacon."""
+
+    def no_probe(_path: object) -> HardwareInfo:
+        msg = "a crash beacon must not probe the hardware"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(telemetry, "hardware_info", no_probe)
+    monkeypatch.setattr(telemetry, "read_cached_hardware", lambda _path: _FAKE_HARDWARE)
+
+    payload = telemetry.build_crash_payload(_package_exception(), interface="cli")
+
+    assert payload["cpu_count"] == _FAKE_HARDWARE.cpu_count
+
+
 def test_build_crash_payload_has_exactly_the_allowlisted_keys() -> None:
     """The crash beacon is a closed set too, with the crash event marker and the command."""
     payload = telemetry.build_crash_payload(_package_exception(), interface="cli", command="show")
