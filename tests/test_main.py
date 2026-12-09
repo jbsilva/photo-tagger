@@ -56,6 +56,7 @@ from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -542,14 +543,31 @@ def test_cli_date_window_applies_both_bounds(tmp_path: Path) -> None:
     assert [p.name for p in captured["image_files"]] == [inside.name]
 
 
-def test_cli_rejects_malformed_newer_than(tmp_path: Path) -> None:
-    """--newer-than with a non-ISO string exits before scheduling work."""
+@pytest.mark.parametrize("value", ["0001-01-01", "9999-12-31"])
+def test_cli_rejects_a_date_at_the_edge_of_the_calendar(tmp_path: Path, value: str) -> None:
+    """Such a date parsed, then overflowed in the local zone and escaped as a traceback."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app(["--input", str(image), "--newer-than", value])
+    assert exit_info.value.code in {0, 2}  # refused in a zone it overflows, accepted elsewhere
+
+
+@pytest.mark.parametrize("flag", ["--newer-than", "--older-than"])
+def test_cli_rejects_malformed_date_as_a_usage_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+) -> None:
+    """A date that is no ISO 8601 is a typo on the command line: exit 2, as for any bad flag."""
     image = _make_jpeg(tmp_path / "img.cr3")
     captured: dict[str, Any] = {}
 
     setup, create_agent, run_batch = _patches(captured)
-    with setup, create_agent, run_batch, pytest.raises(SystemExit):
-        main_module.app(["--input", str(image), "--newer-than", "not-a-date"])
+    with setup, create_agent, run_batch, pytest.raises(SystemExit) as exit_info:
+        main_module.app(["--input", str(image), flag, "yesterday"])
+    assert exit_info.value.code == 2  # noqa: PLR2004 - a usage error
+    assert "image_files" not in captured
+    assert "ISO 8601" in capsys.readouterr().err
 
 
 def test_parse_filter_date_treats_naive_as_local_time() -> None:
@@ -4217,6 +4235,37 @@ def test_a_boolean_set_to_false_is_recorded_as_its_negative(
     with setup, create_agent, run_batch:
         _run_app(["--input", str(image), flag])
     assert recorded in cli_options.CONFIG_SOURCE.invocation.cli_flags
+
+
+@pytest.fixture
+def tokyo_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Run in a zone east of UTC, where the calendar's last day overflows."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset is POSIX only")
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.usefixtures("tokyo_time")
+def test_an_aware_date_at_the_calendar_end_is_accepted_in_an_east_zone() -> None:
+    """The check converted an aware date to the local zone, which the run never does."""
+    cli_options.validate_filter_date(str, "9999-12-31T23:59:59Z")
+
+    parsed = cli_run.parse_filter_date("9999-12-31T23:59:59Z", flag="--older-than")
+
+    assert parsed is not None
+    assert parsed.year == 9999  # noqa: PLR2004 - the year given
+
+
+@pytest.mark.usefixtures("tokyo_time")
+def test_a_naive_date_the_local_zone_cannot_hold_exits_cleanly() -> None:
+    """The run's own conversion escaped as a traceback when no check ran before it."""
+    with pytest.raises(SystemExit) as exit_info:
+        cli_run.parse_filter_date("0001-01-01", flag="--newer-than")
+    assert exit_info.value.code == 1
 
 
 def test_closing_a_run_setup_closes_the_agent_s_client() -> None:

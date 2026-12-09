@@ -311,6 +311,7 @@ tomlkit
 trackpad
 tristates
 twemoji
+tzset
 título
 ufeff
 ukasz

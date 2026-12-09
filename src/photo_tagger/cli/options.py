@@ -24,6 +24,7 @@ command line (the GUI).
 import functools
 import typing
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path  # noqa: TC003 - cyclopts reads the annotations at runtime.
 from typing import Annotated, Any, get_args
 
@@ -375,6 +376,25 @@ class CopyrightConfig(CopyrightSettings):
     ] = None
 
 
+def validate_filter_date(_type: type, value: str | None) -> None:
+    """
+    Refuse a --newer-than or --older-than that is no ISO 8601 date, as a usage error (exit 2).
+
+    Checked when the run had already started, it exited 1, like a run that failed.
+    """
+    if value is None:
+        return
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            # The run attaches the local zone to a naive date: 0001-01-01 then overflows in an
+            # east zone. An aware date is used as it is, so it is not converted here either.
+            parsed.astimezone()
+    except ValueError, OverflowError, OSError:
+        msg = f"{value!r} is not an ISO 8601 date, such as 2024-01-01 or 2024-01-01T14:30"
+        raise ValueError(msg) from None
+
+
 def validate_sidecar_overrides(_type: type, entries: list[str] | None) -> None:
     """Refuse a malformed --sidecar-override at parse time, before the first photo is read."""
     parse_sidecar_overrides(entries)
@@ -655,6 +675,7 @@ class FilterConfig(FilterSettings):
         str | None,
         Parameter(
             name=("--newer-than",),
+            validator=validate_filter_date,
             help=(
                 "Drop files whose mtime is on or before this ISO 8601 timestamp "
                 "(e.g. 2024-01-01 or 2024-01-01T14:30). Naive timestamps are treated as "
@@ -666,6 +687,7 @@ class FilterConfig(FilterSettings):
         str | None,
         Parameter(
             name=("--older-than",),
+            validator=validate_filter_date,
             help=(
                 "Drop files whose mtime is on or after this ISO 8601 timestamp. "
                 "Combine with --newer-than to select a window"

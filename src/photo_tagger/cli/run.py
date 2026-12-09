@@ -130,7 +130,11 @@ def parse_filter_date(value: str | None, *, flag: str) -> datetime | None:
     # (per the stdlib docs), turning it into a tz-aware value without shifting
     # the wall-clock fields. That is exactly the "user meant their local time"
     # semantics we want here.
-    return parsed.astimezone()
+    try:
+        return parsed.astimezone()
+    except (ValueError, OverflowError, OSError) as exc:
+        logger.error("date_filter_parse_failed", flag=flag, value=value, error=str(exc))
+        raise SystemExit(1) from exc
 
 
 def validate_date_window(newer_than: datetime | None, older_than: datetime | None) -> None:
