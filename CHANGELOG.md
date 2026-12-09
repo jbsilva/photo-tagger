@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A photo with nothing left to write (every field switched off or kept as the photo has it) counts
+  as done. Before, it failed, and the retry pass asked the model again.
 - A photo whose XMP sidecar holds keywords is read with the sidecar's keywords only, as Lightroom
   reads a RAW. Before, the photo's own keywords were added back, so a set saved to the sidecar to
   replace them returned on the next run.

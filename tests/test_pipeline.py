@@ -265,6 +265,20 @@ def test_process_photo_writes_no_keywords_when_disabled(
     assert write_call.kwargs["description"] == "Description."
 
 
+def test_a_photo_with_nothing_left_to_write_succeeds_without_a_write(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """The empty write failed the photo, and the retry pass paid for a second answer."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    options = ProcessingOptions(write_keywords=False, write_title=False, write_description=False)
+
+    assert process_photo(image, _ctx(options=options))
+
+    patched_pipeline["write"].assert_not_called()
+
+
 def test_process_photo_returns_false_when_write_fails(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

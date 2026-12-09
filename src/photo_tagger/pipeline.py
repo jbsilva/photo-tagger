@@ -1097,6 +1097,18 @@ def _write_pending(
         )
         return True
 
+    if (
+        not merged_keywords.writes_something()
+        and title is None
+        and description is None
+        and not pending.extra_tags
+    ):
+        # Every field is switched off or kept as the photo has it, so there is nothing to put on
+        # it. That is the photo as asked: sent to the writer, the empty write failed it, and the
+        # retry pass paid for a second answer.
+        logger.info("metadata_unchanged", file=image_path.name)
+        return True
+
     written, _targets = write_metadata_everywhere(
         image_path,
         merged_keywords,
