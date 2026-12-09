@@ -235,6 +235,19 @@ def test_doctor_names_the_old_settings_variables_that_are_set(
     assert "TEMPERATURE (now PHOTO_TAGGER_TEMPERATURE)" in result.detail
 
 
+def test_doctor_lists_the_config_keys_it_ignores(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same list the CLI warns about at startup, where a user looks when a setting fails."""
+    config = tmp_path / "config.toml"
+    config.write_text('language = "pt_BR"\n', encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+    result = diagnostics.check_config()
+    assert result.ok is True
+    assert "language is now interface_language: rename it" in result.detail
+
+
 def test_doctor_adds_nothing_when_no_old_variable_is_set() -> None:
     """The hint is only for an upgrade that left an export behind."""
     assert "no longer reads" not in diagnostics.check_config().detail

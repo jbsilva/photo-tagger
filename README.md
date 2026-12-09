@@ -168,8 +168,9 @@ The section names match the internal option groups: `provider`, `inference`, `ou
 `log`, `display`, `filter`, `artifacts`, `telemetry`, and `pacing`. The `gui` section holds the
 settings of the desktop window. Top-level keys cover `extensions`, `recursive`, `workers`,
 `exiftool_path`, and `interface_language` (the language of the desktop window). If your ExifTool
-binary lives somewhere unusual, set `exiftool_path` to its path. Unknown keys are silently ignored,
-so the file stays forward-compatible.
+binary lives somewhere unusual, set `exiftool_path` to its path. An unknown key does not stop a run,
+so the file stays forward-compatible, but the CLI logs a warning for it. For a renamed key, the
+warning names the new key.
 
 ## Usage
 

@@ -74,6 +74,8 @@ from photo_tagger.vocabulary.trim import TrimRules
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from photo_tagger.pipeline import ProcessingOptions
     from photo_tagger.vocabulary import Vocabulary
 
@@ -268,6 +270,37 @@ def known_config_keys() -> dict[str, frozenset[str]]:
     known[""] = frozenset((*TOP_LEVEL_KEYS, "exiftool_path", i18n.CONFIG_KEY, "telemetry"))
     known["gui"] = frozenset({"save_after_generating"})
     return known
+
+
+# Keys an earlier release read, mapped to the key that took their place, as ``table.key``.
+RENAMED_CONFIG_KEYS = {"language": "interface_language"}
+
+
+def ignored_config_keys(config: Mapping[str, object]) -> list[tuple[str, str | None]]:
+    """
+    Name each key in *config* that photo-tagger does not read, as ``table.key``, best first.
+
+    Each comes with the key that replaced it, or None. A typo or an old key does nothing at all,
+    and nothing said so: the run went on with the built-in value.
+    """
+    known = known_config_keys()
+    ignored: list[tuple[str, str | None]] = []
+    for key, value in config.items():
+        if isinstance(value, dict) and key in known:
+            names = [f"{key}.{inner}" for inner in value if inner not in known[key]]
+        elif isinstance(value, dict) or key not in known[""]:
+            names = [key]
+        else:
+            names = []
+        ignored.extend((name, RENAMED_CONFIG_KEYS.get(name)) for name in names)
+    return ignored
+
+
+def describe_ignored_key(name: str, replacement: str | None) -> str:
+    """Say in one line that *name* is ignored, and what to write instead when there is a key."""
+    if replacement is None:
+        return f"{name} is not a setting photo-tagger reads"
+    return f"{name} is now {replacement}: rename it"
 
 
 def table_entries(config: dict[str, Any], name: str) -> dict[str, Any]:

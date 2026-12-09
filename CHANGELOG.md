@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- photo-tagger warns about each key in `config.toml` that it does not read, such as a typo or a key
+  that a release renamed. For a renamed key, the warning names the new one. `doctor` lists them too.
 - photo-tagger warns when it sends an API key over plain `http://` to another machine, where anyone
   on the network can read it.
 
@@ -34,8 +36,8 @@ This file lists all notable changes to this project. The format follows the
   wherever the command ran, a photo library included. If a relative path in your file meant the
   folder you run photo-tagger from, make it absolute.
 - The top-level `language` key in `config.toml` is now `interface_language`, so it cannot be taken
-  for the `[inference] output_language`. Rename it in your file. The `--lang` alias is gone; use
-  `--output-language`.
+  for the `[inference] output_language`. Rename it in your file: a `language` key left there draws a
+  warning. The `--lang` alias is gone; use `--output-language`.
 - The retry pass skips a photo that failed with HTTP 422, or that Pillow refused as too large.
   Waiting does not fix these, so the second call was wasted.
 - Writes go into the photo in place, so it keeps its Finder tags, creation date, symlinks, and hard

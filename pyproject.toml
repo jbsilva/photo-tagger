@@ -347,6 +347,10 @@ alle = "alle"
 Fotograf = "Fotograf"
 # POSIX os.O_WRONLY constant name.
 WRONLY = "WRONLY"
+# Misspelled config keys in the tests of the warning about keys photo-tagger does not read.
+# cspell:ignore modle vocabluary
+modle = "modle"
+vocabluary = "vocabluary"
 
 [tool.typos.default.extend-identifiers]
 # Pillow's mode name for RGB with premultiplied alpha.

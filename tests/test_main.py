@@ -4318,6 +4318,31 @@ def test_tag_says_why_it_stops_on_a_template_it_cannot_parse(tmp_path: Path) -> 
     assert any("never closed" in error for error in errors)
 
 
+def test_the_cli_warns_about_a_config_key_it_does_not_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A renamed key or a typo did nothing, without a word: the run used the built-in value."""
+    # cspell:ignore modle nmodle - the typo the warning is for.
+    _point_config_at(tmp_path, monkeypatch, 'language = "pt_BR"\n[provider]\nmodle = "qwen"\n')
+    warnings: list[str] = []
+    handler = logger.add(
+        lambda message: warnings.append(message.record["extra"].get("detail", "")),
+        level="WARNING",
+    )
+    try:
+        # main() resets the console sinks, which would remove this handler too.
+        with (
+            patch.object(main_module, "app"),
+            patch.object(main_module, "configure_default_console_logging"),
+        ):
+            main_module.main(["--input", str(tmp_path)])
+    finally:
+        logger.remove(handler)
+    assert "language is now interface_language: rename it" in warnings
+    assert "provider.modle is not a setting photo-tagger reads" in warnings
+
+
 def test_a_broken_config_file_stops_the_cli_with_exit_2(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

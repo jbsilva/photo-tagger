@@ -220,9 +220,9 @@ save_after_generating = false # Desktop window only: write each run's photos whe
 
 !!! note
 
-    Unknown keys are ignored. When photo-tagger adds new configuration keys, older configuration files
-    keep working: a stray or misspelled key never stops a run. If a configuration value seems to have no
-    effect, make sure that you spelled the key correctly.
+    An unknown key does not stop a run. When photo-tagger adds new configuration keys, older
+    configuration files keep working. The CLI logs a warning for each key that it does not read, and for
+    a renamed key the warning names the new key. `photo-tagger doctor` lists these keys too.
 
 Some flags have no configuration-file or environment equivalent, for example `-i/--input`. See the
 [CLI reference](../usage/cli-reference.md) for the full detail on every flag.

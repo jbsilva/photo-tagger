@@ -46,8 +46,9 @@ from photo_tagger.cli.telemetry import (
 from photo_tagger.cli.undo import undo
 from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
-from photo_tagger.config_file import config_file_problem, export_exiftool_path
+from photo_tagger.config_file import config_file_problem, export_exiftool_path, load_config
 from photo_tagger.logging_setup import configure_default_console_logging
+from photo_tagger.settings import describe_ignored_key, ignored_config_keys
 from photo_tagger.telemetry.facts import joined
 
 
@@ -216,6 +217,10 @@ def main(argv: list[str] | None = None) -> None:
     if not reads_no_setting and (problem := config_file_problem()) is not None:
         sys.stderr.write(f"photo-tagger: {problem}\n")
         raise SystemExit(USAGE_EXIT)
+    if not reads_no_setting:
+        # A typo or a renamed key did nothing, and nothing said so. doctor lists them as well.
+        for name, replacement in ignored_config_keys(load_config()):
+            logger.warning("config_key_ignored", detail=describe_ignored_key(name, replacement))
     reporter = CommandReporter(
         tokens,
         commands=frozenset(name for name in app if not name.startswith("-")),

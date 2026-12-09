@@ -28,6 +28,7 @@ from photo_tagger.metadata.exiftool_io import (
 )
 from photo_tagger.programs import find_program
 from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
+from photo_tagger.settings import describe_ignored_key, ignored_config_keys
 
 
 if TYPE_CHECKING:
@@ -175,6 +176,8 @@ def check_config() -> CheckResult:
         # export stopped working looks here first.
         renames = ", ".join(f"{old} (now {new})" for old, new in legacy)
         detail += f"; photo-tagger no longer reads {renames}"
+    if ignored := ignored_config_keys(load_config()):
+        detail += "; " + "; ".join(describe_ignored_key(*entry) for entry in ignored)
     return CheckResult("Configuration", ok=True, detail=detail)
 
 

@@ -406,6 +406,42 @@ def test_an_environment_variable_that_beats_a_file_value_is_logged_by_name(
     assert "sk-file" not in str(records)
 
 
+def test_ignored_config_keys_names_typos_old_keys_and_unknown_tables() -> None:
+    """Known keys pass; an old key comes with its replacement, so the warning can name it."""
+    from photo_tagger.settings import ignored_config_keys  # noqa: PLC0415
+
+    # cspell:ignore modle vocabluary - the typos the warning is for.
+    config = {
+        "language": "pt_BR",
+        "workers": 2,
+        "provider": {"model_name": "qwen", "modle": "x"},
+        "vocabluary": {"file": "k.txt"},
+        "gui": {"save_after_generating": True},
+        "telemetry": False,  # telemetry_allowed reads it as [telemetry] enabled = false
+    }
+    assert ignored_config_keys(config) == [
+        ("language", "interface_language"),
+        ("provider.modle", None),
+        ("vocabluary", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [".photo-tagger.example.toml", "docs/getting-started/configuration.md"],
+)
+def test_the_shipped_example_configs_hold_only_keys_photo_tagger_reads(path: str) -> None:
+    """Each run warns about an ignored key, so the examples users copy must have none."""
+    import tomllib  # noqa: PLC0415
+
+    from photo_tagger.settings import ignored_config_keys  # noqa: PLC0415
+
+    text = (Path(__file__).parent.parent / path).read_text(encoding="utf-8")
+    if path.endswith(".md"):
+        text = text.split("```toml\n", 1)[1].split("```", 1)[0]
+    assert ignored_config_keys(tomllib.loads(text)) == []
+
+
 def test_the_otlp_base_endpoint_keeps_its_query_and_ignores_blanks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
