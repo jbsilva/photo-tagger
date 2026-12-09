@@ -812,3 +812,25 @@ def test_a_word_with_a_fixed_singular_matches_its_plural() -> None:
 
     for plural, singular in _FIXED_SINGULAR.items():
         assert loose_key(plural) == loose_key(singular) == singular, plural
+
+
+def test_a_missing_accent_still_finds_its_term() -> None:
+    """A model that writes "Sao Paulo" or "Cafe" means the term the vocabulary spells with one."""
+    vocab = Vocabulary.from_entries(["Place|São Paulo", "Food|Café"], fold_plurals=False)
+    assert vocab.match("Sao Paulo") == "São Paulo"
+    assert vocab.match("cafe") == "Café"
+    assert vocab.match("Cafés") is None  # no plural folding outside English
+
+
+def test_an_accent_that_tells_two_terms_apart_is_kept() -> None:
+    """Where the vocabulary holds both spellings, neither may stand for the other."""
+    vocab = Vocabulary.from_entries(["Time|Año", "Body|Ano"], fold_plurals=False)
+    assert vocab.match("año") == "Año"
+    assert vocab.match("ano") == "Ano"
+    assert vocab.match("áno") is None
+
+
+def test_an_accent_folds_in_english_with_its_plural() -> None:
+    """Both rules apply together: "Cafes" is the plural of "Café" without the accent."""
+    vocab = Vocabulary.from_entries(["Food|Café"])
+    assert vocab.match("Cafes") == "Café"

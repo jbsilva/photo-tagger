@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `--vocabulary` matches a keyword that lacks an accent to the term the file spells with one
+  (`Sao Paulo` to `São Paulo`), unless the file holds both spellings (`Ano` and `Año`).
 - `photo-tagger telemetry` says whether beacons are sent and which switch decides. `telemetry off`
   and `telemetry on` store a choice that the CLI and the GUI share, and `telemetry preview` prints a
   beacon as your machine would send it. A toggle checked by hand in the GUI now overrules

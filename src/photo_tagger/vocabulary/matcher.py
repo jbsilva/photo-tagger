@@ -176,6 +176,22 @@ def folds_plurals(output_language: str) -> bool:
     )
 
 
+def strip_accents(text: str) -> str:
+    """
+    Drop the accents of *text*, for a match that a model's missing accent must not break.
+
+    Only the marks that Unicode splits off a letter go: "ß" and "ø" are letters of their own.
+
+    Examples:
+        >>> strip_accents("são paulo")
+        'sao paulo'
+        >>> strip_accents("straße")
+        'straße'
+    """
+    split = unicodedata.normalize("NFD", text)
+    return unicodedata.normalize("NFC", "".join(c for c in split if not unicodedata.combining(c)))
+
+
 def loose_key(term: str, *, fold_plurals: bool = True) -> str:
     """
     Return a comparison key that ignores case, punctuation, and spacing.
@@ -514,6 +530,36 @@ def _register_synonyms(
                 loose.setdefault(loose_syn, canonical_leaf)
 
 
+def _record_chain(
+    canonical_chain: list[str],
+    chains: dict[str, list[str]],
+    placements: dict[str, list[list[str]]],
+) -> None:
+    """Note *canonical_chain* under its leaf, and under each parent that has no chain yet."""
+    leaf_key = canonical_chain[-1].casefold()
+    _add_placement(placements.setdefault(leaf_key, []), canonical_chain)
+    current = chains.get(leaf_key)
+    if current is None or len(canonical_chain) > len(current):
+        chains[leaf_key] = canonical_chain
+    # A one-line path names its parents too: Bird in Animal|Bird|Osprey is Animal|Bird, as
+    # it would be on an indented line. Only where the parent has no chain of its own.
+    for depth in range(2, len(canonical_chain)):
+        chains.setdefault(canonical_chain[depth - 1].casefold(), canonical_chain[:depth])
+
+
+def _derived_indexes(
+    loose: dict[str, str],
+) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Build the compact and unaccented indexes from the loose one."""
+    compact: dict[str, str] = {}
+    unaccented: dict[str, str | None] = {}
+    for key, term in loose.items():
+        compact.setdefault(key.replace(" ", ""), term)
+        bare = strip_accents(key)
+        unaccented[bare] = term if unaccented.get(bare, term) == term else None
+    return compact, unaccented
+
+
 @dataclass(slots=True, frozen=True)
 class Vocabulary:
     """
@@ -540,6 +586,9 @@ class Vocabulary:
     # A leaf that sits in two unrelated trees (Animal|Bird|Crane, Machine|Construction|Crane): every
     # chain it has, the one in ``chains`` first. Only such leaves are here.
     homonyms: dict[str, list[list[str]]] = field(default_factory=dict)
+    # The loose key without its accents, so "Sao Paulo" finds "São Paulo". None where two terms
+    # share it: "ano" and "año" are different words, and neither may stand for the other.
+    unaccented: dict[str, str | None] = field(default_factory=dict)
 
     @classmethod
     def from_entries(
@@ -585,23 +634,13 @@ class Vocabulary:
                 [register(segment) for segment in parsed.chain],
                 fold_plurals=fold_plurals,
             )
-            leaf_key = canonical_chain[-1].casefold()
-            _add_placement(placements.setdefault(leaf_key, []), canonical_chain)
-            current = chains.get(leaf_key)
-            if current is None or len(canonical_chain) > len(current):
-                chains[leaf_key] = canonical_chain
-            # A one-line path names its parents too: Bird in Animal|Bird|Osprey is Animal|Bird, as
-            # it would be on an indented line. Only where the parent has no chain of its own.
-            for depth in range(2, len(canonical_chain)):
-                chains.setdefault(canonical_chain[depth - 1].casefold(), canonical_chain[:depth])
+            _record_chain(canonical_chain, chains, placements)
             if parsed.synonyms:
                 deferred_synonyms.append((parsed.synonyms, canonical_chain[-1]))
 
         _register_synonyms(deferred_synonyms, exact, loose, fold_plurals=fold_plurals)
 
-        compact: dict[str, str] = {}
-        for key, term in loose.items():
-            compact.setdefault(key.replace(" ", ""), term)
+        compact, unaccented = _derived_indexes(loose)
         return cls(
             terms=tuple(terms),
             chains=chains,
@@ -609,6 +648,7 @@ class Vocabulary:
             loose=loose,
             fold_plurals=fold_plurals,
             compact=compact,
+            unaccented=unaccented,
             homonyms={
                 key: [chains[key], *(chain for chain in found if chain != chains[key])]
                 for key, found in placements.items()
@@ -642,11 +682,14 @@ class Vocabulary:
         # Exact and loose only: no edit distance. A model rarely misspells, and no distance rule
         # tells "Ospray" (a typo of Osprey) from "Bride" (not a typo of Bridge), so a fuzzy pass
         # rewrote real words into other real words.
-        if (hit := self.loose.get(key)) is not None:
-            return hit
-        if (hit := self.compact.get(key.replace(" ", ""))) is not None:
-            return hit
-        return self._inflected(key)
+        # Each tier is looser than the one before; a term is never empty, so "or" moves on only
+        # when a tier finds nothing.
+        return (
+            self.loose.get(key)
+            or self.compact.get(key.replace(" ", ""))
+            or self.unaccented.get(strip_accents(key))
+            or self._inflected(key)
+        )
 
     def _inflected(self, key: str) -> str | None:
         """

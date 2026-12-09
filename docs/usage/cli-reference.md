@@ -161,12 +161,14 @@ Landscape
 ```
 
 Every generated keyword is matched against the file. Matching ignores case, punctuation, and
-spacing, and folds English plurals. In another `--output-language`, a keyword that only adds an
-ending to a long term matches it (`Landschaften` matches `Landschaft`). It never guesses at a typo:
-no rule tells `Ospray` (a typo of `Osprey`) from `Bride` (not a typo of `Bridge`), so a near miss is
-not a match. A match is rewritten to the file's own spelling and hierarchy, so `ospreys`,
-`Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's spelling is
-used exactly as written, so a catalog that keeps its keywords in lower case stays that way.
+spacing, and folds English plurals. A missing accent matches too (`Sao Paulo` matches `São Paulo`),
+unless the file holds both spellings (`Ano` and `Año`). In another `--output-language`, a keyword
+that only adds an ending to a long term matches it (`Landschaften` matches `Landschaft`). It never
+guesses at a typo: no rule tells `Ospray` (a typo of `Osprey`) from `Bride` (not a typo of
+`Bridge`), so a near miss is not a match. A match is rewritten to the file's own spelling and
+hierarchy, so `ospreys`, `Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`.
+The file's spelling is used exactly as written, so a catalog that keeps its keywords in lower case
+stays that way.
 
 Keywords the file does not cover pass through untouched, unless `--vocabulary-strict` is set. Then
 they are dropped and reported. A generated chain whose leaf the file lacks keeps its nearest parent
@@ -189,6 +191,7 @@ nothing about `птицы` at all. Everything else works in any script:
 
 - Case folding, including `Straße` and `Strasse`
 - Punctuation and spacing
+- A missing accent, where only one term of the file has that spelling without its accents
 
 A form that only adds an ending to a long term matches it, such as `Landschaften` for `Landschaft`
 or `Закаты` for `Закат`. Other inflected forms (`Sonnenuntergänge` for `Sonnenuntergang`, `птиц` for
