@@ -80,8 +80,12 @@ def main() -> int:
     before = {path: path.read_text(encoding="utf-8") for path in _catalogs() if path.exists()}
     # Besides the gettext defaults, two of our own helpers take a translatable literal:
     # gettext_noop (mark now, translate later) and gui_state.tooltip (translate and word-wrap).
+    # No "#: file:line" references and a sorted template: moving code between files would
+    # otherwise rewrite hundreds of catalog lines that a translator never needs.
     _pybabel(
         "extract",
+        "--no-location",
+        "--sort-output",
         "-k",
         "gettext_noop",
         "-k",
