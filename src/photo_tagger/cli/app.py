@@ -17,8 +17,11 @@ Requirements:
  - Ollama or LM Studio server running and containing a vision-language model.
 """
 
+import contextlib
 import importlib
+import os
 import sys
+from pathlib import Path
 from typing import Annotated
 
 from cyclopts import App, Parameter
@@ -41,6 +44,7 @@ from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.diagnostics import render_report, run_checks
+from photo_tagger.logging_setup import configure_default_console_logging
 
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
 # on the doctor command to validate the --provider choices, so it must exist at definition time.
@@ -78,9 +82,8 @@ def doctor(
     or a model name typo from the rest of the pipeline. Honors the same config file and env vars as
     ``tag``.
     """
-    # Resolve the exiftool path (and its own warning, e.g. a CWD config redirecting the binary)
-    # before silencing loguru, or that warning never reaches the user in the one command meant
-    # to surface exactly this kind of misconfiguration.
+    # Resolve the exiftool path before silencing loguru so any config-load warning reaches the user
+    # in the one command meant to surface misconfiguration.
     export_exiftool_path()
     # Silence loguru so only the checklist reaches the terminal; failures are
     # captured in the report itself, not the logs.
@@ -138,6 +141,34 @@ app.default(tag)
 app.command(watch)
 
 
+# What a shell reports for a pipeline stage that a closed pipe stopped (128 plus 13, the signal of
+# a broken pipe). The beacon records it, so a run that `| head` cut short does not count as one
+# that finished.
+CLOSED_PIPE_EXIT = 141
+
+
+def _stdout_is_closed() -> bool:
+    """
+    Say whether the reader of stdout has gone away (``| head`` has all it wanted).
+
+    The data that failed to go out is still in the buffer, so a closed stdout fails again on flush.
+    A broken pipe anywhere else (ExifTool's stdin, a socket) leaves stdout able to flush.
+    """
+    try:
+        sys.stdout.flush()
+    except BrokenPipeError:
+        return True
+    except OSError, ValueError:
+        return False
+    return False
+
+
+def _silence_stdout() -> None:
+    """Point fd 1 at devnull, so Python's own flush at exit does not fail again with exit 120."""
+    with contextlib.suppress(OSError, ValueError), Path(os.devnull).open("w") as devnull:
+        os.dup2(devnull.fileno(), sys.stdout.fileno())
+
+
 def main(argv: list[str] | None = None) -> None:
     """
     Console entry point: run the CLI, reporting an unhandled crash before re-raising.
@@ -147,6 +178,8 @@ def main(argv: list[str] | None = None) -> None:
     locations, never the message) is sent before the traceback surfaces as usual. An invocation that
     sent no beacon of its own gets a short command beacon on the way out.
     """
+    configure_default_console_logging()
+    CONFIG_SOURCE.reset()
     tokens = sys.argv[1:] if argv is None else argv
     reporter = CommandReporter(
         tokens,
@@ -164,7 +197,19 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt as exc:
         exit_code, error = INTERRUPTED_EXIT, exc
         raise
+    except BrokenPipeError as exc:
+        if not _stdout_is_closed():
+            # Some other pipe broke: that is a real failure, and it surfaces like any crash.
+            exit_code, error = 1, exc
+            reporter.crashed(exc)
+            raise
+        # The reader of stdout closed early (`| head`): a normal way to stop, so the shell sees
+        # exit 0 and no traceback, but the beacon is told the run did not finish.
+        _silence_stdout()
+        exit_code, error = CLOSED_PIPE_EXIT, exc
+        return
     except Exception as exc:
+        exit_code, error = 1, exc
         reporter.crashed(exc)
         raise
     finally:

@@ -165,7 +165,17 @@ def combine_image_result_callbacks(
 
     def _fan_out(outcome: ImageOutcome) -> None:
         for callback in active:
-            callback(outcome)
+            try:
+                callback(outcome)
+            except BrokenPipeError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - isolate failing sinks from siblings.
+                logger.exception(
+                    "image_result_callback_failed",
+                    callback=type(callback).__name__,
+                    file=outcome.file.name,
+                    error=str(exc),
+                )
 
     return _fan_out
 
@@ -227,7 +237,7 @@ def write_summary_file(  # noqa: PLR0913 - distinct optional fields are clearer 
         **asdict(totals),
     }
     try:
-        atomic_write_text(summary_file, json.dumps(payload, indent=2) + "\n")
+        atomic_write_text(summary_file, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     except OSError as exc:
         logger.error("summary_file_write_failed", file=str(summary_file), error=str(exc))
         return

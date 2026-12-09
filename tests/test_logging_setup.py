@@ -72,19 +72,19 @@ def test_setup_logging_writes_json_records(tmp_path: Path) -> None:
     assert record["record"]["extra"]["answer"] == 42  # noqa: PLR2004  # fixture value
 
 
-def test_module_import_caps_the_console_at_info() -> None:
+def test_configure_default_console_logging_caps_at_info() -> None:
     """
-    Importing logging_setup replaces loguru's DEBUG default sink with an INFO console.
+    Importing logging_setup has no global sink side effect; startup configures INFO explicitly.
 
-    Runs in a subprocess because the import side effect fires only on first import, which in the
-    test process happened long ago (and later tests reconfigure the sinks anyway).
+    Runs in a subprocess so loguru starts with its untouched default handler.
     """
     import subprocess  # noqa: PLC0415 - test-local, fixed argv.
     import sys  # noqa: PLC0415
 
     code = (
         "from loguru import logger\n"
-        "import photo_tagger.logging_setup\n"
+        "from photo_tagger.logging_setup import configure_default_console_logging\n"
+        "configure_default_console_logging()\n"
         "logger.debug('hidden-debug')\n"
         "logger.info('visible-info')\n"
     )

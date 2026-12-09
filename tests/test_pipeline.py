@@ -2820,3 +2820,29 @@ def test_a_ctrl_c_in_the_retry_pass_marks_the_batch_interrupted(
         run_batch([image], agent=_FAKE_AGENT, options=options)
 
     assert exc_info.value.args[0].interrupted
+
+
+def test_broken_pipe_in_on_image_result_stops_batch_immediately(tmp_path: Path) -> None:
+    """A BrokenPipeError from --json | head aborts tagging instead of continuing the folder."""
+    images = [tmp_path / f"img_{i}.jpg" for i in range(4)]
+    for img in images:
+        img.write_text("x")
+    seen: list[Path] = []
+
+    def _pipe_breaks(outcome: ImageOutcome) -> None:
+        seen.append(outcome.file)
+        raise BrokenPipeError
+
+    with (
+        patch("photo_tagger.pipeline.process_photo", return_value=True),
+        pytest.raises(BrokenPipeError),
+    ):
+        run_batch(
+            images,
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            workers=1,
+            on_image_result=_pipe_breaks,
+        )
+
+    assert len(seen) == 1

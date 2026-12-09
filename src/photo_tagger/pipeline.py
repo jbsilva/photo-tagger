@@ -831,6 +831,8 @@ def _emit_outcome(
     outcome = record.outcome(image_file, success=success, retry=retry)
     try:
         on_image_result(outcome)
+    except BrokenPipeError:
+        raise
     except Exception as exc:  # noqa: BLE001 - callback errors must not break the batch.
         logger.exception("on_image_result_callback_failed", file=image_file.name, error=str(exc))
 
@@ -1080,6 +1082,9 @@ def _run_pass_concurrent(
                 image_file = future_to_image[future]
                 try:
                     ok = future.result()
+                except BrokenPipeError:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
                 except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
                     logger.exception(
                         "concurrent_worker_exception",

@@ -9,7 +9,7 @@ import contextlib
 import sys
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from loguru import logger
 
@@ -64,6 +64,7 @@ from photo_tagger.vocabulary.sessions import plan_sessions
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
+    from types import TracebackType
 
     from pydantic_ai import Agent
 
@@ -130,6 +131,17 @@ def parse_filter_date(value: str | None, *, flag: str) -> datetime | None:
     # the wall-clock fields. That is exactly the "user meant their local time"
     # semantics we want here.
     return parsed.astimezone()
+
+
+def validate_date_window(newer_than: datetime | None, older_than: datetime | None) -> None:
+    """Reject an inverted ``--newer-than`` / ``--older-than`` window that could match nothing."""
+    if newer_than is not None and older_than is not None and newer_than >= older_than:
+        logger.error(
+            "date_filter_window_inverted",
+            newer_than=newer_than.isoformat(),
+            older_than=older_than.isoformat(),
+        )
+        raise SystemExit(1)
 
 
 def _maybe_str(value: Path | None) -> str | None:
@@ -233,16 +245,35 @@ class RunSetup:
                 entries=self.journal.entries,
             )
 
+    def __enter__(self) -> Self:
+        """Enter the run context and return self."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Release all opened resources on exit."""
+        self.close()
+
     def close(self) -> None:
-        """Release everything the run opened, in the order it was opened."""
-        if self.cache is not None:
-            self.cache.close()
-        if self.csv_writer is not None:
-            self.csv_writer.close()
-        self._report_journal()
+        """Release everything the run opened, ensuring every resource closes even on error."""
+        with contextlib.ExitStack() as stack:
+            stack.callback(self._report_journal)
+            if self.csv_writer is not None:
+                stack.callback(self.csv_writer.close)
+            if self.cache is not None:
+                stack.callback(self.cache.close)
 
 
-def build_run_setup(run: RunOptions, beacons: Beacons) -> RunSetup:
+def build_run_setup(
+    run: RunOptions,
+    beacons: Beacons,
+    *,
+    open_initial_journal: bool = True,
+) -> RunSetup:
     """Build the agent, cache, report sinks, pacer, and undo journal shared by every batch."""
     provider, inference, output, artifacts = run.provider, run.inference, run.output, run.artifacts
     # Raises VocabularyError (a PhotoTaggerError) on an unusable file, which the commands turn into
@@ -254,6 +285,14 @@ def build_run_setup(run: RunOptions, beacons: Beacons) -> RunSetup:
     )
     if vocabulary is not None:
         beacons.settings = replace(beacons.settings, vocabulary_terms=len(vocabulary.terms))
+    # Validate processing options (including --set and copyright templates) before touching the
+    # network or truncating any report file.
+    options = to_processing_options(
+        output,
+        inference,
+        vocabulary=vocabulary,
+        retries=provider.retries,
+    )
     # A --hint and the --vocabulary listing ride inside the user prompt, so the cache namespace
     # below picks them up too: a hinted run never replays results generated without the hint (and
     # vice versa), and the same holds for a vocabulary.
@@ -273,18 +312,12 @@ def build_run_setup(run: RunOptions, beacons: Beacons) -> RunSetup:
         jpeg_quality=inference.jpeg_quality,
         output_language=inference.output_language,
     )
-    csv_writer = open_csv_report(artifacts.csv_file)
-    ndjson_emitter = NDJSONEmitter(sys.stdout) if run.display.json_output else None
-    csv_sink = CsvImageResultSink(csv_writer) if csv_writer is not None else None
     # A dry run writes nothing, so there is nothing for undo to put back.
     journal_enabled = artifacts.undo_log and not output.dry_run
-    # Anything below can raise before a RunSetup exists, and then the caller has nothing to
-    # close: the report file and the cache's SQLite handle would stay open until the interpreter
-    # got round to them. create_agent validates the model over HTTP, which is the failure that
-    # actually happens here; it runs first, so a wrong model name never opens the cache at all.
-    cache: InferenceCache | None = None
     notify_enabled, notify_sound = resolve_notify(run.display)
-    try:
+    # Validate the provider and model before opening the cache or truncating the CSV report, and
+    # close everything cleanly on any BaseException (including KeyboardInterrupt).
+    with contextlib.ExitStack() as cleanup:
         agent = create_agent(
             provider.provider_name,
             provider.model_name,
@@ -294,14 +327,21 @@ def build_run_setup(run: RunOptions, beacons: Beacons) -> RunSetup:
             output_language=inference.output_language,
         )
         cache = open_cache(artifacts.cache_file, namespace=cache_namespace)
-        return RunSetup(
+        if cache is not None:
+            cleanup.callback(cache.close)
+        csv_writer = open_csv_report(artifacts.csv_file)
+        if csv_writer is not None:
+            cleanup.callback(csv_writer.close)
+        ndjson_emitter = NDJSONEmitter(sys.stdout) if run.display.json_output else None
+        csv_sink = CsvImageResultSink(csv_writer) if csv_writer is not None else None
+        journal = (
+            open_journal(datetime.now(tz=UTC), enabled=journal_enabled)
+            if open_initial_journal
+            else None
+        )
+        setup = RunSetup(
             run=run,
-            options=to_processing_options(
-                output,
-                inference,
-                vocabulary=vocabulary,
-                retries=provider.retries,
-            ),
+            options=options,
             agent=agent,
             user_prompt=user_prompt,
             workers=max(1, run.workers),
@@ -313,15 +353,11 @@ def build_run_setup(run: RunOptions, beacons: Beacons) -> RunSetup:
             pacer=build_pacer(to_pacing_plan(run.pacing)),
             on_image_result=combine_image_result_callbacks(ndjson_emitter, csv_sink),
             on_success=make_skip_list_appender(artifacts.append_to_skip_file),
-            journal=open_journal(datetime.now(tz=UTC), enabled=journal_enabled),
+            journal=journal,
             journal_enabled=journal_enabled,
         )
-    except Exception:
-        if cache is not None:
-            cache.close()
-        if csv_writer is not None:
-            csv_writer.close()
-        raise
+        cleanup.pop_all()
+        return setup
 
 
 def log_startup(setup: RunSetup) -> None:
@@ -457,5 +493,4 @@ def filter_batch(
 
 def was_interrupted(error: BatchError) -> bool:
     """Say whether *error* reports a batch that a Ctrl-C cut short."""
-    totals = error.args[0] if error.args else None
-    return isinstance(totals, BatchTotals) and totals.interrupted
+    return isinstance(error.totals, BatchTotals) and error.totals.interrupted

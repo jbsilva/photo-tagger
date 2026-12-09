@@ -1,6 +1,7 @@
 """Loguru configuration shared by the CLI and any embedding caller."""
 
 import contextlib
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,6 +31,7 @@ _CONSOLE_FORMAT = (
     "<yellow>{extra}</yellow>"
 )
 
+
 # The id of the console sink this module added last, so a command can swap that one sink alone
 # and leave every other sink (a log file, a test's capture, an embedding caller's own) in place.
 _CONSOLE_SINK: dict[str, int] = {}
@@ -37,12 +39,16 @@ _CONSOLE_SINK: dict[str, int] = {}
 # configured one.
 _LOGURU_DEFAULT_SINK = 0
 
-# Loguru's built-in sink prints everything, DEBUG included, to stderr. Anything logged before
-# setup_logging() runs (config loading happens at import time) would leak at DEBUG, so replace
-# that sink with an INFO console the moment this module is imported. setup_logging() then
-# reconfigures per the user's flags.
-logger.remove()
-_CONSOLE_SINK["id"] = logger.add(sys.stderr, level="INFO", colorize=True, format=_CONSOLE_FORMAT)
+
+def configure_default_console_logging() -> None:
+    """Replace loguru's DEBUG default sink with an INFO console sink at app startup."""
+    logger.remove()
+    _CONSOLE_SINK["id"] = logger.add(
+        sys.stderr,
+        level="INFO",
+        colorize=True,
+        format=_CONSOLE_FORMAT,
+    )
 
 
 def _format_quiet_record(record: Record) -> str:
@@ -91,9 +97,8 @@ def setup_logging(
     logger.remove()
     if file_log_level != "OFF":
         log_folder.mkdir(parents=True, exist_ok=True)
-        log_file = log_folder / Path(
-            datetime.now(tz=UTC).strftime("%Y%m%d%H%M%S-photo_tagger.log"),
-        )
+        stamp = datetime.now(tz=UTC).strftime("%Y%m%d%H%M%S_%f")
+        log_file = log_folder / f"{stamp}-{os.getpid()}-photo_tagger.log"
         logger.add(
             log_file,
             level=file_log_level,

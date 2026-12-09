@@ -12,12 +12,14 @@ import csv
 import importlib
 import json
 import os
+import sys
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from loguru import logger
 
 from photo_tagger import config_file, diagnostics, telemetry
 from photo_tagger.cli import (
@@ -3569,6 +3571,149 @@ def test_a_configured_exiftool_that_is_not_there_counts_as_missing(
         )
         is False
     )
+
+
+def test_main_handles_broken_pipe_without_crash_beacon(beacons: list[object]) -> None:
+    """A closed stdout (piped to head) ends quietly: no crash beacon, but no success either."""
+    crashes: list[object] = []
+    app = MagicMock(side_effect=BrokenPipeError)
+    app.__iter__.return_value = iter(["show"])
+    with (
+        patch.object(telemetry, "emit_crash", side_effect=lambda exc, **_k: crashes.append(exc)),
+        patch.object(main_module, "app", app),
+        patch.object(main_module, "_stdout_is_closed", return_value=True),
+        # The real one would point this test process's own fd 1 at devnull.
+        patch.object(os, "dup2") as dup2,
+    ):
+        main_module.main(["show"])
+
+    assert crashes == []
+    dup2.assert_called_once()
+    command = beacons[0]
+    assert isinstance(command, telemetry.CommandInfo)
+    assert command.outcome != telemetry.OUTCOME_OK
+    assert command.exit_code == main_module.CLOSED_PIPE_EXIT
+
+
+def test_main_reports_a_broken_pipe_that_is_not_stdout() -> None:
+    """A pipe to another program (ExifTool, say) breaking is a real crash, not a quiet exit."""
+    crashes: list[object] = []
+    app = MagicMock(side_effect=BrokenPipeError)
+    app.__iter__.return_value = iter(["show"])
+    with (
+        patch.object(telemetry, "emit_crash", side_effect=lambda exc, **_k: crashes.append(exc)),
+        patch.object(main_module, "app", app),
+        patch.object(main_module, "_stdout_is_closed", return_value=False),
+        patch.object(os, "dup2") as dup2,
+        pytest.raises(BrokenPipeError),
+    ):
+        main_module.main(["show"])
+
+    assert len(crashes) == 1
+    dup2.assert_not_called()
+
+
+def test_stdout_counts_as_closed_only_when_its_flush_breaks() -> None:
+    """The check flushes stdout: a broken pipe there means the reader left, anything else not."""
+    with patch.object(sys, "stdout") as stdout:
+        stdout.flush.side_effect = BrokenPipeError
+        assert main_module._stdout_is_closed() is True  # noqa: SLF001 - the check under test.
+        stdout.flush.side_effect = ValueError("I/O operation on closed file")
+        assert main_module._stdout_is_closed() is False  # noqa: SLF001
+        stdout.flush.side_effect = None
+        assert main_module._stdout_is_closed() is False  # noqa: SLF001
+
+
+def test_inverted_date_window_exits_1(tmp_path: Path) -> None:
+    """--newer-than >= --older-than fails fast with exit 1 instead of silently skipping all."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app(
+            [
+                "-i",
+                str(image),
+                "--newer-than",
+                "2025-06-01",
+                "--older-than",
+                "2025-01-01",
+            ],
+        )
+    assert exit_info.value.code == 1
+
+
+def test_watch_refuses_an_extension_list_with_no_extensions(tmp_path: Path) -> None:
+    """--extensions "," matches nothing, so watch stops before it builds a run or polls."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent") as create_agent,
+        patch.object(cli_watch, "watch_batches") as polls,
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main_module.app(["watch", "--input", str(inbox), "--extensions", ","])
+
+    assert exit_info.value.code == 1
+    create_agent.assert_not_called()
+    polls.assert_not_called()
+
+
+def test_watch_records_no_journal_before_its_first_batch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each batch opens its own journal, so a watch that tags nothing opens none at all."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch") as process,
+        patch.object(cli_run, "open_journal") as open_journal,
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+    ):
+        _run_app(["watch", "--input", str(inbox)])
+
+    process.assert_not_called()
+    open_journal.assert_not_called()
+
+
+def test_watch_counts_only_the_photos_it_tagged(tmp_path: Path) -> None:
+    """A batch with a failure adds its successes, not its size, to the photos the watch reports."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    first = [_settled_photo(inbox / "a.cr3"), _settled_photo(inbox / "b.cr3")]
+    second = [_settled_photo(inbox / "c.cr3")]
+
+    def two_batches_then_ctrl_c(*_args: object, **_kwargs: object) -> Any:  # noqa: ANN401
+        yield first
+        yield second
+        raise KeyboardInterrupt
+
+    def process(image_files: list[Path], _setup: object) -> None:
+        if image_files == first:
+            raise BatchError(BatchTotals(total_files=2, success=1))
+
+    stopped: list[dict[str, Any]] = []
+    handler = logger.add(
+        lambda message: stopped.append(message.record["extra"]),
+        filter=lambda record: record["message"] == "watch_stopped_by_user",
+    )
+    try:
+        with (
+            patch.object(cli_run, "setup_logging"),
+            patch.object(cli_run, "create_agent", return_value=object()),
+            patch.object(cli_run, "process_batch", side_effect=process),
+            patch.object(cli_watch, "watch_batches", side_effect=two_batches_then_ctrl_c),
+        ):
+            _run_app(["watch", "--input", str(inbox)])
+    finally:
+        logger.remove(handler)
+
+    assert [(extra["batches"], extra["photos"]) for extra in stopped] == [(2, 2)]
 
 
 @pytest.mark.parametrize(

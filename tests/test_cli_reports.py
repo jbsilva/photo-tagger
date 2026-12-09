@@ -151,6 +151,24 @@ def test_combine_image_result_callbacks_handles_zero_one_and_many(tmp_path: Path
     assert seen == [("first", outcome), ("second", outcome)]
 
 
+def test_combine_image_result_callbacks_isolates_failing_sink(tmp_path: Path) -> None:
+    """One failing callback (e.g. disk full) does not stop sibling callbacks from running."""
+    seen: list[ImageOutcome] = []
+
+    def exploding(_outcome: ImageOutcome) -> None:
+        msg = "disk full"
+        raise OSError(msg)
+
+    def healthy(outcome: ImageOutcome) -> None:
+        seen.append(outcome)
+
+    combined = cli_reports.combine_image_result_callbacks(exploding, healthy)
+    assert combined is not None
+    outcome = _rich_outcome(tmp_path / "img.cr3")
+    combined(outcome)
+    assert seen == [outcome]
+
+
 def test_open_csv_report_returns_none_for_none_path() -> None:
     """No --csv-file means no writer, so nothing to open or close."""
     assert cli_reports.open_csv_report(None) is None
@@ -271,3 +289,22 @@ def test_atomic_write_text_cleans_up_when_rename_fails(tmp_path: Path) -> None:
 def test_alert_message_wording(totals: BatchTotals, expected: str) -> None:
     """The alert says what happened in one glanceable line, singular included."""
     assert cli_reports.alert_message(totals) == expected
+
+
+def test_write_summary_file_keeps_non_ascii_text_readable(tmp_path: Path) -> None:
+    """A model or file name like "café" is written as itself, not as escapes."""
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    dest = tmp_path / "summary.json"
+    cli_reports.write_summary_file(
+        dest,
+        BatchTotals(total_files=1, success=1),
+        started_at=datetime.now(tz=UTC),
+        model_name="qwen/crème-café",
+        provider_name="lmstudio",
+        user_prompt_chars=0,
+    )
+
+    text = dest.read_text(encoding="utf-8")
+    assert "crème-café" in text
+    assert "\\u00e8" not in text

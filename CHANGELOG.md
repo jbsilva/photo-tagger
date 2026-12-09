@@ -24,6 +24,10 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A reader that stops early, as in `--json | head`, now ends the run at once and quietly. Before,
+  tagging went on and the run exited with 120.
+- `watch` checks its options at startup and counts only the photos it tagged, and runs that start in
+  the same second no longer share a log file.
 - `doctor`, `show`, `set`, and `undo` print file names with square brackets as they are, and `show`
   and `set` say when ExifTool is missing.
 - `[output] dry_run` and `[display] json_output` no longer apply to `undo`, `set`, or `show`, and

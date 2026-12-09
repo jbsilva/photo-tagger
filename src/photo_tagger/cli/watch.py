@@ -39,10 +39,12 @@ from photo_tagger.cli.telemetry import (
     Beacons,
     show_notice_if_due,
 )
+from photo_tagger.discovery import parse_extensions
 from photo_tagger.errors import (
     BatchError,
     PhotoTaggerError,
 )
+from photo_tagger.pipeline import BatchTotals
 from photo_tagger.watch import watch_batches
 
 
@@ -125,7 +127,11 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
         folders = cli_run.require_inputs(inputs)
         with cli_run.optional_lock(artifacts.lock_file):
             try:
-                _watch_forever(replace(run, inputs=folders), watch_config, beacons)
+                _watch_forever(
+                    replace(run, inputs=folders),  # NOSONAR S5655 - replace() preserves RunOptions
+                    watch_config,
+                    beacons,
+                )
             except PhotoTaggerError as exc:
                 raise SystemExit(1) from exc
     except (SystemExit, KeyboardInterrupt) as exc:
@@ -136,9 +142,14 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
 def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons) -> None:
     """Poll *run*'s inputs for new photos and tag each settled batch until interrupted."""
     show_notice_if_due(enabled=beacons.enabled)
+    if not parse_extensions(run.extensions):
+        logger.error("no_valid_extensions_provided", raw_input=run.extensions)
+        raise SystemExit(1)
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
-    setup = cli_run.build_run_setup(run, beacons)
+    cli_run.validate_date_window(newer_than, older_than)
+    setup = cli_run.build_run_setup(run, beacons, open_initial_journal=False)
+    cli_run.log_startup(setup)
     inputs = run.inputs or []
     logger.info(
         "watching_for_new_photos",
@@ -167,7 +178,6 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
             if not image_files:
                 continue
             batches += 1
-            tagged += len(image_files)
             # Each batch is its own run to undo: a watch left running all week must not fold a
             # month of imports into one journal.
             setup.start_journal()
@@ -178,7 +188,11 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
                 if cli_run.was_interrupted(exc):
                     raise KeyboardInterrupt from exc
                 # One bad batch must not end the watch: the next photo to land deserves its turn.
+                if isinstance(exc.totals, BatchTotals):
+                    tagged += exc.totals.success
                 logger.error("watch_batch_had_failures", error=str(exc))
+            else:
+                tagged += len(image_files)
     except KeyboardInterrupt:
         logger.info("watch_stopped_by_user", batches=batches, photos=tagged)
     finally:

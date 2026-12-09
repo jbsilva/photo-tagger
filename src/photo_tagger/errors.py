@@ -22,6 +22,13 @@ class DiscoveryError(PhotoTaggerError):
 class BatchError(PhotoTaggerError):
     """One or more photos in a batch failed to process."""
 
+    totals: object
+
+    def __init__(self, totals: object = None) -> None:
+        """Attach the batch *totals* as a typed attribute while keeping ``args`` compatible."""
+        self.totals = totals
+        super().__init__(totals)
+
 
 class ObservabilityError(PhotoTaggerError):
     """``--otel`` was asked for but tracing cannot be set up (no endpoint, or no OTel SDK)."""

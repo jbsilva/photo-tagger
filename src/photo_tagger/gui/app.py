@@ -35,12 +35,13 @@ def launch(argv: list[str] | None = None) -> int:
     # would set. That recovers exiftool wherever their package manager put it (Homebrew, Nix,
     # MacPorts, ...). A no-op for a normal shell launch, where those dirs are already present.
     os.environ["PATH"] = ensure_path_dirs(os.environ.get("PATH", ""), login_shell_path())
+    # File-only logging: the window carries the live status, so the terminal stays quiet, but a
+    # durable log (with full tracebacks for failed photos) is written for the "Open logs" button.
+    # Set up first: until then loguru's own DEBUG sink would print the config load to stderr.
+    setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=LOG_FOLDER)
     # And bridge a config-file exiftool path into the env var metadata reads (an exported var wins).
     if (exiftool_path := load_defaults().exiftool_path) is not None:
         os.environ.setdefault("PHOTO_TAGGER_EXIFTOOL", exiftool_path)
-    # File-only logging: the window carries the live status, so the terminal stays quiet, but a
-    # durable log (with full tracebacks for failed photos) is written for the "Open logs" button.
-    setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=LOG_FOLDER)
     # The GUI has no command line to pass --otel on, so tracing comes from the [log] table, and the
     # OTLP variables win as they do in the CLI. A misconfigured endpoint must not stop the window
     # from opening: the reason is logged and the app runs untraced, unlike the CLI, where the user

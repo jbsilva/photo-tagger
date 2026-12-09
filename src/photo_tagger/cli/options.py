@@ -1322,6 +1322,10 @@ class ConfigFileSource:
         """Start with an empty invocation until cyclopts calls the hook."""
         self.invocation = Invocation()
 
+    def reset(self) -> None:
+        """Clear the recorded invocation before a new CLI run starts."""
+        self.invocation = Invocation()
+
     def __call__(self, app: App, commands: tuple[str, ...], arguments: ArgumentCollection) -> None:
         """Feed env and config overrides to cyclopts for any argument without CLI tokens."""
         self.invocation = Invocation(
