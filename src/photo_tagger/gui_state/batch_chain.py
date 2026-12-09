@@ -25,6 +25,8 @@ from photo_tagger.vocabulary import record_dropped_terms
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from photo_tagger.gui_state.runs import GenerationPlan
+
 
 @dataclass(slots=True)
 class BatchChainState:
@@ -44,6 +46,9 @@ class BatchChainState:
     # The watch asked for the save, not Save After Generating: unchecking that menu item later
     # must not cancel it.
     autosave_by_watch: bool = False
+    # What the batch was asked with. Its extra passes and harmonization reuse it rather than read
+    # the window again, where a setting may have changed since the batch began.
+    plan: GenerationPlan | None = None
 
     def begin(
         self,
@@ -52,8 +57,10 @@ class BatchChainState:
         use_cache: bool,
         autosave: bool = False,
         autosave_by_watch: bool = False,
+        plan: GenerationPlan | None = None,
     ) -> None:
-        """Start tracking a fresh generation batch, with the save it owes decided now."""
+        """Start tracking a fresh generation batch, with its plan and the save it owes decided."""
+        self.plan = plan
         self.generated_keys = [str(item.path) for item in items]
         self.autosave = autosave
         self.autosave_by_watch = autosave_by_watch
@@ -181,6 +188,7 @@ class BatchChainState:
         self.autosave = False
         self.autosave_by_watch = False
         self.pending_pass = None
+        self.plan = None
 
     def end_cancelled_chain(self) -> None:
         """Clear pending chain flags after Cancel stops a chain between steps, and the batch."""

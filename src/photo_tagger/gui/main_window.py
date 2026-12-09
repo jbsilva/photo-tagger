@@ -110,6 +110,7 @@ from photo_tagger.gui_state import (
     SCAN_FILTERS,
     BatchChainState,
     GenerateOptions,
+    GenerationPlan,
     GuiConfigValues,
     HarmonizeResult,
     Location,
@@ -2641,11 +2642,15 @@ class MainWindow(QMainWindow):
     ) -> None:
         if self._busy() or not items:
             return
-        user_prompt = self._configured_user_prompt(trigger)
-        if user_prompt is None:
-            if extra_pass is not None:
-                self._end_run_without_pass()
-            return
+        # An extra pass asks what its batch asked: the window's settings may have changed since.
+        plan = self._chain.plan if extra_pass is not None else None
+        if plan is None:
+            user_prompt = self._configured_user_prompt(trigger)
+            if user_prompt is None:
+                if extra_pass is not None:
+                    self._end_run_without_pass()
+                return
+            plan = self._generation_plan(user_prompt, use_cache=use_cache, trigger=trigger)
         # Fold the open photo's visible edits (most importantly a just-typed hint) into its
         # state before the run reads it.
         self._commit_current()
@@ -2659,6 +2664,7 @@ class MainWindow(QMainWindow):
                 use_cache=use_cache,
                 autosave=by_watch or self._autosave_action.isChecked(),
                 autosave_by_watch=by_watch,
+                plan=plan,
             )
             self._start_run(JOB_GENERATE, trigger, items, use_cache=use_cache)
         elif self._usage.run is not None:
@@ -2689,18 +2695,41 @@ class MainWindow(QMainWindow):
         ).format(n=len(items))
         self._status.setText(self._run_status_text)
 
-        connection = self._connection_bar.connection()
-        inference_defaults = self._defaults.inference
+        connection = plan.connection
         self._worker = GenerateWorker(
             connection.provider,
             connection.model,
             connection.api_base_url,
             [item.path for item in items],
             api_key=connection.api_key,
+            cache_file=plan.cache_file,
+            options=plan.options_for(
+                {str(item.path): item.hint for item in items if item.hint},
+                refresh=refresh,
+            ),
+        )
+        self._worker.file_done.connect(self._on_file_done)
+        self._worker.file_failed.connect(self._on_file_failed)
+        self._worker.failed_usage.connect(self._on_failed_usage)
+        self._worker.resting.connect(self._on_resting)
+        self._worker.finished.connect(self._on_generate_finished)
+        self._thread = start_in_thread(self, self._worker)
+
+    def _generation_plan(
+        self,
+        user_prompt: str,
+        *,
+        use_cache: bool,
+        trigger: str,
+    ) -> GenerationPlan:
+        """Read what a new batch is asked with off the window, once, as the batch begins."""
+        inference_defaults = self._defaults.inference
+        return GenerationPlan(
+            connection=self._connection_bar.connection(),
             cache_file=self._settings_menu.active_cache_file() if use_cache else None,
+            session_gap=self._keyword_rules_dialog.session_gap,
             options=GenerateOptions(
                 output_language=self._settings_menu.output_language,
-                hints={str(item.path): item.hint for item in items if item.hint},
                 vocabulary=self._keyword_rules_dialog.vocabulary,
                 vocabulary_strict=self._keyword_rules_dialog.strict,
                 repair_language=self._settings_menu.repair_language,
@@ -2715,15 +2744,8 @@ class MainWindow(QMainWindow):
                 user_prompt=user_prompt,
                 retries=self._retries(),
                 max_new_keywords=self._defaults.output.max_keywords,
-                refresh=refresh,
             ),
         )
-        self._worker.file_done.connect(self._on_file_done)
-        self._worker.file_failed.connect(self._on_file_failed)
-        self._worker.failed_usage.connect(self._on_failed_usage)
-        self._worker.resting.connect(self._on_resting)
-        self._worker.finished.connect(self._on_generate_finished)
-        self._thread = start_in_thread(self, self._worker)
 
     def _retries(self) -> int:
         """Return the retries per photo a model call from this window makes."""
@@ -2794,10 +2816,12 @@ class MainWindow(QMainWindow):
         start = self._edits_at_start.pop(str(item.path), item.edit_revision)
         # Normalizing the proposal runs the save's own merge, which must not re-capitalize a
         # catalog's terms, so the vocabulary spellings ride along.
+        plan = self._chain.plan
         apply_proposal(
             item,
             proposal,
-            verbatim=self._verbatim_spellings(),
+            # The spellings of the vocabulary the batch asked with, not of one picked since.
+            verbatim=plan.spellings if plan is not None else self._verbatim_spellings(),
             now=time.monotonic(),
             keep_edits=item.edit_revision != start,
         )
@@ -3134,7 +3158,9 @@ class MainWindow(QMainWindow):
         Grouping photos into shoots reads every capture time through exiftool, so it does not run in
         the click handler. Callers use the return value to know whether to wait for it.
         """
-        gap = self._keyword_rules_dialog.session_gap
+        # A chained harmonization ends its batch, so it groups shoots as the batch began.
+        plan = self._chain.plan if chained else None
+        gap = plan.session_gap if plan is not None else self._keyword_rules_dialog.session_gap
         if self._harmonize_thread is not None or self._busy() or gap <= 0:
             return False
         self._commit_current()
@@ -3149,7 +3175,11 @@ class MainWindow(QMainWindow):
         self._harmonize_worker = HarmonizeWorker(
             keywords,
             gap_minutes=gap,
-            output_language=self._settings_menu.output_language,
+            output_language=(
+                plan.options.output_language
+                if plan is not None
+                else self._settings_menu.output_language
+            ),
         )
         self._harmonize_worker.done.connect(self._on_harmonize_done)
         self._harmonize_worker.finished.connect(self._on_harmonize_finished)

@@ -444,6 +444,29 @@ def test_run_generation_hands_the_metadata_language_to_the_worker(
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
 
 
+def test_an_extra_pass_asks_in_the_language_its_batch_began_with(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A language picked while a batch runs is for the next batch, not for its retry pass."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_generation(monkeypatch)
+    _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    window._settings_menu._output_language = "German"  # noqa: SLF001
+    window._run_generation([item])  # noqa: SLF001
+    window._teardown_thread()  # noqa: SLF001
+    window._settings_menu._output_language = "French"  # noqa: SLF001 - changed mid-run
+
+    window._run_generation([item], extra_pass=RERUN_FAILED)  # noqa: SLF001
+
+    worker = window._worker  # noqa: SLF001
+    assert worker is not None
+    assert worker._output_language == "German"  # noqa: SLF001
+    window._teardown_thread()  # noqa: SLF001
+
+
 def test_a_photo_whose_metadata_cannot_be_read_is_not_saved(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -5809,6 +5832,27 @@ def test_a_finished_run_harmonizes_when_a_gap_is_set(
     window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+
+    window._after_generation()  # noqa: SLF001
+    _drain_harmonize(window)
+
+    assert window._items[str(b)].keywords == ["Sunset"]  # noqa: SLF001
+
+
+def test_a_chained_harmonize_uses_the_gap_its_batch_began_with(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Turning harmonization off mid-run is for the next batch; this one still harmonizes."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
+    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
+    window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+    plan = window._generation_plan("prompt", use_cache=True, trigger=TRIGGER_BATCH)  # noqa: SLF001
+    window._chain.begin([], use_cache=True, plan=plan)  # noqa: SLF001
+    window._keyword_rules_dialog._session_gap_box.setValue(0.0)  # noqa: SLF001 - changed mid-run
 
     window._after_generation()  # noqa: SLF001
     _drain_harmonize(window)

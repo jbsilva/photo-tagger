@@ -68,6 +68,9 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- GUI: a setting changed while a batch runs now applies to the next batch. The batch's retry pass,
+  mixed-script pass, and shoot harmonization keep the model, language, vocabulary, and prompt the
+  batch began with.
 - GUI: **Remove** and **Clear List** ask before they drop photos with unsaved proposals or edits, as
   closing the window does. Before, the work was lost without a word.
 - A prompt file that is not UTF-8 stops the run with a message, in the CLI and the GUI. Before, the

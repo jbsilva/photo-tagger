@@ -1,6 +1,6 @@
 """Generate runs: their options, the extra passes, and the status-bar lines about them."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from photo_tagger.config import (
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from pathlib import Path
 
+    from photo_tagger.gui_state.connection import Connection
     from photo_tagger.pacing import (
         Pacer,
         PacingPlan,
@@ -76,6 +77,35 @@ class GenerateOptions:
     max_new_keywords: int | None = None
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationPlan:
+    """
+    What a batch is asked with, fixed when its Generate starts.
+
+    The steps the batch chains (the extra passes and the harmonization) reuse it. A setting changed
+    while the batch runs thus applies to the next batch, and one batch never mixes two models, two
+    vocabularies, or two output languages.
+    """
+
+    connection: Connection
+    options: GenerateOptions
+    # None when the batch skips the cache.
+    cache_file: Path | None = None
+    # The idle minutes between two shoots; zero means no harmonization.
+    session_gap: float = 0.0
+
+    @property
+    def spellings(self) -> dict[str, str] | None:
+        """Return the vocabulary's own spelling of every term, or None without a vocabulary."""
+        vocabulary = self.options.vocabulary
+        return vocabulary.exact if vocabulary else None
+
+    def options_for(self, hints: Mapping[str, str], *, refresh: bool) -> GenerateOptions:
+        """Return the options of one pass: the plan's, with that pass's hints and cache rule."""
+        # dataclasses.replace returns the class it is given.
+        return replace(self.options, hints=hints, refresh=refresh)  # NOSONAR
 
 
 def review_summary(flagged: int) -> str:

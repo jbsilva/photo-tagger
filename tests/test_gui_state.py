@@ -3618,6 +3618,82 @@ def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -
     assert not item.compare_on_load
 
 
+def test_a_generation_plan_gives_each_pass_its_own_hints_and_cache_rule() -> None:
+    """A pass changes only what is its own; the rest is what the batch began with."""
+    from photo_tagger.gui_state import Connection, GenerateOptions, GenerationPlan  # noqa: PLC0415
+    from photo_tagger.vocabulary import Vocabulary  # noqa: PLC0415
+    from photo_tagger.vocabulary.matcher import parse_keyword_lines  # noqa: PLC0415
+
+    vocabulary = Vocabulary.from_entries(parse_keyword_lines("gegenlicht\n"))
+    plan = GenerationPlan(
+        connection=Connection(provider="openai", model="m"),
+        options=GenerateOptions(output_language="German", vocabulary=vocabulary),
+    )
+
+    options = plan.options_for({"/a.jpg": "a note"}, refresh=True)
+
+    assert options.output_language == "German"
+    assert options.hints == {"/a.jpg": "a note"}
+    assert options.refresh is True
+    assert plan.spellings == {"gegenlicht": "gegenlicht"}
+    assert GenerationPlan(Connection("openai", "m"), GenerateOptions()).spellings is None
+
+
+def test_a_finished_chain_forgets_its_plan() -> None:
+    """The next batch reads the window afresh rather than reuse the plan of the last one."""
+    from photo_tagger.gui_state import (  # noqa: PLC0415
+        BatchChainState,
+        Connection,
+        GenerateOptions,
+        GenerationPlan,
+    )
+
+    plan = GenerationPlan(Connection("openai", "m"), GenerateOptions())
+    chain = BatchChainState()
+    chain.begin([], use_cache=True, plan=plan)
+    assert chain.plan is plan
+    chain.finish()
+    assert chain.plan is None
+
+
+def _titled_in_photo() -> PhotoItem:
+    """Return a photo whose title lives in the image file, read and on show, with it cleared."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        existing_title="Camera title",
+        caption_sources_read=True,
+        existing_caption_sources={FIELD_TITLE: [CaptionValue("Camera title", SOURCE_IMAGE)]},
+        title="",
+        has_proposal=True,
+    )
+    item.edited_fields.add(FIELD_TITLE)
+    return item
+
+
+def test_a_title_cleared_in_the_sidecar_alone_still_shows_the_photo_s_own() -> None:
+    """
+    A sidecar without the title lets the photo's own show through: the save must not say it is gone.
+
+    The Existing column read "" until the photo was opened again, and then the title was back.
+    """
+    item = _titled_in_photo()
+    job = with_targets_written(build_save_job(item, SaveOptions()), _SIDECAR)
+
+    assert clear_left_in_photo(item, job)
+    apply_write_result(item, job, ok=True)
+    assert item.existing_title == "Camera title"
+
+
+def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
+    """Written into the image file, the clear reaches the one file that held the title."""
+    item = _titled_in_photo()
+    job = with_targets_written(build_save_job(item, SaveOptions()), _EMBEDDED)
+
+    assert not clear_left_in_photo(item, job)
+    apply_write_result(item, job, ok=True)
+    assert item.existing_title == ""
+
+
 def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> None:
     """
     Save Selected, the copyright save, and harmonization all honor it straight away.
@@ -3677,41 +3753,3 @@ def test_a_proposal_ends_the_comparison_an_undo_asked_for() -> None:
     )
 
     assert not item.compare_on_load
-
-
-def _titled_in_photo() -> PhotoItem:
-    """Return a photo whose title lives in the image file, read and on show, with it cleared."""
-    item = PhotoItem(
-        path=Path("/a.jpg"),
-        existing_title="Camera title",
-        caption_sources_read=True,
-        existing_caption_sources={FIELD_TITLE: [CaptionValue("Camera title", SOURCE_IMAGE)]},
-        title="",
-        has_proposal=True,
-    )
-    item.edited_fields.add(FIELD_TITLE)
-    return item
-
-
-def test_a_title_cleared_in_the_sidecar_alone_still_shows_the_photo_s_own() -> None:
-    """
-    A sidecar without the title lets the photo's own show through: the save must not say it is gone.
-
-    The Existing column read "" until the photo was opened again, and then the title was back.
-    """
-    item = _titled_in_photo()
-    job = with_targets_written(build_save_job(item, SaveOptions()), _SIDECAR)
-
-    assert clear_left_in_photo(item, job)
-    apply_write_result(item, job, ok=True)
-    assert item.existing_title == "Camera title"
-
-
-def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
-    """Written into the image file, the clear reaches the one file that held the title."""
-    item = _titled_in_photo()
-    job = with_targets_written(build_save_job(item, SaveOptions()), _EMBEDDED)
-
-    assert not clear_left_in_photo(item, job)
-    apply_write_result(item, job, ok=True)
-    assert item.existing_title == ""
