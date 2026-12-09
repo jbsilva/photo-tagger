@@ -60,6 +60,7 @@ from photo_tagger.metadata import (
     SOURCE_SIDECAR,
     FieldSources,
     PhotoChanges,
+    PhotoWrite,
     WritePolicy,
     managed_helper,
     read_all_tags,
@@ -247,6 +248,8 @@ class _FieldsTally:
     skipped: int = 0
     # Everything asked for was already on the photo, and --preserve-copyright kept it.
     kept: int = 0
+    # The photo already held the very values asked for, so no file was touched.
+    unchanged: int = 0
 
 
 def _write_fields(
@@ -281,10 +284,23 @@ def _write_fields(
                 # Nothing to write because the photo keeps what it has, not because a template
                 # found nothing: that one is counted as skipped.
                 tally.kept += not missing
-            elif _write_extra(image_file, extra, output=output, journal=journal, et=helper):
-                tally.written += 1
             else:
-                tally.failed.append(image_file)
+                _count_write(
+                    tally,
+                    image_file,
+                    _write_extra(image_file, extra, output=output, journal=journal, et=helper),
+                )
+
+
+def _count_write(tally: _FieldsTally, image_file: Path, outcome: PhotoWrite) -> None:
+    """Count one photo's write: failed, written, or left alone because it held the values."""
+    saved, written = outcome
+    if not saved:
+        tally.failed.append(image_file)
+    elif written:
+        tally.written += 1
+    else:
+        tally.unchanged += 1
 
 
 def _resolve_for(
@@ -319,21 +335,20 @@ def _write_extra(
     output: OutputConfig,
     journal: UndoJournal | None,
     et: ExifToolLike,
-) -> bool:
+) -> PhotoWrite:
     """Write one photo's resolved fields and journal the files it touched."""
     policy = WritePolicy(
         sidecar_mode=resolve_sidecar_mode(output),
         sidecar_overrides=resolve_sidecar_overrides(output),
         backup=output.backup_xmp,
     )
-    saved, _written = write_photo(
+    return write_photo(
         image_file,
         PhotoChanges(extra=extra),
         policy,
         et=et,
         journal=journal,
     )
-    return saved
 
 
 def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
@@ -444,6 +459,8 @@ def _report_fields(  # noqa: PLR0913 - two consoles and the counts and how the r
     console.print(f"[green]Wrote {tally.written} of {total} photo(s).[/green]")
     if journal is not None and journal.entries:
         console.print(f"Undo journal: {escape_markup(str(journal.path))}")
+    if tally.unchanged:
+        console.print(f"{tally.unchanged} photo(s) already held these values; nothing was written.")
     if tally.kept:
         console.print(
             f"{tally.kept} photo(s) already carried everything asked for, and kept it. Pass "

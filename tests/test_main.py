@@ -2933,6 +2933,31 @@ def test_set_lets_exif_tags_through_when_the_photo_is_written(tmp_path: Path) ->
     write.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ([object()], "Wrote 1 of 1"),
+        ([], "1 photo(s) already held these values; nothing was written."),
+    ],
+)
+def test_set_counts_a_photo_that_held_the_values_apart_from_a_written_one(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    written: list[object],
+    expected: str,
+) -> None:
+    """A save that touched no file is no write: the tally would claim a change undo cannot see."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    with (
+        patch.object(cli_fields, "write_photo", return_value=(True, written)),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.app(["set", "--input", str(image), "--set", "XMP-dc:Creator=Ada"])
+
+    assert stopped.value.code in {0, None}
+    assert expected in capsys.readouterr().out
+
+
 def test_set_exits_1_on_a_template_it_cannot_fill(tmp_path: Path) -> None:
     """A typo in the notice stops the run before the first photo is touched."""
     image = _make_jpeg(tmp_path / "img.cr3")
