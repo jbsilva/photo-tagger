@@ -4,6 +4,7 @@ from io import BytesIO
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 from PIL import ExifTags, Image
 from pydantic_ai import BinaryContent
@@ -159,3 +160,50 @@ def test_prepare_image_for_agent_preserves_small_images(tmp_path: Path) -> None:
     out = prepare_image_for_agent(src, max_size=100)
     decoded = Image.open(BytesIO(out.data))
     assert decoded.size == (4, 4)
+
+
+def _decoded_pixel(content: BinaryContent) -> tuple[int, int, int]:
+    """Decode the JPEG the model would get and return its top-left pixel."""
+    with Image.open(BytesIO(content.data)) as img:
+        pixel = img.convert("RGB").getpixel((0, 0))
+    assert isinstance(pixel, tuple)
+    red, green, blue = pixel[:3]
+    return int(red), int(green), int(blue)
+
+
+# 32768 of 65535 is 128 of 255; JPEG compression may move it a little.
+_MID_GRAY = 128
+_JPEG_TOLERANCE = 8
+
+
+@pytest.mark.parametrize("suffix", [".png", ".tif"])
+def test_a_16_bit_grayscale_image_keeps_its_gray(tmp_path: Path, suffix: str) -> None:
+    """
+    Pillow's convert("RGB") clips 16-bit values above 255 instead of scaling them.
+
+    A mid-gray film scan (32768 of 65535) reached the model solid white.
+    """
+    path = tmp_path / f"scan{suffix}"
+    Image.fromarray(np.full((8, 8), 32768, dtype=np.uint16)).save(path)
+    red, green, blue = _decoded_pixel(prepare_image_for_agent(path))
+    assert abs(red - _MID_GRAY) <= _JPEG_TOLERANCE
+    assert red == green == blue
+
+
+def test_a_32_bit_grayscale_image_is_clipped_to_16_bits() -> None:
+    """Mode I holds 32-bit integers: values outside 0 to 65535 clip, the rest scale to 8 bits."""
+    from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
+
+    img = Image.fromarray(np.array([[-5, 32768, 70_000]], dtype=np.int32), mode="I")
+
+    assert [_to_rgb(img).getpixel((x, 0)) for x in range(3)] == [
+        (0, 0, 0),
+        (_MID_GRAY,) * 3,
+        (255, 255, 255),
+    ]
+
+
+def test_an_image_with_premultiplied_alpha_is_put_on_white() -> None:
+    """An RGBa image (TIFF with associated alpha) is transparent too: it must not come out black."""
+    clear = Image.new("RGBA", (4, 4), (0, 0, 0, 0)).convert("RGBa")
+    assert _to_rgb(clear).getpixel((0, 0)) == (255, 255, 255)

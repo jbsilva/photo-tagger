@@ -95,6 +95,7 @@ gegenlicht
 genai
 GenuineIntel
 Gerar
+getbands
 getpid
 getpixel
 ggml
@@ -252,6 +253,7 @@ Reka
 relocks
 renovatebot
 rescan
+RGBa
 rggb
 roundtrips
 Ryzen

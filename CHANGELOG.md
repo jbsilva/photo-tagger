@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- 16-bit grayscale PNG and TIFF files, such as film scans, reach the model in their real tones.
+  Before, they arrived almost entirely white.
 - Folder scans skip hidden files and folders (macOS `._` files, `.Trashes`) and NAS system folders
   such as Synology's `@eaDir`, which hold thumbnails of every photo.
 - `--skip-from` accepts a file that does not exist yet and skips nothing, so the documented resume

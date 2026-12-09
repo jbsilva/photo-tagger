@@ -3,6 +3,7 @@
 from io import BytesIO
 from typing import TYPE_CHECKING
 
+import numpy as np
 import rawpy
 from loguru import logger
 from PIL import Image, ImageOps
@@ -72,9 +73,38 @@ def _open_raw(image_path: Path, max_size: int) -> Image.Image | None:
     return img
 
 
+# Pillow's integer modes for one 16-bit (or wider) channel: 16-bit grayscale PNG and TIFF open as
+# one of these, film scans among them.
+_WIDE_GRAY_MODES = frozenset({"I;16", "I;16B", "I;16L", "I;16N", "I"})
+_SIXTEEN_BIT_MAX = 65535
+
+
+def _wide_gray_to_8bit(img: Image.Image) -> Image.Image:
+    """
+    Scale a 16-bit grayscale image down to 8 bits.
+
+    ``convert("RGB")`` clips every value above 255 instead of scaling it, so a mid-gray film scan
+    (32768 of 65535) reached the model solid white. Mode ``I`` holds 32-bit integers; a 16-bit file
+    read that way is clipped to the 16-bit range first.
+
+    The array keeps Pillow's own type (2 bytes a pixel for 16-bit, 4 for ``I``). Widened to int64, a
+    400 MP scan took 3.2 GB per worker.
+    """
+    values = np.asarray(img)
+    if img.mode == "I":
+        values = values.clip(0, _SIXTEEN_BIT_MAX)
+    return Image.fromarray((values >> 8).astype(np.uint8), mode="L")
+
+
 def _to_rgb(img: Image.Image) -> Image.Image:
     """Convert to RGB for the JPEG, compositing any transparency onto white rather than black."""
-    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+    if img.mode == "RGB":
+        return img
+    if img.mode in _WIDE_GRAY_MODES:
+        logger.info("scaling_16_bit_grayscale")
+        return _wide_gray_to_8bit(img).convert("RGB")
+    bands = img.getbands()
+    has_alpha = "A" in bands or "a" in bands or (img.mode == "P" and "transparency" in img.info)
     if not has_alpha:
         logger.info("converting_image_to_rgb")
         return img.convert("RGB")

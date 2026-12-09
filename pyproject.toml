@@ -334,6 +334,10 @@ datas = "datas"
 Alle = "Alle"
 alle = "alle"
 
+[tool.typos.default.extend-identifiers]
+# Pillow's mode name for RGB with premultiplied alpha.
+RGBa = "RGBa"
+
 [tool.typos.files]
 # Translation catalogs are not English; the checker would flag every Portuguese word.
 extend-exclude = ["src/photo_tagger/locale/**"]
