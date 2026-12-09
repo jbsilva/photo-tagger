@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 
-from photo_tagger import telemetry
+from telemetry_samples import sample_payloads
 
 
 _TELEMETRY = Path(__file__).resolve().parent.parent / "telemetry"
@@ -94,50 +94,9 @@ def test_worker_allowlist_covers_all_emitted_fields_and_blocks_sample_weight() -
     allowed |= set(re.findall(r'"([a-z][a-z0-9_]*)"', nested_match.group(1)))
 
     assert "sample_weight" not in allowed
-    events = [
-        telemetry.RunInfo(
-            interface="cli",
-            provider="lmstudio",
-            model="m",
-            batch_size=1,
-            duration_seconds=1.0,
-            output_language="English",
-            ui_language="en",
-            file_types="jpg",
-            settings=telemetry.Settings(),
-            setup=telemetry.Setup(),
-            gui=telemetry.GuiJob(),
-            review=telemetry.ReviewStats(),
-        ),
-        telemetry.SessionInfo(
-            interface="gui",
-            command="gui",
-            session_seconds=1.0,
-            settings=telemetry.Settings(),
-            setup=telemetry.Setup(),
-            review=telemetry.ReviewStats(),
-            display=telemetry.Display(),
-            features={"viewer": 1},
-        ),
-        telemetry.CommandInfo(
-            command="doctor",
-            outcome="ok",
-            exit_code=0,
-            duration_seconds=0.1,
-            setup=telemetry.Setup(),
-            details={"checks_failed": 0},
-        ),
-        telemetry.LaunchInfo(
-            startup_seconds=0.5,
-            settings=telemetry.Settings(),
-            setup=telemetry.Setup(),
-            display=telemetry.Display(),
-        ),
-    ]
     emitted: set[str] = set()
-    for event in events:
-        emitted |= set(telemetry.build_payload(event, probe_hardware=False))
-    emitted |= set(telemetry.build_crash_payload(ValueError("x"), interface="cli"))
+    for payload in sample_payloads():
+        emitted |= set(payload)
     missing = emitted - allowed
     assert not missing, f"Fields missing from worker.js ALLOWED_TOP_LEVEL_KEYS: {sorted(missing)}"
 

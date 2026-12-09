@@ -255,7 +255,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/{**/test_*.py,**/conftest.py,fakes.py,gui_helpers.py}" = [
+"**/tests/{**/test_*.py,**/conftest.py,fakes.py,gui_helpers.py,telemetry_samples.py}" = [
     "S101",   # Allow assert in tests
     "S105",   # Allow hardcoded password in strings in tests
     "S106",   # Allow hardcoded password in function calls in tests
