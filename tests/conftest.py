@@ -88,6 +88,12 @@ def _isolate_telemetry_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr("photo_tagger.telemetry.hardware_info", lambda _path: HardwareInfo())
     # Nor the battery (pmset and friends), which every run beacon reads.
     monkeypatch.setattr("photo_tagger.telemetry.read_battery", lambda: None)
+    # The per-process state a beacon leaves behind, so the order pytest-randomly picks never
+    # decides what a later test sees.
+    monkeypatch.setattr("photo_tagger.telemetry._locale_hint", None)
+    monkeypatch.setattr("photo_tagger.telemetry._sent_any", False)
+    monkeypatch.setattr("photo_tagger.telemetry._notes", {})
+    monkeypatch.setattr("photo_tagger.telemetry._crash_beacons_sent", 0)
 
 
 @pytest.fixture(autouse=True)
