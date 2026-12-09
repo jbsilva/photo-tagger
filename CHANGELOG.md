@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Photos up to 500 megapixels open, for example from 200 MP phone cameras. Before, anything over 179
+  MP failed as a "decompression bomb".
 - RAW photos reach the model with the camera's white balance, not a daylight default that turned
   indoor photos orange.
 - 16-bit grayscale PNG and TIFF files, such as film scans, reach the model in their real tones.

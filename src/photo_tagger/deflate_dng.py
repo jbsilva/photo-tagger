@@ -94,7 +94,7 @@ _RATIONALS = frozenset({5, 10})
 _MAX_VALUE_BYTES = 1 << 24
 # 250 megapixels (~500 MB uint16 raw mosaic): well above 150 MP medium-format sensors while
 # preventing a corrupted header from allocating multi-gigabyte arrays.
-_MAX_PIXELS = 250_000_000
+MAX_PIXELS = 250_000_000
 # A camera writes a few SubIFDs (previews and the raw image); more than this is a damaged file.
 _MAX_SUB_IFDS = 64
 _CFA = 32803
@@ -318,14 +318,14 @@ def _read_mosaic(file: BinaryIO, order: _Order, ifd: _Ifd) -> npt.NDArray[np.uin
     # inflate a small stream into all of it.
     cells = (cell_width, cell_height)
     sizes = (width, height, *cells)
-    if min(sizes) <= 0 or width * height > _MAX_PIXELS or math.prod(cells) > _MAX_PIXELS:
+    if min(sizes) <= 0 or width * height > MAX_PIXELS or math.prod(cells) > MAX_PIXELS:
         msg = f"an image of {width}x{height} in cells of {cell_width}x{cell_height}"
         raise DngDecodeError(msg)
     across, down = -(-width // cell_width), -(-height // cell_height)
     # Each cell checked alone, a 1-pixel-wide image in tiles of 300 million pixels inflated all of
     # every tile: one small stream, named by every offset, came to terabytes. The cells together
     # cover the image and at most one cell's overhang on each side.
-    if across * down * math.prod(cells) > 2 * _MAX_PIXELS:
+    if across * down * math.prod(cells) > 2 * MAX_PIXELS:
         msg = f"cells of {cell_width}x{cell_height} for a {width}x{height} image"
         raise DngDecodeError(msg)
     if len(offsets) != across * down or len(counts) != len(offsets):

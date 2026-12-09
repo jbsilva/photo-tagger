@@ -1,5 +1,7 @@
 """Tests for image preparation helpers using synthetic in-memory images."""
 
+import struct
+import zlib
 from io import BytesIO
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -241,6 +243,30 @@ def test_an_image_with_premultiplied_alpha_is_put_on_white() -> None:
     """An RGBa image (TIFF with associated alpha) is transparent too: it must not come out black."""
     clear = Image.new("RGBA", (4, 4), (0, 0, 0, 0)).convert("RGBa")
     assert _to_rgb(clear).getpixel((0, 0)) == (255, 255, 255)
+
+
+def _png_header_only(path: Path, width: int, height: int) -> Path:
+    """
+    Write a PNG that claims *width* x *height* but holds no pixels.
+
+    Image.open reads no more.
+    """
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    # cspell:ignore IIBBBBB IHDR IEND - the struct layout and the PNG chunk names.
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IEND", b""))
+    return path
+
+
+def test_a_200_megapixel_photo_is_not_refused_as_a_decompression_bomb(tmp_path: Path) -> None:
+    """Pillow's default refuses anything over 179 MP, which stops a 200 MP phone camera."""
+    path = _png_header_only(tmp_path / "phone.png", 16320, 12240)
+    with Image.open(path) as img:
+        assert img.size == (16320, 12240)
 
 
 def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:

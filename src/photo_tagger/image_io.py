@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 from pydantic_ai import BinaryContent
 
 from photo_tagger.config import DEFAULT_DIMENSIONS, DEFAULT_JPEG_QUALITY, NON_RAW_EXTENSIONS
-from photo_tagger.deflate_dng import open_deflate_dng
+from photo_tagger.deflate_dng import MAX_PIXELS, open_deflate_dng
 from photo_tagger.errors import DngDecodeError
 
 
@@ -93,6 +93,11 @@ def _open_raw(image_path: Path, max_size: int) -> Image.Image | None:
     logger.info("image_opened_with_deflate_dng_fallback")
     return img
 
+
+# Pillow refuses an image over twice MAX_IMAGE_PIXELS as a "decompression bomb". Its default (89
+# MP, so a refusal at 179 MP) stops real photos: a 200 MP phone camera or a stitched panorama. The
+# cap is raised to match the DNG decoder's 250 MP, which puts the refusal at 500 MP.
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 # Pillow's integer modes for one 16-bit (or wider) channel: 16-bit grayscale PNG and TIFF open as
 # one of these, film scans among them.
