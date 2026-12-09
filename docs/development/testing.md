@@ -40,6 +40,7 @@ without extra flags.
 | `pytest-xdist`        | Parallel execution across CPUs via `--numprocesses=logical`            |
 | `pytest-random-order` | Randomized test order each run                                         |
 | `inline-snapshot`     | Inline snapshot assertions stored next to the test code                |
+| `hypothesis`          | Property-based tests that generate their own inputs                    |
 
 ### Branch coverage
 
@@ -64,6 +65,34 @@ behind.
 `inline-snapshot` keeps expected values inline in the test source, not in separate fixture files. If
 an expected value changes on purpose, you can update the snapshot in place instead of editing it by
 hand.
+
+## Property-based tests
+
+The `tests/test_properties_*.py` files use [Hypothesis](https://hypothesis.readthedocs.io), and so
+do the fuzz tests in `tests/test_deflate_dng.py`.
+
+Hypothesis generates many inputs for one test. If an input fails, it shrinks that input to its
+smallest form. An example test checks one input. A property test checks a rule that must hold for
+every input. For example, a second keyword merge with the same answer changes nothing, and a damaged
+DNG file gives an image or a `DngDecodeError`.
+
+Use a property test for code that reads text or files from the user, the model, or a camera. Keep
+the example tests too: they show the known shapes, and a property test shows what nobody listed.
+
+A profile sets how many inputs each test gets. Select it with the `HYPOTHESIS_PROFILE` environment
+variable:
+
+| Profile    | Inputs per test | Use                                   |
+| ---------- | --------------- | ------------------------------------- |
+| `default`  | 100             | Every normal run                      |
+| `thorough` | 20,000          | A deliberate bug hunt, about a minute |
+
+```bash
+HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py tests/test_deflate_dng.py
+```
+
+Hypothesis stores each failing input in `.hypothesis/` and tries it first on the next run. git
+ignores that folder.
 
 ## Integration tests
 
