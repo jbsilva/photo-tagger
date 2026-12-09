@@ -1,5 +1,6 @@
 """Static configuration: defaults, prompts, and shared constants."""
 
+import math
 import os
 import urllib.parse
 import warnings
@@ -94,13 +95,18 @@ class Bounds:
 
     def describe(self) -> str:
         """Name the range in words, for a warning."""
+        if self.high == math.inf:
+            return f"above {self.low:g}" if self.above_low else f"{self.low:g} or more"
         if self.above_low:
             return f"above {self.low:g} and at most {self.high:g}"
         return f"from {self.low:g} to {self.high:g}"
 
     def validator_kwargs(self) -> dict[str, float]:
         """Return the range as keyword arguments for ``cyclopts.validators.Number``."""
-        return {"gt" if self.above_low else "gte": self.low, "lte": self.high}
+        kwargs = {"gt" if self.above_low else "gte": self.low}
+        if self.high != math.inf:
+            kwargs["lte"] = self.high
+        return kwargs
 
 
 RETRIES_BOUNDS = Bounds(0, 20)
@@ -117,6 +123,14 @@ BATTERY_RESUME_BOUNDS = Bounds(0, 100)
 # Up to a day: a longer window or rest is a typo, not a plan.
 WORK_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
 MAX_PAUSE_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
+# Settings with a floor and no ceiling.
+MAX_KEYWORDS_BOUNDS = Bounds(1, math.inf)
+SESSION_GAP_BOUNDS = Bounds(0.0, math.inf)
+INTERVAL_BOUNDS = Bounds(0.0, math.inf, above_low=True)
+SETTLE_BOUNDS = Bounds(0.0, math.inf)
+WORKERS_BOUNDS = Bounds(1, math.inf)
+MIN_USES_BOUNDS = Bounds(1, math.inf)
+MAX_TERMS_BOUNDS = Bounds(0, math.inf)
 
 
 def _env_override[N: (int, float)](

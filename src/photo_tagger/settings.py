@@ -10,10 +10,12 @@ layer.
 import typing
 from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from photo_tagger import i18n
 from photo_tagger.config import (
+    BATTERY_FLOOR_BOUNDS,
+    BATTERY_RESUME_BOUNDS,
     DEFAULT_BATTERY_FLOOR,
     DEFAULT_BATTERY_RESUME,
     DEFAULT_DIMENSIONS,
@@ -31,6 +33,23 @@ from photo_tagger.config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_WORK_MINUTES,
+    DUTY_PERCENT_BOUNDS,
+    FREQUENCY_PENALTY_BOUNDS,
+    INTERVAL_BOUNDS,
+    JPEG_DIMENSIONS_BOUNDS,
+    JPEG_QUALITY_BOUNDS,
+    MAX_KEYWORDS_BOUNDS,
+    MAX_PAUSE_MINUTES_BOUNDS,
+    MAX_TERMS_BOUNDS,
+    MAX_TOKENS_BOUNDS,
+    MIN_USES_BOUNDS,
+    RETRIES_BOUNDS,
+    SESSION_GAP_BOUNDS,
+    SETTLE_BOUNDS,
+    TEMPERATURE_BOUNDS,
+    TIMEOUT_SECONDS_BOUNDS,
+    WORK_MINUTES_BOUNDS,
+    WORKERS_BOUNDS,
     FileTypeTarget,
     LogLevel,
     ProviderName,
@@ -40,6 +59,8 @@ from photo_tagger.config import (
 from photo_tagger.config_file import (
     apply_overrides,
     config_file_problem,
+    exiftool_path_in,
+    fitting_value,
     load_config,
     telemetry_allowed,
 )
@@ -69,7 +90,7 @@ class ProviderSettings:
     provider_name: ProviderName = "lmstudio"
     api_base_url: str | None = None
     api_key: str | None = None
-    retries: int = DEFAULT_RETRIES
+    retries: Annotated[int, RETRIES_BOUNDS] = DEFAULT_RETRIES
 
 
 @dataclass(frozen=True)
@@ -79,12 +100,12 @@ class InferenceSettings:
     output_language: str = DEFAULT_OUTPUT_LANGUAGE
     repair_language: bool = False
     hint: str | None = None
-    temperature: float = DEFAULT_TEMPERATURE
-    max_tokens: int = DEFAULT_MAX_TOKENS
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
-    frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
-    jpeg_dimensions: int = DEFAULT_DIMENSIONS
-    jpeg_quality: int = DEFAULT_JPEG_QUALITY
+    temperature: Annotated[float, TEMPERATURE_BOUNDS] = DEFAULT_TEMPERATURE
+    max_tokens: Annotated[int, MAX_TOKENS_BOUNDS] = DEFAULT_MAX_TOKENS
+    timeout_seconds: Annotated[float, TIMEOUT_SECONDS_BOUNDS] = DEFAULT_TIMEOUT_SECONDS
+    frequency_penalty: Annotated[float, FREQUENCY_PENALTY_BOUNDS] = DEFAULT_FREQUENCY_PENALTY
+    jpeg_dimensions: Annotated[int, JPEG_DIMENSIONS_BOUNDS] = DEFAULT_DIMENSIONS
+    jpeg_quality: Annotated[int, JPEG_QUALITY_BOUNDS] = DEFAULT_JPEG_QUALITY
 
 
 @dataclass(frozen=True)
@@ -123,10 +144,10 @@ class OutputSettings(CopyrightSettings):
     use_sidecar: bool | None = None
     sidecar_overrides: list[str] | None = None
     dry_run: bool = False
-    max_keywords: int | None = None
+    max_keywords: Annotated[int | None, MAX_KEYWORDS_BOUNDS] = None
     vocabulary: Path | None = None
     vocabulary_strict: bool = False
-    session_gap_minutes: float = 0.0
+    session_gap_minutes: Annotated[float, SESSION_GAP_BOUNDS] = 0.0
 
 
 @dataclass(frozen=True)
@@ -179,23 +200,23 @@ class ArtifactSettings:
 class WatchSettingsConfig:
     """Polling intervals and worker concurrency for folder watching."""
 
-    interval: float = DEFAULT_INTERVAL_SECONDS
-    settle: float = DEFAULT_SETTLE_SECONDS
-    workers: int = DEFAULT_WORKERS
+    interval: Annotated[float, INTERVAL_BOUNDS] = DEFAULT_INTERVAL_SECONDS
+    settle: Annotated[float, SETTLE_BOUNDS] = DEFAULT_SETTLE_SECONDS
+    workers: Annotated[int, WORKERS_BOUNDS] = DEFAULT_WORKERS
 
 
 @dataclass(frozen=True)
 class VocabularyBuildSettings:
     """Filters applied when turning a keyword census into a vocabulary file."""
 
-    min_uses: int = 2
-    max_terms: int | None = 4800
+    min_uses: Annotated[int, MIN_USES_BOUNDS] = 2
+    max_terms: Annotated[int | None, MAX_TERMS_BOUNDS] = 4800
     allow_digits: bool = False
     output_language: str = DEFAULT_OUTPUT_LANGUAGE
     flat: bool = False
     report_file: Path | None = None
     organize: bool = False
-    organize_workers: int = 1
+    organize_workers: Annotated[int, WORKERS_BOUNDS] = 1
 
 
 @dataclass(frozen=True)
@@ -209,11 +230,11 @@ class TelemetrySettings:
 class PacingSettings:
     """How hard a run is allowed to push the machine (see :mod:`photo_tagger.pacing`)."""
 
-    duty: int = DEFAULT_DUTY_PERCENT
-    battery_floor: int = DEFAULT_BATTERY_FLOOR
-    battery_resume: int = DEFAULT_BATTERY_RESUME
-    work_minutes: float = DEFAULT_WORK_MINUTES
-    max_pause_minutes: float = DEFAULT_MAX_PAUSE_MINUTES
+    duty: Annotated[int, DUTY_PERCENT_BOUNDS] = DEFAULT_DUTY_PERCENT
+    battery_floor: Annotated[int, BATTERY_FLOOR_BOUNDS] = DEFAULT_BATTERY_FLOOR
+    battery_resume: Annotated[int, BATTERY_RESUME_BOUNDS] = DEFAULT_BATTERY_RESUME
+    work_minutes: Annotated[float, WORK_MINUTES_BOUNDS] = DEFAULT_WORK_MINUTES
+    max_pause_minutes: Annotated[float, MAX_PAUSE_MINUTES_BOUNDS] = DEFAULT_MAX_PAUSE_MINUTES
 
 
 # The config-file tables and the settings dataclass each one feeds.
@@ -472,8 +493,23 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
             enabled=telemetry_allowed(merged) and config_file_problem() is None,
         ),
         pacing=apply_overrides(PacingSettings(), table_entries(merged, "pacing")),
-        extensions=merged.get("extensions", DEFAULT_EXTENSIONS),
-        workers=merged.get("workers", DEFAULT_WORKERS),
-        recursive=merged.get("recursive", DEFAULT_RECURSIVE),
-        exiftool_path=merged.get("exiftool_path"),
+        extensions=fitting_value(
+            "extensions",
+            str,
+            merged.get("extensions", DEFAULT_EXTENSIONS),
+            DEFAULT_EXTENSIONS,
+        ),
+        workers=fitting_value(
+            "workers",
+            Annotated[int, WORKERS_BOUNDS],
+            merged.get("workers", DEFAULT_WORKERS),
+            DEFAULT_WORKERS,
+        ),
+        recursive=fitting_value(
+            "recursive",
+            bool,
+            merged.get("recursive", DEFAULT_RECURSIVE),
+            DEFAULT_RECURSIVE,
+        ),
+        exiftool_path=exiftool_path_in(merged),
     )

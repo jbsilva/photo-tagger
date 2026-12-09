@@ -54,14 +54,21 @@ from photo_tagger.config import (
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
     FREQUENCY_PENALTY_BOUNDS,
+    INTERVAL_BOUNDS,
     JPEG_DIMENSIONS_BOUNDS,
     JPEG_QUALITY_BOUNDS,
+    MAX_KEYWORDS_BOUNDS,
     MAX_PAUSE_MINUTES_BOUNDS,
+    MAX_TERMS_BOUNDS,
     MAX_TOKENS_BOUNDS,
+    MIN_USES_BOUNDS,
     RETRIES_BOUNDS,
+    SESSION_GAP_BOUNDS,
+    SETTLE_BOUNDS,
     TEMPERATURE_BOUNDS,
     TIMEOUT_SECONDS_BOUNDS,
     WORK_MINUTES_BOUNDS,
+    WORKERS_BOUNDS,
     LogLevel,
     SidecarMode,
     expand_tilde,
@@ -553,7 +560,7 @@ class OutputConfig(OutputSettings, CopyrightConfig):
         int | None,
         Parameter(
             name=("--max-keywords",),
-            validator=validators.Number(gte=1),
+            validator=validators.Number(**MAX_KEYWORDS_BOUNDS.validator_kwargs()),
             help=(
                 "Cap the number of AI-generated keywords kept per photo before merging with "
                 "existing tags. Lightroom users with already-curated catalogs typically want a "
@@ -591,7 +598,7 @@ class OutputConfig(OutputSettings, CopyrightConfig):
         float,
         Parameter(
             name=("--session-gap",),
-            validator=validators.Number(gte=0),
+            validator=validators.Number(**SESSION_GAP_BOUNDS.validator_kwargs()),
             help=(
                 "Group photos into shoots separated by this many idle minutes (by capture time, "
                 "falling back to file mtime) and make each shoot's keywords agree with itself: "
@@ -904,7 +911,7 @@ class WatchConfig(WatchSettingsConfig):
         float,
         Parameter(
             name=("--interval",),
-            validator=validators.Number(gt=0),
+            validator=validators.Number(**INTERVAL_BOUNDS.validator_kwargs()),
             help="Seconds between folder scans",
         ),
     ] = DEFAULT_INTERVAL_SECONDS
@@ -912,7 +919,7 @@ class WatchConfig(WatchSettingsConfig):
         float,
         Parameter(
             name=("--settle",),
-            validator=validators.Number(gte=0),
+            validator=validators.Number(**SETTLE_BOUNDS.validator_kwargs()),
             help=(
                 "Seconds a file must sit unchanged before it is tagged, so a photo still being "
                 "copied is left alone until the copy finishes"
@@ -923,7 +930,7 @@ class WatchConfig(WatchSettingsConfig):
         int,
         Parameter(
             name=("--workers", "-w"),
-            validator=validators.Number(gte=1),
+            validator=validators.Number(**WORKERS_BOUNDS.validator_kwargs()),
             help="Photos to process concurrently per batch",
         ),
     ] = DEFAULT_WORKERS
@@ -937,7 +944,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
         int,
         Parameter(
             name=("--min-uses",),
-            validator=validators.Number(gte=1),
+            validator=validators.Number(**MIN_USES_BOUNDS.validator_kwargs()),
             help=(
                 "Keep a keyword only when the library uses it at least this many times. The "
                 "single most useful knob: in a catalog an AI has been writing to, most keywords "
@@ -949,7 +956,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
         int | None,
         Parameter(
             name=("--max-terms",),
-            validator=validators.Number(gte=0),
+            validator=validators.Number(**MAX_TERMS_BOUNDS.validator_kwargs()),
             help=(
                 "Cap the file at this many keywords, dropping the least used first. A model's "
                 "prompt lists only the first 120, so a smaller file is more of it seen. Pass 0 "
@@ -1018,7 +1025,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
         int,
         Parameter(
             name=("--organize-workers",),
-            validator=validators.Number(gte=1),
+            validator=validators.Number(**WORKERS_BOUNDS.validator_kwargs()),
             help="Model requests to run at once while organizing. The list is sent in chunks",
         ),
     ] = 1

@@ -29,7 +29,7 @@ from typing import Annotated, Any, get_args, get_origin
 
 from loguru import logger
 
-from photo_tagger.config import expand_tilde
+from photo_tagger.config import Bounds, expand_tilde
 
 
 if typing.TYPE_CHECKING:
@@ -264,9 +264,25 @@ def telemetry_allowed(config: dict[str, Any]) -> bool:
 
 
 def configured_exiftool_path() -> str | None:
-    """Return the top-level ``exiftool_path`` config value, or None when unset."""
-    value = load_config().get("exiftool_path")
-    return str(value) if value else None
+    """Return the top-level ``exiftool_path`` config value, or None when unset or not a path."""
+    return exiftool_path_in(load_config())
+
+
+def exiftool_path_in(config: dict[str, Any]) -> str | None:
+    """
+    Return *config*'s top-level ``exiftool_path``, or None when it is unset or not a path.
+
+    A number or a table there (``exiftool_path = 1``) was turned into a string and then run as a
+    program name, and crashed the window, which puts it in the environment. It is ignored with a
+    warning instead, so ExifTool is looked for as usual.
+    """
+    value = config.get("exiftool_path")
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.strip():
+        logger.warning("config_value_ignored", key="exiftool_path", value=repr(value)[:80])
+        return None
+    return value
 
 
 def export_exiftool_path() -> None:
@@ -324,10 +340,18 @@ def _fits(annotation: object, value: object) -> bool:
     """
     Say whether a raw TOML *value* can stand for a field typed *annotation*.
 
-    An annotation this does not know passes, so a field of a new kind is never refused by mistake.
+    An annotation this does not know passes, so a field of a new kind is never refused by mistake. A
+    number outside the field's :class:`~photo_tagger.config.Bounds` does not fit either: the flag's
+    validator refuses it on the command line, and the GUI reads the file with no flag.
     """
     if get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
+        annotation, *metadata = get_args(annotation)
+        if (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and any(isinstance(bounds, Bounds) and value not in bounds for bounds in metadata)
+        ):
+            return False
     origin = get_origin(annotation)
     if origin in (types.UnionType, typing.Union):
         return any(_fits(member, value) for member in get_args(annotation))
@@ -354,6 +378,18 @@ def _items_fit(annotation: object, value: object) -> bool:
     if len(args) == 1 and isinstance(value, list | tuple):
         return all(_fits(args[0], item) for item in value)
     return True
+
+
+def fitting_value[V](key: str, annotation: object, value: object, default: V) -> V:
+    """
+    Return *value* when it fits *annotation* (see :func:`_fits`), else warn and return *default*.
+
+    For the top-level keys, which have no dataclass for :func:`apply_overrides` to check them by.
+    """
+    if _fits(annotation, value):
+        return value  # type: ignore[return-value]
+    logger.warning("config_value_ignored", key=key, value=repr(value)[:80])
+    return default
 
 
 def apply_overrides[T](instance: T, overrides: dict[str, Any]) -> T:

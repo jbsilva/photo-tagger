@@ -1,6 +1,7 @@
 """Tests for environment-variable parsing helpers and prompts in photo_tagger.config."""
 
 import sys
+import typing
 from pathlib import Path
 
 import pytest
@@ -178,6 +179,89 @@ def test_a_bad_numeric_env_var_says_what_happens_instead(
     assert message.startswith(f"PHOTO_TAGGER_JPEG_QUALITY={raw!r} {problem}; ignoring it")
     # Attributed to the caller (this test), not to a line inside photo-tagger.
     assert caught[0].filename == __file__
+
+
+@pytest.mark.parametrize(
+    ("table", "key", "value"),
+    [
+        ("inference", "temperature", 9.0),
+        ("inference", "jpeg_quality", 0),
+        ("provider", "retries", -1),
+        ("pacing", "duty", 101),
+        ("pacing", "work_minutes", 0),
+        ("output", "max_keywords", 0),
+    ],
+)
+def test_a_config_number_out_of_range_keeps_the_default(table: str, key: str, value: float) -> None:
+    """
+    The GUI reads the file with no flag validator, so the settings check the ranges themselves.
+
+    A temperature of 9 went straight to the model, and a jpeg_quality of 0 to the encoder.
+    """
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    built_in = getattr(getattr(load_defaults({}), table), key)
+    defaults = load_defaults({table: {key: value}})
+
+    assert getattr(getattr(defaults, table), key) == built_in
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({"workers": 0}, ("workers", 1)),
+        ({"workers": "four"}, ("workers", 1)),
+        ({"recursive": "yes"}, ("recursive", False)),
+        ({"extensions": 3}, ("extensions", None)),
+        ({"exiftool_path": 1}, ("exiftool_path", None)),
+        ({"exiftool_path": "  "}, ("exiftool_path", None)),
+    ],
+)
+def test_a_bad_top_level_value_keeps_the_default(
+    raw: dict[str, object],
+    expected: tuple[str, object],
+) -> None:
+    """A number as exiftool_path crashed the window, which puts the path in the environment."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    key, value = expected
+    built_in = getattr(load_defaults({}), key) if value is None else value
+
+    assert getattr(load_defaults(raw), key) == built_in
+
+
+def test_every_bounded_flag_uses_the_range_of_its_setting() -> None:
+    """The flag and the GUI must refuse the same numbers: both read one Bounds per setting."""
+    from photo_tagger.cli import options  # noqa: PLC0415
+    from photo_tagger.config import Bounds  # noqa: PLC0415
+
+    pairs = [
+        (flag_cls, base)
+        for flag_cls in vars(options).values()
+        if isinstance(flag_cls, type) and flag_cls.__module__ == options.__name__
+        for base in flag_cls.__bases__
+        if base.__module__ == "photo_tagger.settings"
+    ]
+    checked = 0
+    for flag_cls, settings_cls in pairs:
+        flag_hints = typing.get_type_hints(flag_cls, include_extras=True)
+        for name, hint in typing.get_type_hints(settings_cls, include_extras=True).items():
+            bounds = [m for m in getattr(hint, "__metadata__", ()) if isinstance(m, Bounds)]
+            if not bounds:
+                continue
+            validators = [
+                validator
+                for parameter in flag_hints[name].__metadata__
+                for validator in (getattr(parameter, "validator", None) or ())
+            ]
+            kwargs = bounds[0].validator_kwargs()
+            assert any(
+                all(getattr(validator, k, None) == v for k, v in kwargs.items())
+                for validator in validators
+            ), name
+            checked += 1
+
+    assert checked >= 20  # noqa: PLR2004 - every bounded number of the settings
 
 
 def test_load_defaults_ignores_the_environment_even_at_import() -> None:
