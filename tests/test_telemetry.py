@@ -11,7 +11,6 @@ import json
 import platform
 import re
 import threading
-import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import fields, replace
@@ -871,24 +870,24 @@ def test_emit_does_not_block_the_caller_while_building(monkeypatch: pytest.Monke
     immediately regardless of how long that takes, or a cold hardware-probe cache would stall the
     tagging run right as it is about to exit.
     """
+    release = threading.Event()
     finished = threading.Event()
 
     def slow_build(_run: RunInfo, **_kwargs: object) -> dict[str, object]:
-        time.sleep(0.2)
+        # Held until the test lets go: on the caller's thread, emit() could never return.
+        release.wait(timeout=5.0)
         finished.set()
         return {}
 
     monkeypatch.setattr(telemetry, "build_payload", slow_build)
     monkeypatch.setattr(httpx2, "post", lambda *_a, **_k: object())
 
-    start = time.monotonic()
     thread = telemetry.emit(_sample_run(), enabled=True, block=False)
-    elapsed = time.monotonic() - start
 
     assert thread is not None
-    assert elapsed < 0.1  # noqa: PLR2004 - well under slow_build's 0.2s sleep
-    assert not finished.is_set()  # the builder is still running on the background thread
-    thread.join(timeout=2.0)
+    assert not finished.is_set()  # the builder is still held, on the background thread
+    release.set()
+    thread.join(timeout=5.0)
     assert finished.is_set()
 
 
