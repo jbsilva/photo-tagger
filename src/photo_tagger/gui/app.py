@@ -67,7 +67,7 @@ def launch(argv: list[str] | None = None) -> int:
     # Resolve the UI language before any widget is built: strings are baked at construction.
     # Qt's system locale is the hint of last resort; it knows the OS language even when no LANG
     # is exported (a Finder/Dock launch).
-    configured = raw_config.get("language")
+    configured = raw_config.get(i18n.CONFIG_KEY)
     language = i18n.activate(
         str(configured) if configured else None,
         system_hint=QLocale.system().name(),

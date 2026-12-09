@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
 from typing import TYPE_CHECKING, Any
 
+from photo_tagger import i18n
 from photo_tagger.config import (
     DEFAULT_BATTERY_FLOOR,
     DEFAULT_BATTERY_RESUME,
@@ -241,7 +242,7 @@ def known_config_keys() -> dict[str, frozenset[str]]:
     """Map each config table to the keys photo-tagger reads, with "" for the top level."""
     known = {table: frozenset(typing.get_type_hints(cls)) for table, cls in CONFIG_TABLES.items()}
     # A top-level `telemetry = false` is read too (see telemetry_allowed), and said no less.
-    known[""] = frozenset((*TOP_LEVEL_KEYS, "exiftool_path", "language", "telemetry"))
+    known[""] = frozenset((*TOP_LEVEL_KEYS, "exiftool_path", i18n.CONFIG_KEY, "telemetry"))
     known["gui"] = frozenset({"save_after_generating"})
     return known
 

@@ -62,7 +62,7 @@ These variables set defaults. Any matching CLI flag still overrides them. See
 | `PHOTO_TAGGER_WORK_MINUTES`      | `10`                        | Default of `--work-minutes`.                                                       |
 | `PHOTO_TAGGER_MAX_PAUSE_MINUTES` | `15`                        | Default of `--max-pause-minutes`.                                                  |
 | `PHOTO_TAGGER_EXIFTOOL`          | none                        | Path to the ExifTool program. Beats the `exiftool_path` key.                       |
-| `PHOTO_TAGGER_LANG`              | none                        | Language of the desktop window (`en` or `pt_BR`). Beats the `language` key.        |
+| `PHOTO_TAGGER_LANG`              | none                        | Language of the desktop window (`en` or `pt_BR`). Beats `interface_language`.      |
 | `PHOTO_TAGGER_TELEMETRY`         | none                        | `0` turns telemetry off. `1` sends even when `DO_NOT_TRACK` is set.                |
 | `PHOTO_TAGGER_NO_TELEMETRY`      | none                        | `1` turns telemetry off (the older switch).                                        |
 | `DO_NOT_TRACK`                   | none                        | `1` turns telemetry off, unless `PHOTO_TAGGER_TELEMETRY=1`.                        |
@@ -111,7 +111,7 @@ values in the file (see [precedence](#precedence)).
 extensions = "cr3,jpg"   # Comma-separated extensions used when scanning directories.
 recursive = false        # Recurse into subdirectories while scanning input directories.
 workers = 1              # Process N photos concurrently with a thread pool.
-language = "auto"        # GUI interface language: "auto" (OS default), "en", or "pt_BR".
+interface_language = "auto"  # Desktop window language: "auto" (OS default), "en", or "pt_BR".
 # exiftool_path = "/opt/homebrew/bin/exiftool"  # ExifTool program. Default: found on PATH.
 
 [provider]

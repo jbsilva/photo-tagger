@@ -31,10 +31,11 @@ it falls back to English. To pick one explicitly, use any of these (first match 
     the rest of the configuration stay as they are), and it applies on the next launch. **System
     Default** removes it again.
 
-3. The top-level `language` key in the [configuration file](../getting-started/configuration.md):
+3. The top-level `interface_language` key in the
+    [configuration file](../getting-started/configuration.md):
 
     ```toml
-    language = "pt_BR"
+    interface_language = "pt_BR"
     ```
 
 Accepted values are `en`, `pt_BR` (any common spelling works: `pt-BR`, `pt_BR.UTF-8`, plain `pt`),

@@ -3685,12 +3685,12 @@ def test_language_choice_persists_to_the_config_file(
 
     window._settings_menu.set_language("pt_BR")  # noqa: SLF001
     text = target.read_text(encoding="utf-8")
-    assert 'language = "pt_BR"' in text
+    assert 'interface_language = "pt_BR"' in text
     assert "# keep me" in text
     assert "Restart" in window._status.text()  # noqa: SLF001
 
     window._settings_menu.set_language("auto")  # noqa: SLF001
-    assert "language" not in target.read_text(encoding="utf-8")
+    assert "interface_language" not in target.read_text(encoding="utf-8")
 
 
 def test_output_language_menu_lists_english_first_then_other(window: gui.MainWindow) -> None:

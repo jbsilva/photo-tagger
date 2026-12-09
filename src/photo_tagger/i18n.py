@@ -7,8 +7,8 @@ The GUI is the translated surface: every label, tooltip, and status message goes
 
 Catalogs live in ``locale/<code>/LC_MESSAGES/photo_tagger.mo`` next to this module; the editable
 ``.po`` sources sit beside them and are compiled by ``scripts/compile_translations.py``. Language
-resolution order: the ``PHOTO_TAGGER_LANG`` environment variable, the top-level ``language`` key in
-the config file, the OS locale, then English.
+resolution order: the ``PHOTO_TAGGER_LANG`` environment variable, the top-level
+``interface_language`` key in the config file, the OS locale, then English.
 """
 
 import gettext as _gettext_module
@@ -31,6 +31,9 @@ SUPPORTED_LANGUAGES: dict[str, str] = {
 }
 
 _FALLBACK = "en"
+# The top-level config key that picks the window's language. Named apart from the [inference]
+# output_language, the language a model writes in, which the plain "language" was mistaken for.
+CONFIG_KEY = "interface_language"
 # Locale names that mean "no translation" (C.UTF-8 included, compared before the dot).
 _POSIX_LOCALES = frozenset({"C", "POSIX"})
 
@@ -103,10 +106,11 @@ def detect_language(configured: str | None = None, *, system_hint: str | None = 
     """
     Resolve which supported language to use.
 
-    ``PHOTO_TAGGER_LANG`` wins (an explicit per-run override), then the config file's ``language``
-    key (*configured*), then the POSIX locale variables, then *system_hint* (the GUI passes Qt's
-    system locale, which knows the OS language even when no LANG is exported, e.g. a Finder launch).
-    Anything unset, "auto", or unsupported falls through; the final fallback is English.
+    ``PHOTO_TAGGER_LANG`` wins (an explicit per-run override), then the config file's
+    ``interface_language`` key (*configured*), then the POSIX locale variables, then *system_hint*
+    (the GUI passes Qt's system locale, which knows the OS language even when no LANG is exported,
+    e.g. a Finder launch). Anything unset, "auto", or unsupported falls through; the final fallback
+    is English.
     """
     override = os.getenv("PHOTO_TAGGER_LANG")
     # PHOTO_TAGGER_LANG=auto asks for the OS language over the config file's choice too.

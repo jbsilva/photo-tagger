@@ -1713,22 +1713,22 @@ def test_config_text_with_language_sets_and_preserves() -> None:
     """Setting a language keeps every other line (comments included) intact."""
     existing = '# my config\nextensions = "jpg"\n\n[provider]\nmodel_name = "m"\n'
     result = config_text_with_language(existing, "pt_BR")
-    assert 'language = "pt_BR"' in result
+    assert 'interface_language = "pt_BR"' in result
     assert "# my config" in result
     assert 'model_name = "m"' in result
 
 
 def test_config_text_with_language_auto_removes_the_key() -> None:
     """Choosing the system default removes the pinned key instead of writing 'auto'."""
-    existing = 'language = "pt_BR"\nextensions = "jpg"\n'
+    existing = 'interface_language = "pt_BR"\nextensions = "jpg"\n'
     result = config_text_with_language(existing, "auto")
-    assert "language" not in result
+    assert "interface_language" not in result
     assert 'extensions = "jpg"' in result
 
 
 def test_config_text_with_language_works_on_an_empty_file() -> None:
     """A missing config starts from empty text and still gets the key."""
-    assert 'language = "en"' in config_text_with_language("", "en")
+    assert 'interface_language = "en"' in config_text_with_language("", "en")
     assert config_text_with_language("", "auto") == ""
 
 

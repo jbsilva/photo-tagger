@@ -201,7 +201,7 @@ class InferenceConfig(InferenceSettings):
     output_language: Annotated[
         str,
         Parameter(
-            name=("--output-language", "--lang"),
+            name=("--output-language",),
             help=(
                 "Language for the generated title, description, and keywords (any language "
                 "name the model understands, e.g. 'German' or 'Brazilian Portuguese')"
@@ -945,7 +945,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
     output_language: Annotated[
         str,
         Parameter(
-            name=("--output-language", "--lang"),
+            name=("--output-language",),
             help=(
                 "Language the catalog's keywords are in. Only English plurals can be folded "
                 "onto their singular; naming any other language keeps 'Alles' and 'Alle' apart "
@@ -1249,9 +1249,9 @@ def _typed_flags(arguments: ArgumentCollection) -> tuple[str, ...]:
     """
     Name the options typed on the command line, never their values.
 
-    Every spelling of an option is reported by its own long name, so an alias (``--lang``), a short
-    name, or a positional path counts as the one option it sets. A negative keeps its "no", named by
-    the option's first negative, so ``--no-backup-xmp`` stays apart from ``--backup-xmp``.
+    Every spelling of an option is reported by its own long name, so an alias, a short name, or a
+    positional path counts as the one option it sets. A negative keeps its "no", named by the
+    option's first negative, so ``--no-backup-xmp`` stays apart from ``--backup-xmp``.
     """
     names: set[str] = set()
     for argument in arguments:

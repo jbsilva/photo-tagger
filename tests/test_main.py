@@ -1747,7 +1747,7 @@ def test_export_exiftool_path_bridges_to_env_without_overriding(
 
 
 def test_cli_vocabulary_follows_the_output_language(tmp_path: Path) -> None:
-    """--lang decides whether the vocabulary index folds English plurals."""
+    """--output-language decides whether the vocabulary index folds English plurals."""
     image = _make_jpeg(tmp_path / "img.cr3")
     vocabulary = tmp_path / "keywords.txt"
     vocabulary.write_text("Alle\n", encoding="utf-8")
@@ -1756,7 +1756,7 @@ def test_cli_vocabulary_follows_the_output_language(tmp_path: Path) -> None:
     setup, create_agent, run_batch = _patches(captured)
     with setup, create_agent, run_batch:
         _run_app(
-            ["--input", str(image), "--vocabulary", str(vocabulary), "--lang", "German"],
+            ["--input", str(image), "--vocabulary", str(vocabulary), "--output-language", "German"],
         )
 
     options = captured["options"]
@@ -3585,8 +3585,10 @@ def test_a_typed_notify_flag_beats_the_saved_pair(
 
 
 def test_config_hook_reports_an_alias_by_its_option_name(tmp_path: Path) -> None:
-    """``--lang`` and ``--output-language`` are one option, and a negative keeps its "no"."""
-    main_module.app.parse_args(["--input", str(tmp_path), "--lang", "German", "--no-backup-xmp"])
+    """``-i`` counts as ``--input``, and a negative keeps its "no"."""
+    main_module.app.parse_args(
+        ["-i", str(tmp_path), "--output-language", "German", "--no-backup-xmp"],
+    )
     invocation = cli_options.CONFIG_SOURCE.invocation
     assert invocation.cli_flags == ("--input", "--no-backup-xmp", "--output-language")
 
@@ -3662,7 +3664,7 @@ def test_known_config_keys_cover_every_table_the_config_reads() -> None:
     known = known_config_keys()
     assert "model_name" in known["provider"]
     assert "save_after_generating" in known["gui"]
-    top_level = {"extensions", "workers", "recursive", "language", "exiftool_path"}
+    top_level = {"extensions", "workers", "recursive", "interface_language", "exiftool_path"}
     assert top_level | {"telemetry"} <= known[""]
 
 

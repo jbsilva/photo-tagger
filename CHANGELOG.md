@@ -13,6 +13,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- The top-level `language` key in `config.toml` is now `interface_language`, so it cannot be taken
+  for the `[inference] output_language`. Rename it in your file. The `--lang` alias is gone; use
+  `--output-language`.
 - The retry pass skips a photo that failed with HTTP 422, or that Pillow refused as too large.
   Waiting does not fix these, so the second call was wasted.
 - Writes go into the photo in place, so it keeps its Finder tags, creation date, symlinks, and hard

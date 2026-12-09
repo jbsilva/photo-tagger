@@ -19,7 +19,7 @@ from photo_tagger.config import (
     SidecarMode,
 )
 from photo_tagger.errors import ConfigFileError
-from photo_tagger.i18n import AUTO, _
+from photo_tagger.i18n import AUTO, CONFIG_KEY, _
 
 
 if TYPE_CHECKING:
@@ -364,7 +364,7 @@ def merged_config_text(existing_text: str, values: GuiConfigValues) -> str:
 
 def config_text_with_language(existing_text: str, language: str) -> str:
     """
-    Set the top-level ``language`` key in a TOML config, preserving everything else.
+    Set the top-level ``interface_language`` key in a TOML config, preserving everything else.
 
     Choosing :data:`~photo_tagger.i18n.AUTO` (follow the OS locale, the built-in default) removes
     the key instead of writing it, so a config never pins a language the user did not pick. tomlkit
@@ -374,9 +374,9 @@ def config_text_with_language(existing_text: str, language: str) -> str:
     """
     document = _parse_config(existing_text)
     if language == AUTO:
-        document.pop("language", None)
+        document.pop(CONFIG_KEY, None)
     else:
-        document["language"] = language
+        document[CONFIG_KEY] = language
     return tomlkit.dumps(document)
 
 

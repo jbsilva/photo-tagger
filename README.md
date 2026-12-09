@@ -167,9 +167,9 @@ enabled = true
 The section names match the internal option groups: `provider`, `inference`, `output`, `copyright`,
 `log`, `display`, `filter`, `artifacts`, `telemetry`, and `pacing`. The `gui` section holds the
 settings of the desktop window. Top-level keys cover `extensions`, `recursive`, `workers`,
-`exiftool_path`, and `language` (the language of the desktop window). If your ExifTool binary lives
-somewhere unusual, set `exiftool_path` to its path. Unknown keys are silently ignored, so the file
-stays forward-compatible.
+`exiftool_path`, and `interface_language` (the language of the desktop window). If your ExifTool
+binary lives somewhere unusual, set `exiftool_path` to its path. Unknown keys are silently ignored,
+so the file stays forward-compatible.
 
 ## Usage
 
@@ -187,8 +187,8 @@ Key options:
 - `-m/--model`: model identifier understood by your provider
 - `--provider`: `ollama`, `lmstudio`, `llamacpp`, or `openai` (defaults to `lmstudio`)
 - `--url` / `--api-key`: override provider endpoint and credentials
-- `--output-language` / `--lang`: language of the generated title, description, and keywords (any
-  language name the model understands, for example `German` or `"Brazilian Portuguese"`)
+- `--output-language`: language of the generated title, description, and keywords (any language name
+  the model understands, for example `German` or `"Brazilian Portuguese"`)
 - `--hint`: a note about every photo in the run that the model must trust over its own reading of
   the image, for example `"The animal in these photos is a deer"`
 - `--overwrite-keywords`: replace instead of merge existing keyword metadata
