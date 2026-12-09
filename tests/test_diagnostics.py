@@ -274,3 +274,22 @@ def test_doctor_never_shows_url_credentials_or_query_values(
     for text in (result.detail, *records):
         assert "hunter2" not in text
         assert "SECRET42" not in text
+
+
+def test_doctor_prints_the_paths_the_config_file_resolves_to(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A relative path counts from the config file's folder; doctor shows where it lands."""
+    import io  # noqa: PLC0415
+
+    from rich.console import Console  # noqa: PLC0415
+
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('[artifacts]\ncache_file = "cache.sqlite"\n', encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(cfg))
+    buffer = io.StringIO()
+
+    diagnostics.render_report([], console=Console(file=buffer, width=400))
+
+    assert f"[artifacts] cache_file = {tmp_path / 'cache.sqlite'}" in buffer.getvalue()

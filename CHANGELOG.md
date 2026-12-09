@@ -13,6 +13,11 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- A path in the configuration file can start with `~`, and a relative path counts from the folder of
+  the configuration file instead of the current folder. `doctor` lists every path as it reads it.
+  Before, `vocabulary = "~/keywords.txt"` failed, and `log_folder = "logs"` made a `logs` folder
+  wherever the command ran, a photo library included. If a relative path in your file meant the
+  folder you run photo-tagger from, make it absolute.
 - The top-level `language` key in `config.toml` is now `interface_language`, so it cannot be taken
   for the `[inference] output_language`. Rename it in your file. The `--lang` alias is gone; use
   `--output-language`.

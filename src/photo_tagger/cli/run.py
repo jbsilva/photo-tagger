@@ -35,7 +35,7 @@ from photo_tagger.cli.telemetry import (
     PhotoStats,
     run_from_totals,
 )
-from photo_tagger.config import DEFAULT_USER_PROMPT, default_log_folder
+from photo_tagger.config import CONFIG_PATH_HINT, DEFAULT_USER_PROMPT, default_log_folder
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -100,7 +100,12 @@ def read_prompt_file(prompt_file: Path | None) -> str:
     try:
         text = prompt_file.read_text(encoding="utf-8-sig").strip()
     except OSError as exc:
-        logger.error("prompt_file_read_failed", file=str(prompt_file), error=str(exc))
+        logger.error(
+            "prompt_file_read_failed",
+            file=str(prompt_file),
+            error=str(exc),
+            hint=CONFIG_PATH_HINT,
+        )
         raise SystemExit(1) from exc
     if not text:
         logger.error("prompt_file_empty", file=str(prompt_file))

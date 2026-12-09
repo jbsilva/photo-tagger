@@ -98,6 +98,24 @@ does not fall back to the user configuration file. `photo-tagger doctor` still r
 problem. If neither file exists, photo-tagger runs with the environment variables and the built-in
 defaults only.
 
+## Paths in the configuration file
+
+A file or folder in the configuration file follows two rules:
+
+- `~` at the start means your home folder, for example `vocabulary = "~/keywords.txt"`.
+- A relative path counts from the folder of the configuration file, not from the folder where you
+    run the command. With the file at `~/.config/photo-tagger/config.toml`,
+    `cache_file = "cache.sqlite"` means `~/.config/photo-tagger/cache.sqlite`.
+
+A path that you type on the command line (`--cache-file cache.sqlite`) counts from the current
+folder, as usual. Run `photo-tagger doctor` to see every path from the configuration file as
+photo-tagger reads it. The rules apply to `vocabulary`, `log_folder`, `skip_from`,
+`append_to_skip_file`, `prompt_file`, `summary_file`, `csv_file`, `cache_file`, `lock_file`, and
+`exiftool_path`. A bare `exiftool_path = "exiftool"` is a program name, and photo-tagger looks for
+it on `PATH`.
+
+## Example
+
 The sections below mirror the internal option groups. The example shows every section. Most keys
 show their default value. A key in a comment has no fixed default, or shows an example value.
 
@@ -106,6 +124,7 @@ values in the file (see [precedence](#precedence)).
 
 ```toml
 # ~/.config/photo-tagger/config.toml
+# A relative path in this file counts from this file's folder, and ~ is your home folder.
 
 # Top-level keys (these have no section header).
 extensions = "cr3,jpg"   # Comma-separated extensions used when scanning directories.
@@ -160,7 +179,7 @@ dry_run = false           # Run the model and log results, but write nothing.
 [log]
 file_log_level = "DEBUG"     # DEBUG/INFO/WARNING/ERROR/CRITICAL/OFF.
 console_log_level = "INFO"   # Same levels; OFF disables.
-# log_folder = "logs"        # Folder for log files. Default: ~/.local/state/photo-tagger/logs.
+# log_folder = "logs"        # Log folder, next to this file. Default: ~/.local/state/photo-tagger/logs.
 otel = false                 # Export an OpenTelemetry trace of every model call.
 # otel_endpoint = "http://localhost:4318/v1/traces"  # Where to send them.
 # otel needs otel_endpoint, or an OTEL_EXPORTER_OTLP_* variable from the list above.

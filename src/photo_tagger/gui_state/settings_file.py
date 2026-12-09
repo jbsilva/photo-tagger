@@ -18,6 +18,7 @@ from photo_tagger.config import (
     DEFAULT_WORK_MINUTES,
     SidecarMode,
 )
+from photo_tagger.config_file import anchor_config_path
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.i18n import AUTO, CONFIG_KEY, _
 
@@ -291,7 +292,12 @@ def _merge_copyright(document: TOMLDocument, values: GuiConfigValues) -> None:
         document.pop("copyright", None)
 
 
-def merged_config_text(existing_text: str, values: GuiConfigValues) -> str:
+def merged_config_text(
+    existing_text: str,
+    values: GuiConfigValues,
+    *,
+    config_folder: Path | None = None,
+) -> str:
     """
     Update *existing_text* (a TOML config file) with *values*, preserving everything else.
 
@@ -329,7 +335,16 @@ def merged_config_text(existing_text: str, values: GuiConfigValues) -> str:
     output["vocabulary_strict"] = values.vocabulary_strict
     output["session_gap_minutes"] = values.session_gap_minutes
     if values.vocabulary is not None:
-        output["vocabulary"] = str(values.vocabulary)
+        # A path written as "~/keywords.txt" or relative stays so, if it still names the file:
+        # the file is read with both expanded, and the expanded form only fits this machine.
+        raw = output.get("vocabulary")
+        same = (
+            isinstance(raw, str)
+            and config_folder is not None
+            and anchor_config_path(raw, config_folder) == str(values.vocabulary)
+        )
+        if not same:
+            output["vocabulary"] = str(values.vocabulary)
     else:
         # No vocabulary chosen: drop the key rather than write an empty path the CLI would then
         # fail to open on its next run.

@@ -27,6 +27,8 @@ from typing import Annotated, Any, get_args, get_origin
 
 from loguru import logger
 
+from photo_tagger.config import expand_tilde
+
 
 def user_config_path() -> Path:
     """
@@ -65,7 +67,7 @@ def _warn_local_config_ignored(folder: Path) -> None:
 def find_config_file() -> Path | None:
     """Return the first existing config path from the search order, or None."""
     if env_path := os.getenv("PHOTO_TAGGER_CONFIG"):
-        candidate = Path(env_path)
+        candidate = expand_tilde(env_path)
         if candidate.is_file():
             return candidate
         logger.warning("config_file_env_not_found", path=str(candidate))
@@ -103,7 +105,78 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
         logger.warning("config_file_load_failed", path=str(path), error=str(exc))
         return {}
     logger.debug("config_file_loaded", path=str(path))
+    # Absolute, so a relative PHOTO_TAGGER_CONFIG still anchors its paths to a real folder.
+    return resolve_config_paths(data, path.parent.absolute())
+
+
+# The keys that hold a file or folder, by table ("" is the top level). A test keeps this list in
+# step with the Path fields of the settings classes.
+PATH_KEYS: dict[str, tuple[str, ...]] = {
+    "output": ("vocabulary",),
+    "log": ("log_folder",),
+    "artifacts": (
+        "skip_from",
+        "append_to_skip_file",
+        "prompt_file",
+        "summary_file",
+        "csv_file",
+        "cache_file",
+        "lock_file",
+    ),
+}
+
+
+def resolve_config_paths(data: dict[str, Any], base: Path) -> dict[str, Any]:
+    """
+    Expand ``~`` in every path of a loaded config, and anchor a relative one to *base*.
+
+    *base* is the folder of the config file. Without this, ``vocabulary = "~/keywords.txt"`` named a
+    folder called ``~``, and ``log_folder = "logs"`` meant a different folder for every folder the
+    command ran in, a photo library included. A blank path is dropped (it meant the current folder).
+    ``exiftool_path`` is expanded too, and anchored only when it names a folder: a bare
+    ``exiftool`` is a program name, looked up on PATH.
+    """
+    for table, keys in PATH_KEYS.items():
+        entries = data.get(table)
+        if not isinstance(entries, dict):
+            continue
+        for key in keys:
+            if key in entries and isinstance(entries[key], str):
+                resolved = anchor_config_path(entries[key], base)
+                if resolved is None:
+                    logger.warning("config_path_blank_ignored", table=table, key=key)
+                    del entries[key]
+                else:
+                    entries[key] = resolved
+    _resolve_exiftool_path(data, base)
     return data
+
+
+def _resolve_exiftool_path(data: dict[str, Any], base: Path) -> None:
+    """Expand ``exiftool_path`` in place, anchoring it only when it names a folder."""
+    exiftool = data.get("exiftool_path")
+    if not isinstance(exiftool, str):
+        return
+    if not exiftool.strip():
+        logger.warning("config_path_blank_ignored", table="", key="exiftool_path")
+        del data["exiftool_path"]
+        return
+    expanded = expand_tilde(exiftool)
+    # "./exiftool" is one part once Path drops the dot, yet it names a file in a folder, as
+    # the ExifTool lookup reads it: anchored here, it never runs from the current folder.
+    named_folder = (
+        expanded.is_absolute() or len(expanded.parts) > 1 or Path(exiftool).name != exiftool
+    )
+    if named_folder:
+        data["exiftool_path"] = str(anchor_config_path(exiftool, base))
+
+
+def anchor_config_path(value: str, base: Path) -> str | None:
+    """Return *value* with ``~`` expanded and, when relative, under *base*; None when blank."""
+    if not value.strip():
+        return None
+    path = expand_tilde(value)
+    return str(path if path.is_absolute() else base / path)
 
 
 def config_file_problem(path: Path | None = None) -> str | None:

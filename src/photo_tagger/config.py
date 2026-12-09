@@ -16,6 +16,13 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "OFF"]
 
 MIN_HIERARCHICAL_DEPTH = 2
 
+# Said with every "could not read that file" error, since a path from the config file may not be
+# where the user thinks: it counts from the config file's folder, not from the current one.
+CONFIG_PATH_HINT = (
+    "A relative path in the configuration file counts from that file's folder; run "
+    "`photo-tagger doctor` to see where each one points"
+)
+
 # Image formats Pillow reads natively. Everything else counts as camera RAW, for two callers: the
 # image loader tries rawpy first, and the "raw" sidecar mode keeps those files untouched. An
 # extension nobody here knows is therefore treated as RAW, which is the cautious answer both times.
@@ -330,6 +337,21 @@ def default_log_folder() -> Path:
     ``logs/`` folder in the photo library.
     """
     return state_dir() / "logs"
+
+
+def expand_tilde(value: str | os.PathLike[str]) -> Path:
+    """
+    Return *value* as a Path with a leading ``~`` expanded, or as typed when it cannot be.
+
+    ``~nosuchuser/x`` names a user the system does not know, and Path.expanduser raises RuntimeError
+    for it: a traceback for a typo. Kept as typed, the path names no file, and the caller reports
+    that as it reports any missing file.
+    """
+    path = Path(value)
+    try:
+        return path.expanduser()
+    except RuntimeError:
+        return path
 
 
 def exiftool_executable() -> str | None:

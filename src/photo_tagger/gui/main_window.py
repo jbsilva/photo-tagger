@@ -685,7 +685,11 @@ class MainWindow(QMainWindow):
         values = self._current_config_values()
         try:
             if target.exists():
-                text = merged_config_text(target.read_text(encoding="utf-8"), values)
+                text = merged_config_text(
+                    target.read_text(encoding="utf-8"),
+                    values,
+                    config_folder=target.parent.absolute(),
+                )
                 note = _("Updated {target} (other settings and comments preserved).")
             else:
                 text = config_toml_text(values)

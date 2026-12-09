@@ -1,5 +1,6 @@
 """Tests for the TOML config file loader and dataclass override logic."""
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -322,3 +323,102 @@ def test_a_named_config_file_that_is_missing_is_a_problem(
 
     assert problem is not None
     assert "typo.toml" in problem
+
+
+def test_config_paths_expand_the_home_folder_and_anchor_to_the_config_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    ``~/keywords.txt`` named a folder called ``~``, and ``logs`` moved with the current folder.
+
+    A relative path now means "next to the config file", whatever folder the command runs in.
+    """
+    from photo_tagger.config_file import load_config  # noqa: PLC0415
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # what Windows expands ~ from
+    cfg = tmp_path / "conf" / "config.toml"
+    cfg.parent.mkdir()
+    cfg.write_text(
+        '[output]\nvocabulary = "~/keywords.txt"\n'
+        '[log]\nlog_folder = "logs"\n'
+        '[artifacts]\ncache_file = "/abs/cache.sqlite"\nprompt_file = ""\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    data = load_config(cfg)
+
+    assert data["output"]["vocabulary"] == str(tmp_path / "home" / "keywords.txt")
+    assert data["log"]["log_folder"] == str(cfg.parent / "logs")
+    # Absolute already, as typed; Windows adds the drive of the current folder.
+    assert data["artifacts"]["cache_file"] == str(Path("/abs/cache.sqlite").absolute())
+    assert "prompt_file" not in data["artifacts"]  # blank meant the current folder
+
+
+def test_a_bare_exiftool_name_stays_a_program_name(tmp_path: Path) -> None:
+    """``exiftool`` is looked up on PATH; ``bin/exiftool`` names a file next to the config."""
+    from photo_tagger.config_file import resolve_config_paths  # noqa: PLC0415
+
+    assert resolve_config_paths({"exiftool_path": "exiftool"}, tmp_path) == {
+        "exiftool_path": "exiftool",
+    }
+    assert resolve_config_paths({"exiftool_path": "bin/exiftool"}, tmp_path) == {
+        "exiftool_path": str(tmp_path / "bin" / "exiftool"),
+    }
+
+
+def test_every_path_setting_is_resolved() -> None:
+    """A new Path field in a settings table must join PATH_KEYS, or it stays relative to the cwd."""
+    import typing  # noqa: PLC0415
+    from pathlib import Path as PathType  # noqa: PLC0415
+
+    from photo_tagger.config_file import PATH_KEYS  # noqa: PLC0415
+    from photo_tagger.settings import CONFIG_TABLES  # noqa: PLC0415
+
+    for table, cls in CONFIG_TABLES.items():
+        hints = typing.get_type_hints(cls)
+        paths = {name for name, hint in hints.items() if PathType in typing.get_args(hint)}
+        assert paths == set(PATH_KEYS.get(table, ())), table
+
+
+def test_a_dot_slash_exiftool_counts_from_the_config_folder(tmp_path: Path) -> None:
+    """An exiftool_path of ./exiftool ran from whatever folder the command started in."""
+    from photo_tagger.config_file import resolve_config_paths  # noqa: PLC0415
+
+    assert resolve_config_paths({"exiftool_path": "./exiftool"}, tmp_path) == {
+        "exiftool_path": str(tmp_path / "exiftool"),
+    }
+    assert resolve_config_paths({"exiftool_path": "  "}, tmp_path) == {}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows expands ~name for any name")
+def test_a_config_path_with_an_unknown_user_loads_without_a_crash(tmp_path: Path) -> None:
+    """Path.expanduser raises for ``~nosuchuser``: the whole config load failed on one typo."""
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('[output]\nvocabulary = "~nosuchuser-pt/kw.txt"\n', encoding="utf-8")
+    vocabulary = load_config(cfg)["output"]["vocabulary"]
+    # Kept as typed under the config folder: it names no file, which the run reports as usual.
+    assert vocabulary == str(tmp_path / "~nosuchuser-pt" / "kw.txt")
+
+
+def test_a_relative_or_tilde_config_env_path_anchors_to_a_real_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A relative PHOTO_TAGGER_CONFIG left its paths relative, and ~ was not expanded."""
+    from photo_tagger.config_file import load_config  # noqa: PLC0415
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what Windows expands ~ from
+    (tmp_path / "config.toml").write_text(
+        '[artifacts]\ncache_file = "c.sqlite"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", "config.toml")
+    assert load_config()["artifacts"]["cache_file"] == str(tmp_path / "c.sqlite")
+    monkeypatch.chdir("/")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", "~/config.toml")
+    assert load_config()["artifacts"]["cache_file"] == str(tmp_path / "c.sqlite")

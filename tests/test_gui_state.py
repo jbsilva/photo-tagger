@@ -3375,3 +3375,13 @@ def test_a_cancelled_run_puts_each_photo_back_where_it_was(
     assert release_working(item) is True
     assert item.status == after
     assert release_working(item) is False  # only WORKING photos are released
+
+
+def test_saving_settings_keeps_a_portable_vocabulary_path(tmp_path: Path) -> None:
+    """A saved "~/keywords.txt" was rewritten as this machine's absolute path."""
+    from photo_tagger.gui_state.settings_file import merged_config_text  # noqa: PLC0415
+
+    values = _config_values(vocabulary=Path("~/keywords.txt").expanduser())
+    existing = '[output]\nvocabulary = "~/keywords.txt"\n'
+    text = merged_config_text(existing, values, config_folder=tmp_path)
+    assert 'vocabulary = "~/keywords.txt"' in text

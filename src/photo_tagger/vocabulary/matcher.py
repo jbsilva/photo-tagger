@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Self
 
 from loguru import logger
 
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
+from photo_tagger.config import CONFIG_PATH_HINT, DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import PhotoTaggerError
 from photo_tagger.keywords import parse_hierarchical_keyword
 
@@ -305,7 +305,7 @@ def read_vocabulary_text(path: Path) -> str:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         logger.error("vocabulary_read_failed", file=str(path), error=str(exc))
-        msg = f"Could not read vocabulary file {path}: {exc}"
+        msg = f"Could not read vocabulary file {path}: {exc}. {CONFIG_PATH_HINT}."
         raise VocabularyError(msg) from exc
     except UnicodeDecodeError as exc:
         logger.error("vocabulary_decode_failed", file=str(path), error=str(exc))

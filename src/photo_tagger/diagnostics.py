@@ -15,7 +15,12 @@ from rich.markup import escape as escape_markup
 
 from photo_tagger import __version__
 from photo_tagger.config import exiftool_executable
-from photo_tagger.config_file import config_file_problem, find_config_file
+from photo_tagger.config_file import (
+    PATH_KEYS,
+    config_file_problem,
+    find_config_file,
+    load_config,
+)
 from photo_tagger.errors import ProviderError
 from photo_tagger.metadata.exiftool_io import (
     MINIMUM_EXIFTOOL_VERSION,
@@ -194,7 +199,25 @@ def render_report(results: list[CheckResult], *, console: Console | None = None)
     for result in results:
         mark = "[green]OK  [/green]" if result.ok else "[red]FAIL[/red]"
         console.print(f"  {mark}  {escape_markup(result.name)}: {escape_markup(result.detail)}")
+    if paths := configured_paths():
+        # Relative paths in the file count from the file's own folder, which is easy to forget.
+        console.print("\n  Paths from the configuration file, as photo-tagger reads them:")
+        for key, value in paths:
+            console.print(f"    {escape_markup(key)} = {escape_markup(value)}")
     all_ok = all(result.ok for result in results)
     summary = "[green]All checks passed.[/green]" if all_ok else "[red]Some checks failed.[/red]"
     console.print(f"\n{summary}")
     return all_ok
+
+
+def configured_paths() -> list[tuple[str, str]]:
+    """List the file and folder settings of the config file, ``~`` expanded and anchored."""
+    config = load_config()
+    found: list[tuple[str, str]] = []
+    for table, keys in PATH_KEYS.items():
+        entries = config.get(table)
+        if isinstance(entries, dict):
+            found += [(f"[{table}] {key}", str(entries[key])) for key in keys if key in entries]
+    if isinstance(exiftool := config.get("exiftool_path"), str):
+        found.append(("exiftool_path", exiftool))
+    return found
