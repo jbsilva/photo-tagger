@@ -213,6 +213,17 @@ test("unknown keys sent first do not use up the budget of the real ones", async 
   assert.equal(stored.event, "run");
 });
 
+test("a group of junk keys sent first does not crowd out the install id", async () => {
+  const { env, ctx, points } = fakeEnv();
+  const settings = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [`junk_${i}`, 1]));
+  const { settings: _real, ...envelope } = RUN;
+  const response = await worker.fetch(beacon({ settings, ...envelope }), env, ctx);
+  assert.equal(response.status, 204);
+  const stored = JSON.parse(points[0].blobs[18]);
+  assert.equal(stored.install_id, RUN.install_id);
+  assert.equal(stored.event, "run");
+});
+
 test("a big body without a Content-Length is refused while it is read", async () => {
   const { env, ctx, points } = fakeEnv();
   const text = JSON.stringify({ ...RUN, crash_stack: "x".repeat(200000) });

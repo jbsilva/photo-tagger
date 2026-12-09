@@ -232,9 +232,15 @@ function clean(value, allowObject, budget, limit = MAX_JSON_STR) {
   }
 }
 
+const isGroup = ([, value]) => typeof value === "object" && value !== null;
+
 function cleanObject(object, nested, budget) {
   const out = Object.create(null);
-  for (const [key, value] of Object.entries(object)) {
+  let entries = Object.entries(object);
+  // The scalars of the envelope first: a group of 400 junk keys sent before install_id would
+  // otherwise spend the budget, and the beacon would be stored without its install id.
+  if (!nested) entries = [...entries.filter((e) => !isGroup(e)), ...entries.filter(isGroup)];
+  for (const [key, value] of entries) {
     if (!KEY_PATTERN.test(key)) continue;
     if (!nested && !ALLOWED_TOP_LEVEL_KEYS.has(key)) continue;
     // Charged only for a key that is kept: 400 unknown keys sent first used up the budget, and
