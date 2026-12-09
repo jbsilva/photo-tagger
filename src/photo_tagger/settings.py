@@ -33,6 +33,7 @@ from photo_tagger.config import (
     DEFAULT_WORK_MINUTES,
     FileTypeTarget,
     LogLevel,
+    ProviderName,
     SidecarMode,
     env_config_overrides,
 )
@@ -45,7 +46,6 @@ from photo_tagger.config_file import (
 from photo_tagger.fields import ExtraFields, build_extra_fields
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 from photo_tagger.pacing import SECONDS_PER_MINUTE, PacingPlan
-from photo_tagger.providers import ProviderName  # noqa: TC001 - resolved by get_type_hints().
 from photo_tagger.vocabulary import folds_plurals
 from photo_tagger.vocabulary.trim import TrimRules
 

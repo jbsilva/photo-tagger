@@ -155,6 +155,12 @@ def _env_override[N: (int, float)](
 # saves those as config.toml, so an exported PHOTO_TAGGER_MODEL would otherwise end up in the file.
 # The environment applies through env_config_overrides() alone, which only the CLI's config hook
 # calls.
+# Every supported backend name. Kept as a Literal so cyclopts can validate the ``--provider`` flag
+# and static analysis can check exhaustiveness; a test asserts it stays in lockstep with the backend
+# registry in providers.py. It lives here, not there, so the settings and the CLI flags can name it
+# without loading the HTTP client.
+ProviderName = Literal["ollama", "lmstudio", "llamacpp", "openai"]
+
 BUILTIN_OLLAMA_BASE_URL = "http://localhost:11434/v1"
 BUILTIN_LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
 # llama.cpp's llama-server speaks the OpenAI API on port 8080 by default; a key is optional

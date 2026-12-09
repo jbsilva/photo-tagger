@@ -4,9 +4,9 @@ Vision-language backend registry.
 Each backend answers three questions: where do I list available models, how do I read model ids out
 of that listing, and how do I build the pydantic-ai provider object? Bundling those (and the name
 users see) as a :class:`ProviderBackend` (the Strategy pattern) means adding a backend is one entry
-in ``_BACKENDS``, its defaults in :mod:`photo_tagger.config`, and its name in the ``ProviderName``
-Literal (a test keeps the two in step), with no edits scattered across the agent setup, the CLI
-``--provider`` choices, or the model-validation paths.
+in ``_BACKENDS``, and its defaults and its name in the ``ProviderName`` Literal in
+:mod:`photo_tagger.config` (a test keeps the two in step), with no edits scattered across the agent
+setup, the CLI ``--provider`` choices, or the model-validation paths.
 
 The shared HTTP plumbing (URL validation, listing fetch, body truncation for logs) lives here once;
 every backend reuses it instead of re-implementing it.
@@ -18,7 +18,7 @@ import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import httpx2
 from loguru import logger
@@ -28,6 +28,7 @@ from photo_tagger.config import (
     BUILTIN_LMSTUDIO_BASE_URL,
     BUILTIN_OLLAMA_BASE_URL,
     BUILTIN_OPENAI_BASE_URL,
+    ProviderName,
     provider_env_api_key,
     provider_env_base_url,
 )
@@ -56,11 +57,6 @@ __all__ = [
     "scrubbed_traceback",
     "sent_api_key",
 ]
-
-# Every supported backend name. Kept as a Literal so cyclopts can validate the
-# ``--provider`` flag and static analysis can check exhaustiveness; a test asserts
-# it stays in lockstep with the runtime registry below.
-ProviderName = Literal["ollama", "lmstudio", "llamacpp", "openai"]
 
 # A pydantic-ai provider this package knows how to construct. A lazy alias: the SDKs load only when
 # a provider is built, so commands that never talk to a model start without them.

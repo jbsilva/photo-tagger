@@ -43,13 +43,13 @@ from photo_tagger.cli.telemetry import (
 from photo_tagger.cli.undo import undo
 from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
-from photo_tagger.config_file import config_file_problem, export_exiftool_path
-from photo_tagger.diagnostics import render_report, run_checks
-from photo_tagger.logging_setup import configure_default_console_logging
 
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
 # on the doctor command to validate the --provider choices, so it must exist at definition time.
-from photo_tagger.providers import ProviderName  # noqa: TC001
+from photo_tagger.config import ProviderName  # noqa: TC001
+from photo_tagger.config_file import config_file_problem, export_exiftool_path
+from photo_tagger.diagnostics import render_report, run_checks
+from photo_tagger.logging_setup import configure_default_console_logging
 from photo_tagger.telemetry.facts import joined
 
 

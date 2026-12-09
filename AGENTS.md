@@ -24,8 +24,8 @@ module owns one part of that pipeline:
 - `providers.py`: the backend registry. A `ProviderBackend` (Strategy) bundles the parts that differ
   per backend: the listing URL, the listing parser, and the provider factory. The shared HTTP code
   exists once. To add a backend, add one entry to `_BACKENDS` (with the label users see), its
-  defaults in `config.py`, and a name to the `ProviderName` Literal. A test makes sure that the two
-  stay in sync.
+  defaults in `config.py`, and a name to the `ProviderName` Literal there. A test makes sure that
+  the two stay in sync.
 - `ai.py`: builds the pydantic-ai `Agent` from a backend and runs inference.
 - `pipeline/`: `types.py` (the options, outcomes, and totals), `analysis.py` (`analyze_photo()`,
   shared by both CLI and GUI), and `batch.py` (`run_batch()`: serial and thread-pool passes, the
