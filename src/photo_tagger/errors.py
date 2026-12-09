@@ -6,6 +6,32 @@ handle failures without catching ``SystemExit``. The CLI commands translate them
 their boundary.
 """
 
+from typing import Protocol
+
+
+class BatchOutcome(Protocol):
+    """
+    What a batch error reports of its totals; ``pipeline.types.BatchTotals`` is the real one.
+
+    A protocol, not that class: the errors are imported by the pure modules, which must not pull in
+    the pipeline (and through it ExifTool), even for an annotation.
+    """
+
+    @property
+    def total_files(self) -> int:
+        """How many photos the batch was given."""
+        ...
+
+    @property
+    def failed_files(self) -> list[str]:
+        """The photos that failed."""
+        ...
+
+    @property
+    def interrupted(self) -> bool:
+        """Whether a Ctrl-C or a stop ended the batch early."""
+        ...
+
 
 class PhotoTaggerError(Exception):
     """Base for all photo-tagger domain errors."""
@@ -27,12 +53,26 @@ class DiscoveryError(PhotoTaggerError):
 class BatchError(PhotoTaggerError):
     """One or more photos in a batch failed to process."""
 
-    totals: object
+    totals: BatchOutcome | None
 
-    def __init__(self, totals: object = None) -> None:
+    def __init__(self, totals: BatchOutcome | None = None) -> None:
         """Attach the batch *totals* as a typed attribute while keeping ``args`` compatible."""
         self.totals = totals
         super().__init__(totals)
+
+    def __str__(self) -> str:
+        """
+        Say how the batch ended in one line.
+
+        The default was the repr of the whole totals, every file path included, in each log line.
+        """
+        totals = self.totals
+        if totals is None:
+            return "the batch did not finish"
+        failed, total = len(totals.failed_files), totals.total_files
+        if totals.interrupted:
+            return f"interrupted with {total - failed} of {total} photo(s) done"
+        return f"{failed} of {total} photo(s) failed"
 
 
 class ObservabilityError(PhotoTaggerError):
