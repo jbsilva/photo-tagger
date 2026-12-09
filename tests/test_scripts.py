@@ -69,6 +69,17 @@ def test_extract_translations_keeps_exit_code(monkeypatch: pytest.MonkeyPatch) -
     assert exc.value.code == expected_code
 
 
+@pytest.mark.parametrize("version", ["0.11.0", "0.11.0rc1", "1.0.0b2", "1.0.0.post1", "1.1.0.dev3"])
+def test_check_version_sync_reads_a_pre_release_heading(version: str) -> None:
+    """A heading such as ## [0.11.0rc1] counts as a release, not as no version at all."""
+    import re  # noqa: PLC0415 - only this test needs it.
+
+    module = _load_script("check_version_sync")
+    match = re.match(rf"^## \[({module._RELEASE})]", f"## [{version}] - 2026-11-28")  # noqa: SLF001
+    assert match is not None
+    assert match.group(1) == version
+
+
 def test_check_version_sync_tag_parity() -> None:
     """Release tags must match the pyproject.toml version; non-tag refs pass."""
     mod = _load_script("check_version_sync")

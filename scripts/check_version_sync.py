@@ -53,6 +53,10 @@ def _uv_lock_version() -> str | None:
     return None
 
 
+# A PEP 440 release as a changelog heading names it: 1.2.3, and a pre, post, or dev release of it.
+_RELEASE = r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?"
+
+
 def _collect_versions() -> dict[str, str | None]:
     """
     Extract the version string from each source-of-truth file.
@@ -65,7 +69,7 @@ def _collect_versions() -> dict[str, str | None]:
     return {
         _CANONICAL: _grep(_CANONICAL, r'^version\s*=\s*"([^"]+)"', re.MULTILINE),
         "SECURITY.md": _grep("SECURITY.md", r"The current release is (\S+)\."),
-        "CHANGELOG.md": _grep("CHANGELOG.md", r"^## \[(\d+\.\d+\.\d+)]", re.MULTILINE),
+        "CHANGELOG.md": _grep("CHANGELOG.md", rf"^## \[({_RELEASE})]", re.MULTILINE),
         "uv.lock": _uv_lock_version(),
     }
 
