@@ -78,6 +78,11 @@ _FUZZY_MAX_TERMS = 5000
 # so it is capped to keep the token cost bounded on a large catalog.
 _PROMPT_MAX_ENTRIES = 120
 
+# Shortest last word the plural rules touch. "s" and "as" are a letter and a word, not plurals, and
+# stripping the "s" of "Bird's" (key "bird s") left a key that ends in a space: a second pass over
+# that key gave another key, so the same term could index and look up under two keys.
+_MIN_PLURAL_CHARS = 3
+
 # A comment needs a space after the hash. Lightroom catalogs are full of hashtag-shaped keywords
 # ("#Diversity", "#1"), and dropping those as comments loses real terms; nobody writes a comment
 # without the space.
@@ -155,8 +160,13 @@ def _singularize(text: str) -> str:
         'berry'
         >>> _singularize("churches")
         'church'
+        >>> _singularize("bird s")
+        'bird s'
     """
-    if text.endswith("ies") and len(text) > 4:  # noqa: PLR2004 - "ies" plus a stem character
+    last_word = text.rpartition(" ")[2]
+    if len(last_word) < _MIN_PLURAL_CHARS:
+        return text
+    if text.endswith("ies") and len(last_word) > 4:  # noqa: PLR2004 - "ies" plus a stem character
         return text[:-3] + "y"
     if text.endswith("es") and text[:-2].endswith(("ch", "sh", "ss", "x", "z")):
         return text[:-2]

@@ -397,6 +397,11 @@ def test_load_vocabulary_refuses_a_huge_file_without_reading_it(
         ("glass", "glass"),
         ("cactus", "cactus"),
         ("iris", "iris"),
+        ("bow ties", "bow tie"),
+        ("blue pies", "blue pie"),
+        ("as", "as"),
+        ("bird s", "bird s"),
+        ("s", "s"),
     ],
 )
 def test_singularize_handles_common_endings(plural: str, expected: str) -> None:

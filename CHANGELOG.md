@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--vocabulary` now matches `bow tie` to a term `Bow ties`, and no longer reads the `'s` of a term
+  such as `Bird's` as a plural. Before, `Bow ties` became `Bow ty`.
 - A generated keyword with a `|` inside a level, such as `Duck<Animal|Bird`, now writes every parent
   path. Before, a second run on the same photo added a parent path with the wrong capitalization.
 
