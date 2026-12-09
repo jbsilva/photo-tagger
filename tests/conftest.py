@@ -13,10 +13,11 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
 
 
-# The Hypothesis budgets. "default" keeps every commit fast, and "thorough" is for a deliberate bug
-# hunt (HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py). No deadline: a busy
-# CI runner makes timings meaningless.
+# The Hypothesis budgets. "default" keeps every commit fast, "thorough" is for a deliberate bug hunt
+# (HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py), and "mutation" is what
+# mutmut runs, once per mutant. No deadline: a busy CI runner makes timings meaningless.
 settings.register_profile("default", max_examples=100, deadline=None)
+settings.register_profile("mutation", max_examples=30, deadline=None)
 settings.register_profile("thorough", max_examples=20_000, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 

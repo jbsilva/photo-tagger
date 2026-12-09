@@ -69,6 +69,9 @@ dev = [
 docs = [
     "zensical>=0.1.5",
 ]
+mutation = [
+    "mutmut>=3.10.0",
+]
 package = [
     "pyinstaller>=6.22.3",
 ]
@@ -157,6 +160,11 @@ help = "Run the GUI tests headless (installs the gui extra)"
 cmd = "pytest tests/test_gui.py"
 env = { QT_QPA_PLATFORM = "offscreen" }
 executor = { extra = "gui", group = "test" }
+
+[tool.poe.tasks.mutate]
+help = "Mutation-test the suite with mutmut (slow; extra arguments name the mutants to run)"
+cmd = "mutmut run"
+executor = { group = ["test", "mutation"] }
 
 [tool.poe.tasks.docs]
 help = "Serve the docs site locally with live reload"
@@ -557,6 +565,8 @@ exclude_dirs = [".git", ".venv", "__pycache__", "tests", "packaging", "telemetry
 skips = ['tests/test_*.py']
 
 [tool.pytest.ini_options]
+# Not mutants/, the copy of the code and the tests that mutmut leaves behind.
+testpaths = ["tests"]
 addopts = [
     "-ra",
     "--durations=10",
@@ -580,6 +590,28 @@ markers = [
 # ships) must fail the suite instead of scrolling past. Add targeted `ignore::...` entries here
 # when a third-party warning is genuinely not actionable.
 filterwarnings = ["error"]
+
+[tool.mutmut]
+paths_to_mutate = ["src/photo_tagger/"]
+# The Qt shell has no tests in the normal run (see [tool.coverage.run]), so each of its mutants
+# would survive and say nothing.
+do_not_mutate = ["src/photo_tagger/gui/*"]
+tests_dir = ["tests/"]
+# mutmut runs the suite in a copy under mutants/, and some tests read the docs and the collector.
+also_copy = ["docs/", "telemetry/"]
+# The suite runs once per mutant: coverage and the xdist workers only slow each run down, and a
+# smaller Hypothesis budget keeps the whole run in minutes.
+pytest_add_cli_args = [
+    "--no-cov",
+    "--numprocesses=0",
+    "--hypothesis-profile=mutation",
+    "-p",
+    "no:cacheprovider",
+    # mutmut renames each function to route calls to its mutants, so a test that reads a function
+    # name off a stack trace cannot pass on the copy.
+    "--deselect=tests/test_telemetry.py::test_crash_summary_reports_type_and_in_package_location",
+    "--deselect=tests/test_telemetry.py::test_crash_payload_carries_the_whole_stack_by_module_never_by_path",
+]
 
 [tool.coverage.run]
 # The PySide6 desktop window and its Qt event loop cannot run under the headless

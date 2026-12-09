@@ -15,6 +15,7 @@ bakllava
 betterem
 BogoMIPS
 borderless
+cacheprovider
 calcsize
 canberra
 capsys
@@ -177,6 +178,7 @@ moondream
 msgctxt
 msgids
 mtimes
+mutmut
 mypy
 München
 navbtn
@@ -288,6 +290,7 @@ sysfs
 tailnet
 tamasfe
 tasklist
+testpaths
 testpypi
 testsdeselect
 tfstate

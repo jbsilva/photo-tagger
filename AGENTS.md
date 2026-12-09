@@ -101,6 +101,10 @@ people maintain by hand agree with it.
 - Run `uv run poe test` for the full suite, or `uv run poe test -k test_name` for a single test.
   Extra arguments go to pytest.
 
+- Run mutmut (`uv run poe mutate`) only in the dev container, never on the host. A mutant can send a
+  write or a delete to the user's real files, and a full run loads every CPU. See the warning in
+  `docs/development/testing.md`.
+
 - Keep functions small and focused. If a function becomes complex (deep nesting, many branches, hard
   to test), refactor it before you add more to it. Extract helpers, and split responsibilities.
 

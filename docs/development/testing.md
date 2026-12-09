@@ -82,10 +82,11 @@ the example tests too: they show the known shapes, and a property test shows wha
 A profile sets how many inputs each test gets. Select it with the `HYPOTHESIS_PROFILE` environment
 variable:
 
-| Profile    | Inputs per test | Use                                   |
-| ---------- | --------------- | ------------------------------------- |
-| `default`  | 100             | Every normal run                      |
-| `thorough` | 20,000          | A deliberate bug hunt, about a minute |
+| Profile    | Inputs per test | Use                                       |
+| ---------- | --------------- | ----------------------------------------- |
+| `default`  | 100             | Every normal run                          |
+| `thorough` | 20,000          | A deliberate bug hunt, about a minute     |
+| `mutation` | 30              | The runs of mutmut (see the next section) |
 
 ```bash
 HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py tests/test_deflate_dng.py
@@ -93,6 +94,46 @@ HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py tests/tes
 
 Hypothesis stores each failing input in `.hypothesis/` and tries it first on the next run. git
 ignores that folder.
+
+## Mutation testing
+
+Coverage tells you which lines a test runs. It cannot tell you whether a test catches a wrong line.
+[mutmut](https://mutmut.readthedocs.io) makes small changes to the code (a mutant) and runs the
+tests against each one. A mutant that no test catches shows a gap in the assertions.
+
+!!! warning "Run mutmut in the dev container"
+
+    Run mutmut only in the [dev container](index.md#getting-set-up), not on your own machine. A mutant
+    can change where the code writes or deletes. For example, a mutant that breaks the lookup of
+    `XDG_STATE_HOME` sends `prune_journals` to your real state folder, where it deletes your undo
+    journals. The test fixtures redirect these folders, but a mutant can break the redirect too. The
+    container holds no files of yours other than the repository, so a mutant cannot reach them.
+
+    The container mounts the repository folder itself, so commit or stash your changes before a run.
+    Then `git status` shows any file that a mutant changed, and git can restore it.
+
+    mutmut also starts one test process per CPU, and some mutants loop until a timeout stops them. The
+    container uses the CPUs of your machine, so that load can freeze the desktop. Give Docker a CPU
+    limit, or pass `--max-children` with a number lower than your CPU count.
+
+mutmut is in its own dependency group, and the `mutate` task installs it. A run of the whole package
+takes a long time, so give the task a pattern that names the mutants of one module:
+
+```bash
+uv run poe mutate "photo_tagger.keywords*"     # One module
+uv run --group test --group mutation mutmut results            # The mutants that survived
+uv run --group test --group mutation mutmut show <mutant-name> # One mutant as a diff
+```
+
+mutmut runs the suite in a copy of the code under `mutants/`, which git ignores. If you change a
+test, delete `mutants/` before the next run, or mutmut uses the old copy.
+
+Not every survivor is a gap. A change to the arguments of a log call, or a change that gives the
+same result by another way, is an equivalent mutant: no test can catch it. If the mutant changes
+what the code does, add a test that catches it.
+
+mutmut renames each function to route calls to its mutants. A test that reads a function name off a
+stack trace cannot pass on the copy, so `[tool.mutmut]` in `pyproject.toml` deselects it.
 
 ## Integration tests
 
