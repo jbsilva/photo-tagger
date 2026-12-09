@@ -14,6 +14,14 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 import rawpy
+from hypothesis import (
+    HealthCheck,
+    event,
+    given,
+    settings,
+    strategies as st,
+)
+from hypothesis.extra import numpy as hnp
 from PIL import Image
 from rawpy._rawpy import LibRawDataError  # rawpy re-exports its errors only at runtime.
 
@@ -121,6 +129,9 @@ class _Dng:
     ifd0_tags: _Entries = field(default_factory=dict)
 
     def write(self, path: Path) -> Path:
+        return _write(path, self.encode())
+
+    def encode(self) -> bytes:
         tiff = _Tiff(self.order)
         raw = _merge(self._raw_entries(tiff), self.raw_tags)
         ifd0: dict[int, _Value] = {
@@ -146,7 +157,7 @@ class _Dng:
                     330: (_LONG, (tiff.ifd(raw),)),
                 },
             )
-        return _write(path, tiff.finish(tiff.ifd(_merge(ifd0, self.ifd0_tags))))
+        return tiff.finish(tiff.ifd(_merge(ifd0, self.ifd0_tags)))
 
     def _raw_entries(self, tiff: _Tiff) -> dict[int, _Value]:
         height, width = self.mosaic.shape
@@ -264,6 +275,99 @@ def test_every_layout_decodes_to_the_same_image(tmp_path: Path, dng: _Dng) -> No
     expected = np.asarray(_decode(_Dng(_NOISE), tmp_path))
 
     np.testing.assert_array_equal(np.asarray(_decode(dng, tmp_path)), expected)
+
+
+# Each example overwrites the one file in tmp_path, so sharing the fixture between them is safe.
+_shares_tmp_path = settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+
+
+@st.composite
+def _mosaics(draw: st.DrawFn) -> npt.NDArray[np.uint16]:
+    """Sensor values of any even size the decoder can bin into at least one pixel."""
+    height, width = (draw(st.integers(1, 12)) * 2 for _ in range(2))
+    return draw(hnp.arrays(np.uint16, (height, width), elements=st.integers(0, _WHITE)))
+
+
+@_shares_tmp_path
+@given(
+    st.builds(
+        _Dng,
+        _mosaics(),
+        order=st.sampled_from(["<", ">"]),
+        tile=st.sampled_from([None, 16]),
+        rows_per_strip=st.integers(1, 30),
+        predictor=st.sampled_from([1, 2]),
+        in_sub_ifd=st.booleans(),
+    ),
+)
+def test_any_values_in_any_layout_decode_to_the_same_image(tmp_path: Path, dng: _Dng) -> None:
+    """The layout of the file never changes the image, whatever the sensor values are."""
+    expected = np.asarray(_decode(_Dng(dng.mosaic), tmp_path))
+
+    np.testing.assert_array_equal(np.asarray(_decode(dng, tmp_path)), expected)
+
+
+# A valid file to damage: strips with the predictor, so the damage can hit every part of it.
+_SOUND = _Dng(_NOISE[:8, :12], rows_per_strip=3, predictor=2).encode()
+
+
+@_shares_tmp_path
+@given(
+    st.lists(st.tuples(st.integers(0, 10_000), st.integers(0, 255)), min_size=1, max_size=8),
+    st.integers(0, 10_000) | st.none(),
+)
+def test_a_damaged_file_decodes_or_raises_a_decode_error(
+    tmp_path: Path,
+    damage: list[tuple[int, int]],
+    cut: int | None,
+) -> None:
+    """
+    Changed bytes or a cut-off end give an image or a DngDecodeError, never another error.
+
+    The caller turns DngDecodeError into "this photo failed"; any other exception stops the batch.
+    """
+    data = bytearray(_SOUND)
+    for index, value in damage:
+        data[index % len(data)] = value
+    path = _write(tmp_path / "photo.dng", bytes(data[:cut]))
+
+    try:
+        image = open_deflate_dng(path, 4)
+    except DngDecodeError as exc:
+        event(f"refused: {str(exc)[:20]}")
+        return
+    event("decoded")
+    assert image.mode == "RGB"
+
+
+# One tag value of any TIFF type: integers in range, rationals that fit their 32-bit parts, and
+# floats with infinity and NaN, which only a damaged or a hand-made file holds.
+_TAG_VALUES = st.one_of(
+    st.tuples(st.just(_SHORT), st.lists(st.integers(0, 0xFFFF), max_size=9)),
+    st.tuples(st.just(_LONG), st.lists(st.integers(0, 0xFFFF_FFFF), max_size=9)),
+    st.tuples(st.just(_RATIONAL), st.lists(st.floats(0, 4000), max_size=9)),
+    st.tuples(st.just(_SRATIONAL), st.lists(st.floats(-2000, 2000), max_size=9)),
+    st.tuples(st.just(_FLOAT), st.lists(st.floats(width=32), max_size=9)),
+    st.tuples(st.just(_DOUBLE), st.lists(st.floats(), max_size=9)),
+)
+
+
+@_shares_tmp_path
+@given(st.dictionaries(st.sampled_from(list(_Tag)), _TAG_VALUES, min_size=1, max_size=3))
+def test_any_tag_value_decodes_or_raises_a_decode_error(
+    tmp_path: Path,
+    tags: dict[int, _Value],
+) -> None:
+    """A sound file with odd values in the tags the decoder reads gives an image or the error."""
+    path = _Dng(_NOISE[:8, :12], ifd0_tags=dict(tags)).write(tmp_path / "photo.dng")
+
+    try:
+        image = open_deflate_dng(path, 4)
+    except DngDecodeError as exc:
+        event(f"refused: {str(exc)[:20]}")
+        return
+    event("decoded")
+    assert image.mode == "RGB"
 
 
 def test_an_offset_past_any_file_is_a_decode_error(tmp_path: Path) -> None:
