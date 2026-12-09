@@ -293,7 +293,7 @@ def _select(window: gui.MainWindow, item: QTreeWidgetItem | None) -> None:
 def _drain_open(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the reads of the photo just opened have landed."""
     deadline = time.monotonic() + timeout
-    while window._open_reads_job.thread is not None:  # noqa: SLF001
+    while window.review._open_reads_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the open reads never finished"
         QApplication.processEvents()
 
@@ -1398,8 +1398,8 @@ def test_flat_list_keeps_the_open_photo_selected(window: gui.MainWindow, tmp_pat
 
     window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
 
-    assert window._current is not None  # noqa: SLF001
-    assert window._current.path == first  # noqa: SLF001
+    assert window.review.current is not None
+    assert window.review.current.path == first
     assert window._tree.currentItem() is window._tree.leaf_for(first)  # noqa: SLF001
 
 
@@ -1409,10 +1409,10 @@ def test_flat_list_still_opens_the_enclosing_folder(window: gui.MainWindow, tmp_
     window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
-    window._go_up()  # noqa: SLF001
+    window.review._go_up()  # noqa: SLF001
 
     assert window._folder_grid.folder == first.parent  # noqa: SLF001
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
 
 
 def test_flat_list_up_stops_at_the_folder_the_photos_share(
@@ -1423,11 +1423,11 @@ def test_flat_list_up_stops_at_the_folder_the_photos_share(
     first, _second = _add_two_shoots(window, tmp_path)
     window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
-    window._go_up()  # noqa: SLF001 - the shoot's folder
-    window._go_up()  # noqa: SLF001 - the folder both shoots share
+    window.review._go_up()  # noqa: SLF001 - the shoot's folder
+    window.review._go_up()  # noqa: SLF001 - the folder both shoots share
     shared = window._folder_grid.folder  # noqa: SLF001
 
-    window._go_up()  # noqa: SLF001
+    window.review._go_up()  # noqa: SLF001
 
     assert window._folder_grid.folder == shared  # noqa: SLF001 - stayed put
     assert first.is_relative_to(shared)
@@ -1443,10 +1443,10 @@ def test_history_survives_the_switch_to_the_flat_list(
     _select(window, window._tree.leaf_for(first))  # noqa: SLF001
 
     window.library.view_actions[main_window.VIEW_LIST].setChecked(True)
-    window._go_back()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
 
     assert window._folder_grid.folder == first.parent  # noqa: SLF001
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
     # Nothing in the flat list stands for a folder, so no row is left highlighted.
     assert window._tree.currentItem() is None  # noqa: SLF001
 
@@ -1950,8 +1950,8 @@ def test_selecting_shows_metadata_source(
 
 def test_empty_state_is_shown_at_startup(window: gui.MainWindow) -> None:
     """A fresh window shows the placeholder page, not an empty detail form."""
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
-    assert "Add photos" in window._empty_message.text()  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert "Add photos" in window.review._empty_message.text()  # noqa: SLF001
 
 
 def test_empty_state_nudges_to_pick_a_photo_once_loaded(
@@ -1960,10 +1960,10 @@ def test_empty_state_nudges_to_pick_a_photo_once_loaded(
 ) -> None:
     """With photos loaded but none open, the placeholder asks the user to pick one."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
-    window._on_current_changed(None, None)  # noqa: SLF001 - selection cleared, no photo open
+    window.review.on_current_changed(None, None)
 
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
-    assert "Select a photo" in window._empty_message.text()  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert "Select a photo" in window.review._empty_message.text()  # noqa: SLF001
 
 
 def test_clear_returns_to_the_empty_state(window: gui.MainWindow, tmp_path: Path) -> None:
@@ -1971,8 +1971,8 @@ def test_clear_returns_to_the_empty_state(window: gui.MainWindow, tmp_path: Path
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
     window.library.clear()
 
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
-    assert "Add photos" in window._empty_message.text()  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert "Add photos" in window.review._empty_message.text()  # noqa: SLF001
 
 
 def test_removing_the_open_photo_returns_to_the_empty_state(
@@ -1985,13 +1985,13 @@ def test_removing_the_open_photo_returns_to_the_empty_state(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001 - open it -> detail page
-    assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
 
     window._tree.setCurrentItem(window._tree.leaf_for(img))  # noqa: SLF001
     window.library._remove_selected()  # noqa: SLF001
 
-    assert window._current is None  # noqa: SLF001
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review.current is None
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
 
 
 # ---------------------------------------------------------------------------
@@ -2734,7 +2734,7 @@ def test_selecting_a_folder_shows_the_thumbnail_grid(
     _add_dir(window, {"a": a, "b": b})
     _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - the folder node
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
     assert window._folder_grid._list.count() == 2  # noqa: SLF001, PLR2004 - two photos in the folder
 
 
@@ -2753,8 +2753,8 @@ def test_clicking_a_thumbnail_opens_the_detail(
 
     window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
-    assert window._current is window._items[str(a)]  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review.current is window._items[str(a)]  # noqa: SLF001
 
 
 def test_a_thumbnail_the_search_hides_in_the_list_still_opens(
@@ -2770,10 +2770,10 @@ def test_a_thumbnail_the_search_hides_in_the_list_still_opens(
     _search(window, "a.jpg")
     assert window._tree.leaf_for(b) is None  # noqa: SLF001
 
-    window._on_grid_photo_activated(str(b))  # noqa: SLF001
+    window.review._on_grid_photo_activated(str(b))  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
-    assert window._current is window._items[str(b)]  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review.current is window._items[str(b)]  # noqa: SLF001
 
 
 def test_thumbnail_worker_emits_bytes(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2838,7 +2838,7 @@ def test_opening_a_photo_decodes_its_preview_in_the_background(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a})
 
-    window._show_item(window._items[str(a)])  # noqa: SLF001
+    window.review.show_item(window._items[str(a)])  # noqa: SLF001
 
     assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
     _drain_preview(window)
@@ -2857,7 +2857,7 @@ def test_a_late_preview_is_not_drawn_over_the_photo_on_show(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a, "b": b})
     monkeypatch.setattr(window._detail, "_start_preview", lambda _path: None)  # noqa: SLF001
-    window._show_item(window._items[str(b)])  # noqa: SLF001
+    window.review.show_item(window._items[str(b)])  # noqa: SLF001
 
     window._detail._on_preview_ready(str(a), a.read_bytes())  # noqa: SLF001
 
@@ -2891,10 +2891,10 @@ def test_browsing_fast_decodes_one_preview_at_a_time(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a, "b": b, "c": c})
     _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
-    window._show_item(window._items[str(a)])  # noqa: SLF001
+    window.review.show_item(window._items[str(a)])  # noqa: SLF001
     assert decoding.wait(5.0), "the worker never reached the decode"
-    window._show_item(window._items[str(b)])  # noqa: SLF001
-    window._show_item(window._items[str(c)])  # noqa: SLF001
+    window.review.show_item(window._items[str(b)])  # noqa: SLF001
+    window.review.show_item(window._items[str(c)])  # noqa: SLF001
 
     release.set()
     _drain_preview(window)
@@ -3071,8 +3071,8 @@ def test_grid_filter_follows_a_status_change(
     item = window._items[str(b)]  # noqa: SLF001
     item.status = SAVED
     window.refresh_status_cell(item)
-    assert window._grid_refilter_timer.isActive()  # noqa: SLF001 - once, after the whole run
-    window._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+    assert window.review._grid_refilter_timer.isActive()  # noqa: SLF001 - once, after the whole run
+    window.review._grid_refilter_timer.timeout.emit()  # noqa: SLF001
 
     assert _grid_order(window) == ["a.jpg", "b.jpg"]
 
@@ -3191,11 +3191,11 @@ def test_back_returns_from_a_photo_to_the_grid_it_was_opened_from(
     files = _open_grid(window, tmp_path, monkeypatch)
 
     window._folder_grid._on_thumb_activated(window._folder_grid._cells[str(files["a.jpg"])])  # noqa: SLF001
-    assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
 
-    window._go_back()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
     assert window._folder_grid.folder == tmp_path  # noqa: SLF001
     current = window._tree.currentItem()  # noqa: SLF001
     assert current is not None
@@ -3212,11 +3212,11 @@ def test_back_and_forward_walk_between_two_photos(
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
     _select(window, window._tree.leaf_for(files["b.jpg"]))  # noqa: SLF001
 
-    window._go_back()  # noqa: SLF001
-    assert window._current is window._items[str(files["a.jpg"])]  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
+    assert window.review.current is window._items[str(files["a.jpg"])]  # noqa: SLF001
 
-    window._go_forward()  # noqa: SLF001
-    assert window._current is window._items[str(files["b.jpg"])]  # noqa: SLF001
+    window.review._go_forward()  # noqa: SLF001
+    assert window.review.current is window._items[str(files["b.jpg"])]  # noqa: SLF001
 
 
 def test_back_keeps_the_edits_typed_before_leaving(
@@ -3230,7 +3230,7 @@ def test_back_keeps_the_edits_typed_before_leaving(
     _select(window, window._tree.leaf_for(files["b.jpg"]))  # noqa: SLF001
     window._detail._hint.setText("the second frame")  # noqa: SLF001
 
-    window._go_back()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
 
     assert window._items[str(files["b.jpg"])].hint == "the second frame"  # noqa: SLF001
 
@@ -3241,18 +3241,18 @@ def test_nav_arrows_are_disabled_until_there_is_somewhere_to_go(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Both arrows start gray, Back arms on the second place, Forward only after a Back."""
-    assert not window._back_button.isEnabled()  # noqa: SLF001
-    assert not window._forward_button.isEnabled()  # noqa: SLF001
+    assert not window.review._back_button.isEnabled()  # noqa: SLF001
+    assert not window.review._forward_button.isEnabled()  # noqa: SLF001
 
     files = _open_grid(window, tmp_path, monkeypatch)
-    assert not window._back_button.isEnabled()  # noqa: SLF001 - the grid is the first place
+    assert not window.review._back_button.isEnabled()  # noqa: SLF001 - the grid is the first place
 
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
-    assert window._back_button.isEnabled()  # noqa: SLF001
-    assert not window._forward_button.isEnabled()  # noqa: SLF001
+    assert window.review._back_button.isEnabled()  # noqa: SLF001
+    assert not window.review._forward_button.isEnabled()  # noqa: SLF001
 
-    window._go_back()  # noqa: SLF001
-    assert window._forward_button.isEnabled()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
+    assert window.review._forward_button.isEnabled()  # noqa: SLF001
 
 
 def test_nav_arrows_name_their_target_and_the_crumb_says_where_you_are(
@@ -3264,13 +3264,13 @@ def test_nav_arrows_name_their_target_and_the_crumb_says_where_you_are(
     files = _open_grid(window, tmp_path, monkeypatch)
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
 
-    assert tmp_path.name in window._back_button.toolTip()  # noqa: SLF001
-    assert "a.jpg" in window._crumb.text()  # noqa: SLF001
+    assert tmp_path.name in window.review._back_button.toolTip()  # noqa: SLF001
+    assert "a.jpg" in window.review._crumb.text()  # noqa: SLF001
 
-    window._go_back()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
 
-    assert "a.jpg" in window._forward_button.toolTip()  # noqa: SLF001
-    assert window._crumb.text() == tmp_path.name  # noqa: SLF001
+    assert "a.jpg" in window.review._forward_button.toolTip()  # noqa: SLF001
+    assert window.review._crumb.text() == tmp_path.name  # noqa: SLF001
 
 
 def test_back_skips_a_photo_that_left_the_list(
@@ -3284,9 +3284,9 @@ def test_back_skips_a_photo_that_left_the_list(
         _select(window, window._tree.leaf_for(files[name]))  # noqa: SLF001
 
     window.library.remove_items([str(files["b.jpg"])])
-    window._go_back()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
 
-    assert window._current is window._items[str(files["a.jpg"])]  # noqa: SLF001
+    assert window.review.current is window._items[str(files["a.jpg"])]  # noqa: SLF001
 
 
 def test_removing_the_open_photo_leaves_back_pointing_at_it_no_more(
@@ -3299,11 +3299,11 @@ def test_removing_the_open_photo_leaves_back_pointing_at_it_no_more(
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
 
     window.library.remove_items([str(files["a.jpg"])])
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
 
-    window._go_back()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
 
 
 def test_clearing_the_list_empties_the_trail(
@@ -3317,17 +3317,17 @@ def test_clearing_the_list_empties_the_trail(
 
     window.library.clear()
 
-    assert not window._back_button.isEnabled()  # noqa: SLF001
-    assert not window._forward_button.isEnabled()  # noqa: SLF001
-    assert window._crumb.text() == ""  # noqa: SLF001
+    assert not window.review._back_button.isEnabled()  # noqa: SLF001
+    assert not window.review._forward_button.isEnabled()  # noqa: SLF001
+    assert window.review._crumb.text() == ""  # noqa: SLF001
 
 
 def test_back_on_an_empty_trail_does_nothing(window: gui.MainWindow) -> None:
     """The keyboard shortcut still fires when there is nothing behind; it must be a no-op."""
-    window._go_back()  # noqa: SLF001
-    window._go_forward()  # noqa: SLF001
+    window.review._go_back()  # noqa: SLF001
+    window.review._go_forward()  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
 
 
 def test_enclosing_folder_opens_the_grid_of_the_open_photo(
@@ -3339,9 +3339,9 @@ def test_enclosing_folder_opens_the_grid_of_the_open_photo(
     files = _open_grid(window, tmp_path, monkeypatch)
     _select(window, window._tree.leaf_for(files["a.jpg"]))  # noqa: SLF001
 
-    window._go_up()  # noqa: SLF001
+    window.review._go_up()  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
     assert window._folder_grid.folder == tmp_path  # noqa: SLF001
 
 
@@ -3353,26 +3353,26 @@ def test_enclosing_folder_at_the_top_says_so(
     """The top folder has nothing above it in the list, and the status bar explains that."""
     _open_grid(window, tmp_path, monkeypatch)
 
-    window._go_up()  # noqa: SLF001
+    window.review._go_up()  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001 - stayed put
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001 - stayed put
     assert window._status.text() != ""  # noqa: SLF001
 
 
 def test_enclosing_folder_with_nothing_open_is_a_no_op(window: gui.MainWindow) -> None:
     """Nothing is open, so there is no enclosing folder to show."""
-    window._go_up()  # noqa: SLF001
+    window.review._go_up()  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_EMPTY  # noqa: SLF001
 
 
 def test_go_menu_holds_the_navigation_actions(window: gui.MainWindow) -> None:
     """The three moves are in the menu bar, which is also what arms their shortcuts."""
     actions = [action for action in window._go_menu.actions() if not action.isSeparator()]  # noqa: SLF001
     assert actions == [
-        window._back_action,  # noqa: SLF001
-        window._forward_action,  # noqa: SLF001
-        window._up_action,  # noqa: SLF001
+        window.review.back_action,
+        window.review.forward_action,
+        window.review.up_action,
     ]
     assert all(not action.shortcut().isEmpty() for action in actions)
 
@@ -3743,7 +3743,7 @@ def test_a_proposal_for_the_open_photo_leaves_its_buttons_off_during_the_run(
     """The open photo shows its new proposal, but Save and Generate stay off until the run ends."""
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})
-    window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+    window.review._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
     monkeypatch.setattr(window.runs, "busy", lambda: True)
     window.runs.set_running(running=True, total=2)
 
@@ -3774,11 +3774,11 @@ def test_a_read_from_before_the_file_changed_does_not_land(
     _stub_reads(monkeypatch, keywords=["Beach"])
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
-    monkeypatch.setattr(window, "_start_open_reads", lambda _item: None)
-    window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+    monkeypatch.setattr(window.review, "start_open_reads", lambda _item: None)
+    window.review._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
     stale = OpenReads(context=ImageContext(), captions={})
 
-    window._on_open_reads_done(str(img), item.reads_epoch - 1, stale)  # noqa: SLF001
+    window.review._on_open_reads_done(str(img), item.reads_epoch - 1, stale)  # noqa: SLF001
 
     assert not item.loaded
     assert not window._detail._title.isEnabled()  # noqa: SLF001 - still waiting for its read
@@ -3819,7 +3819,7 @@ def test_opening_a_photo_during_a_run_leaves_its_buttons_off(
     _add_dir(window, {"a": img})
     monkeypatch.setattr(window.runs, "busy", lambda: True)
 
-    window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+    window.review._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
     _drain_open(window)
 
     assert window._detail._title.isEnabled()  # noqa: SLF001
@@ -4505,8 +4505,8 @@ def test_enter_on_a_thumbnail_opens_it_and_icon_buttons_have_names(
     assert len(opened) >= 2  # noqa: PLR2004 - the signal above, then the key
     assert grid._sort_dir.accessibleName()  # noqa: SLF001
 
-    assert window._back_button.accessibleName() == "Back"  # noqa: SLF001
-    assert window._forward_button.accessibleName() == "Forward"  # noqa: SLF001
+    assert window.review._back_button.accessibleName() == "Back"  # noqa: SLF001
+    assert window.review._forward_button.accessibleName() == "Forward"  # noqa: SLF001
     assert window.library.view_button.accessibleName()
 
 
@@ -4625,10 +4625,10 @@ def test_grid_checkbox_click_does_not_open_the_photo(
     grid_item.setCheckState(Qt.CheckState.Unchecked)  # the toggle half of the click
     window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001 - the click half
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001 - stayed in the grid
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001 - stayed in the grid
 
     window._folder_grid._on_thumb_activated(grid_item)  # noqa: SLF001 - a later plain click
-    assert window._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_DETAIL  # noqa: SLF001
 
 
 def test_modifier_click_on_thumbnail_keeps_the_grid(
@@ -4645,7 +4645,7 @@ def test_modifier_click_on_thumbnail_keeps_the_grid(
 
     window._folder_grid._on_thumb_activated(window._folder_grid._cells[str(img)])  # noqa: SLF001
 
-    assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
+    assert window.review._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
 
 
 def test_bulk_context_menu_checks_unchecks_and_removes(
@@ -6311,7 +6311,7 @@ def test_after_an_undo_the_photo_buttons_and_a_queued_watch_batch_come_back(
 
     # The undo rewrote the open photo, which is read again: its fields and buttons wait for that
     # read, or what was typed meanwhile would be lost to it (REV5-03).
-    if window._open_reads_job.running:  # noqa: SLF001
+    if window.review._open_reads_job.running:  # noqa: SLF001
         assert not window._detail.save_button.isEnabled()  # noqa: SLF001
     _drain_open(window)
     assert window._detail.save_button.isEnabled()  # noqa: SLF001
@@ -7847,10 +7847,10 @@ def test_the_detail_pane_says_when_the_text_mixes_writing_systems(
     items = window._items  # noqa: SLF001
     items[str(flagged)].foreign_terms = ["陶笛"]
 
-    window._show_item(items[str(flagged)])  # noqa: SLF001
+    window.review.show_item(items[str(flagged)])
     assert "陶笛" in window._detail._review_note.text()  # noqa: SLF001
 
-    window._show_item(items[str(clean)])  # noqa: SLF001
+    window.review.show_item(items[str(clean)])
     assert window._detail._review_note.text() == ""  # noqa: SLF001
 
 
@@ -7865,7 +7865,7 @@ def test_a_hand_fix_of_the_flagged_words_clears_the_flag(
     item.title = "Decorated陶笛"
     item.foreign_terms = ["陶笛"]
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
-    assert window._current is item  # noqa: SLF001
+    assert window.review.current is item
 
     window._detail._title.setText("Decorated Ocarina")  # noqa: SLF001
     window.commit_current()
@@ -9694,7 +9694,7 @@ def test_a_new_copyright_template_rereads_the_tags_it_needs(
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
     item.field_sources_read = True
-    window._field_tags_read = ("XMP:SomethingElse",)  # noqa: SLF001 - as if read for another one
+    window.review._field_tags_read = ("XMP:SomethingElse",)  # noqa: SLF001 - as if read for another one
 
     window._on_copyright_changed()  # noqa: SLF001
 
@@ -9853,11 +9853,11 @@ def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
-    window._current = item  # noqa: SLF001 - open, and saved: no longer marked loaded
+    window.review.current = item
     item.loaded = False
     reads: list[Path] = []
     # Off the UI thread now: the read goes through the background job a photo opens with.
-    monkeypatch.setattr(window, "_start_open_reads", reads.append)
+    monkeypatch.setattr(window.review, "start_open_reads", reads.append)
 
     real_fields = type(window._copyright_dialog).fields  # noqa: SLF001
     parses = [False]
@@ -9870,7 +9870,7 @@ def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
     assert reads == []  # a template that does not parse reads nothing
 
     parses[0] = True
-    window._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
+    window.review._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
     window._on_copyright_changed()  # noqa: SLF001
     assert reads == [item]
 
@@ -9888,10 +9888,10 @@ def test_a_grid_photo_the_search_hides_takes_the_highlight_off_its_folder(
     _search(window, "a.jpg")
     _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - the folder, to its grid
 
-    window._on_grid_photo_activated(str(b))  # noqa: SLF001
+    window.review._on_grid_photo_activated(str(b))  # noqa: SLF001
 
     assert window._tree.currentItem() is None  # noqa: SLF001
-    assert window._current is window._items[str(b)]  # noqa: SLF001
+    assert window.review.current is window._items[str(b)]  # noqa: SLF001
 
 
 def test_a_grid_refilter_keeps_the_status_line(
@@ -9911,7 +9911,7 @@ def test_a_grid_refilter_keeps_the_status_line(
     item = window._items[str(a)]  # noqa: SLF001
     item.status = SAVED
     window.refresh_status_cell(item)
-    window._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+    window.review._grid_refilter_timer.timeout.emit()  # noqa: SLF001
 
     assert _grid_order(window) == ["a.jpg"]
     assert window._status.text() == "Saved 1 photo."  # noqa: SLF001
@@ -9926,9 +9926,9 @@ def test_a_photo_is_read_for_every_template_tag_the_session_has_used(
     Read for the current template only, that photo went without the tag, and the tag, already
     counted as read, was not read for it again: its copyright preview lacked the city.
     """
-    window._field_tags_read = ("XMP-photoshop:City",)  # noqa: SLF001 - an earlier template's
+    window.review._field_tags_read = ("XMP-photoshop:City",)  # noqa: SLF001 - an earlier template's
 
-    assert "XMP-photoshop:City" in window._template_tags()  # noqa: SLF001
+    assert "XMP-photoshop:City" in window.review._template_tags()  # noqa: SLF001
 
 
 def test_a_thumbnail_the_search_hides_still_has_its_context_menu(

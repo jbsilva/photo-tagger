@@ -6,14 +6,13 @@ The main window, laid out along the add -> generate -> review -> save workflow.
 It owns the photo list and wires the widgets, the dialogs, and the background workers together.
 """
 
-import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QUrl
 
 # QCloseEvent, QDragEnterEvent and QDropEvent are used only in annotations, but they are imported
 # here at runtime on purpose: see the note above closeEvent. Moving them into the TYPE_CHECKING
@@ -28,15 +27,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
-    QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMenuBar,
     QMessageBox,
     QSplitter,
-    QStackedWidget,
-    QToolButton,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -49,9 +43,7 @@ from photo_tagger.gui.common import (
     CONFIG_SAVE_ERROR_TITLE,
     DEFAULT_CACHE_FILE,
     DOCS_URL,
-    IS_DIR_ROLE,
     LOG_FOLDER,
-    PATH_ROLE,
     PICK_A_FIELD,
     VIEW_LIST,
     VIEW_TREE,
@@ -60,46 +52,30 @@ from photo_tagger.gui.common import (
 )
 from photo_tagger.gui.connection import ConnectionBar
 from photo_tagger.gui.copyright import CopyrightDialog
-from photo_tagger.gui.detail_pane import DetailPane
-from photo_tagger.gui.folder_grid import FolderGrid
 from photo_tagger.gui.keyword_rules import KeywordRulesDialog
 from photo_tagger.gui.library_panel import LibraryPanel
 from photo_tagger.gui.pacing import PacingDialog
+from photo_tagger.gui.review_controller import ReviewController
 from photo_tagger.gui.run_bar import RunBar
 from photo_tagger.gui.run_coordinator import RunCoordinator
 from photo_tagger.gui.save_options import SaveOptionsMenu
 from photo_tagger.gui.settings_menu import SettingsMenu
 from photo_tagger.gui.style import app_icon
 from photo_tagger.gui.telemetry_reporter import GuiTelemetryReporter, TelemetryHooks
-from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
-from photo_tagger.gui.widgets import InputWatcher, blurb, safe_tooltip
-from photo_tagger.gui.workers import (
-    OpenReadWorker,
-)
+from photo_tagger.gui.widgets import InputWatcher
 from photo_tagger.gui_state.connection import url_carries_credentials
-from photo_tagger.gui_state.copyright import capture_year, field_tags_to_read
+from photo_tagger.gui_state.copyright import capture_year
 from photo_tagger.gui_state.items import (
     PENDING,
     READY,
     PhotoItem,
-    forget_field_sources,
     hold_edits_after_undo,
     mark_for_reread,
-    recheck_foreign_terms,
     unsaved_count,
 )
-from photo_tagger.gui_state.navigation import (
-    Location,
-    NavigationHistory,
-    location_crumb,
-    navigation_shortcuts,
-    paths_under,
-    photo_root,
-)
-from photo_tagger.gui_state.opening import OpenReads, apply_open_reads, open_needs
 from photo_tagger.gui_state.runs import (
     search_summary,
     status_summary,
@@ -107,9 +83,6 @@ from photo_tagger.gui_state.runs import (
 from photo_tagger.gui_state.saving import (
     SaveOptions,
     load_sidecar_overrides,
-)
-from photo_tagger.gui_state.selection import (
-    FILTER_ALL,
 )
 from photo_tagger.gui_state.settings_file import (
     GuiConfigValues,
@@ -128,8 +101,10 @@ from photo_tagger.settings import load_defaults, to_pacing_plan
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
 
+    from photo_tagger.fields import ExtraFields
+    from photo_tagger.gui.detail_pane import DetailPane
+    from photo_tagger.gui.folder_grid import FolderGrid
     from photo_tagger.gui.photo_tree import PhotoTree
     from photo_tagger.settings import Defaults
 
@@ -209,7 +184,6 @@ class MainWindow(QMainWindow):
         self._raw_config = load_config() if raw_config is None else raw_config
         self._defaults = load_defaults(self._raw_config) if defaults is None else defaults
         self._items: dict[str, PhotoItem] = {}
-        self._init_navigation()
         self._init_worker_state()
         self._closing = False
         self._focus_watched = False
@@ -289,9 +263,13 @@ class MainWindow(QMainWindow):
         # The two parts of the panel the window wires to the right pane and the runs.
         self._tree = self._library.tree
         self._scan = self._library.scan
-        self._tree.currentItemChanged.connect(self._on_current_changed)
         splitter.addWidget(self._library)
-        splitter.addWidget(self._build_right_pane())
+        self._review: ReviewController = ReviewController(self, self)
+        # The two pages of the right pane the window wires to the menus and the runs.
+        self._detail = self._review.detail
+        self._folder_grid = self._review.folder_grid
+        self._tree.currentItemChanged.connect(self._review.on_current_changed)
+        splitter.addWidget(self._review)
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
         # Start with the left pane wide enough for all four tree columns.
@@ -306,6 +284,8 @@ class MainWindow(QMainWindow):
         self._scan.status.connect(self._status.setText)
         self._runs.status.connect(self._status.setText)
         self._library.status.connect(self._status.setText)
+        self._review.status.connect(self._status.setText)
+        self._review.used.connect(self._count)
         self._library.used.connect(self._count)
         self._runs.used.connect(self._count)
 
@@ -323,7 +303,6 @@ class MainWindow(QMainWindow):
             self._defaults.output,
             preview_year=self._preview_year,
         )
-        self._field_tags_read: tuple[str, ...] | None = None  # the tags the sources were read for
         self._copyright_dialog.changed.connect(self._on_copyright_changed)
         self._on_copyright_changed()
         # How hard a run may push the machine, from the config file's [pacing] table.
@@ -368,9 +347,6 @@ class MainWindow(QMainWindow):
         ScanController, the watcher to its WatchController, and the vocabulary build to its dialog.
         """
         self._runs = RunCoordinator(self, self)
-        # The reads opening a photo needs, one photo at a time, off the UI thread.
-        self._open_reads_job = WorkerRunner[OpenReadWorker](self)
-        self._open_job: tuple[str, int] | None = None
 
     def _init_keyword_rules(self) -> None:
         """
@@ -385,30 +361,6 @@ class MainWindow(QMainWindow):
             # A config the CLI would refuse must not take the window down with it.
             logger.warning("gui_sidecar_overrides_unusable", error=overrides_error)
 
-    def _init_navigation(self) -> None:
-        """
-        Seed what the right-hand pane is showing and the trail of where it has been.
-
-        The Back/Forward actions are created here, before the panes: the nav row above the pane
-        attaches them, and the Go menu (built last, with the rest of the menu bar) adds them again
-        so they get their keyboard shortcuts and a discoverable home.
-        """
-        self._current: PhotoItem | None = None
-        self._history = NavigationHistory()
-        back_key, forward_key, up_key = navigation_shortcuts(sys.platform)
-        self._back_action = self._nav_action(_("Back"), back_key, self._go_back)
-        self._forward_action = self._nav_action(_("Forward"), forward_key, self._go_forward)
-        # The file manager's move up a level, and the fallback when nothing was visited yet: a
-        # photo opened straight from the tree has no grid to go Back to.
-        self._up_action = self._nav_action(_("Enclosing Folder"), up_key, self._go_up)
-
-    def _nav_action(self, label: str, shortcut: str, handler: Callable[[], None]) -> QAction:
-        """Build one navigation action, shown in the Go menu and driven by its shortcut."""
-        action = QAction(label, self)
-        action.setShortcut(QKeySequence(shortcut))
-        action.triggered.connect(handler)
-        return action
-
     # --- what the window's parts read off it (see RunHost) ---------------------------------------
 
     @property
@@ -418,8 +370,8 @@ class MainWindow(QMainWindow):
 
     @property
     def current(self) -> PhotoItem | None:
-        """Return `_current`, for the window's parts."""
-        return self._current
+        """Return the photo the right pane has open, if any."""
+        return self._review.current
 
     @property
     def usage(self) -> GuiUsage:
@@ -526,6 +478,39 @@ class MainWindow(QMainWindow):
         """Return the runs of the window: generate, the passes, harmonize, and the saves."""
         return self._runs
 
+    @property
+    def review(self) -> ReviewController:
+        """Return the right-hand pane: what is open, the grid, the detail pane, the history."""
+        return self._review
+
+    def copyright_fields(self) -> ExtraFields | None:
+        """Return the copyright fields in force, or None while a template is half typed."""
+        return self._copyright_dialog.fields
+
+    def commit_current(self) -> None:
+        """Fold the open photo's visible edits into its state (see ReviewController)."""
+        self._review.commit_current()
+
+    def refresh_status_cell(self, item: PhotoItem) -> None:
+        """Repaint *item*'s state in the list and the grid (see ReviewController)."""
+        self._review.refresh_status_cell(item)
+
+    def show_empty(self) -> None:
+        """Show the idle page in the right pane (see ReviewController)."""
+        self._review.show_empty()
+
+    def after_tree_rebuilt(self) -> None:
+        """Mend what a rebuild of the list touched (see ReviewController)."""
+        self._review.after_tree_rebuilt()
+
+    def refilter_grid_now(self) -> None:
+        """Apply the grid's filter at once (see ReviewController)."""
+        self._review.refilter_grid_now()
+
+    def refresh_grid_after_removal(self) -> None:
+        """Rebuild a visible grid, or close it once its folder emptied (see ReviewController)."""
+        self._review.refresh_grid_after_removal()
+
     def status_text(self) -> str:
         """Return what the status line says now."""
         return self._status.text()
@@ -589,13 +574,13 @@ class MainWindow(QMainWindow):
         """
         menu = self._go_menu = menubar.addMenu(_("Go"))
         menu.setToolTipsVisible(True)
-        menu.addAction(self._back_action)
-        menu.addAction(self._forward_action)
+        menu.addAction(self._review.back_action)
+        menu.addAction(self._review.forward_action)
         menu.addSeparator()
-        self._up_action.setToolTip(
+        self._review.up_action.setToolTip(
             tooltip("Show the thumbnail grid of the folder holding the open photo."),
         )
-        menu.addAction(self._up_action)
+        menu.addAction(self._review.up_action)
 
     def _build_tools_menu(self, menubar: QMenuBar) -> None:
         """Build the Tools menu: the jobs that act on a whole library rather than one photo."""
@@ -759,15 +744,6 @@ class MainWindow(QMainWindow):
 
     # --- the photo list: its panel, the search, the view, and bulk selection ----------------------
 
-    def refresh_status_cell(self, item: PhotoItem) -> None:
-        """Repaint *item*'s state wherever it shows: its tree row, and its grid thumbnail."""
-        self._tree.refresh(item)
-        # Keep the folder grid's badge overlay in step with the tree.
-        self._folder_grid.refresh(item)
-        if self._folder_grid.filter != FILTER_ALL:
-            # A photo that became Saved or Failed must leave or join a grid filtered by status.
-            self._grid_refilter_timer.start()
-
     def update_status(self) -> None:
         """Write the photo counts to the status line, and offer Retry when something failed."""
         if self._items:
@@ -797,435 +773,11 @@ class MainWindow(QMainWindow):
         if dropped:
             self._library.add_inputs(dropped)
 
-    def refresh_grid_after_removal(self) -> None:
-        """
-        Rebuild a visible grid, or close it once its folder has emptied out.
-
-        Left alone, the grid still holds the removed thumbnails: dead items whose clicks and
-        checkboxes map to nothing.
-        """
-        folder = self._folder_grid.folder
-        if folder is None or self._right.currentIndex() != _PAGE_GRID:
-            return
-        if paths_under(self._library.item_paths(), folder):
-            self._show_grid(folder)
-        else:
-            self._folder_grid.close_folder()
-            self.show_empty()
-
     # --- background metadata scan (the Tagged column) ---------------------------------------------
 
     # --- the right-hand pane: what is open, the folder grid, and the detail pane ------------------
 
-    def _build_right_pane(self) -> QWidget:
-        """Build the nav row over a stack: the idle placeholder, a photo's detail, a folder grid."""
-        self._right = QStackedWidget()
-        self._right.addWidget(self._build_empty_state())  # _PAGE_EMPTY
-        self._right.addWidget(self._build_detail_pane())  # _PAGE_DETAIL
-        self._right.addWidget(self._build_folder_grid())  # _PAGE_GRID
-        pane = QWidget()
-        box = QVBoxLayout(pane)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.addLayout(self._build_nav_row())
-        box.addWidget(self._right, stretch=1)
-        return pane
-
-    def _build_nav_row(self) -> QHBoxLayout:
-        """
-        Build the row above the pane: Back, Forward, and the name of what is open.
-
-        The arrows are the answer to "how do I get back to the grid I came from": every page of the
-        stack shares them, so they are in the same spot whether a photo or a folder is open. The
-        label to their right says where that is, since the tree row may be scrolled out of sight.
-        """
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        self._back_button = self._nav_button("←", self._go_back, _("Back"))
-        self._forward_button = self._nav_button("→", self._go_forward, _("Forward"))
-        row.addWidget(self._back_button)
-        row.addWidget(self._forward_button)
-        row.addSpacing(8)
-        self._crumb = QLabel("")
-        self._crumb.setTextFormat(Qt.TextFormat.PlainText)
-        self._crumb.setObjectName("crumb")
-        row.addWidget(self._crumb, stretch=1)
-        return row
-
-    def _nav_button(self, glyph: str, handler: Callable[[], None], name: str) -> QToolButton:
-        """Build one arrow button; its tooltip and enabled state come from ``_refresh_nav``."""
-        button = QToolButton()
-        button.setObjectName("navbtn")
-        button.setText(glyph)
-        # A screen reader reads the glyph as "left arrow", which names no action.
-        button.setAccessibleName(name)
-        button.clicked.connect(handler)
-        return button
-
-    def _build_empty_state(self) -> QWidget:
-        """Build the idle placeholder shown when no photo is open, so the pane is never empty."""
-        page = QWidget()
-        box = QVBoxLayout(page)
-        box.addStretch(1)
-        icon = QLabel()
-        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        pixmap = app_icon().pixmap(96, 96)
-        if not pixmap.isNull():
-            icon.setPixmap(pixmap)
-        box.addWidget(icon)
-        self._empty_message = blurb(_(_EMPTY_START), object_name="empty")
-        self._empty_message.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addWidget(self._empty_message)
-        box.addStretch(1)
-        return page
-
-    def _build_folder_grid(self) -> FolderGrid:
-        """Build the folder grid page and wire it to the list, the menus, and the review pane."""
-        grid = self._folder_grid = FolderGrid(self, self._items)
-        grid.check_toggled.connect(self._library.mirror_grid_check)
-        grid.photo_activated.connect(self._on_grid_photo_activated)
-        grid.context_menu_requested.connect(self._library.show_grid_context_menu)
-        grid.view_changed.connect(self._resort_grid)
-        grid.used.connect(self._count)
-        self._grid_refilter_timer = QTimer(self)
-        self._grid_refilter_timer.setSingleShot(True)
-        self._grid_refilter_timer.setInterval(_GRID_REFILTER_DELAY_MS)
-        self._grid_refilter_timer.timeout.connect(self._refilter_grid)
-        return grid
-
-    def _build_detail_pane(self) -> DetailPane:
-        """Build the pane that reviews one photo, sharing the window's save options and toggle."""
-        pane = self._detail = DetailPane(
-            self,
-            save_options_menu=self._save_options_menu,
-            autosave_action=self._autosave_action,
-            save_options=self.save_options,
-            # Looked up on each call, so a test that patches _busy on the window reaches here too.
-            busy=lambda: self._runs.busy(),  # noqa: PLW0108 - a bound method would pin the original.
-        )
-        pane.generate_requested.connect(
-            lambda use_cache, trigger: self._runs.generate_current(
-                use_cache=use_cache,
-                trigger=trigger,
-            ),
-        )
-        pane.save_requested.connect(self._runs.save_current)
-        pane.used.connect(self._count)
-        return pane
-
-    def _on_current_changed(self, current: QTreeWidgetItem | None, _previous: object) -> None:
-        if self._library.syncing:
-            # A programmatic rebuild (tree.clear() emits currentItemChanged(None)) is not the
-            # user navigating; reacting would blank the pane they are working in.
-            return
-        path = current.data(0, PATH_ROLE) if current is not None else None
-        if current is None or path is None:
-            self.commit_current()
-            self._folder_grid.stop_thumbs()
-            self.show_empty()
-            return
-        self._open_location(Location(path=Path(path), is_dir=bool(current.data(0, IS_DIR_ROLE))))
-
-    def _open_location(self, location: Location) -> None:
-        """
-        Show *location* in the right-hand pane and add it to the history trail.
-
-        Both kinds of navigation land here: picking a row in the tree, and stepping through the
-        trail with Back or Forward. A step has already moved the trail's cursor, so recording it
-        again is a no-op and the two paths cannot fight over the history.
-        """
-        # Keep the open photo's in-progress edits (title, description, keywords, hint) when the
-        # user browses away; they are restored when it is opened again. Without this, hinting
-        # several photos before one Generate Selected would be impossible: every navigation
-        # would drop the hint just typed.
-        self.commit_current()
-        self._history.visit(location)
-        if location.is_dir:
-            # A folder: show its thumbnail grid instead of a single photo's detail.
-            self._current = None
-            self._detail.close_photo()
-            self._show_grid(location.path)
-        else:
-            self._folder_grid.stop_thumbs()
-            self._right.setCurrentIndex(_PAGE_DETAIL)
-            self._current = self._items[str(location.path)]
-            self._show_item(self._current)
-        self._refresh_nav()
-
-    def _show_grid(self, folder: Path) -> None:
-        """Show *folder*'s thumbnail grid in the right-hand pane."""
-        self._folder_grid.show_folder(folder)
-        self._right.setCurrentIndex(_PAGE_GRID)
-
-    def _refilter_grid(self) -> None:
-        """Apply the grid's filter again, quietly, after photos changed state (see refilter)."""
-        if self._right.currentIndex() == _PAGE_GRID:
-            self._folder_grid.refilter()
-
-    def _resort_grid(self) -> None:
-        """Rebuild the grid with the current filter and order; cached thumbnails are reused."""
-        folder = self._folder_grid.folder
-        if folder is not None and self._right.currentIndex() == _PAGE_GRID:
-            self._show_grid(folder)
-
-    def _on_grid_photo_activated(self, key: str) -> None:
-        """Open the photo whose thumbnail was clicked, the way picking its tree row would."""
-        leaf = self._tree.leaf_for(Path(key))
-        if leaf is not None:
-            self._tree.setCurrentItem(leaf)  # routes to the detail page
-        elif key in self._items:
-            # The search hides its row, but the grid shows every photo of the folder: open it
-            # anyway, or the click did nothing. Through _show_location, which takes the tree's
-            # highlight off the folder: left there, Remove took the whole folder away.
-            self._show_location(Location(path=Path(key), is_dir=False))
-
-    def _show_item(self, item: PhotoItem) -> None:
-        """
-        Show *item* in the detail pane, reading what it carries first if that is not done yet.
-
-        The reads run in the background: ExifTool takes a second or more per photo on a network
-        share or under Windows, and the click handler froze the window for it. Until they land, the
-        pane shows the photo with its fields off, so nothing typed can race the values they seed.
-        """
-        self._detail.render_preview(item)
-        if not open_needs(item).any:
-            self._detail.show_photo(item)
-            return
-        self._detail.show_reading(item)
-        if not self._open_reads_job.running:
-            self._start_open_reads(item)
-        # Else the read in flight hands over to the photo on show when it ends.
-
-    def _start_open_reads(self, item: PhotoItem) -> None:
-        """Read what *item* still needs on a background thread, one photo at a time."""
-        worker = OpenReadWorker(
-            item.path,
-            open_needs(item),
-            field_tags=self._template_tags(),
-            epoch=item.reads_epoch,
-        )
-        # What the job reads, so its end can tell whether the photo on show still needs a read.
-        self._open_job = (str(item.path), item.reads_epoch)
-        worker.done.connect(self._on_open_reads_done)
-        worker.finished.connect(self._on_open_reads_finished)
-        self._open_reads_job.start(worker, quit_when_done=True)
-
-    def _on_open_reads_done(self, key: str, epoch: int, reads: OpenReads) -> None:
-        """Fold what the read found into its photo, and show it if it is still the one open."""
-        item = self._items.get(key)
-        if item is None or item.reads_epoch != epoch:
-            return  # removed since, or its file changed after the read began: read it again
-        apply_open_reads(item, reads)
-        if self._current is not item:
-            return
-        if self._detail.reading:
-            self._detail.show_photo(item)
-        else:
-            # Only the template tags were read, for a new {tag}: the pane stayed live meanwhile,
-            # and refilling it would drop what was typed there.
-            self._detail.refresh_planned_copyright()
-
-    def _template_tags(self) -> tuple[str, ...]:
-        """
-        Name the tags to read for the copyright templates: every one this session has used.
-
-        Only the current template's tags left a photo opened meanwhile without one an earlier
-        template read. Typed again, that tag counted as read already, so the photo's preview went
-        without it.
-        """
-        current = field_tags_to_read(self._copyright_dialog.fields)
-        return tuple(sorted({*current, *(self._field_tags_read or ())}))
-
-    def _on_open_reads_finished(self) -> None:
-        """Free the finished read, and start the one the photo now on show still needs."""
-        if self._closing:
-            return  # closeEvent lets the thread go itself
-        job, self._open_job = self._open_job, None
-        self._release_open_reads()
-        current = self._current
-        # Not the photo just read, unless its file changed since: one whose metadata cannot be
-        # read stays unloaded, and is read again when it is next opened, not in a loop.
-        if (
-            current is not None
-            and open_needs(current).any
-            and job != (str(current.path), current.reads_epoch)
-        ):
-            self._start_open_reads(current)
-
-    def _release_open_reads(self) -> None:
-        """Let go of the read job, waiting only briefly: an ExifTool call cannot be stopped."""
-        self._open_reads_job.release(
-            timeout_ms=_OPEN_READ_STOP_TIMEOUT_MS,
-            detached_event="gui_open_read_stop_detached",
-            level="DEBUG",
-        )
-
-    def after_tree_rebuilt(self) -> None:
-        """Mend what a rebuild of the list touched: the grid's checks, the history, the open row."""
-        self._folder_grid.sync_checks()
-        # Photos that just left the list have to leave the history with them, or Back would try to
-        # open a row that no longer exists. Folders go too when their last photo did.
-        self._history.prune(self._location_exists)
-        self._refresh_nav()
-        # Emptying the tree dropped the selection (_on_current_changed ignores it while the panel
-        # syncs, so the right-hand pane kept whatever was open). Restore the highlight so bulk
-        # actions (dragging photos in, Check All, Uncheck Already Tagged) do not kick the user out
-        # of the photo or folder they are reviewing.
-        if self._current is not None:
-            self._tree.select_row(str(self._current.path), is_dir=False)
-        elif self._folder_grid.folder is not None and self._right.currentIndex() == _PAGE_GRID:
-            self._tree.select_row(str(self._folder_grid.folder), is_dir=True)
-
-    def refilter_grid_now(self) -> None:
-        """Apply the grid's filter at once; a refilter already waiting is answered by this one."""
-        self._grid_refilter_timer.stop()
-        self._refilter_grid()
-
-    def show_empty(self) -> None:
-        """Show the idle placeholder page instead of an empty detail form, and clear selection."""
-        self._current = None
-        self._detail.close_photo()
-        self._empty_message.setText(_(_EMPTY_PICK) if self._items else _(_EMPTY_START))
-        self._right.setCurrentIndex(_PAGE_EMPTY)
-        # Nothing is open, so Back should return to the last place rather than step past it.
-        self._history.leave()
-        self._refresh_nav()
-
-    def commit_current(self) -> None:
-        """Copy the visible editable fields back onto the photo on show."""
-        self._detail.commit()
-        item = self._current
-        if item is not None and recheck_foreign_terms(item):
-            # A hand fix of the flagged words clears the flag, and with it the photo's place in the
-            # mixed-script filter and in the pass that would generate it again.
-            self._detail.refresh_review_note()
-            self.refresh_status_cell(item)
-
     # --- back, forward, and up --------------------------------------------------------------------
-
-    def _go_back(self) -> None:
-        """Return to the place shown before this one."""
-        self._count("go_back")
-        self._walk_history(self._history.back)
-
-    def _go_forward(self) -> None:
-        """Undo a Back: return to the place it stepped away from."""
-        self._count("go_forward")
-        self._walk_history(self._history.forward)
-
-    def _walk_history(self, step: Callable[[], Location | None]) -> None:
-        """
-        Show the next place *step* offers, skipping any that has since left the list.
-
-        Places leave the history as their photos leave the list (see ``_rebuild_tree``), so the skip
-        is only a safety net.
-        """
-        while (location := step()) is not None:
-            if self._location_exists(location):
-                self._show_location(location)
-                return
-        self._refresh_nav()
-
-    def _go_up(self) -> None:
-        """Show the grid of the folder holding what is open, the way Finder goes up a level."""
-        self._count("go_up")
-        location = self._history.current
-        folder = self._enclosing_folder(location) if location is not None else None
-        if folder is None:
-            self._status.setText(_("Nothing above this in the list."))
-            return
-        self._show_location(Location(path=folder, is_dir=True))
-
-    def _show_location(self, location: Location) -> None:
-        """
-        Open *location*, highlighting its tree row when it has one.
-
-        The highlight is set without re-entering ``_on_current_changed``, since the pane is opened
-        right below. A folder often has no row to highlight: the flat list has none at all, and the
-        nested one can collapse a single-child chain away, so the selection is cleared instead.
-        """
-        self._library.syncing = True
-        try:
-            # None clears the highlight, which Qt allows and its stubs leave out.
-            self._tree.setCurrentItem(self._tree.row_for(location))  # type: ignore[arg-type]
-        finally:
-            self._library.syncing = False
-        self._open_location(location)
-
-    def _location_exists(self, location: Location) -> bool:
-        """
-        Whether *location* is still something the window can open.
-
-        Asked of the photos, not of the tree rows: a folder is a real place whenever the list holds
-        anything under it, whether or not this view happens to draw a row for it.
-        """
-        if location.is_dir:
-            return bool(paths_under(self._library.item_paths(), location.path))
-        return str(location.path) in self._items
-
-    def _enclosing_folder(self, location: Location) -> Path | None:
-        """
-        Return the folder whose grid sits above *location*, or None at the top of the list.
-
-        In the nested tree that is the nearest ancestor with a row of its own, since single-child
-        folder chains are collapsed away. The flat list draws no folder rows, so there the path
-        itself answers: a photo's own folder always holds it.
-        """
-        folder = location.path.parent
-        if folder == location.path:  # already at the filesystem root
-            return None
-        if self._library.flat_list():
-            # The photos on this one's drive: two drives share no folder at all, which left Up
-            # nowhere to go from any photo.
-            anchor = location.path.anchor
-            root = photo_root(path for path in self._library.item_paths() if path.anchor == anchor)
-            return folder if root is not None and folder.is_relative_to(root) else None
-        while True:
-            if self._tree.has_folder_row(folder):
-                return folder
-            if folder.parent == folder:
-                return None
-            folder = folder.parent
-
-    def _refresh_nav(self) -> None:
-        """Enable Back and Forward, name where each one leads, and say what is open now."""
-        behind = self._history.peek_back()
-        ahead = self._history.peek_forward()
-        self._apply_nav_state(
-            self._back_button,
-            self._back_action,
-            target=behind,
-            hint=(
-                tooltip("Back to {place}.", place=location_crumb(behind))
-                if behind is not None
-                else tooltip("Nothing to go back to yet.")
-            ),
-        )
-        self._apply_nav_state(
-            self._forward_button,
-            self._forward_action,
-            target=ahead,
-            hint=(
-                tooltip("Forward to {place}.", place=location_crumb(ahead))
-                if ahead is not None
-                else tooltip("Nothing to go forward to. Go back first.")
-            ),
-        )
-        here = self._history.current
-        self._crumb.setText(location_crumb(here) if here is not None else "")
-
-    @staticmethod
-    def _apply_nav_state(
-        button: QToolButton,
-        action: QAction,
-        *,
-        target: Location | None,
-        hint: str,
-    ) -> None:
-        """Point one arrow (button and menu entry alike) at *target*, or gray it out."""
-        for control in (button, action):
-            control.setEnabled(target is not None)
-            # A folder named like a tag ("<2024>") would otherwise render as rich text.
-            control.setToolTip(safe_tooltip(hint))
 
     # --- what a save writes, and the dialogs the menus open ---------------------------------------
 
@@ -1378,29 +930,7 @@ class MainWindow(QMainWindow):
         """Follow an edit in the Copyright dialog: the toggle, the Save tooltips, the open photo."""
         self._save_options_menu.set_copyright_usable(usable=self._copyright_dialog.usable)
         self._refresh_save_tooltips()
-        # A new template can read tags the last one did not ({city}, say): what each photo's
-        # sources hold was read for the old one, so it is read again, the open photo at once.
-        fields = self._copyright_dialog.fields
-        # A template half typed (fields is None) reads nothing new, and a template that only
-        # drops tags needs no read: what was read still covers it. Only new tags cost a read,
-        # which then happens once, not on every keystroke.
-        tags = set(field_tags_to_read(fields)) if fields is not None else set()
-        known = set(self._field_tags_read or ())
-        if fields is not None and not tags <= known:
-            self._field_tags_read = tuple(sorted(tags | known))
-            for item in self._items.values():
-                forget_field_sources(item)
-            current = self._current
-            # Not "loaded": a save marks the open photo for a reread, and it is still on screen.
-            # Off the UI thread: an ExifTool call here froze the dialog on every new {tag}, for
-            # seconds on a network share. The preview is drawn again once the read lands.
-            if (
-                current is not None
-                and not current.metadata_unreadable
-                and not self._open_reads_job.running
-            ):
-                self._start_open_reads(current)
-        self._detail.refresh_planned_copyright()
+        self._review.read_template_tags(self._copyright_dialog.fields)
 
     def _preview_year(self) -> int:
         """
@@ -1409,7 +939,7 @@ class MainWindow(QMainWindow):
         A photo's capture date is already in hand once it has been opened, and showing the year of
         the photo on screen is what makes a wrong template obvious.
         """
-        item = self._current
+        item = self._review.current
         year = capture_year(item.field_sources) if item is not None else None
         return year or datetime.now(tz=UTC).astimezone().year
 
@@ -1459,9 +989,9 @@ class MainWindow(QMainWindow):
         if not touched:
             return
         self._scan.start()
-        if self._current is not None and str(self._current.path) in images:
+        if self._review.current is not None and str(self._review.current.path) in images:
             # Only a photo the undo changed needs its Existing column read again.
-            self._show_item(self._current)
+            self._review.show_item(self._review.current)
 
     def _on_undo_idle(self) -> None:
         """Give back what an undo held: the photo's buttons, Retry, and a queued watch batch."""
@@ -1529,13 +1059,10 @@ class MainWindow(QMainWindow):
             app.focusChanged.disconnect(self._touch)
             self._focus_watched = False
         self._library.search_timer.stop()
-        self._grid_refilter_timer.stop()
         self._runs.stop()
         self._run_bar.stop_clock()
         self._watch.stop_worker()
-        self._folder_grid.stop_thumbs(blocking=True)
-        self._detail.stop_preview()
-        self._release_open_reads()
+        self._review.stop()
         self._scan.stop()
         self._runs.shutdown()
         self._watch.teardown()
