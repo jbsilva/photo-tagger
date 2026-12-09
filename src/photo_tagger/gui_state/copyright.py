@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from photo_tagger.config import LANG_DEFAULT
 from photo_tagger.errors import FieldError
 from photo_tagger.fields import (
     ARTIST_READ_TAGS,
@@ -97,7 +98,8 @@ def copyright_summary(fields: ExtraFields | None, year: int) -> str:
             len(resolved),
         ).format(n=len(resolved), year=year),
     ]
-    lines += [f"{tag} = {value}" for tag, value in resolved.items()]
+    # The language suffix is how the write keeps other languages; the reader wants the tag name.
+    lines += [f"{tag.removesuffix(LANG_DEFAULT)} = {value}" for tag, value in resolved.items()]
     return "\n".join(lines)
 
 
