@@ -1445,7 +1445,7 @@ msgid "Snap the keywords of the next generation onto the file you just built?"
 msgstr ""
 
 msgid ""
-"Some photos have generated proposals that have not been saved. Close "
+"Some photos have proposals or edits that have not been saved. Close "
 "anyway?"
 msgstr ""
 

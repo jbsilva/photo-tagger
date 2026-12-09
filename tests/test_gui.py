@@ -8903,3 +8903,34 @@ def test_a_warning_shows_a_server_s_html_as_text(
     common.show_warning(None, "Could not list models", '<h1>502</h1>\n<img src="x">')
 
     assert shown == ['<p>&lt;h1&gt;502&lt;/h1&gt;<br>&lt;img src="x"&gt;</p>']
+
+
+def test_typing_in_the_open_photo_survives_its_proposal(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The proposal of the open photo overwrote the title being typed while the run went on."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    item = window._items[str(a)]  # noqa: SLF001
+    window._edits_at_start[str(a)] = item.edit_revision  # noqa: SLF001 - the run starts
+    window._detail._title.setText("Mine")  # noqa: SLF001 - typed during the run
+
+    window._on_file_done(  # noqa: SLF001
+        Proposal(
+            path=a,
+            existing_title=None,
+            existing_description=None,
+            existing_keywords=KeywordSet(),
+            title="Theirs",
+            description="A beach.",
+            keywords=["Sand"],
+        ),
+    )
+
+    assert window._detail._title.text() == "Mine"  # noqa: SLF001
+    assert item.title == "Mine"
+    assert item.description == "A beach."

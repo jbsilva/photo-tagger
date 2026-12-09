@@ -1199,6 +1199,26 @@ def test_apply_proposal_carries_the_existing_copyright() -> None:
     assert item.existing_copyright == "© 2019 Ada"
 
 
+def test_apply_proposal_keeps_fields_edited_during_the_run() -> None:
+    """Text typed while the run went on was replaced when the photo's proposal came in."""
+    item = PhotoItem(path=Path("/a.jpg"), title="Mine", edited_fields={FIELD_TITLE})
+    proposal = Proposal(
+        path=Path("/a.jpg"),
+        existing_title=None,
+        existing_description=None,
+        existing_keywords=KeywordSet(),
+        title="Theirs",
+        description="D",
+        keywords=["Bird"],
+    )
+
+    apply_proposal(item, proposal, keep_edits=True)
+    assert (item.title, item.description, item.edited_fields) == ("Mine", "D", {FIELD_TITLE})
+
+    apply_proposal(item, proposal)  # an edit made before the click is the one it replaces
+    assert (item.title, item.edited_fields) == ("Theirs", set())
+
+
 def test_status_label_words_each_lifecycle_state() -> None:
     """The Status cell names the state; a photo not generated yet shows nothing."""
     assert status_label(PhotoItem(path=Path("/a.jpg"), status=PENDING)) == ""
@@ -3285,6 +3305,7 @@ def test_clearing_every_keyword_updates_the_tagged_column_and_the_status() -> No
         existing_keywords=KeywordSet(subject=["Old"]),
         known_fields={FIELD_KEYWORDS},
         existing_sources=[SOURCE_SIDECAR],
+        sources_read=True,
     )
     job = build_save_job(item, SaveOptions(overwrite_keywords=True))
     sidecar = WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=True)
@@ -3393,6 +3414,50 @@ def test_url_carries_credentials_finds_a_user_or_password() -> None:
     assert not url_carries_credentials("https://gw.example/v1?key=")
 
 
+def test_a_photo_an_undo_changed_under_a_hand_edit_counts_as_unsaved() -> None:
+    """Until it is read again, the window holds the only copy of that edit; close must ask."""
+    from photo_tagger.gui_state import note_edits_against_file, unsaved_count  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", compare_on_load=True)
+    assert unsaved_count([item]) == 1
+    note_edits_against_file(item, title="Typed by hand", description="", keywords=[])
+    assert unsaved_count([item]) == 0  # read again: the file holds it after all
+
+
+def test_a_hand_edit_marks_the_photo_and_a_save_clears_it() -> None:
+    """Close asked only about proposals; edits on a photo never generated were lost silently."""
+    from photo_tagger.gui_state import commit_edits, unsaved_count  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Old")
+    assert not commit_edits(item, title="Old", description="", keywords=[], hint="a note")
+    assert unsaved_count([item]) == 0
+    assert commit_edits(item, title="New", description="", keywords=[], hint="")
+    assert unsaved_count([item]) == 1  # the edit alone counts
+
+    job = build_save_job(item, SaveOptions())
+    apply_write_result(item, job, ok=True)
+    assert not item.edited
+    assert unsaved_count([item]) == 0
+
+
+def test_harmonization_leaves_hand_edits_and_reopens_a_changed_saved_photo() -> None:
+    """Harmonized keywords replaced typing, and a SAVED photo kept saying so though it changed."""
+    from photo_tagger.gui_state import apply_harmonized  # noqa: PLC0415
+
+    edited = PhotoItem(path=Path("/a.jpg"), keywords=["Mine"], edited_fields={FIELD_KEYWORDS})
+    assert not apply_harmonized(edited, ["Shoot"])
+    assert edited.keywords == ["Mine"]
+
+    saved = PhotoItem(path=Path("/b.jpg"), status=SAVED, keywords=["Old"])
+    assert apply_harmonized(saved, ["Shoot"])
+    assert saved.status == READY
+    assert saved.keywords == ["Shoot"]
+
+    same = PhotoItem(path=Path("/c.jpg"), status=SAVED, keywords=["Shoot"])
+    assert apply_harmonized(same, ["Shoot"])
+    assert same.status == SAVED
+
+
 def test_saving_settings_keeps_a_portable_vocabulary_path(tmp_path: Path) -> None:
     """A saved "~/keywords.txt" was rewritten as this machine's absolute path."""
     from photo_tagger.gui_state.settings_file import merged_config_text  # noqa: PLC0415
@@ -3401,3 +3466,111 @@ def test_saving_settings_keeps_a_portable_vocabulary_path(tmp_path: Path) -> Non
     existing = '[output]\nvocabulary = "~/keywords.txt"\n'
     text = merged_config_text(existing, values, config_folder=tmp_path)
     assert 'vocabulary = "~/keywords.txt"' in text
+
+
+def test_a_save_that_finishes_after_a_newer_edit_leaves_it_unsaved() -> None:
+    """A batch save wrote the old title, then cleared the flag of the title typed meanwhile."""
+    from photo_tagger.gui_state import commit_edits, unsaved_count  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Old", has_proposal=True, status=READY)
+    job = build_save_job(item, SaveOptions())
+    commit_edits(item, title="New", description="", keywords=[], hint="")
+
+    apply_write_result(item, job, ok=True)
+
+    assert unsaved_count([item]) == 1
+
+
+def test_a_save_without_the_title_leaves_a_title_edit_unsaved() -> None:
+    """With Write Title off, the save cleared the flag of a title it never wrote."""
+    from photo_tagger.gui_state import commit_edits, unsaved_count  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), keywords=["Bird"])
+    commit_edits(item, title="New", description="", keywords=["Bird"], hint="")
+    job = build_save_job(item, SaveOptions(write_title=False))
+
+    apply_write_result(item, job, ok=True)
+
+    assert unsaved_count([item]) == 1
+
+
+def test_a_sidecar_clear_on_a_photo_never_read_keeps_it_tagged() -> None:
+    """Unread sources looked empty, so a sidecar-only clear dropped the photo's own keywords."""
+    item = PhotoItem(path=Path("/a.jpg"), known_fields={FIELD_KEYWORDS})
+    job = build_save_job(item, SaveOptions(overwrite_keywords=True))
+    sidecar = WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=True)
+    apply_write_result(item, with_targets_written(job, [sidecar]), ok=True)
+    assert FIELD_KEYWORDS in (item.known_fields or set())
+
+
+def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -> None:
+    """A CRLF caption read as edited once viewed; an undo marked all three fields edited."""
+    from photo_tagger.gui_state import commit_edits, normalized_text, note_edits_against_file  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), description=normalized_text("a\r\nb"))
+    assert not commit_edits(item, title="", description="a\nb", keywords=[], hint="")
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Mine", keywords=["Bird"], compare_on_load=True)
+    note_edits_against_file(item, title="Theirs", description="", keywords=["Bird"])
+    assert item.edited_fields == {FIELD_TITLE}
+    assert not item.compare_on_load
+
+
+def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> None:
+    """
+    Save Selected, the copyright save, and harmonization all honor it straight away.
+
+    Only flagged for a comparison on the next read, the photo had no edited fields: Save Selected
+    passed it over and harmonization rewrote its keywords, while closing warned about it.
+    """
+    from photo_tagger.gui_state.items import hold_edits_after_undo  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", keywords=["Heron"])
+    item.working_seeded = True
+
+    hold_edits_after_undo(item)
+
+    assert item.edited
+    assert item.edited_fields == {FIELD_TITLE, FIELD_KEYWORDS}
+    from photo_tagger.gui_state.items import apply_harmonized  # noqa: PLC0415
+
+    assert not apply_harmonized(item, ["Egret"])
+
+
+def test_the_read_after_an_undo_keeps_only_the_edits_the_file_lacks() -> None:
+    """A field the file already holds is no edit to save, held or not."""
+    from photo_tagger.gui_state.items import (  # noqa: PLC0415
+        hold_edits_after_undo,
+        note_edits_against_file,
+    )
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", keywords=["Heron"])
+    hold_edits_after_undo(item)
+
+    note_edits_against_file(item, title="Typed by hand", description="", keywords=["Old"])
+
+    assert item.edited_fields == {FIELD_KEYWORDS}
+    assert not item.compare_on_load
+
+
+def test_a_proposal_ends_the_comparison_an_undo_asked_for() -> None:
+    """The flag outlived the proposal, and the next read marked fields the proposal had filled."""
+    from photo_tagger.gui_state.items import hold_edits_after_undo  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand")
+    hold_edits_after_undo(item)
+
+    apply_proposal(
+        item,
+        Proposal(
+            path=Path("/a.jpg"),
+            existing_title=None,
+            existing_description=None,
+            existing_keywords=KeywordSet(),
+            title="Golden Eagle",
+            description="An eagle soars.",
+            keywords=["Eagle"],
+        ),
+    )
+
+    assert not item.compare_on_load

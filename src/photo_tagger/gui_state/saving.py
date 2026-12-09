@@ -126,6 +126,21 @@ class SaveJob:
     # Existing column follows a save without reading the photo again.
     notice: str | None = None
     written: tuple[WriteTarget, ...] = ()
+    # The photo's edit revision when the job was built: a save finishing after a newer edit did
+    # not write that edit, so it must not clear it.
+    edit_revision: int = 0
+
+    @property
+    def edits_written(self) -> set[str]:
+        """The editable fields this job puts on the file as they were edited."""
+        written = {
+            name
+            for name, value in ((FIELD_TITLE, self.title), (FIELD_DESCRIPTION, self.description))
+            if value is not None
+        }
+        if self.keywords.writes_something():
+            written.add(FIELD_KEYWORDS)
+        return written
 
     @property
     def fields(self) -> set[str]:
@@ -176,6 +191,7 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     )
     return SaveJob(
         path=item.path,
+        edit_revision=item.edit_revision,
         keywords=keywords,
         title=_caption_to_save(
             item.title,
@@ -244,33 +260,42 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
     if reports_status(item, job):
         item.status = SAVED if ok else FAILED
         item.save_failed = not ok
+        # The edits this job wrote are on the file now. One made since the job was built is not,
+        # and neither is a field the job left out (Write Title off): those stay pending.
+        if ok and job.edit_revision == item.edit_revision:
+            item.edited_fields -= job.edits_written
         item.error = ""
         if not ok:
             # Shown in the pane and the row, as a failed generation's reason is. Without it the
             # photo read as a failed generation, and Retry Failed regenerated it over the edits.
             item.error = _("Could not save this photo. The log says why. Save it again to retry.")
     if ok:
-        if job.title is not None:
-            item.existing_title = job.title
-        if job.description is not None:
-            item.existing_description = job.description
-        clears_everywhere = _cleared_every_keyword_source(item, job)
-        if job.keywords.writes_something() and (not job.keywords.is_empty() or clears_everywhere):
-            item.existing_keywords = job.keywords
-        _note_written_sources(item, job)
-        if job.notice is not None:
-            item.existing_copyright = job.notice
-        if item.known_fields is not None:
-            item.known_fields = item.known_fields | job.fields
-            if clears_everywhere:
-                # The save cleared every keyword, so the Tagged column must stop showing them.
-                item.known_fields = item.known_fields - {FIELD_KEYWORDS}
-        # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
-        # re-read them the next time this photo is opened.
-        item.loaded = False
-        item.caption_sources_read = False
-        item.field_sources_read = False
-        item.sources_read = False
+        _note_what_the_file_holds(item, job)
+
+
+def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
+    """Update the Existing column and the Tagged fields after *job* wrote, without a reread."""
+    if job.title is not None:
+        item.existing_title = job.title
+    if job.description is not None:
+        item.existing_description = job.description
+    clears_everywhere = _cleared_every_keyword_source(item, job)
+    if job.keywords.writes_something() and (not job.keywords.is_empty() or clears_everywhere):
+        item.existing_keywords = job.keywords
+    _note_written_sources(item, job)
+    if job.notice is not None:
+        item.existing_copyright = job.notice
+    if item.known_fields is not None:
+        item.known_fields = item.known_fields | job.fields
+        if clears_everywhere:
+            # The save cleared every keyword, so the Tagged column must stop showing them.
+            item.known_fields = item.known_fields - {FIELD_KEYWORDS}
+    # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
+    # re-read them the next time this photo is opened.
+    item.loaded = False
+    item.caption_sources_read = False
+    item.field_sources_read = False
+    item.sources_read = False
 
 
 def _cleared_every_keyword_source(item: PhotoItem, job: SaveJob) -> bool:
@@ -283,7 +308,9 @@ def _cleared_every_keyword_source(item: PhotoItem, job: SaveJob) -> bool:
     if not (job.keywords.replace and job.keywords.is_empty()) or not job.written:
         return False
     cleared = {SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written}
-    return cleared >= set(item.existing_sources)
+    # Sources never read are no sources: the photo may hold keywords the clear did not reach.
+    holders = set(item.existing_sources) if item.sources_read else {SOURCE_IMAGE, SOURCE_SIDECAR}
+    return cleared >= holders
 
 
 def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:

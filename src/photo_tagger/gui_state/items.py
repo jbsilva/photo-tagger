@@ -7,6 +7,9 @@ from photo_tagger.gui_state.keyword_view import (
     normalize_keyword_lines,
 )
 from photo_tagger.metadata import (
+    FIELD_DESCRIPTION,
+    FIELD_KEYWORDS,
+    FIELD_TITLE,
     CaptionValue,
     FieldSources,
 )
@@ -15,7 +18,7 @@ from photo_tagger.script_guard import find_foreign_script
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
 
@@ -67,6 +70,18 @@ class PhotoItem:
     status_before_run: str = ""
     hint: str = ""
     loaded: bool = False
+    # Which of the editable title, description, and keywords were changed by hand since the last
+    # proposal, or since a save that wrote them. Close asks about these too, and a reload from disk
+    # must not overwrite them.
+    edited_fields: set[str] = field(default_factory=set)
+    # Counts hand edits, so a save that finishes after a newer edit knows it did not write it.
+    edit_revision: int = 0
+    # An undo changed the file under a hand-edited photo: on the next read, every field whose
+    # editable text differs from the file's counts as edited again (and no other).
+    compare_on_load: bool = False
+    # The editable copy was filled from the file once. A save marks the photo for a reread of its
+    # existing metadata, and that reread must not fill the editable copy a second time.
+    working_seeded: bool = False
     # The photo's own metadata could not be read. A save would then replace what the file holds
     # (keywords, captions, notice) with only what the window knows, so the photo is not saved.
     metadata_unreadable: bool = False
@@ -113,6 +128,11 @@ class PhotoItem:
     proposed_keywords: list[str] = field(default_factory=list)
     proposed_at: float | None = None
     hinted: bool = False
+
+    @property
+    def edited(self) -> bool:
+        """Whether a hand edit is not on the file yet: close asks, a reload leaves it."""
+        return bool(self.edited_fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,9 +203,13 @@ def apply_proposal(
     *,
     verbatim: Mapping[str, str] | None = None,
     now: float | None = None,
+    keep_edits: bool = False,
 ) -> None:
     """
     Fill *item*'s existing metadata and seed its editable copy from *proposal*.
+
+    *keep_edits* leaves every field edited by hand as it is, and edited: the person typed in it
+    while the run was going, after the click that asked for the proposal.
 
     The keywords are normalized on the way in (see :func:`normalize_keyword_lines`), so the field
     shows the set a save would write rather than the model's two raw lists. *verbatim* is the
@@ -203,9 +227,18 @@ def apply_proposal(
     item.metadata_unreadable = False
     item.error = ""
     item.save_failed = False
-    item.title = proposal.title
-    item.description = proposal.description
-    item.keywords = normalize_keyword_lines(list(proposal.keywords), verbatim=verbatim)
+    kept = set(item.edited_fields) if keep_edits else set()
+    # As the pane will hold them, so viewing a proposal is never an edit of it.
+    if FIELD_TITLE not in kept:
+        item.title = normalized_text(proposal.title)
+    if FIELD_DESCRIPTION not in kept:
+        item.description = normalized_text(proposal.description)
+    if FIELD_KEYWORDS not in kept:
+        item.keywords = normalize_keyword_lines(list(proposal.keywords), verbatim=verbatim)
+    item.edited_fields = kept
+    # The proposal settles what the fields hold; a comparison left over from an undo would only
+    # mark them again on the next read.
+    item.compare_on_load = False
     item.camera_info = proposal.camera_info
     item.location_tags = proposal.location_tags
     item.gps_position = proposal.gps_position
@@ -243,3 +276,116 @@ def recheck_foreign_terms(item: PhotoItem) -> bool:
         return False
     item.foreign_terms = terms
     return True
+
+
+def commit_edits(
+    item: PhotoItem,
+    *,
+    title: str,
+    description: str,
+    keywords: list[str],
+    hint: str,
+) -> bool:
+    """
+    Copy the edited fields onto *item*; report whether the title, description, or keywords changed.
+
+    A change marks that field edited, which close asks about and a reload leaves alone, and counts a
+    new revision. The hint is not metadata a save writes, so it marks nothing.
+    """
+    changed = {
+        name
+        for name, old, new in (
+            (FIELD_TITLE, item.title, title),
+            (FIELD_DESCRIPTION, item.description, description),
+            (FIELD_KEYWORDS, item.keywords, keywords),
+        )
+        if old != new
+    }
+    item.title, item.description, item.keywords, item.hint = title, description, keywords, hint
+    if changed:
+        item.edited_fields |= changed
+        item.edit_revision += 1
+    return bool(changed)
+
+
+def unsaved_count(items: Iterable[PhotoItem]) -> int:
+    """
+    Count the photos that would lose work on close: a proposal not saved, or hand edits.
+
+    A photo an undo changed under a hand edit counts too, until it is read again: only then does it
+    learn which fields differ from the file (see :func:`note_edits_against_file`). Not opened before
+    the close, it held the window's only copy of that edit and was dropped unasked.
+    """
+    return sum(
+        1
+        for item in items
+        if item.edited or item.compare_on_load or (item.has_proposal and item.status != SAVED)
+    )
+
+
+def apply_harmonized(item: PhotoItem, keywords: list[str]) -> bool:
+    """
+    Give *item* the keywords its shoot agreed on; report whether they were applied.
+
+    A photo edited by hand keeps its keywords: the user's choice beats the shoot's. A SAVED photo
+    whose keywords change goes back to READY, since the file no longer holds what the window shows.
+    """
+    if item.edited:
+        return False
+    if item.status == SAVED and keywords != item.keywords:
+        item.status = READY
+    item.keywords = list(keywords)
+    # The shoot's own agreement, not a change made by hand.
+    item.proposed_keywords = list(keywords)
+    return True
+
+
+def normalized_text(text: str | None) -> str:
+    """Return *text* as the detail pane holds it: one kind of line break, outer space stripped."""
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def note_edits_against_file(
+    item: PhotoItem,
+    *,
+    title: str,
+    description: str,
+    keywords: list[str],
+) -> None:
+    """
+    After an undo, mark the fields whose editable text differs from what the file now holds.
+
+    *title*, *description*, and *keywords* are the file's, read again. Only a field that differs is
+    an edit still to save; marking all three made a photo viewed, stamped, and undone ask about
+    unsaved changes, and left fields marked that no later save would clear.
+    """
+    for name, working, on_file in (
+        (FIELD_TITLE, item.title, normalized_text(title)),
+        (FIELD_DESCRIPTION, item.description, normalized_text(description)),
+        (FIELD_KEYWORDS, item.keywords, keywords),
+    ):
+        if working != on_file:
+            item.edited_fields.add(name)
+        else:
+            # Held as an edit since the undo (see hold_edits_after_undo): the file has it already.
+            item.edited_fields.discard(name)
+    item.compare_on_load = False
+
+
+def hold_edits_after_undo(item: PhotoItem) -> None:
+    """
+    Keep a hand edit an undo took off the file as an edit, until the photo is read and compared.
+
+    Only flagged for a comparison on the next read, a photo not on show had no edited fields: Save
+    Selected passed it over, a save with a copyright wrote the notice alone, and harmonization
+    rewrote its keywords, all while closing the window warned about it. Every field holding text
+    counts as an edit now; the read then keeps only the ones the file does not hold.
+    """
+    for name, working in (
+        (FIELD_TITLE, item.title),
+        (FIELD_DESCRIPTION, item.description),
+        (FIELD_KEYWORDS, item.keywords),
+    ):
+        if working:
+            item.edited_fields.add(name)
+    item.compare_on_load = True

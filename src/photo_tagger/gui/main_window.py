@@ -105,7 +105,6 @@ from photo_tagger.gui_state import (
     READY,
     RERUN_FAILED,
     RERUN_MIXED_SCRIPT,
-    SAVED,
     SCAN_FILTERS,
     BatchChainState,
     GenerateOptions,
@@ -119,6 +118,7 @@ from photo_tagger.gui_state import (
     SaveOptions,
     SelectionChange,
     TaggedCriterion,
+    apply_harmonized,
     apply_proposal,
     apply_selection,
     apply_write_result,
@@ -132,8 +132,10 @@ from photo_tagger.gui_state import (
     field_tags_to_read,
     file_dialog_name_filters,
     harmonize_summary,
+    hold_edits_after_undo,
     keys_by_check,
     keyword_lines,
+    keywords_to_text,
     load_sidecar_overrides,
     location_crumb,
     mark_working,
@@ -141,6 +143,9 @@ from photo_tagger.gui_state import (
     merged_config_text,
     navigation_shortcuts,
     new_paths,
+    normalized_text,
+    note_edits_against_file,
+    parse_keyword_lines,
     paths_under,
     photo_item_to_report_row,
     photos_to_save,
@@ -154,6 +159,7 @@ from photo_tagger.gui_state import (
     search_summary,
     status_summary,
     tooltip,
+    unsaved_count,
     url_carries_credentials,
     with_notice_written,
     with_targets_written,
@@ -433,6 +439,8 @@ class MainWindow(QMainWindow):
         # update the Tagged column without re-reading the file.
         self._save_jobs: dict[str, SaveJob] = {}
         self._saved_ok = 0
+        # Each queued photo's edit count when its generation started (see _on_file_done).
+        self._edits_at_start: dict[str, int] = {}
         # Qt-free state machine for generate -> extra passes -> harmonize -> auto-save chains.
         self._chain = BatchChainState()
         # One timer for that pause, so ending the chain can stop it: a stray one-shot left from a
@@ -1729,12 +1737,27 @@ class MainWindow(QMainWindow):
         item.field_sources = context.field_sources
         item.field_sources_read = True
         item.loaded = True
-        if not item.has_proposal:
+        file_keywords = parse_keyword_lines(
+            keywords_to_text(keyword_lines(context.existing_keywords)),
+        )
+        if item.compare_on_load:
+            note_edits_against_file(
+                item,
+                title=title or "",
+                description=description or "",
+                keywords=file_keywords,
+            )
+        if not item.has_proposal and not item.working_seeded and not item.edited:
             # Seed the editable copy from the existing values so a file can be edited and saved
             # without generating first. Same rendering as the Existing column, so the two match.
-            item.title = title or ""
-            item.description = description or ""
-            item.keywords = keyword_lines(context.existing_keywords)
+            # Once only: a save marks the photo for a reread, and that reread must not put the
+            # file's values over edits made since.
+            item.working_seeded = True
+            # Normalized as the pane's commit normalizes, or merely viewing a photo whose camera
+            # padded its caption with spaces would count as an edit.
+            item.title = normalized_text(title)
+            item.description = normalized_text(description)
+            item.keywords = file_keywords
 
     def _ensure_caption_sources(self, item: PhotoItem) -> None:
         """Read per-file caption provenance for a photo generated before it was opened."""
@@ -2081,6 +2104,8 @@ class MainWindow(QMainWindow):
         # Start a fresh session journal after any undo so subsequent single saves never append
         # onto an already-reverted journal.
         self._session_journal = None
+        # Typing in the open photo is kept: committed now, it survives the reload below.
+        self._commit_current()
         touched = False
         for key in images:
             item = self._items.get(key)
@@ -2089,6 +2114,10 @@ class MainWindow(QMainWindow):
             # What is on the file changed under us, so everything read from it is stale: the
             # proposal is still worth keeping, the file's own metadata is not.
             item.status = READY if item.has_proposal else PENDING
+            if item.working_seeded and not item.has_proposal:
+                # A hand edit this undo took off the file may be only in the window now: held as
+                # an edit, and the next read keeps only the fields the file does not hold.
+                hold_edits_after_undo(item)
             item.save_failed = False
             item.error = ""
             item.known_fields = None
@@ -2103,7 +2132,8 @@ class MainWindow(QMainWindow):
         if not touched:
             return
         self._scan.start()
-        if self._current is not None:
+        if self._current is not None and str(self._current.path) in images:
+            # Only a photo the undo changed needs its Existing column read again.
             self._show_item(self._current)
 
     # --- saving -----------------------------------------------------------------------------------
@@ -2425,6 +2455,9 @@ class MainWindow(QMainWindow):
                 retry=extra_pass == RERUN_FAILED,
             )
         for item in items:
+            # Edits made after this are the person's, typed while the run went on: its proposal
+            # leaves them be (see _on_file_done).
+            self._edits_at_start[str(item.path)] = item.edit_revision
             # permanent_failure stays until the photo's new outcome sets it: a photo cancelled
             # before its turn is still the hopeless one it was, and no unattended retry may take it.
             mark_working(item)
@@ -2542,9 +2575,18 @@ class MainWindow(QMainWindow):
         item = self._items.get(str(proposal.path))
         if item is None:
             return
+        if self._current is item:
+            self._detail.commit()  # what is in the fields now, typed while the run went on
+        start = self._edits_at_start.pop(str(item.path), item.edit_revision)
         # Normalizing the proposal runs the save's own merge, which must not re-capitalize a
         # catalog's terms, so the vocabulary spellings ride along.
-        apply_proposal(item, proposal, verbatim=self._verbatim_spellings(), now=time.monotonic())
+        apply_proposal(
+            item,
+            proposal,
+            verbatim=self._verbatim_spellings(),
+            now=time.monotonic(),
+            keep_edits=item.edit_revision != start,
+        )
         self._chain.record_vocabulary(
             mapped=proposal.vocabulary_mapped,
             dropped=proposal.vocabulary_dropped,
@@ -2892,21 +2934,23 @@ class MainWindow(QMainWindow):
             # The worker only reads; nothing is on the photos until this applies its result. So
             # dropping it is all Cancel needs, and the keywords stay as the user last saw them.
             return
+        # Typing in the open photo counts as an edit, which harmonization leaves alone.
+        self._commit_current()
+        applied = 0
         for key, keywords in result.keywords.items():
             item = self._items.get(key)
-            if item is not None:
-                item.keywords = list(keywords)
-                # The shoot's own agreement, not a change made by hand.
-                item.proposed_keywords = list(keywords)
-                if recheck_foreign_terms(item):
-                    self._refresh_status_cell(item)
+            if item is not None and apply_harmonized(item, list(keywords)):
+                applied += 1
+                recheck_foreign_terms(item)
+                self._refresh_status_cell(item)
         if self._usage.run is not None:
-            self._usage.run.harmonized += len(result.keywords)
-        if self._current is not None and str(self._current.path) in result.keywords:
+            self._usage.run.harmonized += applied
+        current = self._current
+        if current is not None and str(current.path) in result.keywords and not current.edited:
             # The open photo's keyword box is showing what harmonization just replaced.
             self._detail.set_keywords(self._current.keywords)
             self._detail.refresh_review_note()
-        self._status.setText(harmonize_summary(result))
+        self._status.setText(harmonize_summary(result, applied=applied))
 
     def _on_harmonize_finished(self) -> None:
         """Release the harmonization thread, then continue the chain only if it was chained."""
@@ -2967,14 +3011,13 @@ class MainWindow(QMainWindow):
         front builds the type during a plain import instead, well away from event delivery. The
         drag-and-drop handlers below take the same precaution.
         """
-        unsaved = sum(
-            1 for item in self._items.values() if item.has_proposal and item.status != SAVED
-        )
-        if unsaved:
+        # The open photo's typing is only on the photo once committed.
+        self._commit_current()
+        if unsaved := unsaved_count(self._items.values()):
             reply = QMessageBox.question(
                 self,
                 _("Unsaved changes"),
-                _("Some photos have generated proposals that have not been saved. Close anyway?"),
+                _("Some photos have proposals or edits that have not been saved. Close anyway?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )

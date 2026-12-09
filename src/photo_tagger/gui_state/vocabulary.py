@@ -135,12 +135,16 @@ def harmonize_sessions(
     return HarmonizeResult(keywords=changed, sessions=len(plan.sessions))
 
 
-def harmonize_summary(result: HarmonizeResult) -> str:
-    """Status line after harmonizing: how many shoots there were, and how many photos changed."""
+def harmonize_summary(result: HarmonizeResult, *, applied: int | None = None) -> str:
+    """
+    Status line after harmonizing: how many shoots there were, and how many photos changed.
+
+    *applied* counts the photos that took the change, when some were left alone (edited by hand).
+    """
     if not result.sessions:
         return _("Nothing to harmonize yet: generate some photos first.")
     shoots = ngettext("{n} shoot", "{n} shoots", result.sessions).format(n=result.sessions)
-    changed = len(result.keywords)
+    changed = len(result.keywords) if applied is None else applied
     if not changed:
         return _("{shoots}: the keywords already agreed.").format(shoots=shoots)
     return ngettext(

@@ -39,6 +39,7 @@ from photo_tagger.gui_state import (
     FAILED,
     REMOVED,
     caption_source_note,
+    commit_edits,
     foreign_terms_note,
     format_existing_keywords,
     hierarchy_preview,
@@ -55,7 +56,7 @@ from photo_tagger.gui_state import (
 from photo_tagger.gui_state.usage import TRIGGER_HINT, TRIGGER_SINGLE
 from photo_tagger.i18n import _
 from photo_tagger.image_io import prepare_image_for_agent
-from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_TITLE
+from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
 
 
 if TYPE_CHECKING:
@@ -391,14 +392,18 @@ class DetailPane(QScrollArea):
         on in the middle of it.
         """
         if self._item is item:
-            self._fill(item)
+            # A field edited during the run keeps its text, and the cursor in it.
+            self._fill(item, keep=frozenset(item.edited_fields))
 
-    def _fill(self, item: PhotoItem) -> None:
+    def _fill(self, item: PhotoItem, *, keep: frozenset[str] = frozenset()) -> None:
         """Fill both columns, the review note, and the error banner from *item*."""
         self._fill_existing(item)
-        self._title.setText(item.title)
-        self._description.setPlainText(item.description)
-        self._keywords.setPlainText(keywords_to_text(item.keywords))
+        if FIELD_TITLE not in keep:
+            self._title.setText(item.title)
+        if FIELD_DESCRIPTION not in keep:
+            self._description.setPlainText(item.description)
+        if FIELD_KEYWORDS not in keep:
+            self._keywords.setPlainText(keywords_to_text(item.keywords))
         self._hint.setText(item.hint)
         self._review_note.setText(foreign_terms_note(item.foreign_terms))
         self.update_error(item)
@@ -435,10 +440,13 @@ class DetailPane(QScrollArea):
         item = self._item
         if item is None:
             return
-        item.title = self._title.text().strip()
-        item.description = self._description.toPlainText().strip()
-        item.keywords = parse_keyword_lines(self._keywords.toPlainText())
-        item.hint = self._hint.text().strip()
+        commit_edits(
+            item,
+            title=self._title.text().strip(),
+            description=self._description.toPlainText().strip(),
+            keywords=parse_keyword_lines(self._keywords.toPlainText()),
+            hint=self._hint.text().strip(),
+        )
 
     def refresh_review_note(self) -> None:
         """Say again which words mix writing systems, once the check ran on the edited text."""

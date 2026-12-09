@@ -59,6 +59,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: what you type in a photo while a run goes on stays when that photo's proposal comes in. The
+  proposal fills only the fields you did not edit. Before, it replaced your text as you typed.
 - GUI: **Save Settings as Defaults** asks before it writes a base URL that holds a user name, a
   password, or a key (`?api-key=...`) into the configuration file as plain text.
 - A new sidecar for a RAW starts with the XMP the RAW itself carries (rating, creator, rights).
