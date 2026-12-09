@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from photo_tagger import telemetry
 from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
-from photo_tagger.gui_state.items import FAILED
+from photo_tagger.gui_state.items import FAILED, ProposalSnapshot
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label, quantile
 
 
@@ -200,11 +200,12 @@ def count_edits(item: PhotoItem) -> EditCount:
     Keywords are compared ignoring case, the way the keyword field itself removes repeats. A photo
     without a proposal has nothing to compare against, so it counts as unedited.
     """
-    proposed = {keyword.casefold() for keyword in item.proposed_keywords}
+    baseline = item.proposal or ProposalSnapshot()
+    proposed = {keyword.casefold() for keyword in baseline.keywords}
     current = {keyword.casefold() for keyword in item.keywords}
     return EditCount(
-        title=item.title.strip() != item.proposed_title.strip(),
-        description=item.description.strip() != item.proposed_description.strip(),
+        title=item.title.strip() != baseline.title.strip(),
+        description=item.description.strip() != baseline.description.strip(),
         keywords_added=len(current - proposed),
         keywords_removed=len(proposed - current),
     )
@@ -250,8 +251,8 @@ class ReviewTally:
         self.hinted += int(item.hinted)
         self.flagged += int(bool(item.foreign_terms))
         self.from_cache += int(item.from_cache)
-        if item.proposed_at is not None:
-            self.review_seconds.append(max(0.0, now - item.proposed_at))
+        if item.proposal is not None and item.proposal.at is not None:
+            self.review_seconds.append(max(0.0, now - item.proposal.at))
 
     def stats(self) -> telemetry.ReviewStats:
         """Return the figures a beacon carries."""

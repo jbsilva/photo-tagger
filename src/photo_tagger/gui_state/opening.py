@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from photo_tagger.gui_state.items import (
+    MetadataSnapshot,
     PhotoItem,
     normalized_text,
     note_edits_against_file,
@@ -106,10 +107,12 @@ def _apply_context(
     item.caption_sources_read = True
     title = first_caption(captions.get(FIELD_TITLE, []))
     description = first_caption(captions.get(FIELD_DESCRIPTION, []))
-    item.existing_title = title
-    item.existing_description = description
-    item.existing_keywords = context.existing_keywords
-    item.existing_copyright = context.existing_copyright
+    item.disk = MetadataSnapshot(
+        title=title,
+        description=description,
+        keywords=context.existing_keywords,
+        copyright=context.existing_copyright,
+    )
     item.field_sources = context.field_sources
     item.field_sources_read = True
     item.loaded = True

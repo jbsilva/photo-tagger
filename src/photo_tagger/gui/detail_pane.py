@@ -382,13 +382,13 @@ class DetailPane(QScrollArea):
         self._existing_source.setText(
             _("(from {sources})").format(sources=sources) if sources else _("(no metadata found)"),
         )
-        self._existing_title.setText(item.existing_title or _(NONE_LABEL))
-        self._existing_description.setPlainText(item.existing_description or _(NONE_LABEL))
+        self._existing_title.setText(item.disk.title or _(NONE_LABEL))
+        self._existing_description.setPlainText(item.disk.description or _(NONE_LABEL))
         fit_text_height(self._existing_description)
         self._fill_source_notes(item)
-        existing_kw = format_existing_keywords(item.existing_keywords)
+        existing_kw = format_existing_keywords(item.disk.keywords)
         self._existing_keywords.setPlainText(existing_kw or _(NONE_LABEL))
-        self._existing_copyright.setText(item.existing_copyright or _(NONE_LABEL))
+        self._existing_copyright.setText(item.disk.copyright or _(NONE_LABEL))
         self.refresh_planned_copyright()
 
     def show_photo(self, item: PhotoItem) -> None:
@@ -555,7 +555,7 @@ class DetailPane(QScrollArea):
             return
         edited = parse_keyword_lines(self._keywords.toPlainText())
         overwrite = options.overwrite_keywords
-        existing = self._item.existing_keywords
+        existing = self._item.disk.keywords
         verbatim = options.verbatim
         paths = hierarchy_preview(existing, edited, overwrite=overwrite, verbatim=verbatim)
         self._hierarchy.setPlainText(paths or _(NONE_LABEL))

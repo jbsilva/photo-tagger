@@ -69,13 +69,17 @@ from photo_tagger.gui_state.items import (
     READY,
     SAVED,
     WORKING,
+    EditableMetadata,
+    MetadataSnapshot,
     PhotoItem,
     Proposal,
+    ProposalSnapshot,
     apply_proposal,
     mark_for_reread,
     mark_working,
     recheck_foreign_terms,
     release_working,
+    unsaved_count,
 )
 from photo_tagger.gui_state.keyword_view import (
     ADDED,
@@ -347,8 +351,8 @@ def test_apply_proposal_seeds_the_editable_copy() -> None:
     assert item.status == READY
     assert item.has_proposal is True
     assert item.loaded is True
-    assert item.existing_title == "Old"
-    assert item.existing_keywords.subject == ["Beach"]
+    assert item.disk.title == "Old"
+    assert item.disk.keywords.subject == ["Beach"]
     assert item.title == "Golden Eagle"
     assert item.keywords == ["Eagle", "Sky"]
     # The read context and usage carried by the proposal land on the item for the CSV export.
@@ -368,9 +372,6 @@ def test_photo_item_to_report_row_merges_keywords_and_reads_context() -> None:
         title="Golden Eagle",
         description="An eagle soars.",
         keywords=["Eagle", "Bird<Animal"],
-        existing_title="Old",
-        existing_description="Old caption.",
-        existing_keywords=KeywordSet(subject=["Beach"]),
         camera_info={"EXIF:Model": "Canon EOS R5", "EXIF:LensModel": "RF 100mm"},
         location_tags={"IPTC:City": "Berlin", "IPTC:Country-PrimaryLocationName": "Germany"},
         gps_position="53 N, 9 E",
@@ -378,6 +379,11 @@ def test_photo_item_to_report_row_merges_keywords_and_reads_context() -> None:
         output_tokens=5,
         total_tokens=15,
         seconds=0.4,
+        disk=MetadataSnapshot(
+            title="Old",
+            description="Old caption.",
+            keywords=KeywordSet(subject=["Beach"]),
+        ),
     )
 
     row = photo_item_to_report_row(item, overwrite=False).as_dict()
@@ -407,7 +413,7 @@ def test_photo_item_to_report_row_overwrite_drops_existing_keywords() -> None:
     item = PhotoItem(
         path=Path("/photos/a.jpg"),
         keywords=["Eagle"],
-        existing_keywords=KeywordSet(subject=["Beach"]),
+        disk=MetadataSnapshot(keywords=KeywordSet(subject=["Beach"])),
     )
     row = photo_item_to_report_row(item, overwrite=True).as_dict()
     assert row["keywords"] == "Eagle"
@@ -667,8 +673,17 @@ def test_batch_chain_state_runs_passes_once_and_scopes_save_targets() -> None:
     from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     a = PhotoItem(path=Path("/a.jpg"), status=FAILED)
-    b = PhotoItem(path=Path("/b.jpg"), status=READY, has_proposal=True, foreign_terms=["陶笛"])
-    c = PhotoItem(path=Path("/c.jpg"), status=READY, has_proposal=True)  # outside this batch
+    b = PhotoItem(
+        path=Path("/b.jpg"),
+        status=READY,
+        foreign_terms=["陶笛"],
+        proposal=ProposalSnapshot(),
+    )
+    c = PhotoItem(
+        path=Path("/c.jpg"),
+        status=READY,
+        proposal=ProposalSnapshot(),
+    )  # outside this batch
     items = {str(p.path): p for p in (a, b, c)}
 
     chain = BatchChainState()
@@ -1280,7 +1295,7 @@ def test_apply_proposal_carries_the_existing_copyright() -> None:
         existing_copyright="© 2019 Ada",
     )
     apply_proposal(item, proposal)
-    assert item.existing_copyright == "© 2019 Ada"
+    assert item.disk.copyright == "© 2019 Ada"
 
 
 def test_apply_proposal_keeps_fields_edited_during_the_run() -> None:
@@ -1347,7 +1362,7 @@ def test_thumb_badges_lifecycle_and_info_markers() -> None:
     saved = PhotoItem(path=Path("/a.jpg"), status=SAVED)
     assert thumb_badges(saved, has_sidecar=False) == [BADGE_SAVED]
 
-    ready = PhotoItem(path=Path("/a.jpg"), status=READY, has_proposal=True)
+    ready = PhotoItem(path=Path("/a.jpg"), status=READY, proposal=ProposalSnapshot())
     assert thumb_badges(ready, has_sidecar=False) == [BADGE_UNSAVED]
 
     pending = PhotoItem(path=Path("/a.jpg"), known_fields=set())
@@ -1365,8 +1380,8 @@ def test_thumb_badges_lifecycle_and_info_markers() -> None:
     mixed = PhotoItem(
         path=Path("/a.jpg"),
         status=READY,
-        has_proposal=True,
         foreign_terms=["陶笛"],
+        proposal=ProposalSnapshot(),
     )
     assert thumb_badges(mixed, has_sidecar=False) == [BADGE_UNSAVED, BADGE_MIXED_SCRIPT]
 
@@ -1779,8 +1794,8 @@ def test_filter_photos_by_status_and_selection() -> None:
 
 def test_filter_photos_generated_uses_has_proposal() -> None:
     """The Generated filter keys off has_proposal, not the lifecycle status."""
-    generated = PhotoItem(path=Path("/d/a.jpg"), has_proposal=True)
-    plain = PhotoItem(path=Path("/d/b.jpg"), has_proposal=False)
+    generated = PhotoItem(path=Path("/d/a.jpg"), proposal=ProposalSnapshot())
+    plain = PhotoItem(path=Path("/d/b.jpg"))
     assert filter_photos([generated, plain], FILTER_GENERATED) == [generated]
 
 
@@ -1811,7 +1826,7 @@ def test_filter_no_copyright_matches_only_scanned_photos_without_one() -> None:
 def test_filter_mixed_script_finds_the_photos_the_run_flagged() -> None:
     """The count in the status line has to turn into rows, which is what this filter is."""
     flagged = PhotoItem(path=Path("/d/a.jpg"), foreign_terms=["陶笛"])
-    clean = PhotoItem(path=Path("/d/b.jpg"), has_proposal=True)
+    clean = PhotoItem(path=Path("/d/b.jpg"), proposal=ProposalSnapshot())
     assert filter_photos([flagged, clean], FILTER_MIXED_SCRIPT) == [flagged]
 
 
@@ -1823,8 +1838,8 @@ def test_photo_matches_filter_unknown_criterion_matches_all() -> None:
 def test_status_summary_counts_states() -> None:
     """The summary reports total, selected, generated, saved, and failed counts."""
     items = [
-        PhotoItem(path=Path("/a.jpg"), has_proposal=True, status=SAVED),
-        PhotoItem(path=Path("/b.jpg"), has_proposal=True, status=READY),
+        PhotoItem(path=Path("/a.jpg"), status=SAVED, proposal=ProposalSnapshot()),
+        PhotoItem(path=Path("/b.jpg"), status=READY, proposal=ProposalSnapshot()),
         PhotoItem(path=Path("/c.jpg"), selected=False, status="failed"),
     ]
     summary = status_summary(items)
@@ -1995,11 +2010,11 @@ def _proposed_item() -> PhotoItem:
     """Build a photo with existing metadata and an edited proposal, ready to save."""
     return PhotoItem(
         path=Path("/photos/a.jpg"),
-        existing_keywords=KeywordSet(subject=["Old"]),
         title="New Title",
         description="New caption.",
         keywords=["Duck"],
-        has_proposal=True,
+        disk=MetadataSnapshot(keywords=KeywordSet(subject=["Old"])),
+        proposal=ProposalSnapshot(),
     )
 
 
@@ -2030,8 +2045,8 @@ def test_build_save_job_overwrite_drops_the_existing_keywords() -> None:
 def test_build_save_job_keeps_a_caption_the_photo_already_has() -> None:
     """With its Overwrite entry off, a field the photo already fills is left alone."""
     item = _proposed_item()
-    item.existing_title = "Camera Title"
-    item.existing_description = "default"
+    item.disk = replace(item.disk, title="Camera Title")
+    item.disk = replace(item.disk, description="default")
     options = SaveOptions(overwrite_title=False, overwrite_description=False)
     job = build_save_job(item, options)
     assert job.title is None
@@ -2398,9 +2413,9 @@ def test_watch_settings_default_to_reviewing_before_writing() -> None:
 
 def test_photos_to_write_takes_only_the_unsaved_proposals() -> None:
     """A save nobody reviews writes what was generated, and nothing else on the list."""
-    ready = PhotoItem(path=Path("/a.jpg"), status=READY, has_proposal=True)
-    saved = PhotoItem(path=Path("/b.jpg"), status=SAVED, has_proposal=True)
-    failed = PhotoItem(path=Path("/c.jpg"), status=FAILED, has_proposal=True)
+    ready = PhotoItem(path=Path("/a.jpg"), status=READY, proposal=ProposalSnapshot())
+    saved = PhotoItem(path=Path("/b.jpg"), status=SAVED, proposal=ProposalSnapshot())
+    failed = PhotoItem(path=Path("/c.jpg"), status=FAILED, proposal=ProposalSnapshot())
     pending = PhotoItem(path=Path("/d.jpg"))
 
     assert photos_to_write([ready, saved, failed, pending]) == [ready]
@@ -2411,10 +2426,10 @@ def test_saves_skip_a_photo_whose_metadata_could_not_be_read() -> None:
     unreadable = PhotoItem(
         path=Path("/a.jpg"),
         status=READY,
-        has_proposal=True,
         metadata_unreadable=True,
+        proposal=ProposalSnapshot(),
     )
-    readable = PhotoItem(path=Path("/b.jpg"), status=READY, has_proposal=True)
+    readable = PhotoItem(path=Path("/b.jpg"), status=READY, proposal=ProposalSnapshot())
 
     assert photos_to_write([unreadable, readable]) == [readable]
     assert photos_to_save([unreadable, readable], _copyright_options()) == [readable]
@@ -2426,10 +2441,10 @@ def test_photos_for_pass_picks_what_each_extra_pass_re_runs() -> None:
     mixed = PhotoItem(
         path=Path("/b.jpg"),
         status=READY,
-        has_proposal=True,
         foreign_terms=["陶笛"],
+        proposal=ProposalSnapshot(),
     )
-    clean = PhotoItem(path=Path("/c.jpg"), status=READY, has_proposal=True)
+    clean = PhotoItem(path=Path("/c.jpg"), status=READY, proposal=ProposalSnapshot())
     batch = [failed, mixed, clean]
 
     assert photos_for_pass(RERUN_FAILED, batch) == [failed]
@@ -2562,7 +2577,7 @@ def test_keyword_previews_show_what_the_save_will_write() -> None:
 def test_report_row_uses_the_declared_spelling(tmp_path: Path) -> None:
     """The CSV reports what a save writes, so it follows the vocabulary too."""
     vocabulary = Vocabulary.from_entries(["gegenlicht"])
-    item = PhotoItem(path=tmp_path / "a.jpg", keywords=["gegenlicht"], has_proposal=True)
+    item = PhotoItem(path=tmp_path / "a.jpg", keywords=["gegenlicht"], proposal=ProposalSnapshot())
 
     row = photo_item_to_report_row(item, overwrite=False, verbatim=vocabulary.exact)
 
@@ -2695,9 +2710,9 @@ def test_save_job_does_not_count_a_name_alone_as_a_notice() -> None:
 
 def test_photos_to_save_adds_the_photos_never_generated_only_for_a_copyright() -> None:
     """Without a notice to stamp, a photo that was never generated has nothing to save."""
-    generated = PhotoItem(path=Path("/a.jpg"), has_proposal=True)
+    generated = PhotoItem(path=Path("/a.jpg"), proposal=ProposalSnapshot())
     tagged = PhotoItem(path=Path("/b.jpg"))
-    unchecked = PhotoItem(path=Path("/c.jpg"), selected=False, has_proposal=True)
+    unchecked = PhotoItem(path=Path("/c.jpg"), selected=False, proposal=ProposalSnapshot())
     photos = [generated, tagged, unchecked]
     assert photos_to_save(photos, SaveOptions()) == [generated]
     assert photos_to_save(photos, _copyright_options()) == [generated, tagged]
@@ -2709,7 +2724,10 @@ def test_save_options_for_keeps_only_the_copyright_on_a_photo_never_generated() 
     narrowed = save_options_for(PhotoItem(path=Path("/a.jpg")), options)
     assert not narrowed.any_field
     assert narrowed.writes_copyright
-    assert save_options_for(PhotoItem(path=Path("/a.jpg"), has_proposal=True), options) is options
+    assert (
+        save_options_for(PhotoItem(path=Path("/a.jpg"), proposal=ProposalSnapshot()), options)
+        is options
+    )
 
 
 def test_a_photo_edited_by_hand_is_saved_with_its_edits() -> None:
@@ -2728,15 +2746,19 @@ def test_a_field_emptied_by_hand_clears_what_the_file_holds() -> None:
     """An empty field read as "leave it", so an old wrong caption could never be taken away."""
     item = PhotoItem(
         path=Path("/a.jpg"),
-        has_proposal=True,
-        existing_title="IMG_0001",
         edited_fields={FIELD_TITLE},
+        disk=MetadataSnapshot(title="IMG_0001"),
+        proposal=ProposalSnapshot(),
     )
     assert build_save_job(item, SaveOptions(overwrite_title=True)).title == ""
     # An empty field nobody touched, or one whose file holds nothing, still writes nothing.
-    untouched = PhotoItem(path=Path("/a.jpg"), has_proposal=True, existing_title="IMG_0001")
+    untouched = PhotoItem(
+        path=Path("/a.jpg"),
+        disk=MetadataSnapshot(title="IMG_0001"),
+        proposal=ProposalSnapshot(),
+    )
     assert build_save_job(untouched, SaveOptions(overwrite_title=True)).title is None
-    blank = PhotoItem(path=Path("/a.jpg"), has_proposal=True, edited_fields={FIELD_TITLE})
+    blank = PhotoItem(path=Path("/a.jpg"), edited_fields={FIELD_TITLE}, proposal=ProposalSnapshot())
     assert build_save_job(blank, SaveOptions(overwrite_title=True)).title is None
 
 
@@ -3185,11 +3207,12 @@ def test_apply_proposal_records_the_proposal_it_showed(tmp_path: Path) -> None:
         hinted=True,
     )
     apply_proposal(item, proposal, now=12.5)
-    assert (item.proposed_title, item.proposed_description) == ("Heron", "A heron.")
-    assert item.proposed_keywords == item.keywords
-    assert (item.proposed_at, item.hinted) == (12.5, True)
+    assert item.proposal is not None
+    assert (item.proposal.title, item.proposal.description) == ("Heron", "A heron.")
+    assert list(item.proposal.keywords) == item.keywords
+    assert (item.proposal.at, item.hinted) == (12.5, True)
     item.title = "Grey Heron"
-    assert item.proposed_title == "Heron", "editing the field leaves the baseline alone"
+    assert item.proposal.title == "Heron", "editing the field leaves the baseline alone"
 
 
 def _job(
@@ -3232,7 +3255,11 @@ def test_a_photo_left_without_a_notice_stays_in_the_no_copyright_filter(tmp_path
 def test_a_sidecar_write_shows_up_in_the_existing_sources(tmp_path: Path) -> None:
     """After a save made a sidecar, the "(from ...)" note names it without a re-read."""
     photo = tmp_path / "a.dng"
-    item = PhotoItem(path=photo, existing_sources=[SOURCE_IMAGE], existing_copyright="(c) Old")
+    item = PhotoItem(
+        path=photo,
+        existing_sources=[SOURCE_IMAGE],
+        disk=MetadataSnapshot(copyright="(c) Old"),
+    )
     sidecar = WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False)
     job = with_notice_written(
         _job(photo, title="T", copyright_notice=True),
@@ -3242,7 +3269,7 @@ def test_a_sidecar_write_shows_up_in_the_existing_sources(tmp_path: Path) -> Non
     apply_write_result(item, with_targets_written(job, [sidecar]), ok=True)
 
     assert item.existing_sources == [SOURCE_IMAGE, SOURCE_SIDECAR]
-    assert item.existing_copyright == "(c) 2026 Ada"
+    assert item.disk.copyright == "(c) 2026 Ada"
 
 
 def test_a_failed_or_stamp_only_write_leaves_the_existing_sources(tmp_path: Path) -> None:
@@ -3253,11 +3280,11 @@ def test_a_failed_or_stamp_only_write_leaves_the_existing_sources(tmp_path: Path
     apply_write_result(failed, with_targets_written(_job(photo, title="T"), [sidecar]), ok=False)
     assert failed.existing_sources == []
 
-    stamped = PhotoItem(path=photo, existing_copyright="(c) Kept")
+    stamped = PhotoItem(path=photo, disk=MetadataSnapshot(copyright="(c) Kept"))
     stamp = with_notice_written(_job(photo, copyright_notice=True), {"XMP-dc:Creator": "Ada"})
     apply_write_result(stamped, with_targets_written(stamp, [sidecar]), ok=True)
     assert stamped.existing_sources == []
-    assert stamped.existing_copyright == "(c) Kept"
+    assert stamped.disk.copyright == "(c) Kept"
 
 
 def test_a_copyright_only_save_leaves_the_generation_status_alone(tmp_path: Path) -> None:
@@ -3353,7 +3380,10 @@ def test_login_shell_path_handles_banners_windows_and_fish(
 
 def test_clearing_every_keyword_with_overwrite_on_is_a_real_save() -> None:
     """An empty keyword list under Overwrite clears the file's keywords; it is not "nothing"."""
-    item = PhotoItem(path=Path("/a.jpg"), existing_keywords=KeywordSet(subject=["Old"]))
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        disk=MetadataSnapshot(keywords=KeywordSet(subject=["Old"])),
+    )
     job = build_save_job(item, SaveOptions(overwrite_keywords=True))
     assert job.keywords.replace is True
     assert not writes_nothing(job, {})
@@ -3361,14 +3391,14 @@ def test_clearing_every_keyword_with_overwrite_on_is_a_real_save() -> None:
 
 def test_a_merge_save_with_no_keywords_still_writes_nothing() -> None:
     """Without Overwrite, an empty list keeps the file's keywords, so there is nothing to write."""
-    item = PhotoItem(path=Path("/a.jpg"), existing_keywords=KeywordSet())
+    item = PhotoItem(path=Path("/a.jpg"), disk=MetadataSnapshot(keywords=KeywordSet()))
     job = build_save_job(item, SaveOptions(overwrite_keywords=False))
     assert writes_nothing(job, {})
 
 
 def _ready(path: str) -> PhotoItem:
     """Return a generated photo that waits to be saved."""
-    return PhotoItem(path=Path(path), status=READY, has_proposal=True, title="T")
+    return PhotoItem(path=Path(path), status=READY, title="T", proposal=ProposalSnapshot())
 
 
 def test_a_finished_chain_leaves_nothing_for_a_later_save_to_write() -> None:
@@ -3441,10 +3471,10 @@ def test_clearing_every_keyword_updates_the_tagged_column_and_the_status() -> No
     """
     item = PhotoItem(
         path=Path("/a.jpg"),
-        existing_keywords=KeywordSet(subject=["Old"]),
         known_fields={FIELD_KEYWORDS},
         existing_sources=[SOURCE_SIDECAR],
         sources_read=True,
+        disk=MetadataSnapshot(keywords=KeywordSet(subject=["Old"])),
     )
     job = build_save_job(item, SaveOptions(overwrite_keywords=True))
     sidecar = WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=True)
@@ -3453,7 +3483,7 @@ def test_clearing_every_keyword_updates_the_tagged_column_and_the_status() -> No
     apply_write_result(item, job, ok=True)
     assert item.status == SAVED
     assert FIELD_KEYWORDS not in (item.known_fields or set())
-    assert item.existing_keywords.is_empty()
+    assert item.disk.keywords.is_empty()
     assert item.existing_sources == [SOURCE_SIDECAR]
 
 
@@ -3468,15 +3498,15 @@ def test_a_clear_that_left_keywords_somewhere_keeps_the_photo_tagged(
     """
     item = PhotoItem(
         path=Path("/a.jpg"),
-        existing_keywords=KeywordSet(subject=["Old"]),
         known_fields={FIELD_KEYWORDS},
         existing_sources=[SOURCE_IMAGE],
+        disk=MetadataSnapshot(keywords=KeywordSet(subject=["Old"])),
     )
     job = build_save_job(item, SaveOptions(overwrite_keywords=True))
     targets = [WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=False) for _ in written]
     apply_write_result(item, with_targets_written(job, targets), ok=True)
     assert FIELD_KEYWORDS in (item.known_fields or set())
-    assert item.existing_keywords.subject == ["Old"]
+    assert item.disk.keywords.subject == ["Old"]
 
 
 def test_a_proposal_clears_an_earlier_unreadable_mark() -> None:
@@ -3502,7 +3532,7 @@ def test_a_failed_save_is_not_a_failed_generation() -> None:
 
     Retry Failed then generated it again and replaced the user's edits with a new proposal.
     """
-    item = PhotoItem(path=Path("/a.jpg"), status=READY, has_proposal=True, title="Edited")
+    item = PhotoItem(path=Path("/a.jpg"), status=READY, title="Edited", proposal=ProposalSnapshot())
     job = build_save_job(item, SaveOptions())
     apply_write_result(item, job, ok=False)
     assert item.status == FAILED
@@ -3530,7 +3560,8 @@ def test_a_cancelled_run_puts_each_photo_back_where_it_was(
     has_proposal: bool,
 ) -> None:
     """A saved photo in a cancelled run came back READY and read as unsaved."""
-    item = PhotoItem(path=Path("/a.jpg"), status=before, has_proposal=has_proposal)
+    proposal = ProposalSnapshot() if has_proposal else None
+    item = PhotoItem(path=Path("/a.jpg"), status=before, proposal=proposal)
     mark_working(item)
     assert release_working(item) is True
     assert item.status == after
@@ -3611,7 +3642,7 @@ def test_a_save_that_finishes_after_a_newer_edit_leaves_it_unsaved() -> None:
     """A batch save wrote the old title, then cleared the flag of the title typed meanwhile."""
     from photo_tagger.gui_state.items import commit_edits, unsaved_count  # noqa: PLC0415
 
-    item = PhotoItem(path=Path("/a.jpg"), title="Old", has_proposal=True, status=READY)
+    item = PhotoItem(path=Path("/a.jpg"), title="Old", status=READY, proposal=ProposalSnapshot())
     job = build_save_job(item, SaveOptions())
     commit_edits(item, title="New", description="", keywords=[], hint="")
 
@@ -3749,7 +3780,7 @@ def test_apply_open_reads_seeds_the_working_copy_once() -> None:
     mark_for_reread(item)
     apply_open_reads(item, OpenReads(context=_context([]), captions=_captions("New")))
     assert item.title == "Mine"
-    assert item.existing_title == "New"
+    assert item.disk.title == "New"
 
 
 def test_apply_open_reads_holds_saving_back_for_an_unreadable_photo() -> None:
@@ -3787,11 +3818,11 @@ def _titled_in_photo() -> PhotoItem:
     """Return a photo whose title lives in the image file, read and on show, with it cleared."""
     item = PhotoItem(
         path=Path("/a.jpg"),
-        existing_title="Camera title",
         caption_sources_read=True,
         existing_caption_sources={FIELD_TITLE: [CaptionValue("Camera title", SOURCE_IMAGE)]},
         title="",
-        has_proposal=True,
+        disk=MetadataSnapshot(title="Camera title"),
+        proposal=ProposalSnapshot(),
     )
     item.edited_fields.add(FIELD_TITLE)
     return item
@@ -3808,7 +3839,7 @@ def test_a_title_cleared_in_the_sidecar_alone_still_shows_the_photo_s_own() -> N
 
     assert clear_left_in_photo(item, job)
     apply_write_result(item, job, ok=True)
-    assert item.existing_title == "Camera title"
+    assert item.disk.title == "Camera title"
 
 
 def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
@@ -3818,7 +3849,7 @@ def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
 
     assert not clear_left_in_photo(item, job)
     apply_write_result(item, job, ok=True)
-    assert item.existing_title == ""
+    assert item.disk.title == ""
 
 
 def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> None:
@@ -3880,3 +3911,32 @@ def test_a_proposal_ends_the_comparison_an_undo_asked_for() -> None:
     )
 
     assert not item.compare_on_load
+
+
+def test_a_photo_answers_its_questions_from_its_parts() -> None:
+    """Disk, proposal, draft, and hand edits decide every question; no flag is kept beside them."""
+    fresh = PhotoItem(path=Path("/a.jpg"))
+    assert not fresh.has_proposal
+    assert not fresh.needs_close_prompt
+    assert not fresh.is_dirty_vs_disk
+
+    proposed = PhotoItem(path=Path("/a.jpg"), status=READY, proposal=ProposalSnapshot(title="T"))
+    assert proposed.has_unapplied_proposal
+    assert proposed.needs_close_prompt
+    saved = PhotoItem(path=Path("/a.jpg"), status=SAVED, proposal=ProposalSnapshot(title="T"))
+    assert not saved.needs_close_prompt
+
+    edited = PhotoItem(path=Path("/a.jpg"), status=SAVED, edited_fields={FIELD_TITLE})
+    assert edited.is_dirty_vs_disk
+    assert edited.needs_close_prompt
+    assert edited.user_edited_fields == frozenset({FIELD_TITLE})
+
+    edited.title, edited.keywords = "Heron", ["Bird"]
+    assert edited.draft == EditableMetadata("Heron", "", ("Bird",))
+
+
+def test_an_undo_under_a_hand_edit_is_dirty_until_the_photo_is_read() -> None:
+    """The undo changed the file, so the window cannot know yet which fields differ from it."""
+    item = PhotoItem(path=Path("/a.jpg"), compare_on_load=True)
+    assert item.is_dirty_vs_disk
+    assert unsaved_count([item]) == 1

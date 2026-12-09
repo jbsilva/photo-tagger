@@ -191,7 +191,7 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     """
     keywords = (
         keywords_to_save(
-            item.existing_keywords,
+            item.disk.keywords,
             item.keywords,
             overwrite=options.overwrite_keywords,
             verbatim=options.verbatim,
@@ -205,14 +205,14 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
         keywords=keywords,
         title=_caption_to_save(
             item.title,
-            item.existing_title,
+            item.disk.title,
             write=options.write_title,
             overwrite=options.overwrite_title,
             cleared=FIELD_TITLE in item.edited_fields,
         ),
         description=_caption_to_save(
             item.description,
-            item.existing_description,
+            item.disk.description,
             write=options.write_description,
             overwrite=options.overwrite_description,
             cleared=FIELD_DESCRIPTION in item.edited_fields,
@@ -290,17 +290,17 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
 def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     """Update the Existing column and the Tagged fields after *job* wrote, without a reread."""
     if job.title is not None and (job.title or _clear_reached_every_holder(item, job, FIELD_TITLE)):
-        item.existing_title = job.title
+        item.disk = replace(item.disk, title=job.title)
     if job.description is not None and (
         job.description or _clear_reached_every_holder(item, job, FIELD_DESCRIPTION)
     ):
-        item.existing_description = job.description
+        item.disk = replace(item.disk, description=job.description)
     clears_everywhere = _cleared_every_keyword_source(item, job)
     if job.keywords.writes_something() and (not job.keywords.is_empty() or clears_everywhere):
-        item.existing_keywords = job.keywords
+        item.disk = replace(item.disk, keywords=job.keywords)
     _note_written_sources(item, job)
     if job.notice is not None:
-        item.existing_copyright = job.notice
+        item.disk = replace(item.disk, copyright=job.notice)
     if item.known_fields is not None:
         item.known_fields = item.known_fields | job.fields
         if clears_everywhere:
@@ -553,7 +553,7 @@ def photo_item_to_report_row(
     blank for a photo that was added but never generated.
     """
     to_write = keywords_to_save(
-        item.existing_keywords,
+        item.disk.keywords,
         item.keywords,
         overwrite=overwrite,
         verbatim=verbatim,
@@ -569,9 +569,9 @@ def photo_item_to_report_row(
         description=item.description,
         keywords=list(to_write.subject),
         hierarchical_keywords=list(to_write.hierarchical),
-        existing_keywords=list(item.existing_keywords.subject),
-        existing_title=item.existing_title or "",
-        existing_description=item.existing_description or "",
+        existing_keywords=list(item.disk.keywords.subject),
+        existing_title=item.disk.title or "",
+        existing_description=item.disk.description or "",
         camera_model=model or "",
         lens_model=lens or "",
         capture_date=captured or "",

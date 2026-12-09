@@ -13,7 +13,7 @@ import pytest
 
 from photo_tagger import telemetry
 from photo_tagger.fields import ExtraFields
-from photo_tagger.gui_state.items import FAILED, READY, PhotoItem, Proposal
+from photo_tagger.gui_state.items import FAILED, READY, PhotoItem, Proposal, ProposalSnapshot
 from photo_tagger.gui_state.settings_file import GuiConfigValues
 from photo_tagger.gui_state.usage import (
     ENGAGED_GRACE_SECONDS,
@@ -68,12 +68,19 @@ def _proposal(path: Path, **overrides: object) -> Proposal:
 
 def _generated(path: Path, *, at: float = 0.0, **overrides: object) -> PhotoItem:
     """Return a photo that received a proposal at *at*, as apply_proposal leaves it."""
-    item = PhotoItem(path=path, has_proposal=True, status=READY)
-    item.title = item.proposed_title = "Heron at Dawn"
-    item.description = item.proposed_description = "A grey heron."
+    item = PhotoItem(
+        path=path,
+        status=READY,
+        proposal=ProposalSnapshot(
+            title="Heron at Dawn",
+            description="A grey heron.",
+            keywords=("Heron", "Bird"),
+            at=at,
+        ),
+    )
+    item.title = "Heron at Dawn"
+    item.description = "A grey heron."
     item.keywords = ["Heron", "Bird"]
-    item.proposed_keywords = ["Heron", "Bird"]
-    item.proposed_at = at
     for name, value in overrides.items():
         setattr(item, name, value)
     return item
@@ -459,12 +466,12 @@ def test_gui_retries_follow_the_config_only_when_it_names_them(
 
 def test_run_end_counts_a_generate_run_from_its_live_photos(tmp_path: Path) -> None:
     """Removed photos still name their file type, but only the ones left have a state to count."""
-    done = PhotoItem(path=tmp_path / "a.jpg", status=READY, has_proposal=True)
+    done = PhotoItem(path=tmp_path / "a.jpg", status=READY, proposal=ProposalSnapshot())
     flagged = PhotoItem(
         path=tmp_path / "b.jpg",
         status=READY,
-        has_proposal=True,
         foreign_terms=["陶笛"],
+        proposal=ProposalSnapshot(),
     )
     failed = PhotoItem(path=tmp_path / "c.dng", status=FAILED)
     items = {str(item.path): item for item in (done, flagged, failed)}

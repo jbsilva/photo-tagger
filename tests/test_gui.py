@@ -84,6 +84,7 @@ from photo_tagger.gui_state.items import (
     WORKING,
     PhotoItem,
     Proposal,
+    ProposalSnapshot,
 )
 from photo_tagger.gui_state.navigation import Location
 from photo_tagger.gui_state.opening import OpenReads
@@ -2129,7 +2130,7 @@ def test_save_selected_writes_only_checked_generated_items(
     # Both generated, but only "a" is checked; "b" is generated yet unchecked -> skipped.
     for name, selected in ((a, True), (b, False)):
         item = window._items[str(name)]  # noqa: SLF001
-        item.has_proposal = True
+        item.proposal = ProposalSnapshot()
         item.selected = selected
         item.title = "T"
         item.keywords = ["Eagle"]
@@ -2195,7 +2196,7 @@ def _two_ready_photos(
     _add_dir(window, {"a": a, "b": b})
     for path in (a, b):
         item = window._items[str(path)]  # noqa: SLF001
-        item.has_proposal = True
+        item.proposal = ProposalSnapshot()
         item.title = "T"
         item.keywords = ["Eagle"]
         # Scanned and found bare, so the Tagged column may trust what a save writes.
@@ -4252,7 +4253,7 @@ def test_close_asks_for_confirmation_when_proposals_are_unsaved(
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
-    item.has_proposal = True
+    item.proposal = ProposalSnapshot()
     item.status = READY
 
     asked: list[object] = []
@@ -4275,7 +4276,7 @@ def test_close_proceeds_when_user_confirms_discarding_unsaved_proposals(
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
-    item.has_proposal = True
+    item.proposal = ProposalSnapshot()
     item.status = READY
     monkeypatch.setattr(
         QMessageBox,
@@ -4295,7 +4296,7 @@ def test_close_skips_confirmation_when_nothing_unsaved(
     img = _jpeg(tmp_path / "a.jpg")
     _add_dir(window, {"a": img})
     item = window._items[str(img)]  # noqa: SLF001
-    item.has_proposal = True
+    item.proposal = ProposalSnapshot()
     item.status = SAVED
     asked: list[object] = []
     monkeypatch.setattr(
@@ -7431,7 +7432,7 @@ def test_a_batch_save_gets_its_own_journal(
     photo = _jpeg(tmp_path / "single.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"single": photo})
-    window._items[str(photo)].has_proposal = True  # noqa: SLF001
+    window._items[str(photo)].proposal = ProposalSnapshot()  # noqa: SLF001
     window._items[str(photo)].title = "T"  # noqa: SLF001
 
     def fake_write(path: Path, *_a: object, **_k: object) -> bool:
@@ -8188,7 +8189,7 @@ def test_save_selected_stamps_a_copyright_on_photos_never_generated(
     monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _add_dir(window, {"a": fresh, "b": tagged})
     item = window._items[str(fresh)]  # noqa: SLF001
-    item.has_proposal = True
+    item.proposal = ProposalSnapshot()
     item.title = "New Title"
     _select(window, window._tree.leaf_for(tagged))  # noqa: SLF001 - opened, so its fields are seeded
     _fill_copyright(window)
@@ -9149,7 +9150,8 @@ def test_harmonized_keywords_do_not_count_as_edits(
     )
     item = window._items[str(a)]  # noqa: SLF001
     assert item.keywords == ["Osprey"]
-    assert item.proposed_keywords == ["Osprey"]
+    assert item.proposal is not None
+    assert list(item.proposal.keywords) == ["Osprey"]
 
 
 def test_a_photo_the_scan_could_not_read_is_not_scanned_again_and_again(
@@ -9430,7 +9432,7 @@ def test_a_failed_save_shows_its_own_banner_until_a_save_works(
     assert leaf is not None
     _select(window, leaf)
     item = window._items[str(img)]  # noqa: SLF001
-    item.has_proposal = True
+    item.proposal = ProposalSnapshot()
     job = SaveJob(path=img, keywords=KeywordSet(subject=["Tag"]), title="T", description=None)
     banner = window._detail._error_banner  # noqa: SLF001
 

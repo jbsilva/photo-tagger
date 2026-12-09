@@ -1,6 +1,6 @@
 """The state of one photo in the window, and the proposal a generation hands it."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from photo_tagger.gui_state.keyword_view import (
@@ -38,15 +38,55 @@ SAVED = "saved"  # written to the file
 FAILED = "failed"  # generation or save failed
 
 
+@dataclass(frozen=True, slots=True)
+class MetadataSnapshot:
+    """
+    What the photo's files hold, as last read or written: the disk side of a photo's state.
+
+    None means the field is not on the file (or was not read yet); "" is a field read as empty.
+    """
+
+    title: str | None = None
+    description: str | None = None
+    keywords: KeywordSet = field(default_factory=KeywordSet)
+    copyright: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProposalSnapshot:
+    """
+    What the model proposed, as the window first showed it.
+
+    Telemetry counts what was changed by hand before a save against it (the counts leave the
+    machine, never the text). *at* is a monotonic clock reading, None when it was not stamped.
+    """
+
+    title: str = ""
+    description: str = ""
+    keywords: tuple[str, ...] = ()
+    at: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EditableMetadata:
+    """The editable working copy of a photo, the draft a save writes."""
+
+    title: str
+    description: str
+    keywords: tuple[str, ...]
+
+
 @dataclass(slots=True)
 class PhotoItem:
     """
     Mutable per-photo state shared between the file tree and the detail pane.
 
-    ``existing_*`` holds what was read off the file; ``title``/``description``/ ``keywords`` are the
-    editable working copy that :func:`keywords_to_save` and the Save action write. The working copy
-    is seeded from a :class:`Proposal` (or from the existing values when the user opens a file
-    without generating).
+    Its state has four parts. ``disk`` is what the file holds, as last read or written. ``proposal``
+    is what the model proposed, None until the photo is generated. ``title``, ``description``, and
+    ``keywords`` are the draft, the editable working copy a save writes (``draft`` snapshots it);
+    it is seeded from a :class:`Proposal`, or from the file when the user opens a photo without
+    generating. ``edited_fields`` names the draft's fields changed by hand. The questions the window
+    asks of a photo (:attr:`needs_close_prompt` and the rest) are answered from these parts alone.
 
     The trailing read-context fields (``camera_info``/``location_tags``/``gps_position``) and the
     token/timing counters are captured when a proposal is generated and feed the CSV export; they
@@ -88,10 +128,7 @@ class PhotoItem:
     # Which indicator fields (title/description/keywords) the file already carries. None means
     # the background metadata scan has not reported yet; a set (possibly empty) means it has.
     known_fields: set[str] | None = None
-    existing_title: str | None = None
-    existing_description: str | None = None
-    existing_keywords: KeywordSet = field(default_factory=KeywordSet)
-    existing_copyright: str | None = None
+    disk: MetadataSnapshot = field(default_factory=MetadataSnapshot)
     # The tags a copyright template reads (the capture date, the name and notice already there),
     # read with the existing metadata. They fill the notice the detail pane says a save writes,
     # before the photo is ever generated.
@@ -112,7 +149,7 @@ class PhotoItem:
     # its sort, and the grid's badge each stat the disk otherwise, on every paint: thousands of
     # calls over a network share. A save or an undo can make or delete one, so both clear it.
     has_sidecar: bool | None = None
-    has_proposal: bool = False
+    proposal: ProposalSnapshot | None = None
     from_cache: bool = False
     title: str = ""
     description: str = ""
@@ -127,19 +164,47 @@ class PhotoItem:
     # Mixed-script bits of the generated text, carried over from the proposal so the detail pane
     # can point at them. Cleared when the photo is generated again.
     foreign_terms: list[str] = field(default_factory=list)
-    # The proposal as the window first showed it, so telemetry can count what was changed by hand
-    # before a save (the counts leave the machine, never the text). proposed_at is a monotonic
-    # clock reading, None until the photo is generated.
-    proposed_title: str = ""
-    proposed_description: str = ""
-    proposed_keywords: list[str] = field(default_factory=list)
-    proposed_at: float | None = None
     hinted: bool = False
 
     @property
     def edited(self) -> bool:
         """Whether a hand edit is not on the file yet: close asks, a reload leaves it."""
         return bool(self.edited_fields)
+
+    @property
+    def has_proposal(self) -> bool:
+        """Whether the model proposed metadata for the photo in this session."""
+        return self.proposal is not None
+
+    @property
+    def draft(self) -> EditableMetadata:
+        """Snapshot the editable working copy: the title, description, and keywords to save."""
+        return EditableMetadata(self.title, self.description, tuple(self.keywords))
+
+    @property
+    def user_edited_fields(self) -> frozenset[str]:
+        """Name the draft's fields changed by hand and not yet on the file."""
+        return frozenset(self.edited_fields)
+
+    @property
+    def is_dirty_vs_disk(self) -> bool:
+        """
+        Whether the draft holds a hand edit the file may not hold.
+
+        A photo an undo changed under a hand edit counts too, until it is read again: only then does
+        it learn which fields differ from the file (see :func:`note_edits_against_file`).
+        """
+        return self.edited or self.compare_on_load
+
+    @property
+    def has_unapplied_proposal(self) -> bool:
+        """Whether the model's proposal is still only in the window: proposed, and not saved."""
+        return self.has_proposal and self.status != SAVED
+
+    @property
+    def needs_close_prompt(self) -> bool:
+        """Whether dropping the photo loses work: a proposal not saved, or hand edits."""
+        return self.is_dirty_vs_disk or self.has_unapplied_proposal
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,10 +288,12 @@ def apply_proposal(
     vocabulary's own spelling of each term, which that merge must not touch. *now* stamps when the
     proposal arrived, for the time a review takes.
     """
-    item.existing_title = proposal.existing_title
-    item.existing_description = proposal.existing_description
-    item.existing_keywords = proposal.existing_keywords
-    item.existing_copyright = proposal.existing_copyright
+    item.disk = MetadataSnapshot(
+        title=proposal.existing_title,
+        description=proposal.existing_description,
+        keywords=proposal.existing_keywords,
+        copyright=proposal.existing_copyright,
+    )
     item.loaded = True
     # Generation reads the photo strictly, so a proposal proves the metadata is readable now. A
     # failed read when the photo was first opened (a NAS that dropped for a moment) left Save off
@@ -253,16 +320,17 @@ def apply_proposal(
     item.output_tokens = proposal.output_tokens
     item.total_tokens = proposal.total_tokens
     item.seconds = proposal.seconds
-    item.has_proposal = True
     item.from_cache = proposal.from_cache
     item.foreign_terms = list(proposal.foreign_terms)
     item.status = READY
     item.error = ""
     item.permanent_failure = False
-    item.proposed_title = item.title
-    item.proposed_description = item.description
-    item.proposed_keywords = list(item.keywords)
-    item.proposed_at = now
+    item.proposal = ProposalSnapshot(
+        title=item.title,
+        description=item.description,
+        keywords=tuple(item.keywords),
+        at=now,
+    )
     item.hinted = proposal.hinted
 
 
@@ -323,11 +391,7 @@ def unsaved_count(items: Iterable[PhotoItem]) -> int:
     learn which fields differ from the file (see :func:`note_edits_against_file`). Not opened before
     the close, it held the window's only copy of that edit and was dropped unasked.
     """
-    return sum(
-        1
-        for item in items
-        if item.edited or item.compare_on_load or (item.has_proposal and item.status != SAVED)
-    )
+    return sum(1 for item in items if item.needs_close_prompt)
 
 
 def apply_harmonized(item: PhotoItem, keywords: list[str]) -> bool:
@@ -343,7 +407,8 @@ def apply_harmonized(item: PhotoItem, keywords: list[str]) -> bool:
         item.status = READY
     item.keywords = list(keywords)
     # The shoot's own agreement, not a change made by hand.
-    item.proposed_keywords = list(keywords)
+    if item.proposal is not None:
+        item.proposal = replace(item.proposal, keywords=tuple(keywords))
     return True
 
 
