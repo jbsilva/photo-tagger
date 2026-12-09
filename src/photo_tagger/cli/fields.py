@@ -33,6 +33,7 @@ from photo_tagger.cli.options import (
     to_extra_fields,
     validate_sidecar_overrides,
 )
+from photo_tagger.cli.telemetry import INTERRUPTED_EXIT
 
 # Runtime import: cyclopts evaluates the Annotated[SidecarMode, ...] flag of the set command.
 from photo_tagger.config import SidecarMode, exiftool_executable
@@ -266,14 +267,15 @@ def _write_fields(
     *,
     output: OutputConfig,
     journal: UndoJournal | None,
-) -> _FieldsTally:
+    tally: _FieldsTally,
+) -> None:
     """
     Stamp every photo with *fields*, filled from its own tags, where *output* says to write.
 
     One ExifTool process for the batch, and one batched read of the tags the templates need before
-    it, so a thousand photos cost two round trips plus one write each.
+    it, so a thousand photos cost two round trips plus one write each. Counts go into *tally* as
+    they happen, so a Ctrl-C still leaves the count of what was written.
     """
-    tally = _FieldsTally()
     with managed_helper(None) as helper:
         try:
             # Strict: an empty answer reads as "nothing to keep", and --preserve-copyright would
@@ -282,7 +284,7 @@ def _write_fields(
         except MetadataReadError as exc:
             logger.error("field_sources_read_failed", error=str(exc))
             tally.failed.extend(image_files)
-            return tally
+            return
         for image_file in image_files:
             missing: list[str] = []
             extra = _resolve_for(fields, image_file, sources[image_file], output, skipped=missing)
@@ -295,7 +297,6 @@ def _write_fields(
                 tally.written += 1
             else:
                 tally.failed.append(image_file)
-    return tally
 
 
 def _resolve_for(
@@ -484,28 +485,31 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
         return
 
     journal = open_journal(datetime.now(tz=UTC), enabled=undo_log)
+    tally = _FieldsTally()
     try:
-        tally = _write_fields(
-            image_files,
-            fields,
-            output=output,
-            journal=journal,
-        )
+        _write_fields(image_files, fields, output=output, journal=journal, tally=tally)
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
+    except KeyboardInterrupt as exc:
+        # The photos written so far stay written: say how many, and where undo finds them.
+        telemetry.note(written=tally.written, failed=len(tally.failed))
+        errors.print("[yellow]Stopped.[/yellow]")
+        _report_fields(console, errors, tally, len(image_files), journal=journal, stopped=True)
+        raise SystemExit(INTERRUPTED_EXIT) from exc
     telemetry.note(written=tally.written, failed=len(tally.failed))
     _report_fields(console, errors, tally, len(image_files), journal=journal)
 
 
-def _report_fields(
+def _report_fields(  # noqa: PLR0913 - two consoles and the counts and how the run ended.
     console: Console,
     errors: Console,
     tally: _FieldsTally,
     total: int,
     *,
     journal: UndoJournal | None = None,
+    stopped: bool = False,
 ) -> None:
-    """Print what a ``set`` run did, and exit 1 when any write failed."""
+    """Print what a ``set`` run did, and exit 1 when any write failed (unless it was stopped)."""
     console.print(f"[green]Wrote {tally.written} of {total} photo(s).[/green]")
     if journal is not None and journal.entries:
         console.print(f"Undo journal: {escape_markup(str(journal.path))}")
@@ -525,7 +529,8 @@ def _report_fields(
             f"[red]{len(tally.failed)} failed; see the warnings above for what ExifTool said."
             "[/red]",
         )
-        raise SystemExit(1)
+        if not stopped:
+            raise SystemExit(1)
 
 
 def _refuse_fields_no_target_can_hold(

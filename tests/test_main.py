@@ -2648,6 +2648,39 @@ def test_set_records_its_writes_for_undo(tmp_path: Path) -> None:
     assert [record.created for record in read_journal(journal.path)] == [True]
 
 
+def test_a_stopped_set_says_what_it_wrote_and_where_undo_finds_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A Ctrl-C left a traceback and no count, though the first photos were already written."""
+    first, second = _make_jpeg(tmp_path / "a.cr3"), _make_jpeg(tmp_path / "b.cr3")
+    target = WriteTarget(path=tmp_path / "a.xmp", use_sidecar=True, existed=False)
+    target.path.write_text("xmp")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    with (
+        patch.object(
+            cli_fields,
+            "read_field_sources",
+            return_value={first.resolve(): _taken(2025), second.resolve(): _taken(2025)},
+        ),
+        patch.object(
+            cli_fields,
+            "write_metadata_everywhere",
+            side_effect=[(True, [target]), KeyboardInterrupt],
+        ),
+        patch.object(cli_fields, "open_journal", return_value=journal),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main_module.app(["set", "-i", str(first), "-i", str(second), "--artist", "Ada"])
+
+    out = capsys.readouterr()
+    assert exit_info.value.code == 130  # noqa: PLR2004 - the shell's code for a Ctrl-C
+    assert "Wrote 1 of 2 photo(s)" in out.out
+    assert str(journal.path) in out.out.replace("\n", "")
+    assert "Stopped" in out.err
+
+
 def test_set_dry_run_refuses_a_photo_whose_notice_cannot_be_read(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

@@ -51,7 +51,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
-- `show` and `set` print their errors to stderr, so `show --json | jq` reads only the report.
+- `show` and `set` print their errors to stderr, so `show --json | jq` reads only the report. A
+  Ctrl-C during `set` says how many photos were written and where the undo journal is.
 - Pacing on Linux reads the charge of every battery a laptop has, and skips an empty bay. Before, it
   read the first battery only.
 - Log lines print above the progress bar instead of breaking it in two.
