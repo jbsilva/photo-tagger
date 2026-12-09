@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photo_tagger.gui.common import CLOSE_LABEL, PATH_ROLE
+from photo_tagger.gui.common import CLOSE_LABEL, PATH_ROLE, show_warning
 from photo_tagger.gui.widgets import blurb, busy_cursor, button_row, readonly_box
 from photo_tagger.gui_state import (
     journal_label,
@@ -146,7 +146,7 @@ class UndoDialog(QDialog):
         try:
             records = read_journal(path)
         except UndoError as exc:
-            QMessageBox.warning(self, _("Could not read that run"), str(exc))
+            show_warning(self, _("Could not read that run"), str(exc))
             return
         if not records:
             self._details.setPlainText(_("That run recorded no writes."))

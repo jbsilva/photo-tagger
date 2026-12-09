@@ -8,9 +8,11 @@ The app's own folder, the item-data roles and tree columns the list and the grid
 labels more than one dialog uses, and the config file a setting is written into.
 """
 
+import html
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from photo_tagger.config_file import find_config_file, user_config_path
 from photo_tagger.i18n import gettext_noop
@@ -72,3 +74,16 @@ SESSION_NOTE = gettext_noop(
 def config_target() -> Path:
     """Return the config file a setting is saved into: the one in effect, or the user default."""
     return find_config_file() or user_config_path()
+
+
+def show_warning(parent: QWidget | None, title: str, text: str) -> None:
+    """
+    Show a warning whose text appears as written, never as HTML.
+
+    A message box guesses rich text from what it is given, and an error body from a proxy or a
+    model server is often an HTML page: rendered, it could show anything, links and images included.
+    The text is escaped into a paragraph of its own, so the box shows its characters, line breaks
+    kept.
+    """
+    escaped = html.escape(text, quote=False).replace("\n", "<br>")
+    QMessageBox.warning(parent, title, f"<p>{escaped}</p>")

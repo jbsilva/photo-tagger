@@ -8861,3 +8861,18 @@ def test_the_watch_dialog_will_not_save_without_generating(window: gui.MainWindo
     assert dialog._save.isEnabled() is False  # noqa: SLF001
     dialog._generate.setChecked(True)  # noqa: SLF001
     assert dialog._save.isEnabled() is True  # noqa: SLF001
+
+
+def test_a_warning_shows_a_server_s_html_as_text(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An nginx error page in an error rendered as HTML in the message box."""
+    from photo_tagger.gui import common  # noqa: PLC0415
+
+    shown: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text: shown.append(text))
+
+    common.show_warning(None, "Could not list models", '<h1>502</h1>\n<img src="x">')
+
+    assert shown == ['<p>&lt;h1&gt;502&lt;/h1&gt;<br>&lt;img src="x"&gt;</p>']

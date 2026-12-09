@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QInputDialog, QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QInputDialog, QMenu, QWidget
 
 from photo_tagger import i18n, telemetry
 from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import ConfigFileError
-from photo_tagger.gui.common import CONFIG_SAVE_ERROR_TITLE, config_target
+from photo_tagger.gui.common import CONFIG_SAVE_ERROR_TITLE, config_target, show_warning
 from photo_tagger.gui_state import (
     OUTPUT_LANGUAGE_SUGGESTIONS,
     config_text_with_language,
@@ -358,7 +358,7 @@ class SettingsMenu(QMenu):
         except (OSError, ConfigFileError) as exc:
             # ConfigFileError: the file on disk is not TOML we can rewrite in place. Reporting it
             # is the whole point of the dialog; letting it out of a Qt slot crashed the window.
-            QMessageBox.warning(self.parentWidget(), _(CONFIG_SAVE_ERROR_TITLE), str(exc))
+            show_warning(self.parentWidget(), _(CONFIG_SAVE_ERROR_TITLE), str(exc))
             return False
         return True
 

@@ -71,6 +71,7 @@ from photo_tagger.gui.common import (
     VIEW_LIST,
     VIEW_TREE,
     config_target,
+    show_warning,
 )
 from photo_tagger.gui.connection import ConnectionBar
 from photo_tagger.gui.context_menus import build_bulk_context_menu, build_single_context_menu
@@ -672,7 +673,7 @@ class MainWindow(QMainWindow):
         if self._copyright_dialog.fields is None:
             # The CLI checks the templates when it starts, so a broken one saved here would stop
             # every later run, a scheduled watch included.
-            QMessageBox.warning(
+            show_warning(
                 self,
                 _(CONFIG_SAVE_ERROR_TITLE),
                 _(
@@ -698,7 +699,7 @@ class MainWindow(QMainWindow):
         except (OSError, ConfigFileError) as exc:
             # ConfigFileError: the file on disk is not TOML we can rewrite in place. Reporting it
             # is the whole point of the dialog; letting it out of a Qt slot crashed the window.
-            QMessageBox.warning(self, _(CONFIG_SAVE_ERROR_TITLE), str(exc))
+            show_warning(self, _(CONFIG_SAVE_ERROR_TITLE), str(exc))
             return
         self._status.setText(note.format(target=target))
 
@@ -1439,7 +1440,7 @@ class MainWindow(QMainWindow):
         try:
             entries = load_skip_list(skip_file)
         except DiscoveryError as exc:
-            QMessageBox.warning(self, _("Could not read the skip list"), str(exc))
+            show_warning(self, _("Could not read the skip list"), str(exc))
             return
         if not entries:
             # The file read fine but had nothing usable (empty, blank lines, or only comments).
@@ -1489,7 +1490,7 @@ class MainWindow(QMainWindow):
         try:
             write_report(target, rows)
         except OSError as exc:
-            QMessageBox.warning(self, _("Could not write the CSV"), str(exc))
+            show_warning(self, _("Could not write the CSV"), str(exc))
             return
         self._status.setText(
             ngettext(
@@ -2499,7 +2500,7 @@ class MainWindow(QMainWindow):
             if watch is not None and watch is self._prompt_warned_watch:
                 return None
             self._prompt_warned_watch = watch
-            QMessageBox.warning(
+            show_warning(
                 self,
                 _("Could not read the prompt file"),
                 _("Could not read the configured prompt file {file}:\n{error}").format(

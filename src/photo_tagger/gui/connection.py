@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.diagnostics import run_checks
 from photo_tagger.errors import ProviderError
+from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.widgets import busy_cursor, close_row
 from photo_tagger.gui_state import Connection, check_results_html, rank_vision_models, tooltip
 from photo_tagger.i18n import _, ngettext
@@ -171,7 +172,7 @@ class ConnectionBar(QWidget):
             with busy_cursor():
                 models = backend.list_models(base_url, backend.resolve_api_key(connection.api_key))
         except ProviderError as exc:
-            QMessageBox.warning(self.window(), _("Could not list models"), str(exc))
+            show_warning(self.window(), _("Could not list models"), str(exc))
             return
         current = self._model.currentText()
         self._model.clear()
