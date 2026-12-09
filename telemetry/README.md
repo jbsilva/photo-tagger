@@ -154,6 +154,20 @@ gh secret delete CLOUDFLARE_ACCOUNT_ID
 
 Until then, every workflow can read the old repository-level secrets.
 
+### Rotate a token
+
+Rotate a token if it leaks, or once a year. OpenTofu replaces the token and Cloudflare revokes the
+old one, so the next run that uses the old value fails. Put the new value in place right away:
+
+```bash
+export TF_VAR_account_id="$CLOUDFLARE_ACCOUNT_ID"
+# The resource is deploy, docs_deploy, or dashboard.
+tofu -chdir=telemetry/infra apply -replace=cloudflare_account_token.deploy
+```
+
+This needs the same three variables as `infra-apply`. Then set the new value as shown above, for the
+token you replaced.
+
 ### Deploy from your machine
 
 CI deploys the Worker on each push to `main` that changes it. To deploy from your machine, put the
