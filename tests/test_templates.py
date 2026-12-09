@@ -25,6 +25,21 @@ def test_a_chain_takes_the_first_tag_with_a_value() -> None:
     assert _render("{EXIF:Artist|XMP-dc:Creator}", values) == "Ada"
 
 
+def test_a_tag_value_loses_its_control_characters() -> None:
+    """A NUL-padded camera field stays out of a notice."""
+    assert _render("(c) {EXIF:Artist}", {"EXIF:Artist": "Ada\x00\x00\x1b[31m"}) == "(c) Ada[31m"
+    assert _render('{EXIF:Artist|"Unknown"}', {"EXIF:Artist": "\x00\x00"}) == "Unknown"
+
+
+def test_a_tag_value_too_long_for_a_notice_counts_as_missing() -> None:
+    """A whole caption in a name field gives way to the fallback, rather than half a caption."""
+    caption = "word " * 200
+    assert _render('{EXIF:Artist|"Unknown"}', {"EXIF:Artist": caption}) == "Unknown"
+    assert _render('{EXIF:Artist|"Unknown"}', {"EXIF:Artist": "a" * 256}) == "a" * 256
+    with pytest.raises(MissingValueError):
+        _render("{EXIF:Artist}", {"EXIF:Artist": caption})
+
+
 def test_a_literal_wins_when_the_chain_reaches_it() -> None:
     """A quoted fallback is written when no tag answers, and never before."""
     assert _render('{EXIF:Artist|"Unknown"}') == "Unknown"

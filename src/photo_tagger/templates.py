@@ -57,6 +57,12 @@ _FULL_DATE_PARTS = 3
 # Any strftime code other than a calendar year's needs the month and the day too. %G (ISO week
 # year) depends on Jan 1's weekday and returns the previous year for years like 2021.
 _BEYOND_YEAR = re.compile(r"%[^YyC]")
+# Control characters a tag can carry (a NUL from a camera's padded field, an escape code): written
+# into a notice, they hide text or break a viewer. A tab and a line break stay.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# The longest tag that a notice takes. A longer one is most likely a whole description pasted into a
+# name field. It counts as missing, so the chain's fallback answers: a cut caption reads as a name.
+_MAX_VALUE = 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +181,9 @@ def _source_value(
             except MissingValueError:
                 return None
         case TagSource(tag=tag, date_format=fmt):
-            value = values.get(tag, "").strip()
+            value = _CONTROL.sub("", values.get(tag, "")).strip()
+            if len(value) > _MAX_VALUE:
+                return None
             return (format_date(value, fmt) if value and fmt else value) or None
         case SettingSource(name=name):
             return settings.get(name, "").strip() or None
