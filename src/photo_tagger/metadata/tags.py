@@ -144,23 +144,44 @@ _UNWRITABLE_GROUPS: dict[str, frozenset[str]] = {
 # EXIF's family-1 group names, which a --set may use instead of EXIF itself.
 _EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
 
-# IPTC's byte limit per dataset, for the ones photo-tagger and a --set commonly write. ExifTool cuts
-# a longer value itself, but not on a character boundary, so what it writes never reads back as
-# what was sent and the file would be rewritten on every save. photo-tagger cuts first instead.
+# IPTC's byte limit per text dataset of the application record (IIM 4.2), by ExifTool's name.
+# ExifTool cuts a longer value itself, but not on a character boundary, so what it writes never
+# reads back as what was sent and the file would be rewritten on every save. photo-tagger cuts
+# first instead. Re-encoding a block to UTF-8 makes Latin-1 text longer, so every dataset that can
+# be re-encoded needs its limit here.
 _IPTC_MAX_BYTES = {
+    "ActionAdvised": 2,
     "By-line": 32,
     "By-lineTitle": 32,
     "Caption-Abstract": 2000,
+    "Category": 3,
     "City": 32,
+    "Contact": 128,
+    "ContentLocationCode": 3,
+    "ContentLocationName": 64,
     "CopyrightNotice": 128,
+    "Country-PrimaryLocationCode": 3,
     "Country-PrimaryLocationName": 64,
     "Credit": 32,
+    "EditStatus": 64,
+    "FixtureIdentifier": 32,
     "Headline": 256,
+    "ImageType": 2,
     "Keywords": 64,
+    "LanguageIdentifier": 3,
+    "LocalCaption": 256,
+    "ObjectAttributeReference": 68,
     "ObjectName": 64,
+    "ObjectTypeReference": 67,
+    "OriginalTransmissionReference": 32,
+    "OriginatingProgram": 32,
+    "ProgramVersion": 10,
     "Province-State": 32,
+    "ReferenceService": 10,
     "Source": 32,
+    "SpecialInstructions": 256,
     "Sub-location": 32,
+    "SubjectReference": 236,
     "SupplementalCategories": 32,
     "Writer-Editor": 32,
 }

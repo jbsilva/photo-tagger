@@ -633,7 +633,26 @@ def _iptc_recoding(
     ]
     if all(str(item).isascii() for item in iptc_values):
         return {}
-    written = {tag.casefold() for tag in pending}
+    # By the key a read reports, so a --set in another spelling (IPTC:IPTCApplication:Headline)
+    # still counts as the Headline written: copied back from the old block, it would win over it.
+    written = {(_read_key(tag) or tag).casefold() for tag in pending}
+    candidates = {
+        tag: value
+        for tag, value in current.items()
+        if tag.startswith("IPTC:") and tag.casefold() not in written
+    }
+    if unknown := sorted(
+        tag
+        for tag, value in candidates.items()
+        if tag.partition(":")[2].casefold() not in _IPTC_LIMITS_BY_NAME
+        and tag.partition(":")[2] not in _IPTC_STRUCTURAL
+        # Each item of a list: str() of a list escapes a non-ASCII character into ASCII.
+        and not all(str(item).isascii() for item in (value if isinstance(value, list) else [value]))
+    ):
+        # Re-encoded, a Latin-1 value grows, and with no known limit it could be cut mid-word or
+        # refused. The block stays as it is; only the new non-ASCII value may lose a character.
+        logger.warning("iptc_block_not_recoded", tags=unknown)
+        return {}
     kept = {
         tag: _recovered(value)
         for tag, value in current.items()

@@ -2290,6 +2290,42 @@ def test_tag_family_knows_multi_group_and_family_one_names() -> None:
     assert _tag_family("Artist") == ""
 
 
+def test_iptc_recoding_fits_special_instructions_to_its_limit() -> None:
+    """A 247-byte Latin-1 SpecialInstructions grew past 256 bytes in UTF-8 and was cut mid-word."""
+    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+
+    current = {"IPTC:SpecialInstructions": "é" * 247}
+    recoded = _iptc_recoding({"IPTC:By-line": "Łukasz"}, current)
+    text = recoded["IPTC:SpecialInstructions"]
+    assert len(text.encode("utf-8")) <= 256  # noqa: PLR2004 - the dataset's limit
+    assert text == "é" * 128  # cut on a character, never inside one
+
+
+def test_iptc_recoding_leaves_a_block_with_an_unknown_non_ascii_dataset() -> None:
+    """With no known limit, a re-encoded value could be cut anywhere: the block is left alone."""
+    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+
+    current = {"IPTC:SomeNewDataset": "Café"}
+    assert _iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {}
+
+
+def test_iptc_recoding_sees_non_ascii_inside_a_list_of_an_unknown_dataset() -> None:
+    """Str() of a list escaped the no-break space into ASCII, and the guard let it through."""
+    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+
+    current = {"IPTC:SomeNewList": ["Photo\xa0Paris"]}
+    assert _iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {}
+
+
+def test_iptc_recoding_never_copies_back_a_dataset_set_in_another_spelling() -> None:
+    """A --set of IPTC:IPTCApplication:Headline lost to the old Headline copied back."""
+    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+
+    current = {"IPTC:Headline": "Old"}
+    recoded = _iptc_recoding({"IPTC:IPTCApplication:Headline": "Łódź"}, current)
+    assert "IPTC:Headline" not in recoded
+
+
 def test_iptc_recoding_is_case_insensitive_and_skips_an_unread_block() -> None:
     """A --set in lower case replaces the value, and a failed read re-encodes nothing."""
     from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
