@@ -73,8 +73,10 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
-- `--vocabulary` matches a decomposed accent, and counts a tab as 4 columns of indent. Cached
-  results stay valid.
+- `--vocabulary` and `--session-gap` match `Lens` to `Lenses` and `Gas` to `Gases`. Before, the
+  plural rules read `Lens` as a plural of `Len`.
+- `--vocabulary` matches a decomposed accent, counts a tab as 4 columns of indent, and no longer
+  folds `glasses` into `glass` or `news` into `new`. Cached results stay valid.
 - The desktop app refuses a number out of range in `config.toml` (a `temperature` of 9, a
   `jpeg_quality` of 0) with a warning in the log, and uses the built-in value, as the CLI already
   did. A number or a table as `exiftool_path` is ignored too; before, it stopped the window from

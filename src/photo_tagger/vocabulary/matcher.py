@@ -197,6 +197,23 @@ def loose_key(term: str, *, fold_plurals: bool = True) -> str:
     return _singularize(cleaned) if fold_plurals else cleaned
 
 
+# Words the plural rules below get wrong, with the answer for each. "Glasses" (spectacles) is not
+# more than one glass and "news" is not more than one new, so they stay as they are.
+_FIXED_SINGULAR = {
+    **{word: word for word in ("glasses", "news", "series", "species", "means", "physics")},
+    "buses": "bus",
+    "cookies": "cookie",
+    "gases": "gas",
+    "hoodies": "hoodie",
+    "lenses": "lens",
+    "movies": "movie",
+    "selfies": "selfie",
+    "smoothies": "smoothie",
+    "zombies": "zombie",
+}
+# Each answer is its own singular too: the rules read "lens" as a plural and made it "len", so
+# "Lens" and "Lenses" got different keys and never matched.
+_FIXED_SINGULAR |= {singular: singular for singular in _FIXED_SINGULAR.values()}
 # How far a tab indents a vocabulary line (see _indent_width).
 _TAB_WIDTH = 4
 
@@ -217,7 +234,9 @@ def _singularize(text: str) -> str:
         >>> _singularize("bird s")
         'bird s'
     """
-    last_word = text.rpartition(" ")[2]
+    head, _, last_word = text.rpartition(" ")
+    if (singular := _FIXED_SINGULAR.get(last_word)) is not None:
+        return f"{head} {singular}" if head else singular
     if len(last_word) < _MIN_PLURAL_CHARS:
         return text
     if text.endswith("ies") and len(last_word) > 4:  # noqa: PLR2004 - "ies" plus a stem character

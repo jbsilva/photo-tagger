@@ -445,8 +445,15 @@ def test_load_vocabulary_refuses_a_huge_file_without_reading_it(
         ("ties", "tie"),
         ("flies", "fly"),
         ("dishes", "dish"),
-        ("glasses", "glass"),
+        # Spectacles, not more than one glass: folding it merged two different keywords.
+        ("glasses", "glasses"),
+        ("drinking glasses", "drinking glasses"),
         ("buzzes", "buzz"),
+        ("lenses", "lens"),
+        ("camera lenses", "camera lens"),
+        ("movies", "movie"),
+        ("news", "news"),
+        ("buses", "bus"),
     ],
 )
 def test_singularize_handles_common_endings(plural: str, expected: str) -> None:
@@ -780,3 +787,11 @@ def test_tabs_and_spaces_nest_a_vocabulary_the_same_way() -> None:
 
     assert vocabulary.chains["osprey"] == ["Animal", "Bird", "Osprey"]
     assert vocabulary.chains["fish"] == ["Animal", "Fish"]
+
+
+def test_a_word_with_a_fixed_singular_matches_its_plural() -> None:
+    """The rules read "lens" as a plural and made it "len", so "Lens" never matched "Lenses"."""
+    from photo_tagger.vocabulary.matcher import _FIXED_SINGULAR, loose_key  # noqa: PLC0415
+
+    for plural, singular in _FIXED_SINGULAR.items():
+        assert loose_key(plural) == loose_key(singular) == singular, plural
