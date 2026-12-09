@@ -950,6 +950,9 @@ msgstr ""
 msgid "Nothing is written. Fill in a name or a notice above."
 msgstr ""
 
+msgid "Nothing to add: no file there has a type from the File types field."
+msgstr ""
+
 #, python-brace-format
 msgid "Nothing to change for {phrase}; {selected} still checked."
 msgstr ""

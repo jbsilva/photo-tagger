@@ -1283,7 +1283,7 @@ class MainWindow(QMainWindow):
         filters = file_dialog_name_filters(self._extensions.text().strip())
         files, _filter = QFileDialog.getOpenFileNames(self, _("Add Photos"), "", ";;".join(filters))
         if files:
-            self._add_inputs([Path(f) for f in files])
+            self._add_inputs([Path(f) for f in files], picked=True)
 
     def _choose_folder(self) -> None:
         self._count("add_folder")
@@ -1291,21 +1291,34 @@ class MainWindow(QMainWindow):
         if folder:
             self._add_inputs([Path(folder)])
 
-    def _add_inputs(self, paths: list[Path], extensions: str | None = None) -> list[Path]:
+    def _add_inputs(
+        self,
+        paths: list[Path],
+        extensions: str | None = None,
+        *,
+        picked: bool = False,
+    ) -> list[Path]:
         """
         Add the photos under *paths* to the list, returning the ones that were not there yet.
 
         *extensions* overrides the File types field: a watch filters by the types it started with,
-        so editing the field while it runs cannot drop what it finds.
+        so editing the field while it runs cannot drop what it finds. *picked* files came from the
+        file dialog, whose choice of type is the user's own, so the field does not filter them.
         """
         found = expand_inputs(
             paths,
             self._extensions.text().strip() if extensions is None else extensions,
             recursive=self._recursive.isChecked(),
+            filter_files=not picked,
         )
         fresh = new_paths([Path(p) for p in self._items], found)
         if not fresh:
             self._update_status()
+            if paths and not found:
+                # Silence here looked like a broken button: say why nothing was added.
+                self._status.setText(
+                    _("Nothing to add: no file there has a type from the File types field."),
+                )
             return []
         for path in fresh:
             self._items[str(path)] = PhotoItem(path=path)

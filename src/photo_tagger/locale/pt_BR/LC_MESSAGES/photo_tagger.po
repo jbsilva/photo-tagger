@@ -1095,6 +1095,11 @@ msgstr "Não há nada acima disto na lista."
 msgid "Nothing is written. Fill in a name or a notice above."
 msgstr "Nada é gravado. Preencha um nome ou um aviso acima."
 
+msgid "Nothing to add: no file there has a type from the File types field."
+msgstr ""
+"Nada a adicionar: nenhum arquivo ali tem um tipo do campo Tipos de "
+"arquivo."
+
 #, python-brace-format
 msgid "Nothing to change for {phrase}; {selected} still checked."
 msgstr "Nada a mudar para {phrase}; {selected} ainda marcadas."

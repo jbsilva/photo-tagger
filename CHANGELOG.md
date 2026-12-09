@@ -59,6 +59,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: **Add Photos...** adds the picked photos when the **File types** box is blank. Before, it
+  added nothing.
 - GUI: what you type in a photo while a run goes on stays when that photo's proposal comes in. The
   proposal fills only the fields you did not edit. Before, it replaced your text as you typed.
 - GUI: **Save Settings as Defaults** asks before it writes a base URL that holds a user name, a

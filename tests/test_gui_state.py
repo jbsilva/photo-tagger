@@ -223,6 +223,39 @@ def test_expand_inputs_walks_folders_and_keeps_files(tmp_path: Path) -> None:
     }
 
 
+def test_dropped_files_go_through_the_extension_filter(tmp_path: Path) -> None:
+    """A sidecar or a document dropped with the photos joined the list as a photo."""
+    names = ["a.JPG", "a.xmp", "notes.txt"]
+    for name in names:
+        (tmp_path / name).write_text("x")
+    dropped = [tmp_path / name for name in names]
+    assert expand_inputs(dropped, "jpg,xmp", recursive=False) == [(tmp_path / "a.JPG").resolve()]
+
+
+def test_files_picked_in_the_dialog_keep_any_type_but_a_sidecar(tmp_path: Path) -> None:
+    """The dialog offers every RAW format and All files; filtering its picks dropped them."""
+    names = ["a.cr2", "a.xmp"]
+    for name in names:
+        (tmp_path / name).write_text("x")
+    picked = [tmp_path / name for name in names]
+    kept = expand_inputs(picked, "jpg", recursive=False, filter_files=False)
+    assert kept == [(tmp_path / "a.cr2").resolve()]
+
+
+@pytest.mark.parametrize("types", ["", "xmp"])
+def test_files_picked_in_the_dialog_stay_with_no_file_types(tmp_path: Path, types: str) -> None:
+    """
+    A blank File types box made Add Photos...
+
+    add nothing; it still walks no folder.
+    """
+    (tmp_path / "a.cr2").write_text("x")
+    (tmp_path / "a.xmp").write_text("x")
+    picked = [tmp_path / "a.cr2", tmp_path / "a.xmp", tmp_path]
+    kept = expand_inputs(picked, types, recursive=False, filter_files=False)
+    assert kept == [(tmp_path / "a.cr2").resolve()]
+
+
 def test_expand_inputs_empty_extensions_yields_nothing(tmp_path: Path) -> None:
     """A blank extension string returns no files rather than raising."""
     (tmp_path / "a.jpg").write_text("x")

@@ -23,18 +23,34 @@ def expand_inputs(
     image_extensions: str,
     *,
     recursive: bool,
+    filter_files: bool = True,
 ) -> list[Path]:
     """
     Expand dropped files and folders into a de-duplicated list of image files.
 
-    Reuses the CLI's discovery: directories are walked and extension-filtered, explicit files are
-    kept as is, and order is preserved. An empty extension string yields no files rather than
-    raising.
+    Reuses the CLI's discovery: directories are walked and extension-filtered, and order is
+    preserved. Dropped files go through the same filter: a sidecar or a document dropped along with
+    the photos would otherwise join the list, and a sidecar is never a photo. An empty extension
+    string yields no files rather than raising.
+
+    *filter_files* False keeps files picked one by one whatever their type: the file dialog offers
+    every RAW format and "All files", and its choice is deliberate. A sidecar is never kept.
     """
     ext_set = parse_extensions(image_extensions)
-    if not ext_set:
-        return []
-    return resolve_image_files(list(paths), ext_set, recursive=recursive)
+    wanted = {ext.casefold() for ext in ext_set} - {".xmp"}
+    if not wanted:
+        # A blank File types box (or one of only "xmp") walks no folder, but files picked by hand
+        # stay picked: Add Photos... used to add nothing at all.
+        if filter_files:
+            return []
+        picked = [p.resolve() for p in paths if p.is_file() and p.suffix.casefold() != ".xmp"]
+        return list(dict.fromkeys(picked))
+    return [
+        path
+        for path in resolve_image_files(list(paths), ext_set, recursive=recursive)
+        if path.suffix.casefold() != ".xmp"
+        and (path.suffix.casefold() in wanted or (not filter_files and path.is_file()))
+    ]
 
 
 def new_paths(existing: Iterable[Path], found: Iterable[Path]) -> list[Path]:
