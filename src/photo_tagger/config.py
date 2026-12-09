@@ -1,6 +1,7 @@
 """Static configuration: defaults, prompts, and shared constants."""
 
 import os
+import urllib.parse
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -251,10 +252,18 @@ OTEL_ENDPOINT_ENV = "OTEL_EXPORTER_OTLP_ENDPOINT"
 
 def otel_env_endpoint() -> str | None:
     """Return the traces endpoint the OTLP environment variables name, or None if neither is set."""
-    if traces := os.getenv(OTEL_TRACES_ENDPOINT_ENV):
+    # A value of only spaces is no endpoint, the same as an empty one.
+    if traces := (os.getenv(OTEL_TRACES_ENDPOINT_ENV) or "").strip():
         return traces
-    if base := os.getenv(OTEL_ENDPOINT_ENV):
-        return f"{base.rstrip('/')}/v1/traces"
+    if base := (os.getenv(OTEL_ENDPOINT_ENV) or "").strip():
+        # The signal path joins the base URL's path, not the end of its query string.
+        try:
+            parts = urllib.parse.urlsplit(base)
+        except ValueError:
+            # Every command reads this, even without --otel. A URL too broken to split goes on as
+            # it is, and --otel refuses it with a clear message.
+            return base
+        return urllib.parse.urlunsplit(parts._replace(path=parts.path.rstrip("/") + "/v1/traces"))
     return None
 
 

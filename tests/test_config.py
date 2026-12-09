@@ -250,3 +250,18 @@ def test_a_typed_provider_never_takes_the_file_s_url_or_key(
     # The same provider keeps its own settings (with no variable set to beat them).
     monkeypatch.delenv("OPENAI_API_KEY")
     assert merge_env_overrides(saved, cli_provider="openai")["provider"]["api_key"] == "sk-real"
+
+
+def test_the_otlp_base_endpoint_keeps_its_query_and_ignores_blanks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """/v1/traces was appended after the query string, and a value of spaces was an endpoint."""
+    from photo_tagger.config import otel_env_endpoint  # noqa: PLC0415
+
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318?x=1")
+    assert otel_env_endpoint() == "http://collector:4318/v1/traces?x=1"
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "   ")
+    assert otel_env_endpoint() is None
+    # Every command reads this, so a URL too broken to split must not crash `show` or `doctor`.
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://[::1")
+    assert otel_env_endpoint() == "http://[::1"

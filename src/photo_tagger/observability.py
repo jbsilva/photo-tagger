@@ -106,7 +106,8 @@ def _build_provider(endpoint: str) -> TracerProvider:
     # not; passing it unconditionally would override their choice, and omitting it entirely would
     # label every span "unknown_service".
     attributes = {"service.version": __version__}
-    if _ENV_SERVICE_NAME not in os.environ:
+    # An empty variable names no service, so ours applies then too (spans said unknown_service).
+    if not os.environ.get(_ENV_SERVICE_NAME, "").strip():
         attributes["service.name"] = "photo-tagger"
 
     provider = TracerProvider(resource=Resource.create(attributes))
