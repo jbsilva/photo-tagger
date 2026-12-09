@@ -51,8 +51,10 @@ resource "cloudflare_d1_database" "telemetry" {
   read_replication = { mode = "disabled" }
 
   lifecycle {
-    # Replacing the database deletes every event in it.
+    # Replacing the database deletes every event in it. Cloudflare's read API does not return
+    # primary_location_hint (it is create-time only), so ignore drift after an import.
     prevent_destroy = true
+    ignore_changes  = [primary_location_hint]
   }
 }
 
