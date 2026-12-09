@@ -30,6 +30,8 @@ from photo_tagger.metadata import (
     SOFTWARE_AGENT,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
+    PhotoChanges,
+    WritePolicy,
     WriteResult,
     first_caption,
     iter_field_presence,
@@ -40,7 +42,7 @@ from photo_tagger.metadata import (
     read_fields,
     read_image_context,
     write_metadata,
-    write_metadata_everywhere,
+    write_photo,
 )
 from photo_tagger.metadata.exiftool_io import check_exiftool_version
 from photo_tagger.metadata.undo import (
@@ -368,13 +370,14 @@ def test_both_mode_writes_the_photo_and_a_sidecar(tmp_path: Path) -> None:
     img = _write_jpeg(tmp_path / "img.jpg")
     sidecar = tmp_path / "img.xmp"
 
-    ok, targets = write_metadata_everywhere(
+    ok, targets = write_photo(
         img,
-        KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"]),
-        title="A title",
-        description="A description.",
-        backup=False,
-        sidecar_mode="both",
+        PhotoChanges(
+            keywords=KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"]),
+            title="A title",
+            description="A description.",
+        ),
+        WritePolicy(backup=False, sidecar_mode="both"),
     )
 
     assert ok is True
@@ -819,13 +822,10 @@ def test_a_save_keeps_the_other_languages_of_a_caption_and_a_notice(tmp_path: Pa
             tags={"XMP-dc:Description-de": "A bird (de)", "XMP-dc:Rights-de": "© Ada (de)"},
             params=["-overwrite_original"],
         )
-    ok, _ = write_metadata_everywhere(
+    ok, _ = write_photo(
         img,
-        KeywordSet(),
-        description="A bird",
-        extra={TAG_XMP_RIGHTS: "© Ada"},
-        backup=False,
-        sidecar_mode="none",
+        PhotoChanges(description="A bird", extra={TAG_XMP_RIGHTS: "© Ada"}),
+        WritePolicy(backup=False, sidecar_mode="none"),
     )
     assert ok
     with ExifToolHelper(encoding="utf-8") as et:  # type: ignore[no-untyped-call]
@@ -872,12 +872,10 @@ def test_a_caption_only_in_iptc_counts_and_is_mirrored(tmp_path: Path) -> None:
             params=["-overwrite_original"],
         )
     assert read_caption(img) == (None, "Grandma at the lake, 1987")
-    ok, _ = write_metadata_everywhere(
+    ok, _ = write_photo(
         img,
-        KeywordSet(),
-        description="A woman by a lake",
-        backup=False,
-        sidecar_mode="none",
+        PhotoChanges(description="A woman by a lake"),
+        WritePolicy(backup=False, sidecar_mode="none"),
     )
     assert ok
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
@@ -1077,13 +1075,10 @@ def test_a_refused_value_fails_the_photo_but_journals_the_write(tmp_path: Path) 
     img = _write_jpeg(tmp_path / "rating.jpg")
     journal = UndoJournal(tmp_path / "run.jsonl")
 
-    ok, written = write_metadata_everywhere(
+    ok, written = write_photo(
         img,
-        KeywordSet(),
-        title="Ok",
-        extra={"XMP-xmp:Rating": "five"},
-        backup=True,
-        sidecar_mode="none",
+        PhotoChanges(title="Ok", extra={"XMP-xmp:Rating": "five"}),
+        WritePolicy(backup=True, sidecar_mode="none"),
         journal=journal,
     )
 
@@ -1208,11 +1203,10 @@ def test_a_pair_saved_in_parallel_is_undone_without_a_stray_backup(tmp_path: Pat
 
         def save(photo: Path, journal: UndoJournal = journal) -> bool:
             with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
-                ok, _ = write_metadata_everywhere(
+                ok, _ = write_photo(
                     photo,
-                    KeywordSet(subject=[photo.suffix.lstrip(".")]),
-                    backup=True,
-                    sidecar_mode="all",
+                    PhotoChanges(keywords=KeywordSet(subject=[photo.suffix.lstrip(".")])),
+                    WritePolicy(backup=True, sidecar_mode="all"),
                     et=et,
                     journal=journal,
                 )
@@ -1239,11 +1233,10 @@ def test_a_new_raw_sidecar_starts_with_the_raw_s_own_xmp(tmp_path: Path) -> None
     """Lightroom reads a RAW's metadata from its sidecar, so a bare one hid the camera's rating."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
 
-    ok, _ = write_metadata_everywhere(
+    ok, _ = write_photo(
         raw,
-        KeywordSet(subject=["Heron"]),
-        backup=True,
-        sidecar_mode="all",
+        PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+        WritePolicy(backup=True, sidecar_mode="all"),
     )
 
     assert ok
@@ -1258,11 +1251,10 @@ def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path
     """The RAW's own keywords are copied in first; an overwrite must still replace them."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})
 
-    ok, _ = write_metadata_everywhere(
+    ok, _ = write_photo(
         raw,
-        KeywordSet(subject=["New"], replace=True),
-        backup=False,
-        sidecar_mode="all",
+        PhotoChanges(keywords=KeywordSet(subject=["New"], replace=True)),
+        WritePolicy(backup=False, sidecar_mode="all"),
     )
 
     assert ok
@@ -1274,11 +1266,10 @@ def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path
 def test_a_replaced_set_in_the_sidecar_stays_replaced_on_the_next_read(tmp_path: Path) -> None:
     """The photo's own keywords came back beside the set saved to its sidecar to replace them."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})
-    ok, _ = write_metadata_everywhere(
+    ok, _ = write_photo(
         raw,
-        KeywordSet(subject=["New"], replace=True),
-        backup=False,
-        sidecar_mode="all",
+        PhotoChanges(keywords=KeywordSet(subject=["New"], replace=True)),
+        WritePolicy(backup=False, sidecar_mode="all"),
     )
     assert ok
 
@@ -1292,11 +1283,10 @@ def test_a_seeded_sidecar_leaves_other_programs_keyword_lists_behind(tmp_path: P
         **{"XMP-digiKam:TagsList": "Old", "XMP-xmp:Rating": "4"},
     )
 
-    ok, _ = write_metadata_everywhere(
+    ok, _ = write_photo(
         raw,
-        KeywordSet(subject=["New"], replace=True),
-        backup=False,
-        sidecar_mode="all",
+        PhotoChanges(keywords=KeywordSet(subject=["New"], replace=True)),
+        WritePolicy(backup=False, sidecar_mode="all"),
     )
 
     assert ok
@@ -1310,7 +1300,11 @@ def test_a_percent_in_a_raw_s_name_seeds_its_own_sidecar(tmp_path: Path) -> None
     """ExifTool read %o in an output name as a code, and wrote the copy to another file."""
     raw = _raw_with_xmp(tmp_path / "sale_50%off.orf", **{"XMP-xmp:Rating": "4"})
 
-    ok, _ = write_metadata_everywhere(raw, KeywordSet(subject=["Heron"]), sidecar_mode="all")
+    ok, _ = write_photo(
+        raw,
+        PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+        WritePolicy(sidecar_mode="all"),
+    )
 
     assert ok
     assert sorted(path.name for path in tmp_path.iterdir()) == [
@@ -1331,7 +1325,11 @@ def test_a_raw_without_xmp_starts_a_plain_sidecar_without_a_warning(tmp_path: Pa
         level="WARNING",
     )
     try:
-        ok, _ = write_metadata_everywhere(raw, KeywordSet(subject=["Heron"]), sidecar_mode="all")
+        ok, _ = write_photo(
+            raw,
+            PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+            WritePolicy(sidecar_mode="all"),
+        )
     finally:
         logger.remove(handler)
 
@@ -1378,11 +1376,10 @@ def _save_and_undo(photos: list[Path], journal_path: Path, *, sidecar_mode: Side
     journal = UndoJournal(journal_path)
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
         for photo in photos:
-            ok, _ = write_metadata_everywhere(
+            ok, _ = write_photo(
                 photo,
-                KeywordSet(subject=["Heron"]),
-                backup=True,
-                sidecar_mode=sidecar_mode,
+                PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+                WritePolicy(backup=True, sidecar_mode=sidecar_mode),
                 et=et,
                 journal=journal,
             )

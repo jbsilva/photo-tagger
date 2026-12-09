@@ -34,10 +34,13 @@ module owns one part of that pipeline:
   retry pass, usage accounting). The package loads the last two lazily, so importing the types never
   loads the model SDKs. `failures.py` names why a photo failed (a coarse bucket and the exception),
   for the CLI, the GUI, and telemetry alike.
-- `metadata/`: all ExifTool reads and writes, split into `tags.py`, `codec.py` (pure payload/IPTC
-  and diff logic), `exiftool_io.py`, `scan.py`, `read.py`, `write.py`, `write_plan.py`, and
-  `undo.py`. `prompt_context.py` turns what a photo already carries into the prompt's metadata
-  section. `keywords.py`: the merge logic for hierarchical keywords.
+- `metadata/`: all ExifTool reads and writes, split into `tags.py` (the field table: which tags a
+  read looks at and a write sets), `codec.py` (pure payload/IPTC and diff logic), `exiftool_io.py`,
+  `scan.py`, `read.py`, `write.py` (one file), `write_plan.py`, `photo_write.py`, and `undo.py`.
+  `write_photo()` in `photo_write.py` is the one write path: the pipeline, `set`, and the GUI's
+  saves all pass it a `PhotoChanges` and a `WritePolicy`. `prompt_context.py` turns what a photo
+  already carries into the prompt's metadata section. `keywords.py`: the merge logic for
+  hierarchical keywords.
 - `vocabulary/`: controlled vocabulary matching (`matcher.py`), the library census and shared
   `build_vocabulary()` (`build.py`), the pure trimming rules (`trim.py`), optional model
   organization (`organize.py`), and shoot harmonization (`sessions.py`). `build.py` may import

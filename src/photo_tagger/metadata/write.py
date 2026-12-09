@@ -30,92 +30,16 @@ from photo_tagger.metadata.exiftool_io import (
     managed_helper,
 )
 from photo_tagger.metadata.tags import FOREIGN_KEYWORD_TAGS, WriteResult
-from photo_tagger.metadata.undo import BACKUP_SUFFIX, UndoJournal
-from photo_tagger.metadata.write_plan import WriteTarget, is_raw_file, plan_writes, write_target
+from photo_tagger.metadata.undo import BACKUP_SUFFIX
+from photo_tagger.metadata.write_plan import is_raw_file, write_target
 from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-
-    from photo_tagger.config import SidecarMode, SidecarOverrides
-
-
-def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are clearer as kwargs.
-    image_path: Path,
-    keywords: KeywordSet,
-    *,
-    description: str | None = None,
-    title: str | None = None,
-    extra: Mapping[str, str] | None = None,
-    backup: bool = True,
-    sidecar_mode: SidecarMode,
-    sidecar_overrides: SidecarOverrides | None = None,
-    et: ExifToolHelper | None = None,
-    keep_current: bool = False,
-    journal: UndoJournal | None = None,
-    on_refused: Callable[[Path], None] | None = None,
-) -> tuple[bool, list[WriteTarget]]:
-    """
-    Write *image_path*'s metadata everywhere *sidecar_mode* asks for.
-
-    An entry in *sidecar_overrides* for the photo's extension wins over the mode (see
-    :func:`plan_writes`). *keep_current* is passed on to :func:`write_metadata`.
-
-    Returns whether every target was saved, and the ones that were written, for the caller's undo
-    journal. A target that already carried every value counts as saved but was not touched, so it is
-    left out. A partial failure under "both" still reports what landed, so undo can revert it.
-
-    Each file is looked at, written, and recorded in *journal* under its own lock. A RAW+JPEG pair
-    shares one sidecar: planned before the lock, both photos saw no sidecar and no backup, so the
-    second write's backup was recorded as part of a new file, and undo left it behind.
-
-    *on_refused* is told of each target where ExifTool refused a tag or value: the same write would
-    be refused again, so a caller that retries failures must not retry this one.
-    """
-    targets = plan_writes(image_path, sidecar_mode, sidecar_overrides)
-    # A --set of EXIF tags under "both": the photo takes them, and the sidecar has nothing to hold.
-    # That is not a failure, and there is no file to write or to journal.
-    idle_sidecar = len(targets) > 1 and not _build_write_payload(
-        keywords,
-        description,
-        title,
-        use_sidecar=True,
-        extra=extra,
-    )
-    saved = 0
-    written: list[WriteTarget] = []
-    for target in targets:
-        if target.use_sidecar and idle_sidecar:
-            saved += 1
-            continue
-        with _target_lock(target.path):
-            now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
-            result = write_metadata(
-                image_path,
-                keywords,
-                description=description,
-                title=title,
-                extra=extra,
-                backup=backup,
-                use_sidecar=target.use_sidecar,
-                et=et,
-                keep_current=keep_current,
-            )
-            if not result:
-                continue
-            if result != WriteResult.UNCHANGED:
-                written.append(now)
-                if journal is not None:
-                    journal.record_writes(image_path, [now], backup=backup)
-            if result != WriteResult.REFUSED:
-                saved += 1
-            elif on_refused is not None:
-                on_refused(target.path)
-    return (saved == len(targets), written)
 
 
 def _read_current(

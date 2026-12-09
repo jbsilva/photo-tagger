@@ -121,7 +121,7 @@ def patched_pipeline(stub_image_bytes: BinaryContent) -> Any:  # noqa: ANN401
                 seconds=0.1,
             ),
         ) as analyze,
-        patch("photo_tagger.metadata.write.write_metadata", return_value=True) as write,
+        patch("photo_tagger.metadata.photo_write.write_metadata", return_value=True) as write,
     ):
         yield {"analyze": analyze, "write": write}
 
@@ -1909,7 +1909,7 @@ def test_run_batch_session_defers_success_until_the_write(
             "photo_tagger.pipeline.batch.process_photo",
             side_effect=two_photo_session["process"],
         ),
-        patch("photo_tagger.metadata.write.write_metadata", side_effect=failing_write),
+        patch("photo_tagger.metadata.photo_write.write_metadata", side_effect=failing_write),
         pytest.raises(BatchError),
     ):
         run_batch(
@@ -1945,7 +1945,7 @@ def test_run_batch_session_write_failure_is_final(
 
     with (
         patch("photo_tagger.pipeline.batch.process_photo", side_effect=counting_process),
-        patch("photo_tagger.metadata.write.write_metadata", return_value=False),
+        patch("photo_tagger.metadata.photo_write.write_metadata", return_value=False),
         pytest.raises(BatchError) as batch_error,
     ):
         run_batch(
@@ -1982,7 +1982,7 @@ def test_run_batch_session_progress_reports_the_write_not_the_analysis(
             "photo_tagger.pipeline.batch.process_photo",
             side_effect=two_photo_session["process"],
         ),
-        patch("photo_tagger.metadata.write.write_metadata", return_value=False),
+        patch("photo_tagger.metadata.photo_write.write_metadata", return_value=False),
         pytest.raises(BatchError),
     ):
         run_batch(
@@ -2009,7 +2009,7 @@ def test_run_batch_session_progress_ticks_once_per_written_photo(
             "photo_tagger.pipeline.batch.process_photo",
             side_effect=two_photo_session["process"],
         ),
-        patch("photo_tagger.metadata.write.write_metadata", return_value=True),
+        patch("photo_tagger.metadata.photo_write.write_metadata", return_value=True),
     ):
         run_batch(
             files,
@@ -2152,7 +2152,7 @@ def test_run_batch_session_with_no_usable_analysis_writes_nothing(tmp_path: Path
 
     with (
         patch("photo_tagger.pipeline.batch.process_photo", return_value=False),
-        patch("photo_tagger.metadata.write.write_metadata") as write,
+        patch("photo_tagger.metadata.photo_write.write_metadata") as write,
         pytest.raises(BatchError),
     ):
         run_batch(
@@ -3381,7 +3381,7 @@ def test_a_refused_write_is_not_written_again_by_the_retry_pass(
         return False, []
 
     with (
-        patch("photo_tagger.pipeline.batch.write_metadata_everywhere", side_effect=refusing_write),
+        patch("photo_tagger.pipeline.batch.write_photo", side_effect=refusing_write),
         pytest.raises(BatchError) as error,
     ):
         run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions())

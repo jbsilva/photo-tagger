@@ -2900,7 +2900,7 @@ def test_writes_nothing_only_when_the_job_and_the_copyright_are_both_empty() -> 
 def test_write_save_job_touches_no_file_when_there_is_nothing_to_write() -> None:
     """A photo that keeps its notice and gets no generated field is a save that worked."""
     bare = SaveJob(path=Path("/a.jpg"), keywords=KeywordSet(), title=None, description=None)
-    with patch("photo_tagger.gui_state.saving.write_metadata_everywhere") as write:
+    with patch("photo_tagger.metadata.photo_write.write_metadata") as write:
         assert write_save_job(bare, {}, SaveOptions()) == (True, [])
     write.assert_not_called()
 
@@ -2910,13 +2910,13 @@ def test_write_save_job_hands_the_save_options_to_the_writer() -> None:
     job = SaveJob(path=Path("/a.jpg"), keywords=KeywordSet(), title="T", description=None)
     options = SaveOptions(sidecar_mode="both", backup=False)
     with patch(
-        "photo_tagger.gui_state.saving.write_metadata_everywhere",
+        "photo_tagger.gui_state.saving.write_photo",
         return_value=(True, []),
     ) as write:
         assert write_save_job(job, {"EXIF:Artist": "Ada"}, options) == (True, [])
-    kwargs = write.call_args.kwargs
-    assert (kwargs["sidecar_mode"], kwargs["backup"], kwargs["title"]) == ("both", False, "T")
-    assert kwargs["extra"] == {"EXIF:Artist": "Ada"}
+    _path, changes, policy = write.call_args.args
+    assert (policy.sidecar_mode, policy.backup, changes.title) == ("both", False, "T")
+    assert changes.extra == {"EXIF:Artist": "Ada"}
 
 
 @pytest.mark.parametrize(("overwrite", "keep_current"), [(False, True), (True, False)])
@@ -2938,11 +2938,11 @@ def test_write_save_job_keeps_what_the_file_holds_now_unless_overwriting(
         description=None,
     )
     with patch(
-        "photo_tagger.gui_state.saving.write_metadata_everywhere",
+        "photo_tagger.gui_state.saving.write_photo",
         return_value=(True, []),
     ) as write:
         write_save_job(job, {}, SaveOptions(overwrite_keywords=overwrite))
-    assert write.call_args.kwargs["keep_current"] is keep_current
+    assert write.call_args.args[2].keep_current is keep_current
 
 
 def test_field_tags_to_read_covers_the_defaults_and_the_templates() -> None:

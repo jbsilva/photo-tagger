@@ -22,6 +22,8 @@ from photo_tagger.metadata import (
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     TAG_EXIF_PROCESSING_SOFTWARE,
+    PhotoChanges,
+    WritePolicy,
     WriteResult,
     find_field_presence,
     find_tagged_images,
@@ -31,6 +33,7 @@ from photo_tagger.metadata import (
     iter_field_presence,
     managed_helper,
     metadata_targets,
+    plan_photo_write,
     read_all_tags,
     read_caption_values,
     read_capture_times,
@@ -39,7 +42,7 @@ from photo_tagger.metadata import (
     read_keyword_sets,
     read_metadata_sources,
     write_metadata,
-    write_metadata_everywhere,
+    write_photo,
 )
 from photo_tagger.metadata.codec import (
     _block_has_indicator,
@@ -433,19 +436,17 @@ def test_parse_sidecar_overrides_refuses_the_sidecar_extension() -> None:
         parse_sidecar_overrides(["xmp=photo"])
 
 
-def test_write_metadata_everywhere_follows_an_override(tmp_path: Path) -> None:
+def test_write_photo_follows_an_override(tmp_path: Path) -> None:
     """The override reaches the writer: an embedded DNG gets the real EXIF tags, not XMP only."""
     img = tmp_path / "a.dng"
     img.write_text("x")
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_metadata_everywhere(
+        ok, written = write_photo(
             img,
-            KeywordSet(subject=["Bird"]),
-            description="A caption.",
-            sidecar_mode="all",
-            sidecar_overrides={".dng": "photo"},
+            PhotoChanges(keywords=KeywordSet(subject=["Bird"]), description="A caption."),
+            WritePolicy(sidecar_mode="all", sidecar_overrides={".dng": "photo"}),
         )
 
     assert ok is True
@@ -459,18 +460,17 @@ def _jpeg_file(path: Path) -> Path:
     return path
 
 
-def test_write_metadata_everywhere_writes_both_targets(tmp_path: Path) -> None:
+def test_write_photo_writes_both_targets(tmp_path: Path) -> None:
     """A "both" save calls the writer once per target and reports what landed, for undo."""
     img = tmp_path / "a.dng"
     img.write_text("x")
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_metadata_everywhere(
+        ok, written = write_photo(
             img,
-            KeywordSet(subject=["Bird"]),
-            description="A caption.",
-            sidecar_mode="both",
+            PhotoChanges(keywords=KeywordSet(subject=["Bird"]), description="A caption."),
+            WritePolicy(sidecar_mode="both"),
         )
 
     assert ok is True
@@ -481,7 +481,7 @@ def test_write_metadata_everywhere_writes_both_targets(tmp_path: Path) -> None:
     assert TAG_EXIF_IMAGE_DESCRIPTION not in payloads[1]
 
 
-def test_write_metadata_everywhere_saves_exif_tags_under_both_without_the_sidecar(
+def test_write_photo_saves_exif_tags_under_both_without_the_sidecar(
     tmp_path: Path,
 ) -> None:
     """Under "both", a sidecar with nothing it can hold is skipped, not counted as a failure."""
@@ -490,11 +490,10 @@ def test_write_metadata_everywhere_saves_exif_tags_under_both_without_the_sideca
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_metadata_everywhere(
+        ok, written = write_photo(
             img,
-            KeywordSet(),
-            extra={"EXIF:Copyright": "(c) Ana"},
-            sidecar_mode="both",
+            PhotoChanges(extra={"EXIF:Copyright": "(c) Ana"}),
+            WritePolicy(sidecar_mode="both"),
         )
 
     assert ok is True
@@ -502,7 +501,7 @@ def test_write_metadata_everywhere_saves_exif_tags_under_both_without_the_sideca
     assert helper.set_tags.call_count == 1
 
 
-def test_write_metadata_everywhere_reports_a_half_written_photo(tmp_path: Path) -> None:
+def test_write_photo_reports_a_half_written_photo(tmp_path: Path) -> None:
     """One target failing is not a clean save, but what did land still has to reach the journal."""
     img = tmp_path / "a.dng"
     img.write_text("x")
@@ -510,10 +509,10 @@ def test_write_metadata_everywhere_reports_a_half_written_photo(tmp_path: Path) 
     helper.set_tags.side_effect = [None, ValueError("boom")]
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_metadata_everywhere(
+        ok, written = write_photo(
             img,
-            KeywordSet(subject=["Bird"]),
-            sidecar_mode="both",
+            PhotoChanges(keywords=KeywordSet(subject=["Bird"])),
+            WritePolicy(sidecar_mode="both"),
         )
 
     assert ok is False
@@ -619,7 +618,7 @@ def test_history_event_param_names_the_version_and_the_time() -> None:
     )
 
 
-def test_write_metadata_everywhere_leaves_an_untouched_target_out_of_the_journal(
+def test_write_photo_leaves_an_untouched_target_out_of_the_journal(
     tmp_path: Path,
 ) -> None:
     """Undo would restore an older backup over a file this save never changed."""
@@ -629,10 +628,10 @@ def test_write_metadata_everywhere_leaves_an_untouched_target_out_of_the_journal
     helper = _fake_helper([{"XMP:Subject": "Bird"}])
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_metadata_everywhere(
+        ok, written = write_photo(
             img,
-            KeywordSet(subject=["Bird"]),
-            sidecar_mode="all",
+            PhotoChanges(keywords=KeywordSet(subject=["Bird"])),
+            WritePolicy(sidecar_mode="all"),
         )
 
     assert ok is True
@@ -2848,6 +2847,37 @@ def test_a_strict_field_read_refuses_a_name_it_cannot_send(tmp_path: Path) -> No
 
     with pytest.raises(MetadataReadError, match="newline"):
         read_field_sources([photo], ["XMP:Rights"], strict=True)
+
+
+def test_an_empty_change_saves_without_touching_a_file(tmp_path: Path) -> None:
+    """Every field kept as the photo has it: the save worked, and no file is planned or written."""
+    img = tmp_path / "a.jpg"
+    img.write_text("x")
+    policy = WritePolicy(sidecar_mode="both")
+
+    assert plan_photo_write(img, PhotoChanges(), policy) == []
+    with patch("photo_tagger.metadata.photo_write.write_metadata") as write:
+        assert write_photo(img, PhotoChanges(), policy) == (True, [])
+    write.assert_not_called()
+
+
+def test_a_cleared_caption_is_a_change_and_a_kept_one_is_not() -> None:
+    """None keeps a caption, "" clears it: only the clear is something to write."""
+    assert PhotoChanges(title=None, description=None).is_empty()
+    assert not PhotoChanges(title="").is_empty()
+    assert not PhotoChanges(keywords=KeywordSet(replace=True)).is_empty()
+
+
+def test_the_plan_leaves_out_a_sidecar_with_nothing_to_hold(tmp_path: Path) -> None:
+    """Under "both", EXIF-only tags go to the photo, and the sidecar is not written at all."""
+    img = tmp_path / "a.jpg"
+    img.write_text("x")
+    exif_only = PhotoChanges(extra={"EXIF:Copyright": "(c) Ana"})
+    both = WritePolicy(sidecar_mode="both")
+
+    assert [t.path.name for t in plan_photo_write(img, exif_only, both)] == ["a.jpg"]
+    titled = PhotoChanges(title="T")
+    assert [t.path.name for t in plan_photo_write(img, titled, both)] == ["a.jpg", "a.xmp"]
 
 
 def test_a_dash_named_photo_maps_to_its_target_once() -> None:

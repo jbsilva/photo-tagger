@@ -32,6 +32,13 @@ from photo_tagger.metadata.tags import (
 
 if TYPE_CHECKING:
     from photo_tagger.metadata.exiftool_io import managed_helper, metadata_targets
+    from photo_tagger.metadata.photo_write import (
+        PhotoChanges,
+        PhotoWrite,
+        WritePolicy,
+        plan_photo_write,
+        write_photo,
+    )
     from photo_tagger.metadata.read import (
         read_all_tags,
         read_caption_values,
@@ -47,7 +54,7 @@ if TYPE_CHECKING:
         iter_field_presence,
         read_keyword_sets,
     )
-    from photo_tagger.metadata.write import write_metadata, write_metadata_everywhere
+    from photo_tagger.metadata.write import write_metadata
 
 
 # I/O re-exports are loaded lazily so importing pure submodules (metadata.codec,
@@ -92,7 +99,11 @@ _LAZY_EXPORTS: dict[str, str] = {
     "iter_field_presence": "photo_tagger.metadata.scan",
     "read_keyword_sets": "photo_tagger.metadata.scan",
     "write_metadata": "photo_tagger.metadata.write",
-    "write_metadata_everywhere": "photo_tagger.metadata.write",
+    "PhotoChanges": "photo_tagger.metadata.photo_write",
+    "PhotoWrite": "photo_tagger.metadata.photo_write",
+    "WritePolicy": "photo_tagger.metadata.photo_write",
+    "plan_photo_write": "photo_tagger.metadata.photo_write",
+    "write_photo": "photo_tagger.metadata.photo_write",
 }
 
 
@@ -121,7 +132,10 @@ __all__ = [
     "FieldReading",
     "FieldSources",
     "ImageContext",
+    "PhotoChanges",
+    "PhotoWrite",
     "PresenceBatch",
+    "WritePolicy",
     "WriteResult",
     "field_values",
     "find_field_presence",
@@ -132,6 +146,7 @@ __all__ = [
     "iter_field_presence",
     "managed_helper",
     "metadata_targets",
+    "plan_photo_write",
     "read_all_tags",
     "read_caption_values",
     "read_capture_times",
@@ -142,5 +157,5 @@ __all__ = [
     "read_metadata_sources",
     "sidecar_can_hold",
     "write_metadata",
-    "write_metadata_everywhere",
+    "write_photo",
 ]

@@ -26,8 +26,10 @@ from photo_tagger.failures import (
 from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
     ImageContext,
+    PhotoChanges,
+    WritePolicy,
     managed_helper,
-    write_metadata_everywhere,
+    write_photo,
 )
 from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
@@ -519,33 +521,29 @@ def _write_pending(
         )
         return True
 
-    if (
-        not merged_keywords.writes_something()
-        and title is None
-        and description is None
-        and not pending.extra_tags
-    ):
-        # Every field is switched off or kept as the photo has it, so there is nothing to put on
-        # it. That is the photo as asked: sent to the writer, the empty write failed it, and the
-        # retry pass paid for a second answer.
-        logger.info("metadata_unchanged", file=image_path.name)
-        return True
-
-    written, _targets = write_metadata_everywhere(
-        image_path,
-        merged_keywords,
-        description=description,
+    changes = PhotoChanges(
+        keywords=merged_keywords,
         title=title,
+        description=description,
         extra=pending.extra_tags,
-        backup=options.backup_xmp,
+    )
+    policy = WritePolicy(
         sidecar_mode=options.sidecar_mode,
         sidecar_overrides=options.sidecar_overrides,
-        et=et,
+        backup=options.backup_xmp,
         keep_current=options.preserve_existing_kw,
+    )
+    # A change that keeps every field as the photo has it saves without a write: sent to the
+    # writer as a failure, the empty write made the retry pass pay for a second answer.
+    saved, _written = write_photo(
+        image_path,
+        changes,
+        policy,
+        et=et,
         journal=ctx.journal,
         on_refused=lambda _target: _refused(ctx, image_path),
     )
-    return written
+    return saved
 
 
 def _refused(ctx: _BatchContext, image_path: Path) -> None:

@@ -59,17 +59,18 @@ from photo_tagger.logging_setup import quiet_console_logging
 from photo_tagger.metadata import (
     SOURCE_SIDECAR,
     FieldSources,
+    PhotoChanges,
+    WritePolicy,
     managed_helper,
     read_all_tags,
     read_field_sources,
     read_fields,
     sidecar_can_hold,
-    write_metadata_everywhere,
+    write_photo,
 )
 from photo_tagger.metadata.codec import one_spelling_each
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.metadata.write_plan import plan_writes
-from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
@@ -321,18 +322,19 @@ def _write_extra(
     et: ExifToolHelper,
 ) -> bool:
     """Write one photo's resolved fields and journal the files it touched."""
-    backup = output.backup_xmp
-    ok, _targets = write_metadata_everywhere(
-        image_file,
-        KeywordSet(),
-        extra=extra,
-        backup=backup,
+    policy = WritePolicy(
         sidecar_mode=resolve_sidecar_mode(output),
         sidecar_overrides=resolve_sidecar_overrides(output),
+        backup=output.backup_xmp,
+    )
+    saved, _written = write_photo(
+        image_file,
+        PhotoChanges(extra=extra),
+        policy,
         et=et,
         journal=journal,
     )
-    return ok
+    return saved
 
 
 def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.

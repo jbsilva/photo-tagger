@@ -34,7 +34,10 @@ from photo_tagger.metadata import (
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     FieldSources,
-    write_metadata_everywhere,
+    PhotoChanges,
+    PhotoWrite,
+    WritePolicy,
+    write_photo,
 )
 from photo_tagger.metadata.write_plan import WriteTarget, parse_sidecar_overrides, plan_writes
 from photo_tagger.models import KeywordSet
@@ -444,19 +447,24 @@ def save_targets(options: SaveOptions, path: Path) -> list[WriteTarget]:
     return plan_writes(path, options.sidecar_mode, options.sidecar_overrides)
 
 
+def _changes(job: SaveJob, extra: Mapping[str, str]) -> PhotoChanges:
+    """Return the changes *job* asks for, with the resolved copyright and credit tags."""
+    return PhotoChanges(
+        keywords=job.keywords,
+        title=job.title,
+        description=job.description,
+        extra=extra,
+    )
+
+
 def writes_nothing(job: SaveJob, extra: Mapping[str, str]) -> bool:
     """
     Whether a save has nothing at all to put on the photo.
 
-    That happens when the copyright is the only thing to write and the photo already has it. The
-    writer refuses an empty write, but here it is not a failure: the photo is as asked.
+    That happens when the copyright is the only thing to write and the photo already has it. It is
+    not a failure: the photo is as asked.
     """
-    return (
-        not job.keywords.writes_something()
-        and job.title is None
-        and job.description is None
-        and not extra
-    )
+    return _changes(job, extra).is_empty()
 
 
 def write_save_job(
@@ -466,34 +474,24 @@ def write_save_job(
     *,
     et: ExifToolHelper | None = None,
     journal: UndoJournal | None = None,
-) -> tuple[bool, list[WriteTarget]]:
+) -> PhotoWrite:
     """
-    Write one resolved job, the same way for a single save and a batch.
+    Write one resolved job through :func:`~photo_tagger.metadata.write_photo`, for any save.
 
-    Each file written is recorded in *journal* as it is written, under its lock (see
-    :func:`~photo_tagger.metadata.write_metadata_everywhere`). Returns whether the save worked and
-    the files it wrote. A job with nothing
+    Each file written is recorded in *journal* as it is written, under its lock. A job with nothing
     to write (see :func:`writes_nothing`) succeeds and touches no file. ExifTool failing to start
     raises, and each caller logs that in its own words.
     """
-    if writes_nothing(job, extra):
-        return True, []
-    return write_metadata_everywhere(
-        job.path,
-        job.keywords,
-        description=job.description,
-        title=job.title,
-        extra=extra,
-        backup=options.backup,
+    policy = WritePolicy(
         sidecar_mode=options.sidecar_mode,
         sidecar_overrides=options.sidecar_overrides,
+        backup=options.backup,
         # A merge keeps what the file holds now, not only what it held when the photo was read: a
         # RAW+JPEG pair shares one sidecar, so saving the second photo must not drop the keywords
         # the first just wrote. Edits made in another app since the read are kept the same way.
         keep_current=not options.overwrite_keywords,
-        journal=journal,
-        et=et,
     )
+    return write_photo(job.path, _changes(job, extra), policy, et=et, journal=journal)
 
 
 def load_sidecar_overrides(

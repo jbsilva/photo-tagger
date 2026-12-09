@@ -1713,7 +1713,7 @@ def test_save_current_writes_and_marks_saved(
         captured.update(kwargs)
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._detail._title.setText("New Title")  # noqa: SLF001
@@ -1749,7 +1749,7 @@ def test_save_writes_both_targets_and_journals_each(
         image_path.with_suffix(".xmp").write_text("written")
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     journal = open_journal(datetime.now(tz=UTC))
     assert journal is not None
     monkeypatch.setattr(window, "_single_save_journal", lambda: journal)
@@ -1779,7 +1779,7 @@ def test_save_keeps_a_caption_whose_overwrite_entry_is_off(
         captured["keywords"] = args[1]
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._save_options_menu.overwrite_actions[FIELD_DESCRIPTION].setChecked(False)  # noqa: SLF001
@@ -2092,7 +2092,7 @@ def test_save_selected_writes_only_checked_generated_items(
     _stub_save_helper(monkeypatch)
     written: list[str] = []
     monkeypatch.setattr(
-        metadata.write,
+        metadata.photo_write,
         "write_metadata",
         lambda path, *_a, **_k: written.append(path.name) or True,
     )
@@ -2120,7 +2120,7 @@ def test_save_marks_failed_when_write_fails(
     """A failed write_metadata sets the item status to failed."""
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
-    monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: False)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: False)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     _save_one(window)
@@ -2146,7 +2146,7 @@ def test_save_marks_failed_when_write_raises(
         message = "exiftool missing"
         raise FileNotFoundError(message)
 
-    monkeypatch.setattr(metadata.write, "write_metadata", boom)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", boom)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     _save_one(window)  # must not raise
@@ -2181,7 +2181,7 @@ def test_batch_save_runs_in_the_background_with_progress(
 ) -> None:
     """A batch save shows the bar and clock, locks the buttons, and frees them when done."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: True)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
 
     window._save_selected()  # noqa: SLF001
     assert window._save_job.thread is not None  # noqa: SLF001 - the writes happen off the UI thread
@@ -2207,7 +2207,7 @@ def test_batch_save_reports_a_failed_write_in_the_tally(
     """One photo failing to write leaves the rest saved and is counted in the final message."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
     monkeypatch.setattr(
-        metadata.write,
+        metadata.photo_write,
         "write_metadata",
         lambda path, *_a, **_k: path.name != "b.jpg",
     )
@@ -2229,7 +2229,7 @@ def test_batch_save_refuses_to_start_while_generating(
     _stub_generation(monkeypatch)
     written: list[str] = []
     monkeypatch.setattr(
-        metadata.write,
+        metadata.photo_write,
         "write_metadata",
         lambda path, *_a, **_k: written.append(path.name),
     )
@@ -2264,7 +2264,7 @@ def test_cancel_stops_a_running_save(
 ) -> None:
     """The one Cancel button also covers a save: the worker is asked to stop."""
     _two_ready_photos(window, tmp_path, monkeypatch)
-    monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: True)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
 
     window._save_selected()  # noqa: SLF001
     window._cancel_generation()  # noqa: SLF001
@@ -2290,7 +2290,7 @@ def test_save_worker_shares_one_exiftool_across_the_batch(
     _patch_gui(monkeypatch, "managed_helper", fake_helper)
     seen: list[object] = []
     monkeypatch.setattr(
-        metadata.write,
+        metadata.photo_write,
         "write_metadata",
         lambda *_a, et=None, **_k: bool(seen.append(et)),
     )
@@ -2361,7 +2361,7 @@ def test_save_worker_stops_before_the_next_photo(
         worker.stop()  # asked to cancel while the first photo is being written
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     worker.run()
     assert written == ["a.jpg"]
 
@@ -2381,7 +2381,7 @@ def _capture_write(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
         captured.update(kwargs)
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     return captured
 
 
@@ -2425,7 +2425,7 @@ def test_save_this_photo_writes_in_the_background(
         release.wait(10.0)
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", slow_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", slow_write)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._detail._title.setText("New Title")  # noqa: SLF001
@@ -2477,7 +2477,11 @@ def test_save_with_no_write_fields_nags_and_writes_nothing(
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     wrote: list[int] = []
-    monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: wrote.append(1) or True)
+    monkeypatch.setattr(
+        metadata.photo_write,
+        "write_metadata",
+        lambda *_a, **_k: wrote.append(1) or True,
+    )
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     options = window._save_options_menu  # noqa: SLF001
@@ -6194,7 +6198,7 @@ def _save_two_photos(
         path.with_suffix(".xmp").write_text("<xmp/>", encoding="utf-8")
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     window._save_selected()  # noqa: SLF001
     _drain_save(window)
     return a, b
@@ -7351,7 +7355,7 @@ def test_photo_by_photo_saves_share_one_journal(
         path.with_suffix(".xmp").write_text("<xmp/>", encoding="utf-8")
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     for path in (a, b):
         _select(window, window._tree.leaf_for(path))  # noqa: SLF001
         _save_one(window)
@@ -7377,7 +7381,7 @@ def test_a_batch_save_gets_its_own_journal(
         path.with_suffix(".xmp").write_text("<xmp/>", encoding="utf-8")
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _stub_save_helper(monkeypatch)
     _select(window, window._tree.leaf_for(photo))  # noqa: SLF001
     _save_one(window)  # one photo by hand first
@@ -8124,7 +8128,7 @@ def test_save_selected_stamps_a_copyright_on_photos_never_generated(
         written[path.name] = {"keywords": keywords, **kwargs}
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _add_dir(window, {"a": fresh, "b": tagged})
     item = window._items[str(fresh)]  # noqa: SLF001
     item.has_proposal = True
@@ -8182,7 +8186,7 @@ def test_save_worker_dates_each_photo_in_the_batch(
         written[path.name] = kwargs["extra"]
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     fields, _error = build_copyright_fields(
         artist="Ada",
         notice="(c) {year} {artist}",
@@ -8224,7 +8228,7 @@ def test_save_worker_skips_only_the_photo_whose_notice_cannot_be_read(
         written.append(path.name)
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     fields, _error = build_copyright_fields(
         artist="Ada",
         notice="(c) {artist}",
@@ -8263,7 +8267,7 @@ def test_save_worker_counts_a_photo_that_keeps_its_notice_as_done(
         message = "nothing to write, so no write"
         raise AssertionError(message)
 
-    monkeypatch.setattr(metadata.write, "write_metadata", _refuse)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", _refuse)
     fields, _error = build_copyright_fields(artist="", notice="(c) {year}", rights="", marked=None)
     job = SaveJob(path=image, keywords=KeywordSet(), title=None, description=None)
     worker = workers.SaveWorker([job], options=SaveOptions(extra_fields=fields))
@@ -8287,7 +8291,7 @@ def test_save_worker_skips_the_capture_read_without_a_copyright(
         raise AssertionError(message)
 
     _patch_gui(monkeypatch, "read_field_sources", _refuse)
-    monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: True)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
     jobs = [SaveJob(path=tmp_path / "a.jpg", keywords=KeywordSet(), title="T", description=None)]
 
     workers.SaveWorker(jobs, options=SaveOptions()).run()
@@ -8977,7 +8981,7 @@ def test_a_batch_save_counts_what_was_changed_by_hand(
     a = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _stub_save_helper(monkeypatch)
-    monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: True)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
     _add_dir(window, {"a": a})
     window._on_file_done(  # noqa: SLF001
         Proposal(
@@ -9274,7 +9278,7 @@ def test_save_current_preserves_saved_status_and_updates_type_column(
         image_path.with_suffix(".xmp").write_text("xmp", encoding="utf-8")
         return True
 
-    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _add_dir(window, {"a": img})
     leaf = window._tree.leaf_for(img)  # noqa: SLF001
     assert leaf is not None

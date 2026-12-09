@@ -532,6 +532,7 @@ forbidden_modules = [
     "photo_tagger.cache",
     "photo_tagger.image_io",
     "photo_tagger.metadata.exiftool_io",
+    "photo_tagger.metadata.photo_write",
     "photo_tagger.metadata.read",
     "photo_tagger.metadata.scan",
     "photo_tagger.metadata.undo",
