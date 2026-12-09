@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.common import NONE_LABEL
+from photo_tagger.gui.threads import join_thread, release_thread, start_in_thread
 from photo_tagger.gui.viewer import ImageViewerDialog
 from photo_tagger.gui.widgets import (
     ClickableLabel,
@@ -34,6 +35,7 @@ from photo_tagger.gui.widgets import (
     hint_label,
     readonly_box,
 )
+from photo_tagger.gui.workers import ThumbnailWorker
 from photo_tagger.gui_state import (
     ADDED,
     FAILED,
@@ -62,6 +64,7 @@ from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable
+    from pathlib import Path
 
     from PySide6.QtGui import QAction
 
@@ -76,6 +79,9 @@ _MAX_PREVIEW_CACHE = 200
 # What the full-size viewer decodes to. Large enough that zooming in shows real detail (more than
 # a 5K display can put up at once), small enough that a RAW file still opens in about a second.
 _VIEWER_MAX = 3200
+# How long a photo change waits for the preview decode in flight before it lets it go: the decode
+# of one big RAW takes seconds, and the result is no longer wanted.
+_PREVIEW_STOP_TIMEOUT_MS = 250
 
 
 class DetailPane(QScrollArea):
@@ -123,6 +129,16 @@ class DetailPane(QScrollArea):
         # One entry only: at _VIEWER_MAX a pixmap is tens of megabytes, and the last one is enough
         # to reopen the photo just looked at instantly without growing over a long session.
         self._viewer_cache: tuple[str, QPixmap] | None = None
+        # The preview decodes on a thread of its own, one photo at a time: a big RAW takes seconds,
+        # and the window stayed frozen for them. The pane draws a result only for the photo on show.
+        self._preview_key: str | None = None
+        self._preview_thread = None
+        self._preview_worker: ThumbnailWorker | None = None
+        # The photo the job in flight decodes, and the one asked for while it ran (decoded next).
+        self._preview_decoding: str | None = None
+        self._preview_next: Path | None = None
+        # Set when the photo in flight left the list: its late result must not be cached.
+        self._preview_dropped = False
 
         content = QWidget()
         box = QVBoxLayout(content)
@@ -377,8 +393,8 @@ class DetailPane(QScrollArea):
         """
         Fill the pane from *item*, whose metadata the window has already read, and enable it.
 
-        The preview is drawn separately, by :meth:`render_preview`, so the window can keep the busy
-        cursor up around the reads and the decode together.
+        The preview is drawn separately, by :meth:`render_preview`, which decodes it in the
+        background.
         """
         self._item = item
         self._fill(item)
@@ -421,6 +437,8 @@ class DetailPane(QScrollArea):
     def close_photo(self) -> None:
         """Stop showing a photo: gray the fields out and put the error banner away."""
         self._item = None
+        # A preview still decoding is cached when it lands, but nothing draws it any more.
+        self._preview_key = None
         self._set_enabled(enabled=False)
 
     def refresh_buttons(self) -> None:
@@ -539,8 +557,85 @@ class DetailPane(QScrollArea):
         self._planned_copyright.setText(planned or _("(not written)"))
 
     def render_preview(self, item: PhotoItem) -> None:
-        """Draw *item*'s preview, scaled to the space the pane gives it."""
-        pixmap = self._preview_pixmap(item)
+        """
+        Draw *item*'s preview, scaled to the space the pane gives it.
+
+        A preview decoded before is drawn at once. Any other is decoded in the background, and the
+        pane draws it when it arrives, if *item* is still the photo on show.
+        """
+        key = str(item.path)
+        self._preview_key = key
+        pixmap = self._preview_cache.get(key)
+        if pixmap is not None:
+            self._preview_cache.move_to_end(key)
+            self._draw_preview(pixmap)
+            return
+        self._preview.setText(_("Loading preview..."))
+        if self._preview_worker is None:
+            self._start_preview(item.path)
+        elif self._preview_decoding != key:
+            # One decode at a time: browsing fast through RAW files must not start one per click.
+            self._preview_next = item.path
+
+    def _start_preview(self, path: Path) -> None:
+        """Decode the preview of *path* on a background thread."""
+        self._preview_next = None
+        self._preview_dropped = False
+        self._preview_decoding = str(path)
+        self._preview_worker = ThumbnailWorker([path], max_size=_PREVIEW_MAX)
+        self._preview_worker.ready.connect(self._on_preview_ready)
+        self._preview_worker.finished.connect(self._on_preview_finished)
+        self._preview_thread = start_in_thread(self, self._preview_worker, quit_when_done=True)
+
+    def _on_preview_ready(self, path: str, data: bytes) -> None:
+        """Cache a decoded preview, and draw it if its photo is still on show."""
+        pixmap = QPixmap()
+        pixmap.loadFromData(data)
+        if pixmap.isNull() or self._preview_dropped:
+            return
+        self._cache_preview(path, pixmap)
+        if path == self._preview_key:
+            self._draw_preview(pixmap)
+
+    def _on_preview_finished(self) -> None:
+        """Free the finished job, and decode the photo asked for while it ran."""
+        decoded = self._preview_decoding
+        self._release_preview_job()
+        if decoded == self._preview_key and decoded not in self._preview_cache:
+            self._draw_preview(None)  # the decode failed, and the log says why
+        wanted, self._preview_next = self._preview_next, None
+        if wanted is not None and str(wanted) == self._preview_key:
+            if str(wanted) in self._preview_cache:
+                self._draw_preview(self._preview_cache[str(wanted)])
+            else:
+                self._start_preview(wanted)
+
+    def _release_preview_job(self, *, blocking: bool = False) -> None:
+        """Let go of the preview job: wait for it when *blocking*, else only briefly."""
+        if self._preview_worker is not None:
+            self._preview_worker.stop()
+            self._preview_worker.deleteLater()
+        if self._preview_thread is not None:
+            if blocking:
+                join_thread(self._preview_thread)
+            else:
+                release_thread(
+                    self._preview_thread,
+                    timeout_ms=_PREVIEW_STOP_TIMEOUT_MS,
+                    detached_event="gui_preview_stop_detached",
+                    level="DEBUG",
+                )
+        self._preview_thread = None
+        self._preview_worker = None
+        self._preview_decoding = None
+
+    def stop_preview(self) -> None:
+        """Wait for the preview decode in flight, for a window that is closing."""
+        self._preview_next = None
+        self._release_preview_job(blocking=True)
+
+    def _draw_preview(self, pixmap: QPixmap | None) -> None:
+        """Put *pixmap* in the preview box, scaled to fit, or say that there is no preview."""
         if pixmap is None or pixmap.isNull():
             self._preview.setText(_("(no preview available)"))
             return
@@ -566,14 +661,23 @@ class DetailPane(QScrollArea):
             return None
         pixmap = QPixmap()
         pixmap.loadFromData(content.data)
+        self._cache_preview(key, pixmap)
+        return pixmap
+
+    def _cache_preview(self, key: str, pixmap: QPixmap) -> None:
+        """Keep *pixmap* as the preview of *key*, dropping the oldest beyond the cache's cap."""
         self._preview_cache[key] = pixmap
+        self._preview_cache.move_to_end(key)
         while len(self._preview_cache) > _MAX_PREVIEW_CACHE:
             self._preview_cache.popitem(last=False)
-        return pixmap
 
     def forget(self, key: str) -> None:
         """Drop every decoded image of a photo that left the list."""
         self._preview_cache.pop(key, None)
+        if key == self._preview_decoding:
+            self._preview_dropped = True
+        if key == self._preview_key:
+            self._preview_key = None
         if self._viewer_cache is not None and self._viewer_cache[0] == key:
             self._viewer_cache = None
 
@@ -581,6 +685,9 @@ class DetailPane(QScrollArea):
         """Drop every decoded image, for a list that was cleared."""
         self._preview_cache.clear()
         self._viewer_cache = None
+        self._preview_key = None
+        self._preview_next = None
+        self._preview_dropped = self._preview_decoding is not None
 
     def _open_viewer(self) -> None:
         """Open the photo on show in a window of its own, big enough to zoom into."""

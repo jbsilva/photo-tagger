@@ -3299,6 +3299,7 @@ class MainWindow(QMainWindow):
             self._save_worker.stop()
         self._watch.stop_worker()
         self._folder_grid.stop_thumbs(blocking=True)
+        self._detail.stop_preview()
         self._scan.stop()
         self._teardown_thread(closing=True)
         self._teardown_save_thread(closing=True)

@@ -527,7 +527,7 @@ def resolved_key(provider: ProviderName, typed: str | None) -> str | None:
 
 class ThumbnailWorker(QObject):
     """
-    Decodes grid thumbnails off the UI thread.
+    Decodes grid thumbnails, or the detail pane's preview, off the UI thread.
 
     Each thumbnail is a small JPEG (the same RAW-aware loader the model uses, at a tiny size). The
     bytes are emitted back to the main thread, which builds the QPixmap there (QPixmap must not be
@@ -538,10 +538,11 @@ class ThumbnailWorker(QObject):
     ready = Signal(str, bytes)  # path, JPEG bytes
     finished = Signal()
 
-    def __init__(self, paths: list[Path]) -> None:
-        """Store the paths to decode; nothing runs until :meth:`run`."""
+    def __init__(self, paths: list[Path], *, max_size: int = _THUMB_MAX) -> None:
+        """Store the paths to decode, and the longest edge; nothing runs until :meth:`run`."""
         super().__init__()
         self._paths = paths
+        self._max_size = max_size
         self._stop = False
 
     def stop(self) -> None:
@@ -554,7 +555,7 @@ class ThumbnailWorker(QObject):
             if self._stop:
                 break
             try:
-                content = prepare_image_for_agent(path, max_size=_THUMB_MAX)
+                content = prepare_image_for_agent(path, max_size=self._max_size)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("gui_thumbnail_failed", file=path.name, error=str(exc))
                 continue

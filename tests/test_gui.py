@@ -2733,6 +2733,90 @@ def test_a_thumbnail_for_a_removed_photo_is_dropped(
     assert str(a) not in window._folder_grid._thumbs  # noqa: SLF001
 
 
+def _drain_preview(window: gui.MainWindow, timeout: float = 10.0) -> None:
+    """Pump the event loop until the detail pane's preview job is over."""
+    deadline = time.monotonic() + timeout
+    while window._detail._preview_worker is not None:  # noqa: SLF001
+        assert time.monotonic() < deadline, "the preview never finished"
+        QApplication.processEvents()
+
+
+def test_opening_a_photo_decodes_its_preview_in_the_background(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pane says it is loading, then draws the preview once the decode lands."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+
+    window._show_item(window._items[str(a)])  # noqa: SLF001
+
+    assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
+    _drain_preview(window)
+    assert window._detail._preview.pixmap() is not None  # noqa: SLF001
+    assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
+    assert str(a) in window._detail._preview_cache  # noqa: SLF001
+
+
+def test_a_late_preview_is_not_drawn_over_the_photo_on_show(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preview that lands after the user moved on is kept, but not drawn; one removed is not."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a, "b": b})
+    monkeypatch.setattr(window._detail, "_start_preview", lambda _path: None)  # noqa: SLF001
+    window._show_item(window._items[str(b)])  # noqa: SLF001
+
+    window._detail._on_preview_ready(str(a), a.read_bytes())  # noqa: SLF001
+
+    assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
+    assert str(a) in window._detail._preview_cache  # noqa: SLF001
+    window._detail._preview_decoding = str(b)  # noqa: SLF001 - as if b were decoding
+    window._remove_items([str(b)])  # noqa: SLF001
+    window._detail._on_preview_ready(str(b), b.read_bytes())  # noqa: SLF001
+    assert str(b) not in window._detail._preview_cache  # noqa: SLF001
+
+
+def test_browsing_fast_decodes_one_preview_at_a_time(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo opened while a decode runs waits for it, and the photos skipped are never decoded."""
+    a, b, c = (_jpeg(tmp_path / f"{name}.jpg") for name in "abc")
+    decoding = threading.Event()
+    release = threading.Event()
+    decoded: list[str] = []
+    real_prepare = image_io.prepare_image_for_agent
+
+    def slow_decode(path: Path, *_args: object, **kwargs: object) -> object:
+        decoded.append(path.name)
+        if path == a:
+            decoding.set()
+            release.wait(10.0)
+        return real_prepare(path, **kwargs)
+
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a, "b": b, "c": c})
+    _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
+    window._show_item(window._items[str(a)])  # noqa: SLF001
+    assert decoding.wait(5.0), "the worker never reached the decode"
+    window._show_item(window._items[str(b)])  # noqa: SLF001
+    window._show_item(window._items[str(c)])  # noqa: SLF001
+
+    release.set()
+    _drain_preview(window)
+    _drain_preview(window)  # the decode of c, started when a's ended
+
+    assert decoded == ["a.jpg", "c.jpg"]
+    assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
+
+
 # Generous next to the 250 ms _stop_thumbs allows, but far under the 10 s decode the test holds
 # open: the assertion is "it detached", not a timing measurement.
 _STOP_THUMBS_BUDGET_S = 2.0

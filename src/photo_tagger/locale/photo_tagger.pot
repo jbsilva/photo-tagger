@@ -845,6 +845,9 @@ msgid ""
 " > Enclosing Folder."
 msgstr ""
 
+msgid "Loading preview..."
+msgstr ""
+
 msgid ""
 "Longest a single rest may last. Bounds the wait for a battery that is "
 "charging slowly, and keeps a rest under the idle timeout that unloads a "

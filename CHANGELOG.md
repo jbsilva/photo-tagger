@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- GUI: opening a photo no longer freezes the window while its preview decodes, which takes seconds
+  for a large RAW file. The preview loads in the background, one photo at a time.
 - GUI: a setting changed while a batch runs now applies to the next batch. The batch's retry pass,
   mixed-script pass, and shoot harmonization keep the model, language, vocabulary, and prompt the
   batch began with.
