@@ -572,6 +572,24 @@ class Vocabulary:
         covered = {" | ".join(chain[:depth]) for chain in paths for depth in range(1, len(chain))}
         return [line for chain in paths if (line := " | ".join(chain)) not in covered]
 
+    def cache_fingerprint(self) -> str:
+        """
+        Name this vocabulary's content for the cache key: every term's full chain, sorted.
+
+        The key hashes this instead of :meth:`prompt_section`, so rewording the block's header or
+        changing how its lines are drawn never empties a user's cache. Sorting keeps the key the
+        same when the user reorders their file. A chain that a longer one already holds (``Animal``
+        or ``Animal|Bird`` beside ``Animal|Bird|Osprey``) is left out, so the key does not depend on
+        how the parents of a term were registered.
+        """
+        chains = {tuple(self.chains.get(term.casefold(), [term])) for term in self.terms}
+        # A proper prefix of a longer chain says nothing new, and neither does a bare term that sits
+        # inside one (how the parents of an indented entry are registered today). One pass, so a
+        # catalog of thousands of terms costs milliseconds.
+        covered = {chain[:depth] for chain in chains for depth in range(1, len(chain))}
+        covered |= {(term,) for chain in chains if len(chain) > 1 for term in chain}
+        return "\n".join(sorted("|".join(chain) for chain in chains if chain not in covered))
+
     def prompt_section(self, *, max_entries: int = _PROMPT_MAX_ENTRIES) -> str:
         """
         Render the vocabulary as a prompt block, or "" when it is empty.

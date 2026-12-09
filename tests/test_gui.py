@@ -91,7 +91,6 @@ from photo_tagger.gui_state import (
     TaggedCriterion,
     WatchSettings,
     build_copyright_fields,
-    gui_cache_namespace,
     photo_matches_filter,
 )
 from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES, TRIGGER_BATCH, TRIGGER_WATCH
@@ -5263,22 +5262,32 @@ def test_worker_lists_the_vocabulary_in_the_prompt(
     assert "Animal | Bird | Osprey" in prompts[0]
 
 
-def test_vocabulary_is_part_of_the_cache_namespace(qapp: QApplication) -> None:
+def test_vocabulary_is_part_of_the_cache_namespace(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     """Swapping vocabularies starts a fresh cache slice instead of replaying the old keywords."""
-    plain = workers.GenerateWorker("lmstudio", "m", None, [])
+    namespaces: list[str] = []
+    monkeypatch.setattr(
+        workers,
+        "open_cache",
+        lambda _path, *, namespace: namespaces.append(namespace),
+    )
+    cache_file = tmp_path / "cache.sqlite3"
+    plain = workers.GenerateWorker("lmstudio", "m", None, [], cache_file=cache_file)
     with_vocabulary = workers.GenerateWorker(
         "lmstudio",
         "m",
         None,
         [],
+        cache_file=cache_file,
         options=GenerateOptions(vocabulary=Vocabulary.from_entries(["Osprey"])),
     )
-    namespace = gui_cache_namespace
-    assert namespace("m", "English", plain._prompt) != namespace(  # noqa: SLF001
-        "m",
-        "English",
-        with_vocabulary._prompt,  # noqa: SLF001
-    )
+    plain._open_cache()  # noqa: SLF001
+    with_vocabulary._open_cache()  # noqa: SLF001
+    plain_namespace, vocabulary_namespace = namespaces
+    assert plain_namespace != vocabulary_namespace
 
 
 def test_run_generation_hands_the_vocabulary_to_the_worker(

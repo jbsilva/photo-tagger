@@ -20,6 +20,7 @@ from photo_tagger.cache import (
 )
 from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.models import InferenceResult
+from photo_tagger.vocabulary import Vocabulary
 
 
 if TYPE_CHECKING:
@@ -257,7 +258,7 @@ def test_inference_cache_replaces_existing_entry(
 def _baseline_namespace_kwargs() -> dict[str, object]:
     """Shared keyword arguments for build_cache_namespace baseline assertions."""
     return {
-        "user_prompt": "Describe the scene.",
+        "base_prompt": "Describe the scene.",
         "temperature": 0.2,
         "frequency_penalty": 0.5,
         "jpeg_dimensions": 1280,
@@ -282,7 +283,9 @@ def test_build_cache_namespace_changes_with_each_input() -> None:
     )
 
     variants = [
-        {"user_prompt": "Different prompt."},
+        {"base_prompt": "Different prompt."},
+        {"hint": "a deer, not a boar"},
+        {"vocabulary": "Animal|Bird|Osprey"},
         {"temperature": 0.9},
         {"frequency_penalty": 1.0},
         {"jpeg_dimensions": 2048},
@@ -387,7 +390,7 @@ def test_build_cache_namespace_digest_is_pinned() -> None:
     assert (
         build_cache_namespace(
             "qwen/qwen3-vl-30b",
-            user_prompt=DEFAULT_USER_PROMPT,
+            base_prompt=DEFAULT_USER_PROMPT,
             temperature=0.2,
             frequency_penalty=0.5,
             jpeg_dimensions=640,
@@ -406,3 +409,73 @@ def test_build_cache_namespace_ignores_the_token_cap() -> None:
     repetition loop must leave every cached result readable.
     """
     assert "max_tokens" not in inspect.signature(build_cache_namespace).parameters
+
+
+# A run with a hint and a vocabulary has its own pinned digest: the hint and vocabulary are hashed
+# as the user wrote them, so only a change to what the user chose can move it.
+_PINNED_HINT_VOCABULARY_NAMESPACE = "qwen/qwen3-vl-30b#5b866fd0af1ed6d4"
+
+
+def test_build_cache_namespace_digest_with_hint_and_vocabulary_is_pinned() -> None:
+    """A hinted run with a vocabulary keeps its namespace across releases."""
+    vocabulary = Vocabulary.from_entries(["Animal|Bird|Osprey", "Sunset"])
+    assert (
+        build_cache_namespace(
+            "qwen/qwen3-vl-30b",
+            base_prompt=DEFAULT_USER_PROMPT,
+            hint="a deer, not a boar",
+            vocabulary=vocabulary.cache_fingerprint(),
+            temperature=0.2,
+            frequency_penalty=0.5,
+            jpeg_dimensions=640,
+            jpeg_quality=80,
+            output_language="English",
+        )
+        == _PINNED_HINT_VOCABULARY_NAMESPACE
+    )
+
+
+def test_build_cache_namespace_reads_whole_numbers_like_floats() -> None:
+    """
+    A config file gives the window ``1`` where the CLI's parser gives ``1.0``.
+
+    Both frontends must land on the same namespace, or each pays again for what the other cached.
+    """
+    kwargs = _baseline_namespace_kwargs()
+    as_floats = build_cache_namespace("m", **(kwargs | {"temperature": 1.0}))  # type: ignore[arg-type]
+    as_ints = build_cache_namespace("m", **(kwargs | {"temperature": 1}))  # type: ignore[arg-type]
+    assert as_floats == as_ints
+
+
+def test_build_cache_namespace_ignores_a_blank_hint() -> None:
+    """A hint of only spaces adds nothing to the prompt, so it must not move the namespace."""
+    kwargs = _baseline_namespace_kwargs()
+    plain = build_cache_namespace("m", **kwargs)  # type: ignore[arg-type]
+    assert build_cache_namespace("m", **(kwargs | {"hint": "  "})) == plain  # type: ignore[arg-type]
+
+
+def test_vocabulary_fingerprint_ignores_the_order_of_the_file() -> None:
+    """Reordering a vocabulary file changes no term, so it must keep the cache."""
+    one = Vocabulary.from_entries(["Animal|Bird|Osprey", "Sunset"])
+    other = Vocabulary.from_entries(["Sunset", "Animal|Bird|Osprey"])
+    assert one.cache_fingerprint() == other.cache_fingerprint()
+
+
+def test_vocabulary_fingerprint_follows_the_terms() -> None:
+    """A new term is a new vocabulary, so it gets a fresh slice of the cache."""
+    one = Vocabulary.from_entries(["Osprey"])
+    other = Vocabulary.from_entries(["Osprey", "Heron"])
+    assert one.cache_fingerprint() != other.cache_fingerprint()
+
+
+def test_vocabulary_fingerprint_ignores_how_parents_were_registered() -> None:
+    """Listing ``Animal|Bird`` beside ``Animal|Bird|Osprey`` says nothing new about the catalog."""
+    leaf_only = Vocabulary.from_entries(["Animal|Bird|Osprey"])
+    with_parent = Vocabulary.from_entries(["Animal|Bird", "Animal|Bird|Osprey"])
+    assert leaf_only.cache_fingerprint() == with_parent.cache_fingerprint()
+
+
+def test_vocabulary_fingerprint_keeps_a_chain_no_longer_one_starts_with() -> None:
+    """Sharing words is not covering: A|B is not a part of B|A|C, so it must change the key."""
+    fingerprint = Vocabulary.from_entries(["A|B", "B|A|C"]).cache_fingerprint()
+    assert sorted(fingerprint.split("\n")) == ["A|B", "B|A|C"]

@@ -106,7 +106,6 @@ from photo_tagger.gui_state import (
     foreign_terms_note,
     format_duration,
     format_existing_keywords,
-    gui_cache_namespace,
     harmonize_sessions,
     harmonize_summary,
     hierarchy_preview,
@@ -586,43 +585,6 @@ def test_check_results_html_marks_each_check_and_escapes_its_text() -> None:
 def test_check_results_html_is_empty_without_checks() -> None:
     """No checks render to nothing, rather than a stray separator."""
     assert check_results_html([]) == ""
-
-
-def test_gui_cache_namespace_follows_the_image_size() -> None:
-    """Two sizes never read each other's results: the answer depends on what the model saw."""
-    small = gui_cache_namespace("m", "English", jpeg_dimensions=640)
-    large = gui_cache_namespace("m", "English", jpeg_dimensions=1024)
-    assert small != large
-
-
-def test_gui_cache_namespace_follows_the_metadata_language() -> None:
-    """Switching the metadata language never replays answers written in the old one."""
-    assert gui_cache_namespace("m", "English") != gui_cache_namespace("m", "German")
-
-
-def test_gui_cache_namespace_matches_cli_for_same_inference_settings() -> None:
-    """Identical settings produce identical cache namespaces across CLI and GUI."""
-    from photo_tagger.cache import build_cache_namespace  # noqa: PLC0415
-
-    expected = build_cache_namespace(
-        "m",
-        user_prompt="custom",
-        temperature=0.4,
-        frequency_penalty=0.2,
-        jpeg_dimensions=1024,
-        jpeg_quality=88,
-        output_language="German",
-    )
-    actual = gui_cache_namespace(
-        "m",
-        "German",
-        user_prompt="custom",
-        jpeg_dimensions=1024,
-        temperature=0.4,
-        frequency_penalty=0.2,
-        jpeg_quality=88,
-    )
-    assert actual == expected
 
 
 def test_photos_for_pass_skips_permanent_failures() -> None:

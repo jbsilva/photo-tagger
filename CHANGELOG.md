@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- The inference cache key now hashes your prompt, hint, and vocabulary terms, not the prompt text
+  built from them. Cached results from runs with `--hint` or `--vocabulary` are not reused once.
 - GUI: generation uses the `[inference]`, `[provider] retries`, `max_keywords`, and `prompt_file`
   settings, as the CLI does, and shares the CLI's cache entries. Results the GUI cached before are
   not reused once.

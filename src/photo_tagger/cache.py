@@ -50,38 +50,48 @@ def hash_image_file(path: Path) -> str:
 def build_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct input to the digest.
     model_name: str,
     *,
-    user_prompt: str,
+    base_prompt: str,
     temperature: float,
     frequency_penalty: float,
     jpeg_dimensions: int,
     jpeg_quality: int,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    hint: str = "",
+    vocabulary: str = "",
 ) -> str:
     """
-    Combine *model_name* with a digest of the inference inputs that shape an answer.
+    Combine *model_name* with a digest of the inputs the user controls that shape an answer.
 
     The returned string is suitable as ``model_name`` for :class:`InferenceCache`. Two runs that
     match on every argument share cache entries; if any of them differs the digest changes and the
     cache treats them as separate namespaces.
 
-    The system prompt text is intentionally NOT folded in: it ships with the code, so a different
-    system prompt means a new release, which is the right moment for a stale cache to be re-
-    validated by the user anyway. Its one runtime-configurable input, *output_language*, IS folded
-    in, so switching language never replays results generated in the old one.
+    Only what the user chose goes in: their prompt text (*base_prompt*), their run *hint*, their
+    *vocabulary* (see :meth:`Vocabulary.cache_fingerprint`), and the settings. Text the code wraps
+    around them (the hint framing, the vocabulary header and its line format, the system prompt)
+    stays out, so rewording it in a release never empties anybody's cache. *output_language* is
+    the system prompt's one runtime input, so it is in.
+
+    The numbers are normalized before hashing: a config file gives the GUI ``1`` where the CLI's
+    parser gives ``1.0``, and the two frontends must still share entries. The hint and vocabulary
+    are added only when set, which keeps the digest of a plain run what it always was.
 
     ``max_tokens`` is deliberately absent, and it is the one omission worth explaining. The cap can
     only ever abort a call: an answer that reaches it is incomplete, fails validation, and never
     reaches the cache. No stored row was therefore shaped by the cap in force when it was written,
     and raising or lowering it to escape a model stuck in a repetition loop (the one reason it is
-    ever reached) must not cost the user their whole cache. It was folded in once, so a cache
-    written before this change answers under a different digest.
+    ever reached) must not cost the user their whole cache.
     """
     h = hashlib.blake2b(digest_size=_CONFIG_DIGEST_BYTES)
     payload = (
-        f"{user_prompt}\0t={temperature}"
-        f"\0fp={frequency_penalty}\0d={jpeg_dimensions}\0q={jpeg_quality}"
+        f"{base_prompt}\0t={float(temperature)}"
+        f"\0fp={float(frequency_penalty)}\0d={int(jpeg_dimensions)}\0q={int(jpeg_quality)}"
         f"\0l={output_language}"
     )
+    if hint := hint.strip():
+        payload += f"\0h={hint}"
+    if vocabulary:
+        payload += f"\0v={vocabulary}"
     h.update(payload.encode("utf-8"))
     return f"{model_name}#{h.hexdigest()}"
 

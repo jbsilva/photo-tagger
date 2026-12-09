@@ -293,19 +293,16 @@ def build_run_setup(
         vocabulary=vocabulary,
         retries=provider.retries,
     )
-    # A --hint and the --vocabulary listing ride inside the user prompt, so the cache namespace
-    # below picks them up too: a hinted run never replays results generated without the hint (and
-    # vice versa), and the same holds for a vocabulary.
-    user_prompt = prompt_with_vocabulary(
-        prompt_with_hint(read_prompt_file(artifacts.prompt_file), inference.hint),
-        vocabulary,
-    )
-    # Fold the prompt + language + sampling/JPEG settings into the cache namespace so a
-    # different configuration writes to a fresh slice instead of replaying
-    # stale entries generated under earlier settings.
+    base_prompt = read_prompt_file(artifacts.prompt_file)
+    user_prompt = prompt_with_vocabulary(prompt_with_hint(base_prompt, inference.hint), vocabulary)
+    # The namespace takes what the user chose (prompt, hint, vocabulary, settings), not the text
+    # the code wraps around it, so a different configuration gets a fresh slice of the cache while
+    # a reworded prompt template in a new release keeps every entry readable.
     cache_namespace = build_cache_namespace(
         provider.model_name,
-        user_prompt=user_prompt,
+        base_prompt=base_prompt,
+        hint=inference.hint or "",
+        vocabulary=vocabulary.cache_fingerprint() if vocabulary else "",
         temperature=inference.temperature,
         frequency_penalty=inference.frequency_penalty,
         jpeg_dimensions=inference.jpeg_dimensions,

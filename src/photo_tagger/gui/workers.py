@@ -17,7 +17,7 @@ from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
 from photo_tagger.ai import create_agent
-from photo_tagger.cache import InferenceCache, open_cache
+from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
 from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.errors import PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
@@ -28,7 +28,6 @@ from photo_tagger.gui_state import (
     SaveJob,
     SaveOptions,
     WatchSettings,
-    gui_cache_namespace,
     harmonize_sessions,
     pacing_status_text,
     resolve_extra_tags,
@@ -282,14 +281,17 @@ class GenerateWorker(QObject):
         """Open the result cache for this run, degrading to no cache on any failure."""
         return open_cache(
             self._cache_file,
-            namespace=gui_cache_namespace(
+            # The same key the CLI builds, so both frontends share cached results. A photo's own
+            # hint never reaches it: a hinted photo skips the cache (see _generate_one).
+            namespace=build_cache_namespace(
                 self._model,
-                self._output_language,
-                user_prompt=self._prompt,
-                jpeg_dimensions=self._jpeg_dimensions,
+                base_prompt=self._base_prompt,
+                vocabulary=self._vocabulary.cache_fingerprint() if self._vocabulary else "",
                 temperature=self._temperature,
                 frequency_penalty=self._frequency_penalty,
+                jpeg_dimensions=self._jpeg_dimensions,
                 jpeg_quality=self._jpeg_quality,
+                output_language=self._output_language,
             ),
         )
 

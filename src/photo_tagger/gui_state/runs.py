@@ -3,7 +3,6 @@
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from photo_tagger.cache import build_cache_namespace
 from photo_tagger.config import (
     DEFAULT_DIMENSIONS,
     DEFAULT_FREQUENCY_PENALTY,
@@ -77,32 +76,6 @@ class GenerateOptions:
     max_new_keywords: int | None = None
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
-
-
-def gui_cache_namespace(  # noqa: PLR0913 - mirrors build_cache_namespace keys.
-    model: str,
-    output_language: str,
-    user_prompt: str = DEFAULT_USER_PROMPT,
-    jpeg_dimensions: int = DEFAULT_DIMENSIONS,
-    *,
-    temperature: float = DEFAULT_TEMPERATURE,
-    frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY,
-    jpeg_quality: int = DEFAULT_JPEG_QUALITY,
-) -> str:
-    """
-    Build the cache namespace for GUI runs: the model plus the settings a run was made with.
-
-    Matches the CLI's cache namespace so identical settings in CLI and GUI share cached results.
-    """
-    return build_cache_namespace(
-        model,
-        user_prompt=user_prompt,
-        temperature=temperature,
-        frequency_penalty=frequency_penalty,
-        jpeg_dimensions=jpeg_dimensions,
-        jpeg_quality=jpeg_quality,
-        output_language=output_language,
-    )
 
 
 def review_summary(flagged: int) -> str:
