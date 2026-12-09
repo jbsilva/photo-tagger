@@ -71,9 +71,17 @@
     },
     {
       customType: "regex",
-      description: "The wrangler version the telemetry deploy pins",
-      managerFilePatterns: ["/(^|/)\\.github/workflows/deploy-telemetry\\.yml$/"],
-      matchStrings: ["wranglerVersion:\\s*[\"'](?<currentValue>[^\"']+)[\"']"],
+      // The two deploy workflows pin it for wrangler-action; the docs-deploy poe task pins it for
+      // npx. The "wrangler" group below keeps all three on one version.
+      description: "The wrangler version the deploys pin",
+      managerFilePatterns: [
+        "/(^|/)\\.github/workflows/(deploy-telemetry|docs)\\.yml$/",
+        "/(^|/)pyproject\\.toml$/",
+      ],
+      matchStrings: [
+        "wranglerVersion:\\s*[\"'](?<currentValue>[^\"']+)[\"']",
+        "npx --yes wrangler@(?<currentValue>[^\\s\"']+)",
+      ],
       depNameTemplate: "wrangler",
       datasourceTemplate: "npm",
     },
@@ -143,8 +151,10 @@
     // --- Batch every remaining prek hook bump into one PR. The tool-specific groups below
     //     come AFTER this and override it for ruff/bandit (last matching rule wins). ---
     {
+      // matchFileNames keeps the wrangler pins (also custom.regex) out of this group.
       description: "prek hooks without a cross-file twin",
       matchManagers: ["custom.regex"],
+      matchFileNames: ["prek.toml"],
       groupName: "prek hooks",
     },
 
@@ -162,6 +172,11 @@
       description: "bandit: pyproject dep (extras stripped to 'bandit') + PyCQA/bandit hook",
       matchPackageNames: ["bandit", "PyCQA/bandit"],
       groupName: "bandit",
+    },
+    {
+      description: "wrangler: both deploy workflows + the docs-deploy poe task",
+      matchDepNames: ["wrangler"],
+      groupName: "wrangler",
     },
   ],
 }

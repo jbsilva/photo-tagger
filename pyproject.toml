@@ -180,7 +180,7 @@ executor = { group = "docs" }
 help = "Build the docs and deploy them to docs.tagger.photo (needs Node and Cloudflare env vars)"
 sequence = [
     { ref = "docs-build" },
-    { cmd = "npx --yes wrangler@4.148.0 deploy --config docs.wrangler.toml" },
+    { cmd = "npx --yes wrangler@4.171.0 deploy --config docs.wrangler.toml" },
 ]
 
 [tool.poe.tasks.translations]
