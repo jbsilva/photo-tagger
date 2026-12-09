@@ -14,13 +14,13 @@ it off.
 
 ## When a beacon is sent
 
-| Event     | When                                                                                                                                                                              |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run`     | A run ends: a CLI batch, one `watch` batch, or one GUI generation or save.                                                                                                        |
-| `session` | A GUI window closes, or a `watch` stops.                                                                                                                                          |
-| `launch`  | A GUI window opens.                                                                                                                                                               |
-| `command` | Any other command ends (`show`, `set`, `vocabulary`, `undo`, `doctor`), or a run stops at the command line. `--help`, `--version`, and a command line with an error send one too. |
-| `crash`   | The app hits an error it did not expect.                                                                                                                                          |
+| Event     | When                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `run`     | A run ends: a CLI batch, one `watch` batch, or one GUI generation or save.                                                                                                                  |
+| `session` | A GUI window closes, or a `watch` stops.                                                                                                                                                    |
+| `launch`  | A GUI window opens.                                                                                                                                                                         |
+| `command` | Any other command ends (`show`, `set`, `vocabulary`, `undo`, `doctor`, `config`), or a run stops at the command line. `--help`, `--version`, and a command line with an error send one too. |
+| `crash`   | The app hits an error it did not expect.                                                                                                                                                    |
 
 ## How runs and sessions are counted
 
@@ -66,32 +66,32 @@ beacon of a `show` command and sends nothing.
 
 ### Every beacon
 
-| Field                | Example        | What it is                                                                                               |
-| -------------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
-| `schema_version`     | `3`            | The payload format version.                                                                              |
-| `event`              | `run`          | The event name, from the table above.                                                                    |
-| `install_id`         | a UUID         | A random id, made once per install (see below).                                                          |
-| `session_id`         | a UUID         | A random id for one launch of the app. Your machine never saves it, so the next launch gets a new one.   |
-| `app_version`        | `0.10.0`       | The photo-tagger version.                                                                                |
-| `interface`          | `cli`          | `cli` or `gui`.                                                                                          |
-| `command`            | `tag`          | The command: `tag`, `watch`, `show`, `set`, `vocabulary`, `undo`, `doctor`, `gui`, `help`, or `version`. |
-| `consent`            | `default`      | Why sending is allowed: `default`, `env-opt-in`, or `gui-opt-in`.                                        |
-| `uptime_seconds`     | `12.5`         | The time since the app started.                                                                          |
-| `arch`               | `arm64`        | The CPU architecture.                                                                                    |
-| `os`                 | `Darwin`       | The operating system.                                                                                    |
-| `os_release`         | `25.5.0`       | The OS release string.                                                                                   |
-| `python_version`     | `3.14.0`       | The Python version.                                                                                      |
-| `cpu`, `gpu`         | `Apple M3 Pro` | The CPU and GPU model names.                                                                             |
-| `cpu_count`          | `12`           | The number of logical CPU cores.                                                                         |
-| `memory_gb`          | `36`           | The RAM size in whole gigabytes.                                                                         |
-| `install_method`     | `uv-tool`      | `app`, `editable`, `git`, `conda`, `uv-tool`, `pipx`, `venv`, `system`, or `source`.                     |
-| `installer`          | `uv`           | The tool that installed photo-tagger, from a fixed list of names.                                        |
-| `system_locale`      | `de_DE`        | The OS language and region.                                                                              |
-| `utc_offset_minutes` | `120`          | The time zone offset.                                                                                    |
-| `local_hour`         | `23`           | The local hour of the event.                                                                             |
-| `local_weekday`      | `4`            | The local day of the week of the event (Monday is 0).                                                    |
-| `ci`                 | `false`        | A CI system runs the command.                                                                            |
-| `terminal`           | `true`         | A terminal is attached, so a person can watch.                                                           |
+| Field                | Example        | What it is                                                                                                         |
+| -------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `schema_version`     | `3`            | The payload format version.                                                                                        |
+| `event`              | `run`          | The event name, from the table above.                                                                              |
+| `install_id`         | a UUID         | A random id, made once per install (see below).                                                                    |
+| `session_id`         | a UUID         | A random id for one launch of the app. Your machine never saves it, so the next launch gets a new one.             |
+| `app_version`        | `0.10.0`       | The photo-tagger version.                                                                                          |
+| `interface`          | `cli`          | `cli` or `gui`.                                                                                                    |
+| `command`            | `tag`          | The command: `tag`, `watch`, `show`, `set`, `vocabulary`, `undo`, `doctor`, `config`, `gui`, `help`, or `version`. |
+| `consent`            | `default`      | Why sending is allowed: `default`, `env-opt-in`, or `gui-opt-in`.                                                  |
+| `uptime_seconds`     | `12.5`         | The time since the app started.                                                                                    |
+| `arch`               | `arm64`        | The CPU architecture.                                                                                              |
+| `os`                 | `Darwin`       | The operating system.                                                                                              |
+| `os_release`         | `25.5.0`       | The OS release string.                                                                                             |
+| `python_version`     | `3.14.0`       | The Python version.                                                                                                |
+| `cpu`, `gpu`         | `Apple M3 Pro` | The CPU and GPU model names.                                                                                       |
+| `cpu_count`          | `12`           | The number of logical CPU cores.                                                                                   |
+| `memory_gb`          | `36`           | The RAM size in whole gigabytes.                                                                                   |
+| `install_method`     | `uv-tool`      | `app`, `editable`, `git`, `conda`, `uv-tool`, `pipx`, `venv`, `system`, or `source`.                               |
+| `installer`          | `uv`           | The tool that installed photo-tagger, from a fixed list of names.                                                  |
+| `system_locale`      | `de_DE`        | The OS language and region.                                                                                        |
+| `utc_offset_minutes` | `120`          | The time zone offset.                                                                                              |
+| `local_hour`         | `23`           | The local hour of the event.                                                                                       |
+| `local_weekday`      | `4`            | The local day of the week of the event (Monday is 0).                                                              |
+| `ci`                 | `false`        | A CI system runs the command.                                                                                      |
+| `terminal`           | `true`         | A terminal is attached, so a person can watch.                                                                     |
 
 ### Run
 

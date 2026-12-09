@@ -462,7 +462,7 @@ class SessionInfo:
 
 @dataclass(slots=True, frozen=True)
 class CommandInfo:
-    """One CLI command that is not a run: show, set, vocabulary, undo, doctor, or a failed start."""
+    """One CLI command that is not a run (show, config, and the like), or a failed start."""
 
     command: str
     outcome: str
