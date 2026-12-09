@@ -57,7 +57,16 @@ def batch_progress(total: int, *, enabled: bool = True) -> Generator[ProgressCal
     # would interleave the live escape sequences with the user's stdout
     # consumers (most importantly ``--json`` NDJSON).
     console = Console(file=sys.stderr)
-    with Progress(*columns, transient=False, console=console) as progress:
+    # Rich routes writes to sys.stderr above the bar, which keeps log lines from tearing it (the
+    # console log sink looks stderr up per write for this). Stdout stays as it is: it carries the
+    # --json stream, and must never land on the bar's stderr.
+    with Progress(
+        *columns,
+        transient=False,
+        console=console,
+        redirect_stdout=False,
+        redirect_stderr=True,
+    ) as progress:
         task_id = progress.add_task("photos", total=total)
 
         # The pipeline contract is (Path, bool), but a progress bar only needs the tick.

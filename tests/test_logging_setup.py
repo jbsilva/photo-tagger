@@ -205,3 +205,32 @@ def test_the_cli_logs_to_the_state_folder_by_default(
     """A run started in a photo folder must not leave a logs/ folder in the library."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     assert default_log_folder() == tmp_path / "state" / "photo-tagger" / "logs"
+
+
+def test_console_sink_follows_a_swapped_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The progress bar swaps sys.stderr, and log lines must go through the swap, not past it."""
+    import io  # noqa: PLC0415
+
+    from photo_tagger import logging_setup  # noqa: PLC0415
+
+    logging_setup.quiet_console_logging()
+    try:
+        swapped = io.StringIO()
+        monkeypatch.setattr(sys, "stderr", swapped)
+        logger.warning("after-the-swap")
+    finally:
+        logger.remove(logging_setup._CONSOLE_SINK.pop("id"))  # noqa: SLF001 - test cleanup.
+
+    assert "after-the-swap" in swapped.getvalue()
+    assert logging_setup._STDERR.isatty() is False  # noqa: SLF001 - a StringIO is no terminal.
+
+
+def test_console_sink_drops_lines_when_there_is_no_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under pythonw sys.stderr is None, and a log line must not raise."""
+    from photo_tagger import logging_setup  # noqa: PLC0415
+
+    monkeypatch.setattr(sys, "stderr", None)
+    sink = logging_setup._STDERR  # noqa: SLF001 - the sink object under test
+    sink.write("lost")
+    sink.flush()
+    assert sink.isatty() is False

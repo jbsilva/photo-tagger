@@ -43,11 +43,37 @@ _CONSOLE_SINK: dict[str, int] = {}
 _LOGURU_DEFAULT_SINK = 0
 
 
+class _CurrentStderr:
+    """
+    Write to whatever ``sys.stderr`` is at the time of the write, not at the time of the setup.
+
+    The progress bar swaps ``sys.stderr`` for a proxy that prints above the bar. A sink holding the
+    original stream writes past that proxy, and each log line tears the bar in two.
+    """
+
+    def write(self, message: str) -> None:
+        """Send *message* to the current stderr; drop it when there is none (``pythonw``)."""
+        if sys.stderr is not None:
+            sys.stderr.write(message)
+
+    def flush(self) -> None:
+        """Flush the current stderr."""
+        if sys.stderr is not None:
+            sys.stderr.flush()
+
+    def isatty(self) -> bool:
+        """Answer for the current stderr, so loguru colors only a terminal by default."""
+        return sys.stderr is not None and sys.stderr.isatty()
+
+
+_STDERR = _CurrentStderr()
+
+
 def configure_default_console_logging() -> None:
     """Replace loguru's DEBUG default sink with an INFO console sink at app startup."""
     logger.remove()
     _CONSOLE_SINK["id"] = logger.add(
-        sys.stderr,
+        _STDERR,
         diagnose=False,
         level="INFO",
         colorize=True,
@@ -79,7 +105,7 @@ def quiet_console_logging() -> None:
     with contextlib.suppress(ValueError):
         logger.remove(sink_id)
     _CONSOLE_SINK["id"] = logger.add(
-        sys.stderr,
+        _STDERR,
         diagnose=False,
         level="WARNING",
         format=_format_quiet_record,
@@ -153,7 +179,7 @@ def setup_logging(
             logger.warning("log_file_chmod_failed", file=str(log_file), error=str(exc))
     if console_log_level != "OFF":
         _CONSOLE_SINK["id"] = logger.add(
-            sys.stderr,
+            _STDERR,
             diagnose=False,
             level=console_log_level,
             colorize=True,

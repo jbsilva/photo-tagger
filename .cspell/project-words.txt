@@ -39,6 +39,7 @@ cooldown
 copyfile
 cpuinfo
 CREAT
+creationflags
 crème
 cyclopts
 Cyclopts
@@ -242,6 +243,7 @@ pyproject
 pyside
 pytest
 pytestmark
+pythonw
 pyupgrade
 Pássaro
 qapp
