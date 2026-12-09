@@ -235,9 +235,11 @@ function clean(value, allowObject, budget, limit = MAX_JSON_STR) {
 function cleanObject(object, nested, budget) {
   const out = {};
   for (const [key, value] of Object.entries(object)) {
-    if (budget.keys-- <= 0) break;
     if (!KEY_PATTERN.test(key)) continue;
     if (!nested && !ALLOWED_TOP_LEVEL_KEYS.has(key)) continue;
+    // Charged only for a key that is kept: 400 unknown keys sent first used up the budget, and
+    // the beacon was stored without its install id and event.
+    if (budget.keys-- <= 0) break;
     const allowObject = !nested && ALLOWED_NESTED_KEYS.has(key);
     const limit =
       !nested && Object.hasOwn(LONG_JSON_STR, key) ? LONG_JSON_STR[key] : MAX_JSON_STR;
