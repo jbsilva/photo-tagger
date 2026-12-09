@@ -3649,6 +3649,29 @@ def test_watch_reports_each_batch_and_then_the_session(
     assert session.settings.watch_interval == WatchConfig().interval
 
 
+def test_a_watch_that_dies_sends_no_session_beacon(
+    tmp_path: Path,
+    beacons: list[object],
+) -> None:
+    """A fatal error is reported by the crash beacon; a session beacon too would read as a stop."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+
+    def broken_watch(*_args: object, **_kwargs: object) -> Iterator[list[Path]]:
+        msg = "the watcher fell over"
+        raise RuntimeError(msg)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_watch, "watch_batches", side_effect=broken_watch),
+        pytest.raises(RuntimeError),
+    ):
+        main_module.app(["watch", "--input", str(inbox)])
+
+    assert not any(isinstance(event, telemetry.SessionInfo) for event in beacons)
+
+
 def test_watch_session_counts_only_the_photos_that_came_out_done(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

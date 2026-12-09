@@ -7,7 +7,7 @@ SDKs, which cost more than half a second, and ``--help`` or another command neve
 
 from dataclasses import replace
 from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import Parameter, validators
 from loguru import logger
@@ -50,6 +50,13 @@ from photo_tagger.errors import (
     PhotoTaggerError,
 )
 from photo_tagger.watch import watch_batches
+
+
+if TYPE_CHECKING:
+    # Annotation-only on Python 3.14 (lazy): cli.run loads the model libraries (module docstring).
+    from datetime import datetime
+
+    from photo_tagger.cli.run import RunSetup
 
 
 def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
@@ -155,7 +162,6 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
 def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons) -> None:
     """Poll *run*'s inputs for new photos and tag each settled batch until interrupted."""
     from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - see the module docstring.
 
     show_notice_if_due(enabled=beacons.enabled)
     if not parse_extensions(run.extensions):
@@ -164,7 +170,51 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)
-    setup = cli_run.build_run_setup(run, beacons, open_initial_journal=False)
+    with cli_run.build_run_setup(run, beacons, open_initial_journal=False) as setup:
+        _watch_batches(run, watch_config, setup, newer_than=newer_than, older_than=older_than)
+    # Reached only when the watch ended the normal way (Ctrl-C). A fatal error goes up to
+    # tag_watch, whose crash or stop beacon stands for the session instead.
+    beacons.emit(beacons.session())
+
+
+def _tag_watch_batch(image_files: list[Path], setup: RunSetup, watcher: watch_batches) -> int:
+    """Tag one settled batch; return how many photos it tagged, and survive a failed batch."""
+    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
+    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - see the module docstring.
+
+    # Each batch is its own run to undo: a watch left running all week must not fold a
+    # month of imports into one journal.
+    setup.start_journal()
+    try:
+        cli_run.process_batch(image_files, setup)
+    except BatchError as exc:
+        # run_batch turns a Ctrl-C into an interrupted batch, and that must end the watch.
+        if cli_run.was_interrupted(exc):
+            raise KeyboardInterrupt from exc
+        # One bad batch must not end the watch: the next photo to land deserves its turn.
+        logger.error("watch_batch_had_failures", error=str(exc))
+        return exc.totals.success if isinstance(exc.totals, BatchTotals) else 0
+    except PhotoTaggerError as exc:
+        # A batch that could not run at all (a provider gone for a while, a folder that
+        # could not be read) is the same: the watch waits for the next photo. Its photos
+        # come back in a later batch, or they would wait for the next start of the watch.
+        logger.error("watch_batch_failed", error=str(exc), retry_photos=len(image_files))
+        watcher.retry_later(image_files)
+        return 0
+    return len(image_files)
+
+
+def _watch_batches(
+    run: RunOptions,
+    watch_config: WatchConfig,
+    setup: RunSetup,
+    *,
+    newer_than: datetime | None,
+    older_than: datetime | None,
+) -> None:
+    """Tag each settled batch the watcher yields, until Ctrl-C."""
+    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
+
     cli_run.log_startup(setup)
     inputs = run.inputs or []
     logger.info(
@@ -195,29 +245,6 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
             if not image_files:
                 continue
             batches += 1
-            # Each batch is its own run to undo: a watch left running all week must not fold a
-            # month of imports into one journal.
-            setup.start_journal()
-            try:
-                cli_run.process_batch(image_files, setup)
-            except BatchError as exc:
-                # run_batch turns a Ctrl-C into an interrupted batch, and that must end the watch.
-                if cli_run.was_interrupted(exc):
-                    raise KeyboardInterrupt from exc
-                # One bad batch must not end the watch: the next photo to land deserves its turn.
-                if isinstance(exc.totals, BatchTotals):
-                    tagged += exc.totals.success
-                logger.error("watch_batch_had_failures", error=str(exc))
-            except PhotoTaggerError as exc:
-                # A batch that could not run at all (a provider gone for a while, a folder that
-                # could not be read) is the same: the watch waits for the next photo. Its photos
-                # come back in a later batch, or they would wait for the next start of the watch.
-                logger.error("watch_batch_failed", error=str(exc), retry_photos=len(image_files))
-                watcher.retry_later(image_files)
-            else:
-                tagged += len(image_files)
+            tagged += _tag_watch_batch(image_files, setup, watcher)
     except KeyboardInterrupt:
         logger.info("watch_stopped_by_user", batches=batches, photos=tagged)
-    finally:
-        setup.close()
-        beacons.emit(beacons.session())

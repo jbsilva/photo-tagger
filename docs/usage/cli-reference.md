@@ -759,7 +759,8 @@ Photos already in the folder are tagged first, then each new one as it lands. Ev
 command takes works here too, and applies to each batch. A single agent, cache, and CSV/NDJSON file
 are shared by the whole session. Each batch records its own undo journal, so
 [`photo-tagger undo`](#undoing-a-run) puts back the last import rather than everything since the
-watch started. Stop it with Ctrl-C.
+watch started. In the same way, `--summary-file` holds the totals of the last batch: each batch
+rewrites it. Stop the watch with Ctrl-C.
 
 | Flag             | Default | Description                                            |
 | ---------------- | ------- | ------------------------------------------------------ |
