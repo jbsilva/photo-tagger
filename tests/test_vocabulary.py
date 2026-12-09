@@ -770,3 +770,13 @@ def test_a_decomposed_accent_matches_the_composed_letter() -> None:
     vocabulary = Vocabulary.from_entries([composed])
 
     assert vocabulary.match(unicodedata.normalize("NFD", composed)) == composed
+
+
+def test_tabs_and_spaces_nest_a_vocabulary_the_same_way() -> None:
+    """A tab counted as one space, so a file mixing them put a child under the wrong parent."""
+    text = "Animal\n\tBird\n        Osprey\n    Fish\n"
+
+    vocabulary = Vocabulary.from_entries(parse_keyword_lines(text))
+
+    assert vocabulary.chains["osprey"] == ["Animal", "Bird", "Osprey"]
+    assert vocabulary.chains["fish"] == ["Animal", "Fish"]

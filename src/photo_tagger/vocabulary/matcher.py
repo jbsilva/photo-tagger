@@ -197,6 +197,10 @@ def loose_key(term: str, *, fold_plurals: bool = True) -> str:
     return _singularize(cleaned) if fold_plurals else cleaned
 
 
+# How far a tab indents a vocabulary line (see _indent_width).
+_TAB_WIDTH = 4
+
+
 def _singularize(text: str) -> str:
     """
     Strip a naive English plural ending from the last word of *text*.
@@ -282,8 +286,14 @@ def _explicit_chain(name: str) -> list[str] | None:
 
 
 def _indent_width(line: str) -> int:
-    """Return the number of leading whitespace characters in *line*."""
-    return len(line) - len(line.lstrip())
+    """
+    Return the width of *line*'s indentation, a tab counting as the run up to the next 4 columns.
+
+    Counted as one character each, a tab and a space were the same depth, so a file indented with
+    tabs in one place and spaces in another put children under the wrong parent.
+    """
+    expanded = line.expandtabs(_TAB_WIDTH)
+    return len(expanded) - len(expanded.lstrip())
 
 
 def _flag_prefix_len(row: list[str]) -> int:
