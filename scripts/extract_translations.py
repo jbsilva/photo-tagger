@@ -17,7 +17,7 @@ import os
 import re
 from pathlib import Path
 
-from babel.messages.frontend import CommandLineInterface
+from babel.messages.frontend import BaseError, CommandLineInterface
 
 
 # Paths are kept relative to the repo root (main() changes into it) so the "#: file:line"
@@ -61,9 +61,18 @@ def _keep_if_only_dated(path: Path, before: str | None) -> None:
         path.write_text(before, encoding="utf-8")
 
 
-def _pybabel(*argv: str) -> None:
-    # Babel's CommandLineInterface.run has no type annotations, hence the targeted ignore.
-    CommandLineInterface().run(["pybabel", *argv])  # type: ignore[no-untyped-call]
+def run_pybabel(*argv: str) -> None:
+    """Run pybabel with *argv*, and stop the script with a clear message if it fails."""
+    # extract and update return None and raise on failure; compile returns its error count. Catch
+    # the errors so that the user sees which step failed and why, not a bare traceback.
+    try:
+        # Babel's CommandLineInterface.run has no type annotations, hence the targeted ignore.
+        code = CommandLineInterface().run(["pybabel", *argv])  # type: ignore[no-untyped-call]
+    except (BaseError, OSError) as err:
+        msg = f"pybabel {argv[0]} failed: {err}"
+        raise SystemExit(msg) from err
+    if code:
+        raise SystemExit(code)
 
 
 def _ensure_trailing_newline(path: Path) -> None:
@@ -82,7 +91,7 @@ def main() -> int:
     # gettext_noop (mark now, translate later) and gui_state.tooltip (translate and word-wrap).
     # No "#: file:line" references and a sorted template: moving code between files would
     # otherwise rewrite hundreds of catalog lines that a translator never needs.
-    _pybabel(
+    run_pybabel(
         "extract",
         "--no-location",
         "--sort-output",
@@ -104,7 +113,7 @@ def main() -> int:
         str(POT_FILE),
         str(SOURCE_DIR),
     )
-    _pybabel("update", "-i", str(POT_FILE), "-d", str(LOCALE_DIR), "-D", DOMAIN)
+    run_pybabel("update", "-i", str(POT_FILE), "-d", str(LOCALE_DIR), "-D", DOMAIN)
     for path in _catalogs():
         _ensure_trailing_newline(path)
         _keep_if_only_dated(path, before.get(path))

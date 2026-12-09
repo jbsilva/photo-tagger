@@ -24,6 +24,51 @@ def _load_script(name: str, folder: Path = _SCRIPTS) -> ModuleType:
     return module
 
 
+def test_pages_redirect_escapes_script_breakout() -> None:
+    """Redirect JS literal escapes quotes and </script> sequences safely."""
+    mod = _load_script("pages_redirects")
+    page = mod.redirect_page('https://docs.tagger.photo/a"b</script><x>')
+    assert "</script><x>" not in page
+    assert r"<\/script>" in page
+    assert r"\"" in page
+
+
+def test_extract_translations_reports_babel_error(tmp_path: Path) -> None:
+    """A failing pybabel update stops the script with a message that names the step."""
+    mod = _load_script("extract_translations")
+    pot = tmp_path / "missing.pot"
+    with pytest.raises(SystemExit, match=r"^pybabel update failed: ") as exc:
+        mod.run_pybabel("update", "-i", str(pot), "-d", str(tmp_path), "-D", "photo_tagger")
+    assert exc.value.__cause__ is not None
+
+
+def test_extract_translations_accepts_none_from_babel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Extract and update return None when they work, which is no failure."""
+    mod = _load_script("extract_translations")
+
+    class _QuietCLI:
+        def run(self, _argv: list[str]) -> None:
+            return None
+
+    monkeypatch.setattr(mod, "CommandLineInterface", _QuietCLI)
+    mod.run_pybabel("extract")
+
+
+def test_extract_translations_keeps_exit_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A command that returns an error count (compile) exits with that count."""
+    mod = _load_script("extract_translations")
+    expected_code = 2
+
+    class _FailingCLI:
+        def run(self, _argv: list[str]) -> int:
+            return expected_code
+
+    monkeypatch.setattr(mod, "CommandLineInterface", _FailingCLI)
+    with pytest.raises(SystemExit) as exc:
+        mod.run_pybabel("extract")
+    assert exc.value.code == expected_code
+
+
 def test_check_version_sync_tag_parity() -> None:
     """Release tags must match the pyproject.toml version; non-tag refs pass."""
     mod = _load_script("check_version_sync")
@@ -65,3 +110,30 @@ def test_check_version_sync_main_ignores_tag_without_flag(
     monkeypatch.setenv("GITHUB_REF", "refs/tags/v0.9.1")
     monkeypatch.setenv("GITHUB_REF_NAME", "v0.9.1")
     assert mod.main([]) == 0
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ("0.10.1", "0.10.1"),
+        ("1", "1"),
+        ("1.2", "1.2"),
+        ("1.2.0rc1", "1.2.0"),
+        ("1.2.3.4", "1.2.3"),
+        ("0.10.1.dev3+g1a2b3c", "0.10.1"),
+        ("1.0.0.post2", "1.0.0"),
+        ("2!1.02.3a1", "1.2.3"),
+        ("v1.2.3", "1.2.3"),
+    ],
+)
+def test_macos_bundle_version_keeps_release_integers(version: str, expected: str) -> None:
+    """The app bundle gets 1 to 3 integers from the release part only."""
+    mod = _load_script("bundle_version", _PACKAGING)
+    assert mod.macos_bundle_version(version) == expected
+
+
+def test_macos_bundle_version_rejects_non_version() -> None:
+    """A string with no release part is an error, not an empty bundle version."""
+    mod = _load_script("bundle_version", _PACKAGING)
+    with pytest.raises(ValueError, match="not a PEP 440 version"):
+        mod.macos_bundle_version("unknown")

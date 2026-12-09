@@ -8,7 +8,7 @@ wheels/
 
 # macOS app-bundle build artifacts (the generated icon; PyInstaller build/ and dist/ are above)
 packaging/icon.icns
-packaging/icon.iconset/
+packaging/icon.icns.partial
 
 # Virtual environments
 .venv

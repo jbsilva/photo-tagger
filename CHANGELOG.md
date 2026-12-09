@@ -25,6 +25,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- The macOS app includes the telemetry hardware probe and a valid bundle version.
 - `--telemetry=false` now also stops the crash beacon, and `--help` and `--version` no longer start
   the hardware probes.
 - `watch` waits the settle time for a photo stamped in the future too. Before, a copy from a camera

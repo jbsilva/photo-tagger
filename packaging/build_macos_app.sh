@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 cd "$ROOT"
 
-RUN=(uv run --extra gui --group package)
+RUN=(uv run --locked --extra gui --group package)
 
 echo "==> Generating the app icon (best-effort)..."
 if ! "${RUN[@]}" python packaging/make_icns.py; then

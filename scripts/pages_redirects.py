@@ -15,6 +15,7 @@ Usage: pages_redirects.py SITE_DIR OUT_DIR
 """
 
 import html
+import json
 import sys
 from pathlib import Path
 
@@ -50,13 +51,18 @@ def new_url(page: Path) -> str:
     return NEW_BASE + page.as_posix()
 
 
+def _js_string(value: str) -> str:
+    """Encode *value* as a JS string literal safe inside an HTML <script> tag."""
+    return json.dumps(value).replace("</", "<\\/")
+
+
 def redirect_page(target: str, script_target: str | None = None) -> str:
     """Render a page that sends the reader on to *target*, keeping the query and the anchor."""
     quoted = html.escape(target, quote=True)
     return _PAGE.format(
         shown=quoted,
         target=quoted,
-        script_target=script_target or f'"{target}"',
+        script_target=script_target or _js_string(target),
     )
 
 

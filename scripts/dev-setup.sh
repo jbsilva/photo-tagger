@@ -1,4 +1,5 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
 # Script name: dev-setup.sh
 # Description: set up a photo-tagger development environment.
@@ -101,7 +102,12 @@ setup_exiftool() {
         warn "Could not auto-install ExifTool. Install it manually: https://exiftool.org/"
         return
     fi
-    command -v exiftool &>/dev/null && log "ExifTool installed ($(exiftool -ver))."
+    # An if, not "&&": under set -e a false test as the last command would end the script.
+    if command -v exiftool &>/dev/null; then
+        log "ExifTool installed ($(exiftool -ver))."
+    else
+        warn "ExifTool is still not on PATH. Install it manually: https://exiftool.org/"
+    fi
 }
 
 # Create the virtual environment and sync the dev + test dependency groups from uv.lock.

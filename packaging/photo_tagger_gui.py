@@ -23,17 +23,34 @@ def main() -> int:
     if "--selftest" in sys.argv:
         # Import the third-party libs and the photo_tagger modules that pull them in, so a missing
         # bundled dependency surfaces here instead of when the user first clicks a button.
+        from pathlib import Path
+
         import exiftool
         import PIL.Image
         import pydantic_ai
+        import PySide6.QtWidgets
         import rawpy
 
+        import photo_tagger
         import photo_tagger.ai
         import photo_tagger.gui
+        import photo_tagger.gui.main_window
         import photo_tagger.metadata
         import photo_tagger.pipeline
+        import photo_tagger.telemetry.hardware  # only reached through a lazy export
 
-        sys.stdout.write("selftest ok\n")
+        if photo_tagger.__version__ == "0.0.0+unknown":
+            sys.stderr.write("selftest failed: package version metadata not bundled\n")
+            return 1
+        pkg_dir = Path(photo_tagger.__file__).resolve().parent
+        if not (pkg_dir / "resources" / "icon.svg").is_file():
+            sys.stderr.write("selftest failed: resources/icon.svg not bundled\n")
+            return 1
+        if not list((pkg_dir / "locale").glob("*/LC_MESSAGES/photo_tagger.mo")):
+            sys.stderr.write("selftest failed: compiled .mo locale catalogs not bundled\n")
+            return 1
+
+        sys.stdout.write(f"selftest ok ({photo_tagger.__version__})\n")
         return 0
 
     from photo_tagger.gui import launch
