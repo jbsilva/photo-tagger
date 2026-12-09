@@ -1,5 +1,6 @@
 """Tests for environment-variable parsing helpers and prompts in photo_tagger.config."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,9 +47,38 @@ def test_exiftool_executable_none_when_unset(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_exiftool_executable_returns_env_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An explicit PHOTO_TAGGER_EXIFTOOL is returned verbatim."""
+    """An explicit PHOTO_TAGGER_EXIFTOOL is returned as given, made absolute on Windows."""
     monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/opt/et/exiftool")
-    assert exiftool_executable() == "/opt/et/exiftool"
+    assert exiftool_executable() == str(Path("/opt/et/exiftool").absolute())
+
+
+@pytest.mark.parametrize("value", ["tools/exiftool", "./exiftool"])
+def test_exiftool_executable_makes_a_relative_path_absolute(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    value: str,
+) -> None:
+    """A path with a folder counts from the current folder; the lookup never searches for it."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", value)
+    assert exiftool_executable() == str(tmp_path / Path(value))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows expands ~name for any name")
+def test_exiftool_executable_keeps_a_path_with_an_unknown_user_as_typed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lookup then reports it as no program, instead of a RuntimeError traceback."""
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "~nosuchuser-pt/bin/exiftool")
+    assert exiftool_executable() == str(Path("~nosuchuser-pt/bin/exiftool").absolute())
+
+
+def test_exiftool_executable_leaves_a_bare_name_for_the_path_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bare name is searched for on PATH, never in the current folder (see programs.py)."""
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "exiftool-13")
+    assert exiftool_executable() == "exiftool-13"
 
 
 def test_repair_prompt_quotes_the_answer_and_names_the_terms() -> None:

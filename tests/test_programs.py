@@ -70,3 +70,24 @@ def test_find_program_reads_a_quoted_path_entry(
     real = _tool(tmp_path / "Program Files", "exiftool")
     monkeypatch.setenv("PATH", f'"{real.parent}"')
     assert os.path.normcase(find_program("exiftool") or "") == os.path.normcase(real)
+
+
+def test_a_relative_path_with_a_folder_is_never_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """shutil.which looked "tools/exiftool" up in the current folder, whatever PATH it had."""
+    _tool(tmp_path / "tools", "exiftool")
+    monkeypatch.chdir(tmp_path)
+
+    assert find_program(f"tools{os.sep}exiftool{_EXE}") is None
+    assert find_program(f".{os.sep}tools{os.sep}exiftool{_EXE}") is None
+
+
+def test_a_path_from_home_is_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A "~" quoted in a shell profile reached us as it was, and named a folder "~" in the cwd."""
+    tool = _tool(tmp_path / "bin", "exiftool")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    assert find_program(f"~{os.sep}bin{os.sep}exiftool{_EXE}") == str(tool)

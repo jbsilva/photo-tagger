@@ -358,11 +358,22 @@ def exiftool_executable() -> str | None:
     """
     Return an explicit ExifTool binary path, or None to find ``exiftool`` on PATH.
 
-    Lets users on non-standard installs point at their exact binary. Read at call time (not import)
-    so a config-file ``exiftool_path`` bridged into ``PHOTO_TAGGER_EXIFTOOL`` at startup is honored;
-    an explicitly-exported env var always wins over the config file.
+    Lets users on non-standard installs point at their exact binary. A relative path with a folder
+    counts from the current folder. Read at call time (not import) so a config-file
+    ``exiftool_path`` bridged into ``PHOTO_TAGGER_EXIFTOOL`` at startup is honored; a variable that
+    the user exported always wins over the config file.
     """
-    return os.getenv("PHOTO_TAGGER_EXIFTOOL") or None
+    value = os.getenv("PHOTO_TAGGER_EXIFTOOL")
+    if not value:
+        return None
+    # "~/bin/exiftool", quoted in a shell profile, reaches us with its "~" unexpanded.
+    path = expand_tilde(value)
+    # The raw text, not the Path: Path drops the dot of "./exiftool" and leaves a bare name.
+    if Path(value).name != value and not path.is_absolute():
+        # "tools/exiftool" is the user's own choice of a file under the current folder, as it was
+        # before. Made absolute here, so the lookup runs that file and never searches for it.
+        path = path.absolute()
+    return str(path)
 
 
 # XMP-photoshop and IPTC each define their own place fields, so every reader takes both and uses

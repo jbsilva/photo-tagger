@@ -108,13 +108,15 @@ def managed_helper(et: ExifToolHelper | None) -> Generator[ExifToolHelper]:
     if et is not None:
         yield et
         return
-    # A configured path with a folder is used as given. A bare name, configured or not, goes through
-    # the search: pyexiftool would look in the current directory for it first.
+    # A bare name, configured or not, is searched for on PATH: pyexiftool would look in the
+    # current directory for it first. A path is checked as given, but only an absolute one.
     configured = exiftool_executable()
-    has_folder = configured is not None and Path(configured).name != configured
-    executable = configured if has_folder else find_program(configured or "exiftool")
+    executable = find_program(configured or "exiftool")
     if executable is None:
-        msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
+        if configured is not None:
+            msg = f"exiftool_path {configured!r} is not a program that can run"
+        else:
+            msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
         raise FileNotFoundError(msg)
     # UTF-8 both ways, whatever the locale: a non-ASCII filename or keyword must not be mangled.
     with ExifToolHelper(  # type: ignore[no-untyped-call]

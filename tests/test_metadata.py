@@ -98,6 +98,7 @@ def _fake_helper(get_tags_result: object = None) -> MagicMock:
 def test_managed_helper_uses_configured_executable(monkeypatch: pytest.MonkeyPatch) -> None:
     """With PHOTO_TAGGER_EXIFTOOL set, the helper is built with that explicit binary."""
     monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/opt/et/exiftool")
+    monkeypatch.setattr("photo_tagger.programs.shutil.which", lambda name, **_kwargs: name)
     helper = _fake_helper()
     with (
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper) as ctor,
@@ -105,10 +106,33 @@ def test_managed_helper_uses_configured_executable(monkeypatch: pytest.MonkeyPat
     ):
         assert opened is helper
     ctor.assert_called_once_with(
-        executable="/opt/et/exiftool",
+        executable=str(pathlib.Path("/opt/et/exiftool").absolute()),
         encoding="utf-8",
         common_args=list(EXIFTOOL_COMMON_ARGS),
     )
+
+
+def test_managed_helper_runs_a_relative_exiftool_path_from_the_current_folder(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """PHOTO_TAGGER_EXIFTOOL=tools/exiftool worked in 0.10.1, and is the user's own choice."""
+    program = tmp_path / "tools" / "exiftool"
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "tools/exiftool")
+    monkeypatch.setattr("photo_tagger.programs.shutil.which", lambda name, **_kwargs: name)
+    with (
+        patch(
+            "photo_tagger.metadata.exiftool_io.ExifToolHelper",
+            return_value=_fake_helper(),
+        ) as ctor,
+        managed_helper(None),
+    ):
+        pass
+    assert ctor.call_args.kwargs["executable"] == str(program)
 
 
 def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.MonkeyPatch) -> None:

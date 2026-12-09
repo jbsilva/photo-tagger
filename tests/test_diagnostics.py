@@ -107,15 +107,16 @@ def test_check_exiftool_reports_failure_when_absent(monkeypatch: pytest.MonkeyPa
 def test_check_exiftool_honors_configured_executable(monkeypatch: pytest.MonkeyPatch) -> None:
     """With PHOTO_TAGGER_EXIFTOOL set, the check resolves and reports that exact binary."""
     monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/opt/et/exiftool")
+    configured = str(Path("/opt/et/exiftool").absolute())  # D:\opt\... on Windows
     monkeypatch.setattr(
         shutil,
         "which",
-        lambda name, **_kwargs: name if name == "/opt/et/exiftool" else None,
+        lambda name, **_kwargs: name if name == configured else None,
     )
     _exiftool_answers(monkeypatch, "13.00")
     result = check_exiftool()
     assert result.ok is True
-    assert result.detail == "/opt/et/exiftool (version 13.00)"
+    assert result.detail == f"{configured} (version 13.00)"
 
 
 # ---------------------------------------------------------------------------

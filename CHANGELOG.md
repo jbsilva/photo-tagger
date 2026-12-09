@@ -66,6 +66,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `PHOTO_TAGGER_EXIFTOOL` and `exiftool_path` expand a leading `~`. Before, `~` was read as a folder
+  named `~`. A relative `exiftool_path` counts from the folder of the configuration file, and a
+  relative `PHOTO_TAGGER_EXIFTOOL` from the current folder.
 - GUI: Build Vocabulary keeps its "Working..." line when it is opened again during a build, and asks
   "Use this vocabulary?" over the main window when the dialog was closed before the build ended.
 - GUI: the Language menu checks the language in effect when `interface_language` is spelled another

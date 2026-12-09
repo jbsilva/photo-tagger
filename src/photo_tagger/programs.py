@@ -13,6 +13,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from photo_tagger.config import expand_tilde
+
 
 if sys.platform == "win32":
     # The switch Windows itself reads (NeedCurrentDirectoryForExePath) to leave the current
@@ -20,13 +22,29 @@ if sys.platform == "win32":
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
 
 
+def is_relative_with_folder(name: str) -> bool:
+    """
+    Say whether *name* is a path with a folder that is still relative once ``~`` is expanded.
+
+    "tools/exiftool", "./exiftool", and Windows' drive-relative "C:exiftool.exe" all name a file in
+    the current directory, which is the folder of photos photo-tagger often starts in.
+    """
+    path = expand_tilde(name)
+    return path.name != str(path) and not path.is_absolute()
+
+
 def find_program(name: str) -> str | None:
     """
     Return the absolute path of *name* on PATH, or None; a name with a folder is checked as given.
 
-    PATH entries that are not absolute (``.``, an empty entry) stand for the current directory too,
-    so they are left out.
+    A leading ``~`` is expanded, and a relative path with a folder is refused (see
+    :func:`is_relative_with_folder`): shutil.which looks a name with a folder up in the current
+    directory, whatever PATH it is given. PATH entries that are not absolute (``.``, an empty entry)
+    stand for the current directory too, so they are left out.
     """
+    if is_relative_with_folder(name):
+        return None
+    name = str(expand_tilde(name))
     # Windows lets a PATH entry be quoted ("C:\Program Files\ExifTool"), and the quotes are no
     # part of the folder: kept, the entry is not absolute and its program is never found.
     entries = [entry.strip('"') for entry in os.environ.get("PATH", "").split(os.pathsep)]
