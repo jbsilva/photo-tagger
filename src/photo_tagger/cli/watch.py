@@ -1,4 +1,9 @@
-"""The ``watch`` command: tag photos as they land in a folder, until Ctrl-C."""
+"""
+The ``watch`` command: tag photos as they land in a folder, until Ctrl-C.
+
+``cli.run`` and the pipeline are imported inside the functions that use them: they load the model
+SDKs, which cost more than half a second, and ``--help`` or another command never needs them.
+"""
 
 from dataclasses import replace
 from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
@@ -7,7 +12,6 @@ from typing import Annotated
 from cyclopts import Parameter, validators
 from loguru import logger
 
-from photo_tagger.cli import run as cli_run
 from photo_tagger.cli.options import (
     CONFIG_SOURCE,
     DEFAULT_ARTIFACTS_OPTIONS,
@@ -45,7 +49,6 @@ from photo_tagger.errors import (
     BatchError,
     PhotoTaggerError,
 )
-from photo_tagger.pipeline import BatchTotals
 from photo_tagger.watch import watch_batches
 
 
@@ -107,6 +110,8 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
 
         photo-tagger watch -i ~/Pictures/Inbox -r --interval 10 --skip-tagged
     """
+    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
+
     run = RunOptions(
         provider=provider,
         inference=inference,
@@ -149,6 +154,9 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
 
 def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons) -> None:
     """Poll *run*'s inputs for new photos and tag each settled batch until interrupted."""
+    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
+    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - see the module docstring.
+
     show_notice_if_due(enabled=beacons.enabled)
     if not parse_extensions(run.extensions):
         logger.error("no_valid_extensions_provided", raw_input=run.extensions)

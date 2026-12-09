@@ -22,9 +22,6 @@ from typing import TYPE_CHECKING, Literal
 
 import httpx2
 from loguru import logger
-from openai import AsyncOpenAI
-from pydantic_ai.providers.ollama import OllamaProvider
-from pydantic_ai.providers.openai import OpenAIProvider
 
 from photo_tagger.config import (
     BUILTIN_LLAMACPP_BASE_URL,
@@ -39,6 +36,10 @@ from photo_tagger.errors import ProviderError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from openai import AsyncOpenAI
+    from pydantic_ai.providers.ollama import OllamaProvider
+    from pydantic_ai.providers.openai import OpenAIProvider
 
 
 # Public API. Listing these here also marks the module-level constants as
@@ -61,8 +62,9 @@ __all__ = [
 # it stays in lockstep with the runtime registry below.
 ProviderName = Literal["ollama", "lmstudio", "llamacpp", "openai"]
 
-# A pydantic-ai provider this package knows how to construct.
-ChatProvider = OllamaProvider | OpenAIProvider
+# A pydantic-ai provider this package knows how to construct. A lazy alias: the SDKs load only when
+# a provider is built, so commands that never talk to a model start without them.
+type ChatProvider = OllamaProvider | OpenAIProvider
 
 # Cap on the response body included in failure logs. A misconfigured provider can
 # return an entire HTML page (or echo back the request including an Authorization
@@ -284,6 +286,8 @@ def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
     OpenAI key would go, as a Bearer token, to the LM Studio or llama.cpp host. Hosted OpenAI is
     unaffected: its key was already resolved from ``OPENAI_API_KEY`` before this point.
     """
+    from openai import AsyncOpenAI  # noqa: PLC0415 - the SDK loads only when a model is called.
+
     return AsyncOpenAI(
         base_url=base_url,
         api_key=api_key or _NO_API_KEY,
@@ -293,11 +297,15 @@ def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
 
 def _make_ollama(base_url: str, api_key: str | None) -> ChatProvider:
     """Build the native Ollama provider."""
+    from pydantic_ai.providers.ollama import OllamaProvider  # noqa: PLC0415 - see ChatProvider.
+
     return OllamaProvider(openai_client=_openai_client(base_url, api_key))
 
 
 def _make_openai(base_url: str, api_key: str | None) -> ChatProvider:
     """Build an OpenAI-compatible provider (LM Studio, llama.cpp, and hosted OpenAI use this)."""
+    from pydantic_ai.providers.openai import OpenAIProvider  # noqa: PLC0415 - see ChatProvider.
+
     return OpenAIProvider(openai_client=_openai_client(base_url, api_key))
 
 

@@ -1,4 +1,9 @@
-"""The default ``tag`` command: tag a batch of photos once and exit."""
+"""
+The default ``tag`` command: tag a batch of photos once and exit.
+
+``cli.run`` is imported inside the functions that use it: it loads the pipeline and the model SDKs,
+which cost more than half a second, and ``--help`` or another command never needs them.
+"""
 
 from dataclasses import replace
 from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
@@ -8,7 +13,6 @@ from cyclopts import Parameter, validators
 from loguru import logger
 
 from photo_tagger import telemetry
-from photo_tagger.cli import run as cli_run
 from photo_tagger.cli.options import (
     CONFIG_SOURCE,
     DEFAULT_ARTIFACTS_OPTIONS,
@@ -165,6 +169,8 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
 
         photo-tagger -i Pictures/Mixed --skip-tagged
     """
+    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
+
     run = RunOptions(
         provider=provider,
         inference=inference,
@@ -205,6 +211,8 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
 
 def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     """Body of ``tag`` that runs once the optional file lock has been acquired."""
+    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
+
     show_notice_if_due(enabled=beacons.enabled)
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")

@@ -45,13 +45,13 @@ from photo_tagger.config_file import (
 from photo_tagger.fields import ExtraFields, build_extra_fields
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 from photo_tagger.pacing import SECONDS_PER_MINUTE, PacingPlan
-from photo_tagger.pipeline import ProcessingOptions
 from photo_tagger.providers import ProviderName  # noqa: TC001 - resolved by get_type_hints().
 from photo_tagger.vocabulary import folds_plurals
 from photo_tagger.vocabulary.build import TrimRules
 
 
 if TYPE_CHECKING:
+    from photo_tagger.pipeline import ProcessingOptions
     from photo_tagger.vocabulary import Vocabulary
 
 
@@ -354,6 +354,9 @@ def to_processing_options(
     *vocabulary* is passed in already loaded rather than read from ``output.vocabulary`` here:
     parsing the file is IO that can fail, and this module is pure schema.
     """
+    # Here, not at the top: the pipeline loads the model SDKs, and most commands never need them.
+    from photo_tagger.pipeline import ProcessingOptions  # noqa: PLC0415
+
     return ProcessingOptions(
         preserve_existing_kw=output.preserve_keywords,
         preserve_existing_title=output.preserve_title,

@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- The CLI starts about 0.4 s faster. It loads the model libraries only in the commands that call a
+  model, so `--help`, `show`, `set`, `undo`, and `doctor` no longer wait for them.
 - `--vocabulary` no longer matches a keyword by edit distance, which rewrote real words into other
   real words (`Bride` into `Bridge`, `Cattle` into `Castle`). Case, punctuation, spacing, and
   English plurals still match. In other languages, an added ending matches (`Landschaften` to

@@ -110,3 +110,25 @@ def test_pure_modules_do_not_import_io_at_runtime() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_the_cli_starts_without_the_model_sdks() -> None:
+    """
+    ``--help``, ``show``, ``set``, ``undo``, and ``doctor`` never call a model.
+
+    The SDKs cost more than half a second to import, so the CLI loads them only in the commands that
+    run one. A new top-level import of the pipeline or a provider would bring that cost back.
+    """
+    script = (
+        "import sys, photo_tagger.cli.app\n"
+        "heavy = ('pydantic_ai', 'openai', 'photo_tagger.pipeline')\n"
+        "leaked = sorted(m for m in heavy if m in sys.modules)\n"
+        "assert not leaked, f'The CLI imported {leaked} at startup'\n"
+    )
+    proc = subprocess.run(  # noqa: S603 - fixed sys.executable and static import check.
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
