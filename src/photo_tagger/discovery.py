@@ -91,15 +91,15 @@ def _directory_entries(directory: Path, *, recursive: bool) -> Iterator[Path]:
     Yield the entries under *directory*, skipping any folder that cannot be listed.
 
     An error raised inside ``rglob`` ends the whole generator, so one unreadable subfolder (or a NAS
-    share that drops for a moment) used to cut the scan short. ``Path.walk`` reports each folder's
-    error on its own and carries on. Hidden and system entries are left out (see
+    share that drops for a moment) used to cut the scan short. The walk reports each folder's error
+    on its own and carries on. Hidden and system entries are left out (see
     :func:`_is_hidden_or_system`); a file the user names on the command line is not.
+
+    The walk does not follow a symlinked folder, which could lead out of the library or back into
+    it. Each one it passes is logged, so a photo that is missing from a run can be traced.
     """
     if recursive:
-        for folder, subfolders, names in directory.walk(on_error=_log_scan_error):
-            # Pruning in place keeps the walk out of those folders entirely.
-            subfolders[:] = [name for name in subfolders if not _is_hidden_or_system(name)]
-            yield from (folder / name for name in names if not _is_hidden_or_system(name))
+        yield from _walk(directory)
         return
     try:
         entries = list(directory.iterdir())
@@ -107,6 +107,49 @@ def _directory_entries(directory: Path, *, recursive: bool) -> Iterator[Path]:
         _log_scan_error(exc)
         return
     yield from (entry for entry in entries if not _is_hidden_or_system(entry.name))
+
+
+def _walk(directory: Path) -> Iterator[Path]:
+    """
+    Yield the files under *directory*, top-down and in listing order, as ``Path.walk`` would.
+
+    A walk of its own because ``Path.walk`` files a symlinked folder among the file names, where
+    telling it apart costs a stat per name. ``os.scandir`` already knows each entry's type.
+    """
+    folders = [directory]
+    while folders:
+        folder = folders.pop()
+        try:
+            with os.scandir(folder) as listing:
+                entries = list(listing)
+        except OSError as exc:
+            _log_scan_error(exc)
+            continue
+        subfolders: list[Path] = []
+        for entry in entries:
+            if _is_hidden_or_system(entry.name):
+                continue
+            path = folder / entry.name
+            if not _is_folder(entry):
+                yield path
+            elif entry.is_symlink():
+                logger.info("directory_symlink_not_followed", path=str(path))
+            else:
+                subfolders.append(path)
+        # Reversed onto the stack, so the first subfolder listed is the next one walked.
+        folders.extend(reversed(subfolders))
+
+
+def _is_folder(entry: os.DirEntry[str]) -> bool:
+    """
+    Say whether *entry* is a folder or a symlink to one.
+
+    An unreadable entry counts as a file.
+    """
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
 
 
 def resolve_image_files(

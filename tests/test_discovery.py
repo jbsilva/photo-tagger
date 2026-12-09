@@ -4,7 +4,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +24,10 @@ from photo_tagger.discovery import (
     skip_list_matches,
 )
 from photo_tagger.errors import DiscoveryError
+
+
+if TYPE_CHECKING:
+    from loguru import Message
 
 
 class _ResolveRaisingPath:
@@ -690,3 +694,28 @@ def test_a_folder_scan_stats_only_the_files_with_a_wanted_suffix(tmp_path: Path)
     assert [path.name for path in found] == ["a.cr3"]
     assert "b.txt" not in stats
     assert "c.mov" not in stats
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_recursive_scan_logs_the_symlinked_folder_it_does_not_follow(tmp_path: Path) -> None:
+    """A photo missing from a run because it sits behind a symlinked folder can be traced."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "a.cr3").write_text("x")
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "linked").symlink_to(elsewhere, target_is_directory=True)
+    skipped: list[object] = []
+
+    def note(message: Message) -> None:
+        if message.record["message"] == "directory_symlink_not_followed":
+            skipped.append(message.record["extra"]["path"])
+
+    handler = logger.add(note, level="INFO")
+    try:
+        found = resolve_image_files([library], {".cr3"}, recursive=True)
+    finally:
+        logger.remove(handler)
+
+    assert found == []
+    assert skipped == [str(library / "linked")]
