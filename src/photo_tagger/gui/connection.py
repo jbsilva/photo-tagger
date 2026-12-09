@@ -146,6 +146,11 @@ class ConnectionBar(QWidget):
         url, key = self._credentials.get(self._active_provider, ("", ""))
         self._url.setText(url)
         self._api_key.setText(key)
+        # The listed models belong to the provider just left: offering them here invites a name
+        # this server does not serve. The typed model stays; Refresh lists the new server's.
+        current = self._model.currentText()
+        self._model.clear()
+        self._model.setCurrentText(current)
 
     def connection(self) -> Connection:
         """Read the provider, model, server, and key off the row and the dialog."""

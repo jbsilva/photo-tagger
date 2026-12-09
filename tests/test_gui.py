@@ -9095,3 +9095,13 @@ def test_an_undo_clears_the_tagged_cell_until_the_scan_reads_again(
     window._refresh_status_cell(item)  # noqa: SLF001
 
     assert leaf.text(COL_TAGGED) == ""
+
+
+def test_switching_provider_forgets_the_old_model_list(window: gui.MainWindow) -> None:
+    """The listed models belonged to the provider just left."""
+    bar = window._connection_bar  # noqa: SLF001
+    bar._model.addItems(["llava:latest", "qwen:7b"])  # noqa: SLF001
+    bar._model.setCurrentText("llava:latest")  # noqa: SLF001
+    bar._provider.setCurrentIndex((bar._provider.currentIndex() + 1) % bar._provider.count())  # noqa: SLF001
+    assert bar._model.count() == 0  # noqa: SLF001
+    assert bar._model.currentText() == "llava:latest"  # noqa: SLF001
