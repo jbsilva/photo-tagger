@@ -73,6 +73,7 @@ package = [
     "pyinstaller>=6.22.3",
 ]
 test = [
+    "hypothesis>=6.170.32",
     "inline-snapshot>=0.37.1",
     "pytest-cov>=7.1.0",
     "pytest-random-order>=1.2.0",

@@ -5,12 +5,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
+from hypothesis import settings
 from pydantic_ai import BinaryContent
 
 
 if TYPE_CHECKING:
     from pydantic_ai import Agent
 
+
+# The Hypothesis budgets. "default" keeps every commit fast, and "thorough" is for a deliberate bug
+# hunt (HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py). No deadline: a busy
+# CI runner makes timings meaningless.
+settings.register_profile("default", max_examples=100, deadline=None)
+settings.register_profile("thorough", max_examples=20_000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 # Make the whole suite independent of any real ~/.config/photo-tagger/config.toml. Set at conftest
 # import, before any test runs, so every config read (the CLI's hook on each parse, the GUI's

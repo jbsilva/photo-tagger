@@ -52,6 +52,9 @@ telemetry/.wrangler/
 # The backfill writes install ids and payloads; they belong in D1, not in git.
 telemetry/backfill.sql
 
+# Hypothesis example database (the failing inputs it replays first)
+.hypothesis/
+
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
