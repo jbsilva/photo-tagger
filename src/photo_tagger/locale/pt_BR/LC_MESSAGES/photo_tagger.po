@@ -474,6 +474,15 @@ msgstr ""
 "Não foi possível ler o arquivo de prompt configurado {file}:\n"
 "{error}"
 
+#, python-brace-format
+msgid ""
+"Could not read the metadata of {name}, so it was not saved: a save would "
+"replace the keywords it already has. See Help > Open Logs."
+msgstr ""
+"Não foi possível ler os metadados de {name}, por isso a foto não foi "
+"salva: salvar substituiria as palavras-chave que ela já tem. Veja Ajuda >"
+" Abrir Logs."
+
 msgid "Could not read the prompt file"
 msgstr "Não foi possível ler o arquivo de prompt"
 
@@ -483,6 +492,16 @@ msgstr "Não foi possível ler o arquivo de prompt {file}."
 
 msgid "Could not read the skip list"
 msgstr "Não foi possível ler a lista de exclusão"
+
+#, python-brace-format
+msgid ""
+"Could not read this photo's metadata: {error}\n"
+"Saving is off for it until it can be read. Help > Open Logs has the "
+"details."
+msgstr ""
+"Não foi possível ler os metadados desta foto: {error}\n"
+"Ela não pode ser salva até que possam ser lidos. Ajuda > Abrir Logs tem "
+"os detalhes."
 
 msgid "Could not save the config file"
 msgstr "Não foi possível salvar o arquivo de configuração"

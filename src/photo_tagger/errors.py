@@ -34,6 +34,10 @@ class ObservabilityError(PhotoTaggerError):
     """``--otel`` was asked for but tracing cannot be set up (no endpoint, or no OTel SDK)."""
 
 
+class MetadataReadError(PhotoTaggerError):
+    """ExifTool could not read the metadata a photo already carries, so nothing may be written."""
+
+
 class FieldError(PhotoTaggerError):
     """A copyright template or a ``--set TAG=VALUE`` assignment cannot be used as written."""
 

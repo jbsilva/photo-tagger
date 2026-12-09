@@ -28,6 +28,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A photo whose metadata cannot be read now fails, in the CLI and the GUI, instead of having its
+  keywords and title replaced.
 - GUI: closing the window during a model call no longer crashes, and a background save keeps what
   you typed in the open photo.
 - GUI: **Cancel** during **Harmonize** keeps the keywords, and an ExifTool that cannot start fails

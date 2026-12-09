@@ -61,6 +61,9 @@ class PhotoItem:
     permanent_failure: bool = False
     hint: str = ""
     loaded: bool = False
+    # The photo's own metadata could not be read. A save would then replace what the file holds
+    # (keywords, captions, notice) with only what the window knows, so the photo is not saved.
+    metadata_unreadable: bool = False
     # Which indicator fields (title/description/keywords) the file already carries. None means
     # the background metadata scan has not reported yet; a set (possibly empty) means it has.
     known_fields: set[str] | None = None

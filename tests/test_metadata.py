@@ -11,6 +11,7 @@ import pytest
 from exiftool.exceptions import ExifToolExecuteError
 
 from photo_tagger.config import TAG_EXIF_IMAGE_DESCRIPTION
+from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
@@ -1234,6 +1235,34 @@ def test_read_image_context_returns_empty_when_no_targets(tmp_path: Path) -> Non
     assert context.gps_position is None
     assert context.camera_info == {}
     fake_helper.get_tags.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError("pipe"), ExifToolExecuteError(1, [], "", "")])
+def test_read_image_context_strict_raises_when_the_read_fails(
+    tmp_path: Path,
+    error: Exception,
+) -> None:
+    """A writer must not mistake a failed read for a photo that carries nothing."""
+    img = tmp_path / "img.cr3"
+    img.write_text("x")
+    helper = _fake_helper()
+    helper.get_tags.side_effect = error
+    with (
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
+        pytest.raises(MetadataReadError, match=r"img\.cr3"),
+    ):
+        read_image_context(img, strict=True)
+
+
+def test_read_image_context_is_empty_when_a_tolerant_read_fails(tmp_path: Path) -> None:
+    """Without strict, a failed read still degrades to an empty context for display."""
+    img = tmp_path / "img.cr3"
+    img.write_text("x")
+    helper = _fake_helper()
+    helper.get_tags.side_effect = BrokenPipeError("pipe")
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        context = read_image_context(img)
+    assert context.existing_keywords.is_empty()
 
 
 def test_build_contextual_prompt_joins_city_and_country() -> None:

@@ -280,7 +280,11 @@ def photos_to_save(items: Iterable[PhotoItem], options: SaveOptions) -> list[Pho
     stamp a notice on photos that are already tagged without generating them again.
     """
     return [
-        item for item in items if item.selected and (item.has_proposal or options.writes_copyright)
+        item
+        for item in items
+        if item.selected
+        and not item.metadata_unreadable
+        and (item.has_proposal or options.writes_copyright)
     ]
 
 

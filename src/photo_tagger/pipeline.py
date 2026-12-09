@@ -669,6 +669,9 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             et=helper,
             include_content_hash=use_cache,
             field_tags=config.field_tags,
+            # The write that follows replaces keywords and captions with what it was given, so
+            # a photo whose metadata could not be read fails rather than lose it.
+            strict=True,
         )
         if not context.existing_keywords.is_empty():
             logger.info("existing_keywords_found", count=len(context.existing_keywords.subject))

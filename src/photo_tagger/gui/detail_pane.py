@@ -410,6 +410,9 @@ class DetailPane(QScrollArea):
             self.generate_button,
         ):
             widget.setEnabled(enabled)
+        # A photo whose metadata could not be read must not be saved over.
+        if self._item is not None and self._item.metadata_unreadable:
+            self.save_button.setEnabled(False)
         if not enabled:
             self._error_banner.hide()
 
@@ -445,8 +448,16 @@ class DetailPane(QScrollArea):
             label.setVisible(bool(note))
 
     def update_error(self, item: PhotoItem) -> None:
-        """Show the failure reason for a failed photo; hide the banner otherwise."""
-        if item.status == FAILED and item.error:
+        """Show why a photo failed or cannot be saved; hide the banner otherwise."""
+        if item.metadata_unreadable:
+            self._error_banner.setText(
+                _(
+                    "Could not read this photo's metadata: {error}\nSaving is off for it until it "
+                    "can be read. Help > Open Logs has the details.",
+                ).format(error=item.error),
+            )
+            self._error_banner.show()
+        elif item.status == FAILED and item.error:
             self._error_banner.setText(
                 _(
                     "Generation failed: {error}\nUse 'Retry Failed' to try again, or "

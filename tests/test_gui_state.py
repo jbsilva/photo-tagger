@@ -2308,6 +2308,20 @@ def test_photos_to_write_takes_only_the_unsaved_proposals() -> None:
     assert photos_to_write([ready, saved, failed, pending]) == [ready]
 
 
+def test_saves_skip_a_photo_whose_metadata_could_not_be_read() -> None:
+    """A save would replace what such a file holds with only what the window knows."""
+    unreadable = PhotoItem(
+        path=Path("/a.jpg"),
+        status=READY,
+        has_proposal=True,
+        metadata_unreadable=True,
+    )
+    readable = PhotoItem(path=Path("/b.jpg"), status=READY, has_proposal=True)
+
+    assert photos_to_write([unreadable, readable]) == [readable]
+    assert photos_to_save([unreadable, readable], _copyright_options()) == [readable]
+
+
 def test_photos_for_pass_picks_what_each_extra_pass_re_runs() -> None:
     """One pass takes the photos with no answer, the other the answers in two scripts."""
     failed = PhotoItem(path=Path("/a.jpg"), status=FAILED)

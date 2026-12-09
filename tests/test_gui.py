@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import gui, i18n, image_io, metadata, pipeline, telemetry
-from photo_tagger.errors import ProviderError
+from photo_tagger.errors import MetadataReadError, ProviderError
 from photo_tagger.gui import (
     app as gui_app,
     detail_pane,
@@ -408,6 +408,33 @@ def test_run_generation_hands_the_metadata_language_to_the_worker(
     assert worker is not None
     assert worker._output_language == "German"  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
+
+
+def test_a_photo_whose_metadata_cannot_be_read_is_not_saved(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty working copy from a failed read must never overwrite the file's own keywords."""
+    img = _jpeg(tmp_path / "a.jpg")
+
+    def _unreadable(_path: Path, **_kwargs: object) -> ImageContext:
+        msg = "exiftool gave no output"
+        raise MetadataReadError(msg)
+
+    _patch_gui(monkeypatch, "read_image_context", _unreadable)
+    writes: list[object] = []
+    _patch_gui(monkeypatch, "write_save_job", lambda *a, **_k: writes.append(a))
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001 - open the photo
+
+    item = window._items[str(img)]  # noqa: SLF001
+    assert item.metadata_unreadable
+    assert not item.loaded
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+    window._save_current()  # noqa: SLF001
+    assert writes == []
+    assert "not saved" in window._status.text()  # noqa: SLF001
 
 
 def test_run_generation_commits_and_passes_the_open_photos_hint(

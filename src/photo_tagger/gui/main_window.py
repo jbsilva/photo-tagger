@@ -58,7 +58,7 @@ from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.config_file import load_config
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
-from photo_tagger.errors import ConfigFileError, DiscoveryError
+from photo_tagger.errors import ConfigFileError, DiscoveryError, MetadataReadError
 from photo_tagger.failures import FAILURE_OTHER
 from photo_tagger.gui.common import (
     CONFIG_SAVE_ERROR_TITLE,
@@ -1675,12 +1675,22 @@ class MainWindow(QMainWindow):
     def _ensure_loaded(self, item: PhotoItem) -> None:
         if item.loaded:
             return
+        try:
+            # Strict: a photo whose metadata cannot be read must not seed an empty working copy,
+            # or a save would replace the keywords it already has.
+            context = read_image_context(
+                item.path,
+                field_tags=field_tags_to_read(self._copyright_dialog.fields),
+                strict=True,
+            )
+        except MetadataReadError as exc:
+            logger.warning("gui_metadata_read_failed", file=item.path.name, error=str(exc))
+            item.metadata_unreadable = True
+            item.error = str(exc)
+            return  # not loaded, so the next open tries again
+        item.metadata_unreadable = False
         # Every caption value, not just the winning one: the pane names what a sidecar shadows.
         found = read_caption_values(item.path)
-        context = read_image_context(
-            item.path,
-            field_tags=field_tags_to_read(self._copyright_dialog.fields),
-        )
         item.existing_caption_sources = found
         item.caption_sources_read = True
         title = first_caption(found[FIELD_TITLE])
@@ -2055,6 +2065,7 @@ class MainWindow(QMainWindow):
             item.known_fields = None
             self._scan.reread(key)  # the file changed, so read it again
             item.loaded = False
+            item.metadata_unreadable = False
             item.caption_sources_read = False
             item.field_sources_read = False
             item.sources_read = False
@@ -2165,6 +2176,14 @@ class MainWindow(QMainWindow):
             return
         if not self._write_fields_chosen():
             self._status.setText(_(PICK_A_FIELD))
+            return
+        if self._current.metadata_unreadable:
+            self._status.setText(
+                _(
+                    "Could not read the metadata of {name}, so it was not saved: a save would "
+                    "replace the keywords it already has. See Help > Open Logs.",
+                ).format(name=self._current.path.name),
+            )
             return
         self._commit_current()
         ok = self._write_item(self._current)

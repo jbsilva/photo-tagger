@@ -15,7 +15,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 
 from photo_tagger.ai import _attach_partial_usage
 from photo_tagger.cache import content_cache_key
-from photo_tagger.errors import BatchError
+from photo_tagger.errors import BatchError, MetadataReadError
 from photo_tagger.failures import FAILURE_METADATA_WRITE, FAILURE_MODEL_API
 from photo_tagger.fields import ExtraFields
 from photo_tagger.metadata import FieldSources, ImageContext
@@ -271,6 +271,25 @@ def test_process_photo_returns_false_when_write_fails(
     image = tmp_path / "img.cr3"
     image.write_text("x")
     assert process_photo(image, _ctx()) is False
+
+
+def test_process_photo_fails_without_writing_when_the_metadata_read_fails(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A photo whose metadata could not be read must not get keywords written over it."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    with (
+        patch(
+            "photo_tagger.pipeline.read_image_context",
+            side_effect=MetadataReadError("broken pipe"),
+        ) as read,
+        pytest.raises(MetadataReadError),
+    ):
+        process_photo(image, _ctx())
+    assert read.call_args.kwargs["strict"] is True
+    patched_pipeline["write"].assert_not_called()
 
 
 @pytest.mark.usefixtures("patched_pipeline")

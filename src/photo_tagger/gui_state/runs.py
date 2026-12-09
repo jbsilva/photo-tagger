@@ -241,7 +241,11 @@ def photos_to_write(items: Iterable[PhotoItem]) -> list[PhotoItem]:
     over from an earlier run is not swept up. A watch does the same: each batch it finds is a run of
     its own.
     """
-    return [item for item in items if item.has_proposal and item.status == READY]
+    return [
+        item
+        for item in items
+        if item.has_proposal and item.status == READY and not item.metadata_unreadable
+    ]
 
 
 def status_summary(items: Iterable[PhotoItem]) -> str:

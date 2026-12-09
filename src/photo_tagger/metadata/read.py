@@ -12,6 +12,7 @@ from photo_tagger.config import (
     TAG_EXIF_DATE_TIME_ORIGINAL,
     TAG_GPS_POSITION,
 )
+from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import COPYRIGHT_READ_TAGS
 from photo_tagger.metadata import exiftool_io
 from photo_tagger.metadata.codec import (
@@ -208,6 +209,7 @@ def read_image_context(
     et: ExifToolHelper | None = None,
     include_content_hash: bool = False,
     field_tags: Sequence[str] = (),
+    strict: bool = False,
 ) -> ImageContext:
     """
     Fetch every read-only tag the pipeline needs in a single exiftool call.
@@ -218,6 +220,10 @@ def read_image_context(
     cache on the image content rather than the whole file. It is off by default because hashing the
     image data is wasted work when no cache is configured. *field_tags* are the tags a copyright
     template reads (see :attr:`~photo_tagger.fields.ExtraFields.source_tags`).
+
+    With *strict* set, a failed read raises :class:`~photo_tagger.errors.MetadataReadError` instead
+    of returning an empty context. A caller that writes afterwards needs this: an empty context
+    looks like a photo with no keywords and no title, and the write would replace them.
     """
     targets = exiftool_io.metadata_targets(image_path)
     if not targets:
@@ -247,6 +253,9 @@ def read_image_context(
     try:
         blocks = _batched_get_tags(et, files=targets, tags=all_tags, params=params)
     except _EXIFTOOL_ERRORS as exc:
+        if strict:
+            msg = f"Could not read the metadata already on {image_path.name}: {exc}"
+            raise MetadataReadError(msg) from exc
         logger.exception("failed_to_read_image_context", error=str(exc))
         return ImageContext()
 
