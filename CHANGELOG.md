@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- Telemetry sends `redacted` as the model name when `--model` holds what looks like an API key or a
+  `user:password@host` login. Before, a key typed into the wrong flag was sent as it was.
 - `--vocabulary` keeps every tree a term sits in (`Animal|Bird|Crane` and
   `Machine|Construction|Crane`), and picks the one the model's parents point to. Before, the second
   replaced the first. With `--vocabulary-strict`, a chain whose leaf the file lacks keeps its

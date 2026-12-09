@@ -269,6 +269,35 @@ def language_label(language: str) -> str:
     return _LANGUAGE_BY_KEY.get(language.strip().casefold(), OTHER_LANGUAGE)
 
 
+# What a model name is replaced with when it looks like a key pasted into the wrong flag.
+REDACTED_MODEL = "redacted"
+# How provider keys and tokens start. No model id starts this way.
+_SECRET_PREFIXES = ("sk-", "rk-", "aiza", "hf_", "gsk_", "xai-", "ghp_", "github_pat_", "bearer ")
+# A key is a long run of letters and digits in both cases with no separator, which no model id has:
+# ids break their words with "-", "_", ".", ":", or "/".
+_TOKEN_RUN = re.compile(r"[A-Za-z0-9]{24,}")
+
+
+def _looks_like_secret(name: str) -> bool:
+    """
+    Say whether *name* is a key or a login rather than a model, which a beacon must never carry.
+
+    A mistyped flag puts one there: ``--model sk-proj-...``, or ``--model user:pass@host:11434``.
+    """
+    if name.casefold().startswith(_SECRET_PREFIXES):
+        return True
+    user, at, _host = name.partition("@")
+    if at and ":" in user and "/" not in name:
+        # user:password@host with no model after it (with one, model_label keeps the model). An LM
+        # Studio quant (qwen3-vl@q4_k_m) has no ":" before the "@", a digest (llava@sha256:...) has
+        # it after.
+        return True
+    return any(
+        not run.isalpha() and not run.isdigit() and not run.islower() and not run.isupper()
+        for run in _TOKEN_RUN.findall(name)
+    )
+
+
 def model_label(model: str) -> str:
     """
     Return the model name a beacon may carry.
@@ -278,6 +307,8 @@ def model_label(model: str) -> str:
     (``ft:base:org:suffix:id``) keeps only its base model, since the rest names the organization.
     """
     name = model.strip()
+    if _looks_like_secret(name):
+        return REDACTED_MODEL
     if name.lower().startswith("ft:"):
         parts = name.split(":")
         base = parts[1] if len(parts) > 1 else ""

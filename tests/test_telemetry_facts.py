@@ -407,6 +407,37 @@ def test_stack_frames_keep_functions_and_lines_only() -> None:
     assert line > 0
 
 
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "sk-proj-abcDEF123",
+        "AIzaSyD-abcdefghijklmnop",
+        "hf_abcdefghij",
+        "Bearer abc.def",
+        "user:hunter2@lan-box:11434",
+        "Q7xLm2Rp9TzK4vWn8YbH3cJd6FsA",  # cspell:disable-line
+    ],
+)
+def test_model_label_never_carries_a_key_pasted_into_the_model_flag(pasted: str) -> None:
+    """A key in --model went out verbatim; any id that looks like one is replaced."""
+    assert facts.model_label(pasted) == facts.REDACTED_MODEL
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "qwen3-vl@q4_k_m",
+        "llava@sha256:abcdef0123456789abcdef0123456789",
+        "Qwen2.5-VL-72B-Instruct-AWQ",
+        "skyline-vision",
+        "lmstudio-community/gemma-3-27b-it-GGUF",
+    ],
+)
+def test_model_label_keeps_ids_that_only_resemble_a_key(model: str) -> None:
+    """Quants, digests, long hub names, and a name that starts with "sk" stay as they are."""
+    assert facts.model_label(model) != facts.REDACTED_MODEL
+
+
 def test_model_label_handles_uppercase_ft_and_clamps_length() -> None:
     """Fine-tuned model prefixes are matched case-insensitively and clamped to MAX_MODEL_CHARS."""
     assert facts.model_label("FT:gpt-4o-mini:my-org:custom:abc") == "ft:gpt-4o-mini"
