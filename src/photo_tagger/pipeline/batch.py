@@ -27,9 +27,9 @@ if TYPE_CHECKING:
 
 
 from photo_tagger.pipeline.analyzer import Analyzer
-from photo_tagger.pipeline.context import _BatchContext, _UsageAccumulator
-from photo_tagger.pipeline.passes import _Crew, _run_pass
-from photo_tagger.pipeline.sessions import _run_session_passes
+from photo_tagger.pipeline.context import BatchContext, UsageAccumulator
+from photo_tagger.pipeline.passes import Crew, run_pass
+from photo_tagger.pipeline.sessions import run_session_passes
 from photo_tagger.pipeline.types import BatchTotals, ProcessingOptions
 
 
@@ -41,10 +41,10 @@ _RETRY_PASS_DELAY_SECONDS = 5.0
 
 def _run_retry_phase(
     pending: list[Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     et: ExifToolLike | None,
-    crew: _Crew | None,
+    crew: Crew | None,
 ) -> tuple[int, list[Path], bool]:
     """
     Pause, then retry *pending*, skipping failures already known unrecoverable.
@@ -52,7 +52,7 @@ def _run_retry_phase(
     Returns ``(retry_successes, still_failing, interrupted)``. A Ctrl-C in the pause or the pass
     reports itself, so a watch stops on it as it would on one in the first pass.
 
-    Failures _execute_process already flagged as permanent (see failures.is_permanent_failure) skip
+    Failures execute_process already flagged as permanent (see failures.is_permanent_failure) skip
     the pass entirely, and the delay before it: nothing about waiting and asking again fixes a
     rejected credential, and doing so anyway would double the batch's wall-clock time and outbound
     requests for a photo that cannot succeed. A Ctrl-C during the pre-retry pause is treated the
@@ -62,7 +62,7 @@ def _run_retry_phase(
     permanent = [path for path in pending if path in ctx.permanently_failed]
     retryable = [path for path in pending if path not in ctx.permanently_failed]
     for path in permanent:
-        # Already classified and counted in _execute_process; this only settles the progress
+        # Already classified and counted in execute_process; this only settles the progress
         # bar, which otherwise waits for a retry pass these will never enter.
         if ctx.progress is not None:
             ctx.progress(path, False)  # noqa: FBT003 - progress callback's own signature
@@ -78,7 +78,7 @@ def _run_retry_phase(
             logger.warning("batch_interrupted_by_user", remaining=len(retryable))
             return 0, retryable + permanent, True
 
-    retry_successes, still_failing_from_retry, interrupted = _run_pass(
+    retry_successes, still_failing_from_retry, interrupted = run_pass(
         retryable,
         ctx,
         retry=True,
@@ -151,11 +151,11 @@ class _PassResults:
     interrupted: bool
 
 
-def _run_all_passes(image_files: list[Path], ctx: _BatchContext, *, workers: int) -> _PassResults:
+def _run_all_passes(image_files: list[Path], ctx: BatchContext, *, workers: int) -> _PassResults:
     """
     Run the first pass (by session, when there is a plan) and then the retry pass.
 
-    On one worker, one ExifTool helper serves the whole batch. With more, one :class:`_Crew` of
+    On one worker, one ExifTool helper serves the whole batch. With more, one :class:`Crew` of
     threads serves every pass of the batch, each thread with a helper of its own (see
     :class:`_WorkerHelperPool`), since pyexiftool's -stay_open pipe is not safe to share across
     threads. The calling thread takes one from the same pool for a one-photo pass and the writes.
@@ -165,7 +165,7 @@ def _run_all_passes(image_files: list[Path], ctx: _BatchContext, *, workers: int
             return _run_passes_with(image_files, ctx, et=et, crew=None)
     # No helper for the calling thread up front: each one opens on first use, inside a photo, so
     # an ExifTool that will not start fails each photo as it should, not the batch before it ran.
-    crew = _Crew(workers)
+    crew = Crew(workers)
     try:
         return _run_passes_with(image_files, ctx, et=None, crew=crew)
     finally:
@@ -174,15 +174,15 @@ def _run_all_passes(image_files: list[Path], ctx: _BatchContext, *, workers: int
 
 def _run_passes_with(
     image_files: list[Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     et: ExifToolLike | None,
-    crew: _Crew | None,
+    crew: Crew | None,
 ) -> _PassResults:
     """Run the first pass (or the sessions) and then the retry pass, with *et* and *crew*."""
     unrecoverable: list[Path] = []
     if ctx.session_plan is not None:
-        outcome = _run_session_passes(image_files, ctx, et=et, crew=crew)
+        outcome = run_session_passes(image_files, ctx, et=et, crew=crew)
         success, pending, interrupted = (
             outcome.successes,
             outcome.retryable,
@@ -190,7 +190,7 @@ def _run_passes_with(
         )
         unrecoverable = outcome.final_failures
     else:
-        success, pending, interrupted = _run_pass(
+        success, pending, interrupted = run_pass(
             image_files,
             ctx,
             retry=False,
@@ -291,7 +291,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         BatchError: when any photo failed, or Ctrl-C interrupted the batch. It carries the totals,
             which *on_complete* has already received.
     """
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
     successful_files: list[Path] = []
     # A watch shares its pacer across batches, so this batch reports only the rests it took.
     rested_before = pacer.rested_seconds if pacer is not None else 0.0
@@ -305,7 +305,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         if on_success is not None and not options.dry_run:
             on_success(path)
 
-    ctx = _BatchContext(
+    ctx = BatchContext(
         analyzer=Analyzer(
             agent,
             options.analysis_config(user_prompt),

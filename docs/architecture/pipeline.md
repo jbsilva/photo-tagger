@@ -119,7 +119,7 @@ flowchart TD
 ```
 
 Steps 1 to 6 above run as usual. Then, instead of the merge and the write (steps 7 and 8), each
-photo's analysis is held in a `_PendingWrite`. Once the session's last photo is analyzed, its own
+photo's analysis is held in a `PendingWrite`. Once the session's last photo is analyzed, its own
 output becomes a `Vocabulary` (majority spelling, majority hierarchy). Every held analysis is then
 snapped onto it, merged with the existing keywords, and the session is written in one burst. The
 signals that must follow a real write (the `--append-to-skip-file` callback and the per-photo

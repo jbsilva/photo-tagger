@@ -34,14 +34,14 @@ from photo_tagger.pipeline import (
 from photo_tagger.pipeline.analysis import _resolve_photo_inference
 from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.context import (
-    _BatchContext,
-    _emit_outcome,
-    _notify_success,
-    _PhotoRecord,
-    _UsageAccumulator,
+    BatchContext,
+    PhotoRecord,
+    UsageAccumulator,
+    emit_outcome,
+    notify_success,
 )
 from photo_tagger.pipeline.passes import _drain_after_interrupt, _WorkerHelperPool
-from photo_tagger.pipeline.photo import _execute_process, _process_photo
+from photo_tagger.pipeline.photo import _process_photo, execute_process
 from photo_tagger.vocabulary import Vocabulary
 from photo_tagger.vocabulary.sessions import SessionPlan
 
@@ -62,14 +62,14 @@ def _ctx(
     *,
     options: ProcessingOptions | None = None,
     cache: object | None = None,
-    usage: _UsageAccumulator | None = None,
-) -> _BatchContext:
-    """Build a minimal _BatchContext for unit tests."""
+    usage: UsageAccumulator | None = None,
+) -> BatchContext:
+    """Build a minimal BatchContext for unit tests."""
     options = options or ProcessingOptions()
-    return _BatchContext(
+    return BatchContext(
         analyzer=Analyzer(_FAKE_AGENT, options.analysis_config(""), cache=cache),  # type: ignore[arg-type]
         options=options,
-        usage=usage or _UsageAccumulator(),
+        usage=usage or UsageAccumulator(),
     )
 
 
@@ -333,7 +333,7 @@ def test_process_photo_folds_token_usage_into_accumulator(tmp_path: Path) -> Non
     """Passing a shared accumulator records the InferenceResult's tokens and latency."""
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
 
     _process_photo(image, _ctx(usage=usage))
 
@@ -359,7 +359,7 @@ def test_run_model_folds_partial_usage_when_the_call_fails(
     """
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
 
     def boom(**_kwargs: Any) -> InferenceResult:  # noqa: ANN401
         exc = ValueError("model returned invalid structured output")
@@ -370,7 +370,7 @@ def test_run_model_folds_partial_usage_when_the_call_fails(
         raise exc
 
     patched_pipeline["analyze"].side_effect = boom
-    ok = _execute_process(image, _ctx(usage=usage), index="1/1")
+    ok = execute_process(image, _ctx(usage=usage), index="1/1")
 
     expected_input = 50
     expected_output = 10
@@ -401,7 +401,7 @@ def test_execute_process_returns_false_on_exception(tmp_path: Path) -> None:
     image.write_text("x")
 
     with patch("photo_tagger.pipeline.photo._process_photo", side_effect=RuntimeError("boom")):
-        ok = _execute_process(image, _ctx(), index="1/1")
+        ok = execute_process(image, _ctx(), index="1/1")
     assert ok is False
 
 
@@ -410,7 +410,7 @@ def test_execute_process_logs_retry_path(tmp_path: Path) -> None:
     image = tmp_path / "img.cr3"
     image.write_text("x")
     with patch("photo_tagger.pipeline.photo._process_photo", return_value=True):
-        ok = _execute_process(
+        ok = execute_process(
             image,
             _ctx(),
             index="1/1",
@@ -760,7 +760,7 @@ class _DictCache:
 
 def _resolve_for_ctx(
     path: Path,
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     contextual_prompt: str,
     content_key: str,
@@ -1405,7 +1405,7 @@ def test_process_photo_snaps_keywords_onto_the_vocabulary(
     )
 
     options = ProcessingOptions(vocabulary=Vocabulary.from_entries(["Animal|Bird|Osprey"]))
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
     assert _process_photo(image, _ctx(options=options, usage=usage)) is True
 
     written = patched_pipeline["write"].call_args.args[1]
@@ -1432,7 +1432,7 @@ def test_process_photo_drops_unknown_keywords_in_strict_mode(
         vocabulary=Vocabulary.from_entries(["Osprey"]),
         vocabulary_strict=True,
     )
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
     assert _process_photo(image, _ctx(options=options, usage=usage)) is True
 
     written = patched_pipeline["write"].call_args.args[1]
@@ -1471,7 +1471,7 @@ def test_process_photo_leaves_keywords_alone_without_a_vocabulary(
     """The snap is skipped entirely when no vocabulary is configured."""
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
 
     assert _process_photo(image, _ctx(usage=usage)) is True
 
@@ -1485,7 +1485,7 @@ def test_usage_accumulator_stops_tracking_dropped_terms_past_the_cap(
 ) -> None:
     """A run against the wrong vocabulary cannot grow the report without bound."""
     monkeypatch.setattr("photo_tagger.vocabulary.matcher.MAX_TRACKED_DROPPED_TERMS", 2)
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
 
     usage.add_vocabulary(mapped=0, dropped=["A", "B", "C"])
     usage.add_vocabulary(mapped=1, dropped=["A", "D"])
@@ -1523,7 +1523,7 @@ def test_process_photo_discards_existing_keywords_when_preserve_false(
 
 
 # ---------------------------------------------------------------------------
-# _emit_outcome edge cases
+# emit_outcome edge cases
 # ---------------------------------------------------------------------------
 
 
@@ -1533,7 +1533,7 @@ def test_emit_outcome_emits_zeros_when_inference_is_absent(tmp_path: Path) -> No
     image = tmp_path / "img.cr3"
     image.write_text("x")
 
-    _emit_outcome(received.append, image, _PhotoRecord(), success=False, retry=False)
+    emit_outcome(received.append, image, PhotoRecord(), success=False, retry=False)
 
     assert len(received) == 1
     outcome = received[0]
@@ -1555,7 +1555,7 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
     received: list[ImageOutcome] = []
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    scratch = _PhotoRecord(
+    scratch = PhotoRecord(
         inference=InferenceResult(
             title="T",
             description="D",
@@ -1577,7 +1577,7 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
         merged_keywords=KeywordSet(subject=["Old", "Beach"], hierarchical=["Nature|Beach"]),
     )
 
-    _emit_outcome(received.append, image, scratch, success=True, retry=False)
+    emit_outcome(received.append, image, scratch, success=True, retry=False)
 
     outcome = received[0]
     assert outcome.written_keywords == ["Old", "Beach"]
@@ -1600,7 +1600,7 @@ def test_process_photo_populates_outcome_sink(tmp_path: Path) -> None:
         existing_keywords=KeywordSet(subject=["Old"]),
         camera_info={"EXIF:Model": "Canon EOS R5"},
     )
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
     with patch("photo_tagger.pipeline.analysis.read_image_context", return_value=rich):
         _process_photo(image, _ctx(), record=scratch)
 
@@ -1623,14 +1623,14 @@ def test_emit_outcome_swallows_callback_errors(tmp_path: Path) -> None:
         raise RuntimeError(msg)
 
     # Should not raise.
-    _emit_outcome(boom, image, _PhotoRecord(), success=True, retry=False)
+    emit_outcome(boom, image, PhotoRecord(), success=True, retry=False)
 
 
 def test_emit_outcome_noop_when_callback_is_none(tmp_path: Path) -> None:
     """Passing None as the callback is the normal no-op path."""
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    _emit_outcome(None, image, _PhotoRecord(), success=True, retry=False)
+    emit_outcome(None, image, PhotoRecord(), success=True, retry=False)
 
 
 # ---------------------------------------------------------------------------
@@ -1688,9 +1688,9 @@ def test_run_batch_concurrent_records_worker_exception(tmp_path: Path) -> None:
 
 
 def test_notify_success_is_a_noop_without_callback(tmp_path: Path) -> None:
-    """_notify_success returns immediately when no on_success callback is registered."""
+    """notify_success returns immediately when no on_success callback is registered."""
     # Must not raise and must not require a callable.
-    _notify_success(_ctx(), tmp_path / "img.cr3")
+    notify_success(_ctx(), tmp_path / "img.cr3")
 
 
 def test_notify_success_stays_silent_while_a_session_is_pending(tmp_path: Path) -> None:
@@ -1700,11 +1700,11 @@ def test_notify_success_stays_silent_while_a_session_is_pending(tmp_path: Path) 
     ctx.on_success = notified.append
     ctx.pending = {}
 
-    _notify_success(ctx, tmp_path / "img.cr3")
+    notify_success(ctx, tmp_path / "img.cr3")
     assert notified == []
 
     ctx.pending = None
-    _notify_success(ctx, tmp_path / "img.cr3")
+    notify_success(ctx, tmp_path / "img.cr3")
     assert notified == [tmp_path / "img.cr3"]
 
 
@@ -1739,19 +1739,19 @@ def test_drain_after_interrupt_counts_completed_work(tmp_path: Path) -> None:
 
 
 def test_run_batch_concurrent_catches_future_result_exception(tmp_path: Path) -> None:
-    """An error from future.result() (_execute_process itself raising) counts as a failure."""
+    """An error from future.result() (execute_process itself raising) counts as a failure."""
     files = [tmp_path / f"img{i}.cr3" for i in range(_CONCURRENT_BATCH_SIZE)]
     for f in files:
         f.write_text("x")
 
     def _exploding_execute(*_args: Any, **_kwargs: Any) -> bool:  # noqa: ANN401
-        msg = "_execute_process blew up"
+        msg = "execute_process blew up"
         raise RuntimeError(msg)
 
     options = ProcessingOptions()
 
     with (
-        patch("photo_tagger.pipeline.passes._execute_process", side_effect=_exploding_execute),
+        patch("photo_tagger.pipeline.passes.execute_process", side_effect=_exploding_execute),
         pytest.raises(BatchError),
     ):
         run_batch(files, agent=_FAKE_AGENT, options=options, workers=2)
@@ -1817,7 +1817,7 @@ def two_photo_session(tmp_path: Path, patched_pipeline: dict[str, Any]) -> dict[
     # _process_photo runs per file; hand each one the inference recorded for it.
     patched_pipeline["analyze"].side_effect = lambda **_kw: by_file[current[0]]
 
-    def process(path: Path, ctx: _BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
         current[0] = path
         return _real_process_photo(path, ctx, **kwargs)
 
@@ -1937,7 +1937,7 @@ def test_run_batch_session_write_failure_is_final(
     files = two_photo_session["files"]
     calls: list[Path] = []
 
-    def counting_process(path: Path, ctx: _BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+    def counting_process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
         calls.append(path)
         return bool(two_photo_session["process"](path, ctx, **kwargs))
 
@@ -2041,7 +2041,7 @@ def test_run_batch_session_retry_reuses_the_session_vocabulary(
 
     patched_pipeline["write"].side_effect = fake_write
 
-    def process(path: Path, ctx: _BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
         if path == flaky:
             attempts["flaky"] += 1
             if attempts["flaky"] == 1:
@@ -2178,7 +2178,7 @@ def test_run_batch_session_interrupt_stops_after_the_session_in_flight(
     patched_pipeline["write"].return_value = True
     plan = SessionPlan(sessions=[[first], [second]], index_of={first: 0, second: 1})
 
-    def process(path: Path, ctx: _BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
         if path == second:  # pragma: no cover - the interrupt lands before this session runs
             msg = "should not be reached"
             raise AssertionError(msg)
@@ -2246,7 +2246,7 @@ def test_run_batch_harmonizes_a_session_in_the_configured_language(
         written.setdefault(path, keywords) or True,
     )
 
-    def process(path: Path, ctx: _BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
         current[0] = path
         return _real_process_photo(path, ctx, **kwargs)
 
@@ -2347,7 +2347,7 @@ def test_process_photo_flags_mixed_script_output(
     image.write_text("x")
     patched_pipeline["analyze"].return_value = _MIXED_SCRIPT_RESULT
     ctx = _ctx()
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     assert _process_photo(image, ctx, record=scratch) is True
 
@@ -2363,7 +2363,7 @@ def test_process_photo_leaves_clean_output_unflagged(
     image = tmp_path / "img.cr3"
     image.write_text("x")
     ctx = _ctx()
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     assert _process_photo(image, ctx, record=scratch) is True
 
@@ -2410,7 +2410,7 @@ def test_run_batch_lists_the_photos_worth_a_second_look(
 def test_a_photo_analyzed_twice_is_one_photo_to_review(tmp_path: Path) -> None:
     """A write failure sends the photo back through the retry pass; the flag must not double."""
     image = tmp_path / "img.cr3"
-    usage = _UsageAccumulator()
+    usage = UsageAccumulator()
     usage.add_review(image)
     usage.add_review(image)
     assert usage.flagged_for_review == {image}
@@ -2467,7 +2467,7 @@ def test_repair_asks_the_model_again_with_the_same_image(
     image.write_text("x")
     patched_pipeline["analyze"].side_effect = [_MIXED_SCRIPT_RESULT, _REPAIRED_RESULT]
     ctx = _ctx(options=ProcessingOptions(repair_language=True))
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     assert _process_photo(image, ctx, record=scratch) is True
 
@@ -2515,7 +2515,7 @@ def test_repair_reports_what_both_calls_cost(
     )
     patched_pipeline["analyze"].side_effect = [first, _REPAIRED_RESULT]
     ctx = _ctx(options=ProcessingOptions(repair_language=True))
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     _process_photo(image, ctx, record=scratch)
 
@@ -2537,7 +2537,7 @@ def test_a_repair_that_fails_keeps_the_original_answer(
     image.write_text("x")
     patched_pipeline["analyze"].side_effect = [_MIXED_SCRIPT_RESULT, RuntimeError("boom")]
     ctx = _ctx(options=ProcessingOptions(repair_language=True))
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     assert _process_photo(image, ctx, record=scratch) is True
 
@@ -2556,7 +2556,7 @@ def test_a_repair_that_does_not_help_leaves_the_photo_flagged(
     image.write_text("x")
     patched_pipeline["analyze"].side_effect = [_MIXED_SCRIPT_RESULT, _MIXED_SCRIPT_RESULT]
     ctx = _ctx(options=ProcessingOptions(repair_language=True))
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     _process_photo(image, ctx, record=scratch)
 
@@ -2583,7 +2583,7 @@ def test_a_repair_that_mixes_scripts_again_keeps_the_original_text(
     )
     patched_pipeline["analyze"].side_effect = [_MIXED_SCRIPT_RESULT, mixed_again]
     ctx = _ctx(options=ProcessingOptions(repair_language=True))
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     _process_photo(image, ctx, record=scratch)
 
@@ -2615,7 +2615,7 @@ def test_a_repair_that_came_back_mixed_is_not_paid_for_again_on_a_rerun(
     ):
         _process_photo(image, _ctx(options=options, cache=cache))
         assert cache.repair_tried("key") is True
-        rerun = _PhotoRecord()
+        rerun = PhotoRecord()
         _process_photo(image, _ctx(options=options, cache=cache), record=rerun)
 
     # The model call and its one repair; the rerun replays the cache with no call at all.
@@ -2648,7 +2648,7 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
     patched_pipeline["analyze"].side_effect = [_REPAIRED_RESULT]
     cache, stored = _mixed_cache()
     ctx = _ctx(options=ProcessingOptions(repair_language=True), cache=cache)
-    scratch = _PhotoRecord()
+    scratch = PhotoRecord()
 
     with patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"):
         _process_photo(image, ctx, record=scratch)
@@ -2914,7 +2914,7 @@ def test_run_batch_interrupted_after_every_photo_still_raises(
     """An interrupted batch is an error even with every photo done, so a watch stops on it."""
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    monkeypatch.setattr("photo_tagger.pipeline.batch._run_pass", lambda *_a, **_k: (1, [], True))
+    monkeypatch.setattr("photo_tagger.pipeline.batch.run_pass", lambda *_a, **_k: (1, [], True))
 
     options = ProcessingOptions()
 
@@ -2936,7 +2936,7 @@ def test_execute_process_skips_a_photo_when_the_rest_is_cancelled(
     ctx.pacer = pacer
 
     with patch("photo_tagger.pipeline.photo._process_photo", return_value=True) as proc:
-        ok = _execute_process(image, ctx, index="1/1")
+        ok = execute_process(image, ctx, index="1/1")
 
     assert ok is False
     assert proc.call_count == 0
@@ -3002,7 +3002,7 @@ def test_a_ctrl_c_in_the_retry_pass_marks_the_batch_interrupted(
     image = tmp_path / "img.cr3"
     image.write_text("x")
     passes = iter([(0, [image], False), (0, [image], True)])
-    monkeypatch.setattr("photo_tagger.pipeline.batch._run_pass", lambda *_a, **_k: next(passes))
+    monkeypatch.setattr("photo_tagger.pipeline.batch.run_pass", lambda *_a, **_k: next(passes))
 
     options = ProcessingOptions()
 
@@ -3358,7 +3358,7 @@ def test_a_foreign_keyword_the_vocabulary_drops_costs_no_repair(
         vocabulary_strict=True,
         repair_language=True,
     )
-    record = _PhotoRecord()
+    record = PhotoRecord()
     assert _process_photo(image, _ctx(options=options), record=record) is True
     assert patched_pipeline["analyze"].call_count == 1
     assert record.foreign_terms == []
@@ -3373,7 +3373,7 @@ def test_a_failure_text_hides_the_key_the_agent_sends(tmp_path: Path) -> None:
     ctx = _ctx()
     client = SimpleNamespace(api_key="sk-run")
     ctx.analyzer.agent = SimpleNamespace(model=SimpleNamespace(client=client))  # type: ignore[assignment]
-    record = _PhotoRecord()
+    record = PhotoRecord()
     exc = RuntimeError("401 from proxy: Authorization: Bearer sk-run")
 
     _record_processing_exception(tmp_path / "a.cr3", ctx, record, exc, retry=False)

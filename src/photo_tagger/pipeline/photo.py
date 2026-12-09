@@ -26,13 +26,13 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
-from photo_tagger.pipeline.context import _BatchContext, _emit_outcome, _PendingWrite, _PhotoRecord
+from photo_tagger.pipeline.context import BatchContext, PendingWrite, PhotoRecord, emit_outcome
 from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
 
 
 def _apply_session_vocabulary(
     keywords: list[str],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     image_path: Path,
 ) -> list[str]:
     """
@@ -77,10 +77,10 @@ def _resolve_extra_tags(
 
 def _process_photo(
     image_path: Path,
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     et: ExifToolLike | None = None,
-    record: _PhotoRecord | None = None,
+    record: PhotoRecord | None = None,
 ) -> bool:
     """
     Convert an image to JPEG bytes in memory, query the model, and persist metadata.
@@ -99,10 +99,10 @@ def _process_photo(
 
     Returns:
         True if every step succeeded, False if metadata writing failed. In session mode the write
-        is deferred (see :class:`_PendingWrite`), so True there means "analyzed, queued to write".
+        is deferred (see :class:`PendingWrite`), so True there means "analyzed, queued to write".
     """
     logger.info("processing_photo")
-    record = record if record is not None else _PhotoRecord()
+    record = record if record is not None else PhotoRecord()
     options = ctx.options
     with ctx.pending_lock:
         unwritten = ctx.unwritten.pop(image_path, None)
@@ -139,7 +139,7 @@ def _process_photo(
 
         keywords = _apply_session_vocabulary(analysis.keywords, ctx, image_path)
         context = analysis.context
-        pending = _PendingWrite(
+        pending = PendingWrite(
             keywords=keywords,
             title=analysis.inference.title,
             description=analysis.inference.description,
@@ -155,7 +155,7 @@ def _process_photo(
                 ctx.pending[image_path] = pending
             return True
 
-        written = _write_pending(image_path, pending, ctx, et=helper)
+        written = write_pending(image_path, pending, ctx, et=helper)
         if not written and image_path not in ctx.permanently_failed:
             # Keep the answer: the retry pass only has to write again, not ask the model again.
             with ctx.pending_lock:
@@ -165,10 +165,10 @@ def _process_photo(
 
 def _retry_write(
     image_path: Path,
-    pending: _PendingWrite,
-    ctx: _BatchContext,
+    pending: PendingWrite,
+    ctx: BatchContext,
     *,
-    record: _PhotoRecord,
+    record: PhotoRecord,
     et: ExifToolLike | None,
 ) -> bool:
     """
@@ -182,7 +182,9 @@ def _retry_write(
     record.context, record.inference, record.from_cache = old.context, old.inference, old.from_cache
     record.foreign_terms = old.foreign_terms
     with managed_helper(et) as helper:
-        return _write_pending(image_path, replace(pending, record=record), ctx, et=helper)
+        # replace() returns a PendingWrite, which SonarQube types as any dataclass.
+        retried = replace(pending, record=record)
+        return write_pending(image_path, retried, ctx, et=helper)  # NOSONAR
 
 
 def _caption_to_write(
@@ -205,10 +207,10 @@ def _caption_to_write(
     return generated or None
 
 
-def _write_pending(
+def write_pending(
     image_path: Path,
-    pending: _PendingWrite,
-    ctx: _BatchContext,
+    pending: PendingWrite,
+    ctx: BatchContext,
     *,
     et: ExifToolLike | None = None,
 ) -> bool:
@@ -282,7 +284,7 @@ def _write_pending(
     return saved
 
 
-def _refused(ctx: _BatchContext, image_path: Path) -> None:
+def _refused(ctx: BatchContext, image_path: Path) -> None:
     """
     Mark a photo whose write ExifTool refused as failed for good.
 
@@ -293,7 +295,7 @@ def _refused(ctx: _BatchContext, image_path: Path) -> None:
         ctx.permanently_failed[image_path] = FAILURE_METADATA_WRITE
 
 
-def _rest_before_photo(ctx: _BatchContext, image_file: Path) -> bool:
+def _rest_before_photo(ctx: BatchContext, image_file: Path) -> bool:
     """
     Let a paced run rest before *image_file* starts; False means the run is stopping.
 
@@ -308,8 +310,8 @@ def _rest_before_photo(ctx: _BatchContext, image_file: Path) -> bool:
 
 def _record_processing_exception(
     image_file: Path,
-    ctx: _BatchContext,
-    record: _PhotoRecord,
+    ctx: BatchContext,
+    record: PhotoRecord,
     exc: Exception,
     *,
     retry: bool,
@@ -335,12 +337,12 @@ def _record_processing_exception(
         ctx.usage.add_failure(kind, exc)
         with ctx.permanently_failed_lock:
             ctx.permanently_failed[image_file] = kind
-    _emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
+    emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
 
 
-def _execute_process(  # noqa: PLR0913 - photo context plus retry and helper hooks.
+def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hooks.
     image_file: Path,
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     index: str,
     retry: bool = False,
@@ -361,7 +363,7 @@ def _execute_process(  # noqa: PLR0913 - photo context plus retry and helper hoo
     if retry:
         context_kwargs["retry"] = True
 
-    record = _PhotoRecord()
+    record = PhotoRecord()
     with logger.contextualize(**context_kwargs):
         try:
             helper = et
@@ -383,7 +385,7 @@ def _execute_process(  # noqa: PLR0913 - photo context plus retry and helper hoo
             if ctx.pending is None:
                 # In session mode the photo is only analyzed at this point; the flush emits its
                 # outcome once the write has actually happened and can be reported truthfully.
-                _emit_outcome(ctx.on_image_result, image_file, record, success=True, retry=retry)
+                emit_outcome(ctx.on_image_result, image_file, record, success=True, retry=retry)
             return True
 
         record.error = "metadata write failed"
@@ -397,5 +399,5 @@ def _execute_process(  # noqa: PLR0913 - photo context plus retry and helper hoo
             logger.error("processing_failed", index=index, queued_for_retry=False)
         else:
             logger.error("processing_failed", index=index, queued_for_retry=True)
-        _emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
+        emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
         return False

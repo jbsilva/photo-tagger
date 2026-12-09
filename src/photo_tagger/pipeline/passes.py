@@ -19,8 +19,8 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
-from photo_tagger.pipeline.context import _BatchContext, _notify_success
-from photo_tagger.pipeline.photo import _execute_process
+from photo_tagger.pipeline.context import BatchContext, notify_success
+from photo_tagger.pipeline.photo import execute_process
 
 
 @dataclass(slots=True)
@@ -30,11 +30,11 @@ class _PassTally:
     successes: int = 0
     failed: list[Path] = field(default_factory=list)
 
-    def settle(self, ctx: _BatchContext, image_file: Path, *, ok: bool, retry: bool) -> None:
+    def settle(self, ctx: BatchContext, image_file: Path, *, ok: bool, retry: bool) -> None:
         """Count one photo, log a failure, and tick the progress bar when the photo is done."""
         if ok:
             self.successes += 1
-            _notify_success(ctx, image_file)
+            notify_success(ctx, image_file)
         else:
             if retry:
                 logger.error("file_failed_after_retry", file=image_file.name)
@@ -53,7 +53,7 @@ class _PassTally:
 
 def _run_pass_serial(
     image_files: list[Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     retry: bool,
     et: ExifToolLike | None,
@@ -70,7 +70,7 @@ def _run_pass_serial(
     tally = _PassTally()
     for idx, image_file in enumerate(image_files, start=1):
         try:
-            ok = _execute_process(
+            ok = execute_process(
                 image_file,
                 ctx,
                 index=f"{idx}/{total}",
@@ -122,7 +122,7 @@ class _WorkerHelperPool:
                 closer.callback(stack.close)
 
 
-class _Crew:
+class Crew:
     """
     The worker threads of one batch and their ExifTool helpers, shared by every pass.
 
@@ -134,10 +134,11 @@ class _Crew:
     __slots__ = ("helpers", "pool")
 
     def __init__(self, workers: int) -> None:
+        """Start *workers* threads; each opens its own ExifTool helper when it first needs one."""
         self.pool = ThreadPoolExecutor(max_workers=workers)
         self.helpers = _WorkerHelperPool()
 
-    def close(self, ctx: _BatchContext) -> None:
+    def close(self, ctx: BatchContext) -> None:
         """Wait for the threads, then close their helpers and their agents."""
         self.pool.shutdown(wait=True)
         self.helpers.close()
@@ -146,10 +147,10 @@ class _Crew:
 
 def _run_pass_concurrent(
     image_files: list[Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     retry: bool,
-    crew: _Crew,
+    crew: Crew,
 ) -> tuple[int, list[Path], bool]:
     """
     Run *image_files* across a thread pool, giving each worker thread one reusable ExifTool helper.
@@ -168,7 +169,7 @@ def _run_pass_concurrent(
     indexed = list(enumerate(image_files, start=1))
 
     def _run_one(image_file: Path, index: str) -> bool:
-        return _execute_process(
+        return execute_process(
             image_file,
             ctx,
             index=index,
@@ -231,7 +232,7 @@ def _run_pass_concurrent(
 
 def _drain_after_interrupt(
     remaining: dict[Future[bool], Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
 ) -> tuple[int, list[Path], list[Path]]:
     """
     Settle the futures a KeyboardInterrupt left behind; return (successes, failures, cancelled).
@@ -260,19 +261,19 @@ def _drain_after_interrupt(
         ok = future.result() if error is None else False
         if ok:
             drained_successes += 1
-            _notify_success(ctx, image_file)
+            notify_success(ctx, image_file)
         else:
             failures.append(image_file)
     return drained_successes, failures, cancelled
 
 
-def _run_pass(
+def run_pass(
     image_files: list[Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     retry: bool,
     et: ExifToolLike | None,
-    crew: _Crew | None,
+    crew: Crew | None,
 ) -> tuple[int, list[Path], bool]:
     """
     Run a single pass (initial or retry) over the batch.

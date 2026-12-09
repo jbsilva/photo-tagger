@@ -34,7 +34,7 @@ type OnImageResult = Callable[[ImageOutcome], None]
 
 
 @dataclass(slots=True)
-class _UsageAccumulator:
+class UsageAccumulator:
     """Thread-safe running totals of one batch: usage, failures, vocabulary, and review flags."""
 
     input_tokens: int = 0
@@ -117,7 +117,7 @@ class _UsageAccumulator:
 
 
 @dataclass(slots=True)
-class _PendingWrite:
+class PendingWrite:
     """
     One analyzed photo waiting for its session to finish before it is written.
 
@@ -134,14 +134,14 @@ class _PendingWrite:
     title: str
     description: str
     existing: KeywordSet
-    record: _PhotoRecord
+    record: PhotoRecord
     existing_title: str | None = None
     existing_description: str | None = None
     extra_tags: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
-class _BatchContext:
+class BatchContext:
     """
     Shared state threaded through every function in a single run_batch call.
 
@@ -152,7 +152,7 @@ class _BatchContext:
     # The run's agents (one per worker thread), cache, and in-flight table.
     analyzer: Analyzer
     options: ProcessingOptions
-    usage: _UsageAccumulator
+    usage: UsageAccumulator
     on_success: OnSuccess | None = None
     on_image_result: OnImageResult | None = None
     progress: ProgressCallback | None = None
@@ -166,10 +166,10 @@ class _BatchContext:
     # Non-None while a session is being analyzed: finished analyses land here instead of on disk.
     # Everything that must wait for the write (success counting, the skip list, the per-photo
     # outcome) checks this flag rather than firing early.
-    pending: dict[Path, _PendingWrite] | None = None
+    pending: dict[Path, PendingWrite] | None = None
     pending_lock: threading.Lock = field(default_factory=threading.Lock)
     # Answers whose write failed, kept so the retry pass writes them again without a model call.
-    unwritten: dict[Path, _PendingWrite] = field(default_factory=dict)
+    unwritten: dict[Path, PendingWrite] = field(default_factory=dict)
     # Records every file this run writes, so `photo-tagger undo` can put it back.
     journal: UndoJournal | None = None
     # Set when the run is paced (see photo_tagger.pacing): it decides, at each photo boundary,
@@ -181,7 +181,7 @@ class _BatchContext:
 
 
 @dataclass(slots=True)
-class _PhotoRecord:
+class PhotoRecord:
     """
     What processing one photo learned as it went, for the ImageOutcome reported at the end.
 
@@ -258,10 +258,10 @@ class _PhotoRecord:
         }
 
 
-def _emit_outcome(
+def emit_outcome(
     on_image_result: OnImageResult | None,
     image_file: Path,
-    record: _PhotoRecord,
+    record: PhotoRecord,
     *,
     success: bool,
     retry: bool,
@@ -278,7 +278,7 @@ def _emit_outcome(
         logger.exception("on_image_result_callback_failed", file=image_file.name, error=str(exc))
 
 
-def _notify_success(ctx: _BatchContext, image_file: Path) -> None:
+def notify_success(ctx: BatchContext, image_file: Path) -> None:
     """
     Invoke ``ctx.on_success`` defensively; a callback failure must not abort the batch.
 

@@ -18,13 +18,13 @@ if TYPE_CHECKING:
 
 
 from photo_tagger.pipeline.context import (
-    _BatchContext,
-    _emit_outcome,
-    _notify_success,
-    _PendingWrite,
+    BatchContext,
+    PendingWrite,
+    emit_outcome,
+    notify_success,
 )
-from photo_tagger.pipeline.passes import _Crew, _run_pass
-from photo_tagger.pipeline.photo import _write_pending
+from photo_tagger.pipeline.passes import Crew, run_pass
+from photo_tagger.pipeline.photo import write_pending
 
 
 @dataclass(slots=True, frozen=True)
@@ -44,7 +44,7 @@ class _SessionOutcome:
     interrupted: bool = False
 
 
-def _flush_helper(et: ExifToolLike | None, crew: _Crew | None) -> ExifToolLike | None:
+def _flush_helper(et: ExifToolLike | None, crew: Crew | None) -> ExifToolLike | None:
     """
     Return the helper that writes a session: *et*, or the calling thread's helper from the crew.
 
@@ -63,8 +63,8 @@ def _flush_helper(et: ExifToolLike | None, crew: _Crew | None) -> ExifToolLike |
 
 def _flush_session(
     files: list[Path],
-    ctx: _BatchContext,
-    collected: dict[Path, _PendingWrite],
+    ctx: BatchContext,
+    collected: dict[Path, PendingWrite],
     *,
     index: int,
     et: ExifToolLike | None,
@@ -115,8 +115,8 @@ def _flush_session(
 
 def _write_session(
     files: list[Path],
-    ctx: _BatchContext,
-    collected: dict[Path, _PendingWrite],
+    ctx: BatchContext,
+    collected: dict[Path, PendingWrite],
     *,
     done: tuple[list[Path], list[Path]],
     et: ExifToolLike | None,
@@ -134,29 +134,29 @@ def _write_session(
             pending = collected.get(image_file)
             if pending is None:
                 continue  # Analysis failed; already counted and queued for the retry pass.
-            ok = _write_pending(image_file, pending, ctx, et=helper)
+            ok = write_pending(image_file, pending, ctx, et=helper)
             if not ok:
                 pending.record.error = "metadata write failed"
-            _emit_outcome(ctx.on_image_result, image_file, pending.record, success=ok, retry=False)
+            emit_outcome(ctx.on_image_result, image_file, pending.record, success=ok, retry=False)
             if ctx.progress is not None:
                 # The photo is finished only now, and a write that failed is final: there is no
                 # retry pass for it, so the bar must show it as the failure it is.
                 ctx.progress(image_file, ok)
             if ok:
                 written.append(image_file)
-                _notify_success(ctx, image_file)
+                notify_success(ctx, image_file)
             else:
                 logger.error("session_write_failed", file=image_file.name)
                 ctx.usage.add_failure(FAILURE_METADATA_WRITE)
                 failures.append(image_file)
 
 
-def _run_session_passes(
+def run_session_passes(
     image_files: list[Path],
-    ctx: _BatchContext,
+    ctx: BatchContext,
     *,
     et: ExifToolLike | None,
-    crew: _Crew | None,
+    crew: Crew | None,
 ) -> _SessionOutcome:
     """
     Analyze, harmonize, and write the batch one session at a time.
@@ -178,7 +178,7 @@ def _run_session_passes(
         if not files:
             continue
         ctx.pending = {}
-        _, failed, interrupted = _run_pass(files, ctx, retry=False, et=et, crew=crew)
+        _, failed, interrupted = run_pass(files, ctx, retry=False, et=et, crew=crew)
         collected = ctx.pending
         ctx.pending = None
         flush_et = _flush_helper(et, crew) if collected else et
@@ -210,8 +210,8 @@ def _run_session_passes(
 
 def _fail_session_writes(
     files: list[Path],
-    ctx: _BatchContext,
-    collected: dict[Path, _PendingWrite],
+    ctx: BatchContext,
+    collected: dict[Path, PendingWrite],
     failures: list[Path],
     *,
     error: str,
@@ -223,7 +223,7 @@ def _fail_session_writes(
         if pending is None:
             continue
         pending.record.error = error
-        _emit_outcome(ctx.on_image_result, image_file, pending.record, success=False, retry=False)
+        emit_outcome(ctx.on_image_result, image_file, pending.record, success=False, retry=False)
         if ctx.progress is not None:
             ctx.progress(image_file, False)  # noqa: FBT003 - the progress callback's own shape.
         ctx.usage.add_failure(FAILURE_METADATA_WRITE)
