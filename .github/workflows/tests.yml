@@ -1,8 +1,10 @@
 name: tests
 
 on:
+  # Pushes to main only: a PR branch already runs through pull_request, and pushes to it ran the
+  # whole suite twice.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 # Cancel superseded runs on PR and feature branches, but never on main, so that every main commit
