@@ -332,34 +332,37 @@ def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
 
 def photos_to_save(items: Iterable[PhotoItem], options: SaveOptions) -> list[PhotoItem]:
     """
-    Pick the photos Save Selected writes: the checked ones that have a proposal.
+    Pick the photos Save Selected writes: the checked ones that have a proposal or a hand edit.
 
     With a copyright set, the checked photos that were never generated come too, so the window can
-    stamp a notice on photos that are already tagged without generating them again.
+    stamp a notice on photos that are already tagged without generating them again. A photo edited
+    by hand and never generated came only then, so the window used as a plain editor saved nothing.
     """
     return [
         item
         for item in items
         if item.selected
         and not item.metadata_unreadable
-        and (item.has_proposal or options.writes_copyright)
+        and (item.has_proposal or item.edited or options.writes_copyright)
     ]
 
 
 def save_options_for(item: PhotoItem, options: SaveOptions) -> SaveOptions:
     """
-    Narrow *options* to the copyright block for a photo that was never generated.
+    Narrow *options*, for a photo that was never generated, to the fields edited by hand.
 
-    Its text fields hold at most what the file already carries, so writing them back would only
-    rewrite the file's own values. Save This Photo still writes a hand edit.
+    Its other fields hold at most what the file already carries, so writing them back would only
+    rewrite the file's own values. A hand edit is written: narrowed to the copyright block alone,
+    the stamp dropped it.
     """
     if item.has_proposal:
         return options
+    edited = item.edited_fields
     return replace(  # NOSONAR S5886 - replace() returns the type of options
         options,
-        write_title=False,
-        write_description=False,
-        write_keywords=False,
+        write_title=options.write_title and FIELD_TITLE in edited,
+        write_description=options.write_description and FIELD_DESCRIPTION in edited,
+        write_keywords=options.write_keywords and FIELD_KEYWORDS in edited,
     )
 
 

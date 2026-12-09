@@ -2662,6 +2662,18 @@ def test_save_options_for_keeps_only_the_copyright_on_a_photo_never_generated() 
     assert save_options_for(PhotoItem(path=Path("/a.jpg"), has_proposal=True), options) is options
 
 
+def test_a_photo_edited_by_hand_is_saved_with_its_edits() -> None:
+    """Used as a plain editor, Save Selected skipped the photo, and a stamp dropped its edits."""
+    edited = PhotoItem(path=Path("/a.jpg"), title="Mine", edited_fields={FIELD_TITLE})
+
+    assert photos_to_save([edited], SaveOptions()) == [edited]
+    narrowed = save_options_for(edited, _copyright_options())
+    assert narrowed.write_title
+    assert not narrowed.write_description
+    assert not narrowed.write_keywords
+    assert build_save_job(edited, narrowed).title == "Mine"
+
+
 def test_resolve_extra_tags_dates_the_notice_by_the_photo() -> None:
     """The year comes from the batch read, so one photo's notice is not another's."""
     old, new = Path("/photos/old.jpg"), Path("/photos/new.jpg")
@@ -3605,6 +3617,7 @@ def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> N
 
     assert item.edited
     assert item.edited_fields == {FIELD_TITLE, FIELD_KEYWORDS}
+    assert photos_to_save([item], SaveOptions()) == [item]
     from photo_tagger.gui_state.items import apply_harmonized  # noqa: PLC0415
 
     assert not apply_harmonized(item, ["Egret"])

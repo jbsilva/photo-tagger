@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: **Save Selected** saves photos edited by hand that were never generated, and a copyright
+  stamp keeps their edits. Before, they were skipped, or only the notice was written.
 - `PHOTO_TAGGER_EXIFTOOL` and `exiftool_path` expand a leading `~`. Before, `~` was read as a folder
   named `~`. A relative `exiftool_path` counts from the folder of the configuration file, and a
   relative `PHOTO_TAGGER_EXIFTOOL` from the current folder.
