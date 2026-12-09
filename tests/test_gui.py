@@ -34,7 +34,7 @@ pytest.importorskip("PySide6")
 # Must be set before the first QApplication is created.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QObject, QPoint, Qt, QThread
+from PySide6.QtCore import QObject, QPoint, Qt, QThread, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -5594,6 +5594,60 @@ def test_keyword_rules_build_button_opens_the_vocabulary_builder(
     next(button for button in buttons if button.text() == "Build...").click()
 
     assert opened == [True]
+
+
+def test_reopening_the_builder_during_a_build_keeps_its_working_line(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reopened while a build ran, the dialog cleared "Working..." and looked idle."""
+    dialog = window._builder_dialog  # noqa: SLF001
+    monkeypatch.setattr(dialog, "exec", lambda: None)
+    dialog._status.setText("Working...")  # noqa: SLF001
+    dialog._thread = object()  # noqa: SLF001 - as if a build were running
+
+    dialog.show_for(3)
+
+    assert dialog._status.text() == "Working..."  # noqa: SLF001
+    dialog._thread = None  # noqa: SLF001
+
+
+def test_the_vocabulary_question_goes_to_the_window_when_the_builder_is_closed(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Asked over a closed dialog, the question had no window to sit over."""
+    dialog = window._builder_dialog  # noqa: SLF001
+    parents: list[object] = []
+
+    def ask(parent: object, *_args: object, **_kwargs: object) -> object:
+        parents.append(parent)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", ask)
+    dialog.hide()
+
+    dialog._on_done("Built.", 5)  # noqa: SLF001
+
+    assert parents == [window]
+
+
+def test_a_late_signal_from_a_released_build_reaches_nothing(window: gui.MainWindow) -> None:
+    """The progress line went straight to the label, so the teardown's disconnect missed it."""
+
+    class _Build(QObject):
+        progress = Signal(str)
+
+    dialog = window._builder_dialog  # noqa: SLF001
+    worker = _Build()
+    worker.progress.connect(dialog._on_progress)  # noqa: SLF001
+    dialog._worker = worker  # noqa: SLF001
+    dialog._status.setText("Done.")  # noqa: SLF001
+
+    dialog._teardown()  # noqa: SLF001
+    worker.progress.emit("Counting...")
+
+    assert dialog._status.text() == "Done."  # noqa: SLF001
 
 
 def test_generation_summary_reports_what_the_vocabulary_changed(

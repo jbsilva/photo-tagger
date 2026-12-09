@@ -230,7 +230,9 @@ class VocabularyBuilderDialog(QDialog):
                 photo_count,
             ).format(n=photo_count),
         )
-        self._status.setText("")
+        if self._thread is None:
+            # A build still running keeps its "Working..." line: the dialog was only reopened.
+            self._status.setText("")
         self.exec()
 
     def _choose_keyword_export(self) -> None:
@@ -311,13 +313,17 @@ class VocabularyBuilderDialog(QDialog):
             api_key=connection.api_key,
             retries=self._retries,
         )
-        self._worker.progress.connect(self._status.setText)
+        self._worker.progress.connect(self._on_progress)
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
         self._worker.finished.connect(self._on_finished)
         self._button.setEnabled(False)
         self._status.setText(_("Working..."))
         self._thread = start_in_thread(self, self._worker)
+
+    def _on_progress(self, message: str) -> None:
+        """Show the build's progress, through the dialog so the teardown's disconnect cuts it."""
+        self._status.setText(message)
 
     def _on_done(self, message: str, kept: int) -> None:
         """Report the finished file and offer to put it straight to work."""
@@ -328,8 +334,11 @@ class VocabularyBuilderDialog(QDialog):
         self.status.emit(message)
         if not kept:
             return
+        # Closed while the build ran, the dialog is hidden: a question parented to it has no window
+        # to sit over, so it goes to the main window instead.
+        parent = self if self.isVisible() else (self.parentWidget() or self)
         reply = QMessageBox.question(
-            self,
+            parent,
             _("Use this vocabulary?"),
             _("Snap the keywords of the next generation onto the file you just built?"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -365,6 +374,13 @@ class VocabularyBuilderDialog(QDialog):
         thread that does not stop promptly is detached rather than allowed to block the close. It
         writes one file and exits; nothing it does afterwards touches the window.
         """
+        if self._worker is not None:
+            # Cut the worker loose first, as the scan does: a build detached below still reports
+            # once it ends, and its signals must not reach a dialog that has moved on. Its deletion
+            # is queued on its own thread, which runs it as that thread finishes.
+            self._worker.disconnect(self)
+            self._worker.deleteLater()
+        self._worker = None
         if self._thread is not None:
             release_thread(
                 self._thread,
@@ -372,6 +388,3 @@ class VocabularyBuilderDialog(QDialog):
                 detached_event="gui_vocabulary_build_still_running",
             )
             self._thread = None
-        if self._worker is not None:
-            self._worker.deleteLater()
-        self._worker = None

@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: Build Vocabulary keeps its "Working..." line when it is opened again during a build, and asks
+  "Use this vocabulary?" over the main window when the dialog was closed before the build ended.
 - GUI: the Language menu checks the language in effect when `interface_language` is spelled another
   way (`pt-br`) or names a language without a catalog. Before, no entry was checked.
 - GUI: in the flat list, Up stops at the folder that holds all the photos. Before, it climbed to the
