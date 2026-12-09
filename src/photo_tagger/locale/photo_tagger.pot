@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:43+0100\n"
+"POT-Creation-Date: 2026-12-06 20:45+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -966,6 +966,9 @@ msgstr ""
 msgid "Nothing to write yet. Fill in Settings > Copyright first."
 msgstr ""
 
+msgid "Nothing was saved."
+msgstr ""
+
 msgid "Notify When a Run Ends"
 msgstr ""
 
@@ -1301,6 +1304,9 @@ msgid ""
 "and token usage."
 msgstr ""
 
+msgid "Save a password in the configuration file?"
+msgstr ""
+
 msgid "Save it too, without reviewing"
 msgstr ""
 
@@ -1516,6 +1522,13 @@ msgid "That skip list had no usable entries (empty or only comments)."
 msgstr ""
 
 msgid "The Photo Itself"
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"The base URL holds a user name, a password, or a key. Saved, it is plain "
+"text in {target}, and anyone who can read that file can read it. Save "
+"anyway?"
 msgstr ""
 
 msgid ""

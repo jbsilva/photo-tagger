@@ -1,6 +1,7 @@
 """The connection header: the provider and model, and the Test Connection report."""
 
 import html
+import urllib.parse
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -99,3 +100,31 @@ def check_results_html(results: Iterable[CheckResult]) -> str:
         detail = html.escape(result.detail)
         blocks.append(f'{mark} <b>{name}</b><br><span style="color:#8a8a8a;">{detail}</span>')
     return "<br><br>".join(blocks)
+
+
+# Query keys that gateways read a credential from ("?api-key=...", "?token=..."), compared with "-"
+# and "_" removed and in lower case.
+_SECRET_QUERY_KEYS = frozenset(
+    {"key", "apikey", "token", "accesstoken", "secret", "auth", "password", "sig", "signature"},
+)
+
+
+def url_carries_credentials(url: str | None) -> bool:
+    """
+    Say whether *url* holds a secret, which saving it would put in the config file as plain text.
+
+    A user name or password, or a query value under a key a gateway reads a credential from. Never
+    raises: a URL too broken to split carries nothing this can find.
+    """
+    if not url:
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if parts.username or parts.password:
+            return True
+    except ValueError:
+        return False
+    return any(
+        key.replace("-", "").replace("_", "").casefold() in _SECRET_QUERY_KEYS and value
+        for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    )

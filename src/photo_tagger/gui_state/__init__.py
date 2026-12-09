@@ -36,6 +36,7 @@ from photo_tagger.gui_state.connection import (
     Connection,
     check_results_html,
     rank_vision_models,
+    url_carries_credentials,
 )
 from photo_tagger.gui_state.copyright import (
     ascii_warning,
@@ -382,6 +383,7 @@ __all__ = [
     "undo_action_label",
     "undo_details_text",
     "undo_summary",
+    "url_carries_credentials",
     "vocabulary_status",
     "vocabulary_summary",
     "watch_status_text",

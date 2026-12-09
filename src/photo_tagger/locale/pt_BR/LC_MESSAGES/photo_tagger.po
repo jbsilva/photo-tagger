@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:43+0100\n"
+"POT-Creation-Date: 2026-12-06 20:45+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -1111,6 +1111,9 @@ msgstr "Nada a harmonizar ainda: gere algumas fotos primeiro."
 msgid "Nothing to write yet. Fill in Settings > Copyright first."
 msgstr "Nada a gravar ainda. Preencha Configurações > Direitos autorais primeiro."
 
+msgid "Nothing was saved."
+msgstr "Nada foi salvo."
+
 msgid "Notify When a Run Ends"
 msgstr "Notificar Quando uma Execução Terminar"
 
@@ -1519,6 +1522,9 @@ msgstr ""
 "Salva um relatório CSV de todas as fotos: metadados gerados e existentes,"
 " EXIF e uso de tokens."
 
+msgid "Save a password in the configuration file?"
+msgstr "Salvar uma senha no arquivo de configuração?"
+
 msgid "Save it too, without reviewing"
 msgstr "Salvar também, sem revisar"
 
@@ -1773,6 +1779,16 @@ msgstr ""
 
 msgid "The Photo Itself"
 msgstr "A Própria Foto"
+
+#, python-brace-format
+msgid ""
+"The base URL holds a user name, a password, or a key. Saved, it is plain "
+"text in {target}, and anyone who can read that file can read it. Save "
+"anyway?"
+msgstr ""
+"A URL base contém um nome de usuário, uma senha ou uma chave. Se for "
+"salva, ficará como texto simples em {target}, e qualquer pessoa que puder"
+" ler esse arquivo poderá lê-la. Salvar mesmo assim?"
 
 msgid ""
 "The controlled vocabulary generated keywords are snapped onto, and "

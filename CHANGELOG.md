@@ -59,6 +59,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: **Save Settings as Defaults** asks before it writes a base URL that holds a user name, a
+  password, or a key (`?api-key=...`) into the configuration file as plain text.
 - A new sidecar for a RAW starts with the XMP the RAW itself carries (rating, creator, rights).
   Lightroom reads a RAW's metadata from its sidecar, so before, these vanished from its view.
 - A save keeps the top-level keywords Lightroom writes without a `|` (such as `Places`). Before,

@@ -3377,6 +3377,22 @@ def test_a_cancelled_run_puts_each_photo_back_where_it_was(
     assert release_working(item) is False  # only WORKING photos are released
 
 
+def test_url_carries_credentials_finds_a_user_or_password() -> None:
+    """Saving such a URL puts the password in the config file, so the window says so."""
+    from photo_tagger.gui_state import url_carries_credentials  # noqa: PLC0415
+
+    assert url_carries_credentials("https://user:secret@gw.example/v1")
+    assert url_carries_credentials("https://user@gw.example/v1")
+    assert not url_carries_credentials("https://gw.example/v1")
+    assert not url_carries_credentials(None)
+    assert not url_carries_credentials("http://[::1")
+    # A gateway's key in the query is as much a secret; an ordinary parameter is not.
+    assert url_carries_credentials("https://gw.example/v1?api-key=sk-123")
+    assert url_carries_credentials("https://gw.example/v1?access_token=abc")
+    assert not url_carries_credentials("https://gw.example/v1?api-version=2024-01-01")
+    assert not url_carries_credentials("https://gw.example/v1?key=")
+
+
 def test_saving_settings_keeps_a_portable_vocabulary_path(tmp_path: Path) -> None:
     """A saved "~/keywords.txt" was rewritten as this machine's absolute path."""
     from photo_tagger.gui_state.settings_file import merged_config_text  # noqa: PLC0415

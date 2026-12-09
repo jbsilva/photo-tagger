@@ -5118,6 +5118,33 @@ def test_cache_toggle_controls_the_active_cache_file(window: gui.MainWindow) -> 
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("answer", ["No", "Yes"])
+def test_a_secret_in_the_base_url_is_asked_about_before_it_is_saved(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+) -> None:
+    """The warning came after the write, when the password was already in the file."""
+    target = tmp_path / "config.toml"
+    _patch_gui(monkeypatch, "find_config_file", lambda: None)
+    _patch_gui(monkeypatch, "user_config_path", lambda: target)
+    asked: list[str] = []
+
+    def ask(*_args: object, **_kwargs: object) -> object:
+        asked.append("asked")
+        assert not target.exists()  # asked first
+        return getattr(QMessageBox.StandardButton, answer)
+
+    monkeypatch.setattr(QMessageBox, "question", ask)
+    window._connection_bar._url.setText("https://gw.example/v1?api-key=hunter2")  # noqa: SLF001
+
+    window._save_config()  # noqa: SLF001
+
+    assert asked == ["asked"]
+    assert target.exists() is (answer == "Yes")
+
+
 def test_save_config_writes_the_gui_choices(
     window: gui.MainWindow,
     tmp_path: Path,

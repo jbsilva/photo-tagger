@@ -154,6 +154,7 @@ from photo_tagger.gui_state import (
     search_summary,
     status_summary,
     tooltip,
+    url_carries_credentials,
     with_notice_written,
     with_targets_written,
     write_save_job,
@@ -684,6 +685,9 @@ class MainWindow(QMainWindow):
             return
         target = config_target()
         values = self._current_config_values()
+        if url_carries_credentials(values.api_base_url) and not self._confirm_secret_in(target):
+            self._status.setText(_("Nothing was saved."))
+            return
         try:
             if target.exists():
                 text = merged_config_text(
@@ -702,6 +706,20 @@ class MainWindow(QMainWindow):
             show_warning(self, _(CONFIG_SAVE_ERROR_TITLE), str(exc))
             return
         self._status.setText(note.format(target=target))
+
+    def _confirm_secret_in(self, target: Path) -> bool:
+        """Ask before a base URL that holds a secret goes into the config file as plain text."""
+        reply = QMessageBox.question(
+            self,
+            _("Save a password in the configuration file?"),
+            _(
+                "The base URL holds a user name, a password, or a key. Saved, it is plain text in "
+                "{target}, and anyone who can read that file can read it. Save anyway?",
+            ).format(target=target),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _edit_config(self) -> None:
         """Open the config file in the user's editor, creating it first if it does not exist."""
