@@ -51,6 +51,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--json` lines carry `written_keywords` and `error`.
 - `undo` steps back one run at a time: a run whose files are all back leaves the list, and a partial
   undo keeps only what is left, so `undo --force` can finish it. A journal that is not UTF-8 gives a
   clear error, and `--dry-run` says "would be put back".

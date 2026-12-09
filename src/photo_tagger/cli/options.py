@@ -701,9 +701,9 @@ class DisplayConfig(DisplaySettings):
             name=("--json",),
             help=(
                 "Emit one NDJSON line per processed photo to stdout (file, status, title, "
-                "description, keywords, token usage, seconds, cache flag, retry flag, "
-                "foreign_terms). Useful for piping into other tools. Logs and progress stay on "
-                "stderr"
+                "description, keywords, written_keywords, token usage, seconds, cache flag, "
+                "retry flag, foreign_terms, error). Useful for piping into other tools. Logs and "
+                "progress stay on stderr"
             ),
         ),
     ] = False

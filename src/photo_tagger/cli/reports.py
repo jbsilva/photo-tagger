@@ -71,11 +71,13 @@ class NDJSONEmitter:
             "title": outcome.title,
             "description": outcome.description,
             "keywords": outcome.keywords,
+            "written_keywords": outcome.written_keywords,
             "input_tokens": outcome.input_tokens,
             "output_tokens": outcome.output_tokens,
             "total_tokens": outcome.total_tokens,
             "seconds": outcome.seconds,
             "foreign_terms": outcome.foreign_terms,
+            "error": outcome.error,
         }
         line = json.dumps(payload, ensure_ascii=False) + "\n"
         with self._lock:

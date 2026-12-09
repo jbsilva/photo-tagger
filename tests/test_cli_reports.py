@@ -1,5 +1,6 @@
 """Tests for the report sinks of a CLI run: NDJSON, the CSV report, the summary, the alert."""
 
+import dataclasses
 import io
 import json
 import time
@@ -75,6 +76,20 @@ def test_ndjson_emitter_writes_one_line_per_outcome(tmp_path: Path) -> None:
     assert first["keywords"] == ["Beach", "Sunset"]
     assert second["status"] == "failed"
     assert second["from_cache"] is True
+
+
+def test_ndjson_line_carries_the_written_keywords_and_the_error(tmp_path: Path) -> None:
+    """A script sees what went into the file, and why a photo failed, without the CSV."""
+    buf = io.StringIO()
+    emitter = cli_reports.NDJSONEmitter(buf)
+    emitter(_rich_outcome(tmp_path / "a.cr3"))
+    failed = dataclasses.replace(_outcome(tmp_path / "b.cr3", success=False), error="timed out")
+    emitter(failed)
+
+    first, second = (json.loads(line) for line in buf.getvalue().splitlines())
+    assert first["written_keywords"] == ["Beach", "Sunset"]
+    assert first["error"] == ""
+    assert second["error"] == "timed out"
 
 
 class _ChunkedSink:

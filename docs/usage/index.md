@@ -64,8 +64,10 @@ photo-tagger keeps machine output and human output on separate streams so a run 
 - Logs and the live progress bar go to stderr. The progress bar is shown on a TTY. When stderr is
     redirected, it is auto-disabled. Disable it explicitly with `--no-progress`.
 - With `--json`, one NDJSON line per processed photo goes to stdout (file, status, from_cache,
-    retry, title, description, keywords, token counts, seconds, foreign_terms). Because logs stay on
-    stderr, stdout pipes cleanly into tools like `jq`.
+    retry, title, description, keywords, written_keywords, token counts, seconds, foreign_terms,
+    error). `keywords` is what the model answered, and `written_keywords` is what went into the file
+    after the vocabulary, the cap, and the merge. `error` is empty for a photo that succeeded.
+    Because logs stay on stderr, stdout pipes cleanly into tools like `jq`.
 
 ## End-to-end example
 
