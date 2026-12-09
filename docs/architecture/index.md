@@ -81,6 +81,7 @@ on `main`. Table cells cannot hard-wrap, so the link targets live in the referen
 | [`watch.py`][watch]                     | The polling folder watcher behind `photo-tagger watch`. It yields each batch of new photos after they stop changing.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | [`errors.py`][errors]                   | `PhotoTaggerError` (base), `ProviderError`, `DiscoveryError`, `BatchError`, `ObservabilityError`, `FieldError`, `ConfigFileError`. `VocabularyError` and `UndoError` share the base but live in `vocabulary.py` and `undo.py`.                                                                                                                                                                                                                                                                                                                                         |
 | [`telemetry/`][telemetry]               | Anonymous usage beacons: payload building and sending (`__init__.py`), pure event dataclasses (`events.py`), consent (`consent.py`), persistent state (`state.py`), coarse environment facts (`facts.py`), and cached hardware probing (`hardware.py`).                                                                                                                                                                                                                                                                                                                |
+| [`atomic.py`][atomic]                   | `write_text_atomic()` writes a report, state, or config file through a temp file and a rename, so a reader never sees half a file.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 !!! note
 
@@ -131,6 +132,7 @@ blocks stay free of any Qt dependency. The Qt-free parts of the GUI live in the
     cross-platform file lock.
 
 [ai]: https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/ai.py
+[atomic]: https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/atomic.py
 [cache]: https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/cache.py
 [cli]: https://github.com/jbsilva/photo-tagger/tree/main/src/photo_tagger/cli
 [config]: https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/config.py

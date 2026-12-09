@@ -346,6 +346,7 @@ name = "Only the gui package imports Qt"
 type = "forbidden"
 source_modules = [
     "photo_tagger.ai",
+    "photo_tagger.atomic",
     "photo_tagger.cache",
     "photo_tagger.config",
     "photo_tagger.config_file",
@@ -389,6 +390,7 @@ name = "The core knows neither frontend"
 type = "forbidden"
 source_modules = [
     "photo_tagger.ai",
+    "photo_tagger.atomic",
     "photo_tagger.cache",
     "photo_tagger.config",
     "photo_tagger.config_file",

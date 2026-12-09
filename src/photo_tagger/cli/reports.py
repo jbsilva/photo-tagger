@@ -5,24 +5,22 @@ Each sink is an ``on_image_result`` callback, so the pipeline knows nothing of f
 writes its own CSV through csv_report, which is why this module lives on the CLI side.
 """
 
-import contextlib
 import json
-import os
-import tempfile
 import threading
 from dataclasses import asdict
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
 
+from photo_tagger.atomic import write_text_atomic
 from photo_tagger.csv_report import CsvReportWriter, ReportRow
 from photo_tagger.prompt_context import select_camera_fields, select_location
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
 
@@ -180,38 +178,6 @@ def combine_image_result_callbacks(
     return _fan_out
 
 
-def atomic_write_text(target: Path, text: str) -> None:
-    """
-    Write *text* to *target* via a temp file + rename.
-
-    Avoids leaving a half-written file on disk if the process is killed or the filesystem fills mid-
-    write. The temp file lives in the same directory so the rename is a same-filesystem op, which
-    POSIX guarantees is atomic.
-
-    Uses ``tempfile.mkstemp`` instead of a PID-based name so the temp path is unpredictable and
-    opened with ``O_EXCL``, preventing symlink-based attacks in shared directories.
-
-    Creates the parent directory as needed so callers can point at a fresh location like
-    ``reports/run.json`` without pre-mkdir.
-    """
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fd = -1  # fdopen owns the descriptor now and closes it with the with-block.
-            fh.write(text)
-        tmp_path.replace(target)
-    except BaseException:
-        if fd != -1:
-            # fdopen itself failed, so the raw descriptor is still open. Close it before the
-            # unlink: Windows refuses to delete a file that still has an open handle.
-            with contextlib.suppress(OSError):
-                os.close(fd)
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def write_summary_file(  # noqa: PLR0913 - distinct optional fields are clearer as kwargs.
     summary_file: Path | None,
     totals: BatchTotals | None,
@@ -237,7 +203,7 @@ def write_summary_file(  # noqa: PLR0913 - distinct optional fields are clearer 
         **asdict(totals),
     }
     try:
-        atomic_write_text(summary_file, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        write_text_atomic(summary_file, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     except OSError as exc:
         logger.error("summary_file_write_failed", file=str(summary_file), error=str(exc))
         return

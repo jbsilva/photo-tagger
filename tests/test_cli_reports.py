@@ -219,7 +219,7 @@ def test_write_summary_file_swallows_write_error(tmp_path: Path) -> None:
     dest = tmp_path / "dir_not_file"
     dest.mkdir()
     dest = dest / "nested" / "summary.json"
-    with patch.object(cli_reports, "atomic_write_text", side_effect=OSError("boom")):
+    with patch.object(cli_reports, "write_text_atomic", side_effect=OSError("boom")):
         # Must not raise.
         cli_reports.write_summary_file(
             dest,
@@ -229,42 +229,6 @@ def test_write_summary_file_swallows_write_error(tmp_path: Path) -> None:
             provider_name="p",
             user_prompt_chars=0,
         )
-
-
-def test_atomic_write_text_cleans_up_on_write_failure(tmp_path: Path) -> None:
-    """If the write to the temp file fails, the temp file is removed and the error re-raised."""
-    target = tmp_path / "output.json"
-
-    # Patch os.fdopen to raise after mkstemp creates the temp file.
-    with (
-        patch("photo_tagger.cli.reports.os.fdopen", side_effect=OSError("disk full")),
-        pytest.raises(OSError, match="disk full"),
-    ):
-        cli_reports.atomic_write_text(target, "content")
-
-    # Target must not exist, and no temp files should be left behind.
-    assert not target.exists()
-    leftovers = list(tmp_path.glob(f".{target.name}.*"))
-    assert leftovers == []
-
-
-def test_atomic_write_text_cleans_up_when_rename_fails(tmp_path: Path) -> None:
-    """
-    A failure after the temp file was fully written (the rename) also removes it.
-
-    Unlike the fdopen failure above, the descriptor is already closed here, so this exercises the
-    branch that skips the extra close before unlinking.
-    """
-    target = tmp_path / "output.json"
-
-    with (
-        patch("photo_tagger.cli.reports.Path.replace", side_effect=OSError("read-only filesystem")),
-        pytest.raises(OSError, match="read-only"),
-    ):
-        cli_reports.atomic_write_text(target, "content")
-
-    assert not target.exists()
-    assert list(tmp_path.glob(f".{target.name}.*")) == []
 
 
 @pytest.mark.parametrize(

@@ -60,10 +60,10 @@ module owns one part of that pipeline:
   Insta360 X6 writes them). If rawpy fails on a DNG, `image_io.py` calls it. It is a workaround. If
   a rawpy update brings a LibRaw that decodes these files, the test
   `test_rawpy_still_rejects_integer_deflate_dng` fails. Then delete the module and its call.
-- `cache.py`, `locking.py`, `image_io.py`, `discovery.py`, `progress.py`, `logging_setup.py`,
-  `diagnostics.py`, `programs.py`: small helpers with one purpose each. `programs.py` finds every
-  helper program (ExifTool too) by absolute path, never in the current directory. `errors.py`: the
-  hierarchy of domain exceptions.
+- `cache.py`, `locking.py`, `atomic.py`, `image_io.py`, `discovery.py`, `progress.py`,
+  `logging_setup.py`, `diagnostics.py`, `programs.py`: small helpers with one purpose each.
+  `programs.py` finds every helper program (ExifTool too) by absolute path, never in the current
+  directory. `errors.py`: the hierarchy of domain exceptions.
 - `gui/`: the optional PySide6 desktop frontend (the `photo-tagger gui` command). It reviews before
   it writes, and runs `create_agent` and `analyze_image_with_ai` on threads of its own, not
   `run_batch`. `gui/main_window.py` holds the window, `gui/workers.py` holds the background jobs,
