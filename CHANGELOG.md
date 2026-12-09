@@ -51,7 +51,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
-- `--json` lines carry `written_keywords` and `error`.
+- `--json` lines carry `written_keywords` and `error`. An error text in the CSV, the NDJSON, the
+  log, or the GUI no longer shows a key or password from a URL, nor the API key itself.
 - `undo` steps back one run at a time: a run whose files are all back leaves the list, and a partial
   undo keeps only what is left, so `undo --force` can finish it. A journal that is not UTF-8 gives a
   clear error, and `--dry-run` says "would be put back".

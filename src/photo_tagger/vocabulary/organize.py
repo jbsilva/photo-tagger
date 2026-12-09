@@ -49,6 +49,7 @@ from photo_tagger.ai import (
     client_of_model,
     close_on_current_loop,
 )
+from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
 from photo_tagger.vocabulary.build import DROP_SYNONYM, Dropped, TrimResult
 
@@ -248,7 +249,12 @@ def _request[T: BaseModel](
             ),
         )
     except Exception as exc:  # noqa: BLE001 - any provider failure degrades to "leave it alone"
-        logger.warning("vocabulary_organize_request_failed", error=str(exc))
+        # The provider's error can quote the request URL, and a proxy can echo the key back.
+        key = sent_api_key(client_of_model(chat_model))
+        logger.warning(
+            "vocabulary_organize_request_failed",
+            error=redact_urls_in(str(exc), api_key=key),
+        )
         return None
     return result.output
 

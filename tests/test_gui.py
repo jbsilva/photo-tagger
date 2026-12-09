@@ -352,6 +352,24 @@ def test_worker_passes_typed_api_key_to_create_agent(
     assert captured["api_key"] == "sk-worker"
 
 
+def test_worker_hides_url_secrets_and_the_key_in_a_failure(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The window and its CSV export show the error text, so no secret may ride along."""
+
+    def fake_create_agent(*_a: object, **_kwargs: object) -> object:
+        msg = "401 from https://gw.example/v1?api-key=sk-in-url: Bearer sk-worker"
+        raise ProviderError(msg)
+
+    _patch_gui(monkeypatch, "create_agent", fake_create_agent)
+    worker = workers.GenerateWorker("openai", "m", None, [Path("/a.jpg")], api_key="sk-worker")
+    messages: list[str] = []
+    worker.file_failed.connect(lambda _path, message, *_rest: messages.append(message))
+    worker.run()
+    assert messages == ["401 from https://gw.example/v1?api-key=***: Bearer [REDACTED]"]
+
+
 def test_worker_passes_output_language_to_create_agent(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
@@ -3185,6 +3203,32 @@ def test_worker_marks_all_failed_when_agent_cannot_build(
     worker.run()
 
     assert failed == ["/a.jpg", "/b.jpg"]
+
+
+def test_a_worker_failure_logs_no_secret_from_the_cause(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scrubbed message went in, and so did the raw traceback, whose cause quoted the URL."""
+
+    def boom(*_a: object, **_k: object) -> object:
+        error = ProviderError("unreachable")
+        error.__cause__ = OSError("connect to http://llm.example/v1?api_key=hunter2 failed")
+        raise error
+
+    from loguru import logger  # noqa: PLC0415
+
+    _patch_gui(monkeypatch, "create_agent", boom)
+    records: list[str] = []
+    handler = logger.add(lambda message: records.append(str(message)), level="DEBUG")
+    try:
+        workers.GenerateWorker("openai", "m", None, [Path("/a.jpg")]).run()
+    finally:
+        logger.remove(handler)
+
+    logged = "".join(records)
+    assert "gui_agent_construction_failed" in logged
+    assert "hunter2" not in logged
 
 
 def test_worker_reports_finished_even_when_opening_the_cache_raises(

@@ -186,6 +186,24 @@ def test_fetch_listing_redacts_api_key_from_error_body(monkeypatch: pytest.Monke
     assert "sk-super-secret" not in str(exc_info.value)
 
 
+def test_fetch_listing_redacts_a_url_the_client_rewrote(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Httpx2 drops a default port, so the URL in its error no longer matches the one we sent."""
+
+    def fake_get(url: str, *, headers: dict[str, str], timeout: float) -> None:
+        msg = "boom at http://user:pw@host/v1/models?api-key=sk-listing-key"
+        raise httpx2.ConnectError(msg)
+
+    monkeypatch.setattr(httpx2, "get", fake_get)
+    with pytest.raises(ProviderError) as exc_info:
+        providers._fetch_listing(  # noqa: SLF001
+            "http://user:pw@host:80/v1/models?api-key=sk-listing-key",
+            None,
+            event_prefix="x",
+        )
+    assert "sk-listing-key" not in str(exc_info.value)
+    assert "pw@" not in str(exc_info.value)
+
+
 # ---------------------------------------------------------------------------
 # Listing parsers
 # ---------------------------------------------------------------------------
@@ -356,3 +374,19 @@ def test_a_custom_openai_gateway_without_a_model_list_is_let_through(
     else:
         with pytest.raises(ProviderError):
             check()
+
+
+def test_redact_urls_in_hides_a_key_inside_an_error_message() -> None:
+    """An SDK error that quotes the URL must not carry the key into a report."""
+    text = "Error calling https://user:pw@gw.example/v1?api-key=secret: timed out"
+    assert providers.redact_urls_in(text) == (
+        "Error calling https://***@gw.example/v1?api-key=***: timed out"
+    )
+    assert providers.redact_urls_in("no URL here") == "no URL here"
+    assert providers.redact_urls_in("[https://gw/v1?key=secret]") == "[https://gw/v1?key=***]"
+    in_query = providers.redact_urls_in("GET http://gw/v1?key=sk-q failed", api_key="sk-q")
+    assert in_query == "GET http://gw/v1?key=*** failed"  # the URL first, so no stray "]"
+    echoed = "401: Authorization: Bearer sk-echoed"
+    assert providers.redact_urls_in(echoed, api_key="sk-echoed") == (
+        "401: Authorization: Bearer [REDACTED]"
+    )

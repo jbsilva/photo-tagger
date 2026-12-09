@@ -13,6 +13,7 @@ every backend reuses it instead of re-implementing it.
 """
 
 import re
+import traceback
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -50,6 +51,9 @@ __all__ = [
     "ProviderName",
     "get_backend",
     "redact_url",
+    "redact_urls_in",
+    "scrubbed_traceback",
+    "sent_api_key",
 ]
 
 # Every supported backend name. Kept as a Literal so cyclopts can validate the
@@ -104,6 +108,38 @@ def redact_url(url: str) -> str:
     return f"{base}{question_mark}{query}{hash_mark}{fragment}"
 
 
+# A URL inside free text, such as an exception message. It ends at whitespace or a quote, and
+# punctuation that closes the sentence around it stays outside.
+_URL_IN_TEXT = re.compile(r"""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'"<>]*[^\s'"<>.,:;)\]}]""")
+
+
+def redact_urls_in(text: str, *, api_key: str | None = None) -> str:
+    """
+    Apply :func:`redact_url` to every URL inside *text*, such as an SDK error message.
+
+    With *api_key*, the key itself goes too: a proxy can echo the request headers in its error.
+    URLs first: a key in a query hidden first would read "[REDACTED]", whose "]" ends the URL.
+    """
+    return _redact_secret(_URL_IN_TEXT.sub(lambda match: redact_url(match.group()), text), api_key)
+
+
+def scrubbed_traceback(exc: BaseException, *, api_key: str | None = None) -> str:
+    """
+    Return *exc*'s full traceback, its causes included, with URL secrets and the key hidden.
+
+    An SDK error often wraps the transport's, and the wrapped one quotes the request URL: a
+    traceback logged as it is would carry a key that the top message never shows.
+    """
+    text = "".join(traceback.format_exception(exc))
+    return redact_urls_in(text, api_key=api_key)
+
+
+def sent_api_key(client: object) -> str | None:
+    """Return the API key an SDK client sends, or None when it sends the placeholder or nothing."""
+    key = getattr(client, "api_key", None)
+    return key if isinstance(key, str) and key and key != _NO_API_KEY else None
+
+
 def _validate_listing_url(url: str, *, event_prefix: str) -> None:
     """Reject malformed URLs before we hit the network."""
     safe_url = redact_url(url)
@@ -147,7 +183,10 @@ def _fetch_listing(
     # InvalidURL is not an HTTPError: a bad host or port used to escape as a traceback.
     except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
         # The message can quote the URL, user:password included, and the key.
-        safe_error = _redact_secret(str(exc), api_key).replace(url, safe_url)
+        # redact_urls_in also catches the URL as httpx2 rewrote it (a default port dropped).
+        # The URL first, then the key: a key in the URL's query, hidden first, would read
+        # "[REDACTED]", whose "]" would end the URL early.
+        safe_error = redact_urls_in(str(exc).replace(url, safe_url), api_key=api_key)
         logger.error(f"{event_prefix}_error", error=safe_error, url=safe_url)
         # from None: the raw exception would carry the secret text into a traceback.
         raise ProviderError(safe_error) from None

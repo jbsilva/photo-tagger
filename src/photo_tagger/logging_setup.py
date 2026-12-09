@@ -32,6 +32,9 @@ _CONSOLE_FORMAT = (
 )
 
 
+# Every sink is added with diagnose=False: loguru's default prints each frame's local variables
+# into a traceback, and those hold request URLs, API keys, and the text of a photo's metadata.
+
 # The id of the console sink this module added last, so a command can swap that one sink alone
 # and leave every other sink (a log file, a test's capture, an embedding caller's own) in place.
 _CONSOLE_SINK: dict[str, int] = {}
@@ -45,6 +48,7 @@ def configure_default_console_logging() -> None:
     logger.remove()
     _CONSOLE_SINK["id"] = logger.add(
         sys.stderr,
+        diagnose=False,
         level="INFO",
         colorize=True,
         format=_CONSOLE_FORMAT,
@@ -74,7 +78,12 @@ def quiet_console_logging() -> None:
     # Already removed (by setup_logging, or by whoever embeds us): nothing to swap out.
     with contextlib.suppress(ValueError):
         logger.remove(sink_id)
-    _CONSOLE_SINK["id"] = logger.add(sys.stderr, level="WARNING", format=_format_quiet_record)
+    _CONSOLE_SINK["id"] = logger.add(
+        sys.stderr,
+        diagnose=False,
+        level="WARNING",
+        format=_format_quiet_record,
+    )
 
 
 # Log files older than this are deleted when a run starts.
@@ -125,6 +134,7 @@ def setup_logging(
         log_file = log_folder / f"{stamp}-{os.getpid()}{_LOG_SUFFIX}"
         logger.add(
             log_file,
+            diagnose=False,
             level=file_log_level,
             format=_FILE_FORMAT,
             serialize=True,
@@ -144,6 +154,7 @@ def setup_logging(
     if console_log_level != "OFF":
         _CONSOLE_SINK["id"] = logger.add(
             sys.stderr,
+            diagnose=False,
             level=console_log_level,
             colorize=True,
             format=_CONSOLE_FORMAT,

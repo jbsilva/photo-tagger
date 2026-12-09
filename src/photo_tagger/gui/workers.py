@@ -46,6 +46,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, analyze_photo
+from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceback
 from photo_tagger.vocabulary import prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
     BuildCallbacks,
@@ -210,10 +211,29 @@ class GenerateWorker(QObject):
             self.resting.emit("")
         return proceed
 
+    def _scrubbed(self, exc: BaseException) -> str:
+        """
+        Return the text of *exc* with every URL secret and the API key hidden.
+
+        The key the request carried, which is the provider's environment variable when the field is
+        blank: a proxy can echo either back.
+        """
+        return redact_urls_in(str(exc), api_key=resolved_key(self._provider, self._api_key))
+
+    def _scrubbed_traceback(self, exc: BaseException) -> str:
+        """
+        Return *exc*'s traceback, its causes included, with the same secrets hidden.
+
+        Not logger.exception: an SDK error's cause quotes the request URL, and the traceback it logs
+        carries that cause as it is.
+        """
+        return scrubbed_traceback(exc, api_key=resolved_key(self._provider, self._api_key))
+
     def _fail_paths(self, paths: Iterable[Path], exc: Exception, *, permanent: bool) -> None:
         """Emit file_failed for every path in *paths* with the same error classification."""
         kind, err_type = classify_failure(exc), failure_type(exc)
-        message = str(exc)
+        # The window shows this and the CSV export keeps it: no URL secret or key may ride along.
+        message = self._scrubbed(exc)
         for path in paths:
             self.file_failed.emit(str(path), message, kind, err_type, permanent)
 
@@ -228,13 +248,22 @@ class GenerateWorker(QObject):
                     try:
                         proposal = self._generate_one(agent, path, cache, et=helper)
                     except Exception as exc:  # noqa: BLE001 - one photo failure never stops batch.
-                        logger.exception("gui_generate_failed", file=path.name, error=str(exc))
+                        logger.error(
+                            "gui_generate_failed",
+                            file=path.name,
+                            error=self._scrubbed(exc),
+                            traceback=self._scrubbed_traceback(exc),
+                        )
                         self._fail_paths([path], exc, permanent=is_permanent_failure(exc))
                     else:
                         self.file_done.emit(proposal)
                     emitted += 1
         except Exception as exc:  # noqa: BLE001 - any ExifTool startup/shutdown error fails batch.
-            logger.exception("gui_generate_exiftool_failed", error=str(exc))
+            logger.error(
+                "gui_generate_exiftool_failed",
+                error=self._scrubbed(exc),
+                traceback=self._scrubbed_traceback(exc),
+            )
             self._fail_paths(self._paths[emitted:], exc, permanent=True)
 
     def run(self) -> None:
@@ -252,7 +281,11 @@ class GenerateWorker(QObject):
             # Not just PhotoTaggerError: an exception escaping this slot on the worker thread
             # means `finished` never fires, so the window stays in the "running" state (buttons
             # disabled, photos stuck at "working...") for the rest of the session.
-            logger.exception("gui_agent_construction_failed", error=str(exc))
+            logger.error(
+                "gui_agent_construction_failed",
+                error=self._scrubbed(exc),
+                traceback=self._scrubbed_traceback(exc),
+            )
             self._fail_paths(self._paths, exc, permanent=is_permanent_failure(exc))
             self.finished.emit()
             return
@@ -474,6 +507,19 @@ class SaveWorker(QObject):
             self.file_done.emit(str(job.path), ok, resolved_job, kept)
 
 
+def resolved_key(provider: ProviderName, typed: str | None) -> str | None:
+    """
+    Return the key a request to *provider* carries: the one typed, else its env variable.
+
+    Never raises: it runs inside error handlers, and an unknown provider there would escape them
+    and leave the window waiting for a worker that never reports its end.
+    """
+    try:
+        return get_backend(provider).resolve_api_key(typed)
+    except PhotoTaggerError:
+        return typed
+
+
 class ThumbnailWorker(QObject):
     """
     Decodes grid thumbnails off the UI thread.
@@ -682,6 +728,17 @@ class VocabularyBuildWorker(QObject):
             retries=retries,
         )
 
+    def _key(self) -> str | None:
+        """Return the API key the organizer's requests carry, when it runs at all."""
+        request = self._request
+        if not request.provider_name:
+            return None
+        return resolved_key(request.provider_name, request.api_key)
+
+    def _scrubbed(self, exc: BaseException) -> str:
+        """Return the text of *exc* with every URL secret and the organizer's API key hidden."""
+        return redact_urls_in(str(exc), api_key=self._key())
+
     def run(self) -> None:
         """Count, trim, optionally organize, and atomically write the vocabulary."""
         try:
@@ -711,16 +768,19 @@ class VocabularyBuildWorker(QObject):
                 self.failed.emit(
                     _("No keywords found: there is nothing to build a vocabulary from."),
                 )
-                close_thread_loop()
-                self.finished.emit()
                 return
             result = outcome.result
         except PhotoTaggerError as exc:
-            logger.error("gui_vocabulary_build_failed", error=str(exc))
-            self.failed.emit(str(exc))
+            logger.error("gui_vocabulary_build_failed", error=self._scrubbed(exc))
+            self.failed.emit(self._scrubbed(exc))
         except Exception as exc:  # noqa: BLE001 - a broken exiftool or an unwritable path
-            logger.exception("gui_vocabulary_build_crashed", error=str(exc))
-            self.failed.emit(str(exc))
+            # Not logger.exception: the organizer's SDK errors quote the request URL in their cause.
+            logger.error(
+                "gui_vocabulary_build_crashed",
+                error=self._scrubbed(exc),
+                traceback=scrubbed_traceback(exc, api_key=self._key()),
+            )
+            self.failed.emit(self._scrubbed(exc))
         else:
             self.done.emit(
                 _("Wrote {kept} keyword(s) to {file}, dropped {dropped}.").format(
@@ -730,9 +790,11 @@ class VocabularyBuildWorker(QObject):
                 ),
                 len(result.kept),
             )
-        # The organize pass closed its clients on this thread's loop; the loop goes too.
-        close_thread_loop()
-        self.finished.emit()
+        finally:
+            # The organize pass closed its clients on this thread's loop; the loop goes too.
+            close_thread_loop()
+            # Whatever happened above, the dialog must hear that the build is over.
+            self.finished.emit()
 
 
 class WatchWorker(QObject):

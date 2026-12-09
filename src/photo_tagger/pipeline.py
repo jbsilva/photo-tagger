@@ -50,6 +50,7 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
+from photo_tagger.providers import redact_urls_in, scrubbed_traceback, sent_api_key
 from photo_tagger.script_guard import find_in_result
 from photo_tagger.vocabulary import prompt_with_vocabulary, record_dropped_terms
 from photo_tagger.vocabulary.sessions import build_session_vocabulary
@@ -484,6 +485,7 @@ def _run_model_for_photo(
         output_language=config.output_language,
         file_name=image_path.name,
         as_written=lambda answer: _as_written(answer, config, image_path.name),
+        api_key=sent_api_key(client_of_agent(agent)),
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
@@ -519,6 +521,7 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
         output_language=config.output_language,
         file_name=image_path.name,
         as_written=lambda answer: _as_written(answer, config, image_path.name),
+        api_key=sent_api_key(client_of_agent(agent)),
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
@@ -1161,8 +1164,14 @@ def _record_processing_exception(
 ) -> None:
     """Log, classify, and report an exception raised while processing *image_file*."""
     event = "processing_retry_exception" if retry else "processing_exception"
-    logger.exception(event, error=str(exc))
-    record.error = str(exc) or type(exc).__name__
+    # The log and the reports print this text, and an SDK error can quote the URL with its key, or
+    # the key itself when a proxy echoes the request headers.
+    key = sent_api_key(client_of_agent(ctx.agent))
+    error = redact_urls_in(str(exc), api_key=key)
+    # Not logger.exception: the traceback carries the causes too, and an SDK error's cause quotes
+    # the request URL. The scrubbed traceback goes in as text instead.
+    logger.error(event, error=error, traceback=scrubbed_traceback(exc, api_key=key))
+    record.error = error or type(exc).__name__
     if retry:
         # Only the retry pass records a kind: it is the photo's final failure.
         ctx.usage.add_failure(classify_failure(exc), exc)
@@ -1455,10 +1464,12 @@ def _run_pass_concurrent(
                     pool.shutdown(wait=False, cancel_futures=True)
                     raise
                 except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
-                    logger.exception(
+                    key = sent_api_key(client_of_agent(ctx.agent))
+                    logger.error(
                         "concurrent_worker_exception",
                         file=image_file.name,
-                        error=str(exc),
+                        error=redact_urls_in(str(exc), api_key=key),
+                        traceback=scrubbed_traceback(exc, api_key=key),
                     )
                     ok = False
                 tally.settle(ctx, image_file, ok=ok, retry=retry)
@@ -1512,7 +1523,11 @@ def _drain_after_interrupt(
         # re-raising, so a worker that also hit the KeyboardInterrupt cannot abort the drain.
         error = future.exception()
         if error is not None:
-            logger.error("concurrent_worker_exception", file=image_file.name, error=str(error))
+            logger.error(
+                "concurrent_worker_exception",
+                file=image_file.name,
+                error=redact_urls_in(str(error), api_key=sent_api_key(client_of_agent(ctx.agent))),
+            )
         ok = future.result() if error is None else False
         if ok:
             drained_successes += 1

@@ -14,6 +14,7 @@ from loguru import logger
 
 from photo_tagger.config import build_repair_prompt
 from photo_tagger.models import InferenceResult
+from photo_tagger.providers import redact_urls_in
 from photo_tagger.script_guard import find_in_result, scripts_in
 
 
@@ -46,13 +47,14 @@ class RepairStatus(StrEnum):
         return self in {RepairStatus.MIXED_AGAIN, RepairStatus.FIXED}
 
 
-def repair_mixed_script(
+def repair_mixed_script(  # noqa: PLR0913 - the answer and the call and four independent settings.
     inference: InferenceResult,
     ask: Ask,
     *,
     output_language: str,
     file_name: str,
     as_written: Projection = _as_is,
+    api_key: str | None = None,
 ) -> tuple[InferenceResult, RepairStatus]:
     """
     Ask once more, in place, when *inference* mixes writing systems, and keep the better answer.
@@ -80,7 +82,12 @@ def repair_mixed_script(
     try:
         repaired = ask(prompt)
     except Exception as exc:  # noqa: BLE001 - a failed repair must not cost the photo its tags.
-        logger.warning("foreign_script_repair_failed", file=file_name, error=str(exc))
+        # The model call's error can quote the request URL, key and all.
+        logger.warning(
+            "foreign_script_repair_failed",
+            file=file_name,
+            error=redact_urls_in(str(exc), api_key=api_key),
+        )
         return inference, RepairStatus.FAILED
     rejected = _rejects(as_written(repaired), output_language)
     logger.info(
@@ -110,13 +117,14 @@ def _rejects(repaired: InferenceResult, output_language: str) -> bool:
     return english and bool(scripts) and set(scripts) != {"LATIN"}
 
 
-def repair_replay(
+def repair_replay(  # noqa: PLR0913 - the answer and the call and four independent settings.
     cached: InferenceResult,
     ask: Ask,
     *,
     output_language: str,
     file_name: str,
     as_written: Projection = _as_is,
+    api_key: str | None = None,
 ) -> tuple[InferenceResult, RepairStatus]:
     """
     Repair an answer replayed from the cache, which a run without the setting stored mixed.
@@ -131,5 +139,6 @@ def repair_replay(
         output_language=output_language,
         file_name=file_name,
         as_written=as_written,
+        api_key=api_key,
     )
     return (result, status) if status.answered else (cached, status)

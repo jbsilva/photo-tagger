@@ -3179,6 +3179,22 @@ def test_a_foreign_keyword_the_vocabulary_drops_costs_no_repair(
     assert record.foreign_terms == []
 
 
+def test_a_failure_text_hides_the_key_the_agent_sends(tmp_path: Path) -> None:
+    """An echoed Bearer token reached --json, the CSV, and the log's traceback in the clear."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from photo_tagger.pipeline import _PhotoRecord, _record_processing_exception  # noqa: PLC0415
+
+    ctx = _ctx()
+    ctx.agent = SimpleNamespace(model=SimpleNamespace(client=SimpleNamespace(api_key="sk-run")))  # type: ignore[assignment]
+    record = _PhotoRecord()
+    exc = RuntimeError("401 from proxy: Authorization: Bearer sk-run")
+
+    _record_processing_exception(tmp_path / "a.cr3", ctx, record, exc, retry=False)
+
+    assert record.error == "401 from proxy: Authorization: Bearer [REDACTED]"
+
+
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
