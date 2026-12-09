@@ -335,3 +335,24 @@ def test_a_shoot_snaps_onto_its_majority_and_leaves_out_a_failed_photo() -> None
     assert set(snapped) == {first, second, third}
     assert snapped[second] == ["Seagull", "Beach"]
     assert snapped[third] == ["Seagull", "Sand"]
+
+
+@pytest.mark.parametrize(
+    ("words", "kept"),
+    [
+        # Derivations that share a stem are two words, not one word inflected.
+        (["Fotografie", "Fotografie", "Fotograf"], {"Fotografie", "Fotograf"}),
+        (["Architektur", "Architektur", "Architekt"], {"Architektur", "Architekt"}),
+        # An inflection still folds: a plural or a case ending onto a long stem.
+        (["Landschaft", "Landschaft", "Landschaften"], {"Landschaft"}),
+        (["Закат", "Закат", "Закаты"], {"Закат"}),
+    ],
+)
+def test_a_non_english_shoot_folds_inflections_not_derivations(
+    words: list[str],
+    kept: set[str],
+) -> None:
+    """German Fotograf and Fotografie merged at 82% alike, which only inflections should."""
+    vocabulary = build_session_vocabulary([[word] for word in words], output_language="German")
+
+    assert {vocabulary.match(word) for word in words} == kept

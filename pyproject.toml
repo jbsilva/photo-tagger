@@ -343,6 +343,8 @@ datas = "datas"
 # German words used as examples of what the English plural rules must not do to other languages.
 Alle = "Alle"
 alle = "alle"
+# German for photographer, kept apart from Fotografie by the shoot harmonization (sessions.py).
+Fotograf = "Fotograf"
 
 [tool.typos.default.extend-identifiers]
 # Pillow's mode name for RGB with premultiplied alpha.

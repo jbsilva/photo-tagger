@@ -26,7 +26,7 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
-from photo_tagger.vocabulary.matcher import _Entry
+from photo_tagger.vocabulary.matcher import _Entry, is_inflection
 
 
 if TYPE_CHECKING:
@@ -223,9 +223,7 @@ def _variant_map(
     accepted: list[str] = []
     # Sort by (-count, concept) so ties break deterministically regardless of worker arrival order.
     for concept, _count in sorted(mentions.items(), key=lambda item: (-item[1], item[0])):
-        stems = [
-            other for other in accepted if concept.startswith(other) or other.startswith(concept)
-        ]
+        stems = [other for other in accepted if is_inflection(concept, other)]
         target = fuzzy_key_match(concept, stems)
         if target is None:
             accepted.append(concept)
