@@ -279,6 +279,8 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
             # photo read as a failed generation, and Retry Failed regenerated it over the edits.
             item.error = _("Could not save this photo. The log says why. Save it again to retry.")
     if ok:
+        # The write may have made a sidecar: the next Type label or badge looks again.
+        item.has_sidecar = None
         _note_what_the_file_holds(item, job)
 
 

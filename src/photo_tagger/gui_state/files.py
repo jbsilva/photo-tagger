@@ -12,6 +12,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
+    from photo_tagger.gui_state.items import PhotoItem
+
 
 # A broad, common default for the GUI's folder-scan extensions. Each distinct extension is listed
 # because matching is case-insensitive but not variant-aware (jpg does not cover jpeg).
@@ -99,15 +101,17 @@ def reveal_command(path: Path, platform_name: str) -> list[str] | None:
     return [program, *argv[1:]] if program is not None else None
 
 
-def file_type_label(path: Path) -> str:
-    """
-    Label a photo's Type column: its extension, plus "+xmp" when an XMP sidecar sits beside it.
+def file_type_label(item: PhotoItem) -> str:
+    """Label a photo's Type column: its extension, and "+xmp" when an XMP sidecar sits beside it."""
+    suffix = _extension(item.path)
+    return f"{suffix}+xmp" if sidecar_present(item) else suffix
 
-    The sidecar check is a plain filesystem stat, so this is cheap enough to run for every file at
-    add time (no exiftool involved).
-    """
-    suffix = _extension(path)
-    return f"{suffix}+xmp" if existing_sidecar(path) is not None else suffix
+
+def sidecar_present(item: PhotoItem) -> bool:
+    """Say whether an XMP sidecar sits beside *item*, looking only the first time it is asked."""
+    if item.has_sidecar is None:
+        item.has_sidecar = existing_sidecar(item.path) is not None
+    return item.has_sidecar
 
 
 # Image formats the picker always offers as hints, regardless of the user's configured file types.

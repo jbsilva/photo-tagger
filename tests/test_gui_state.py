@@ -72,6 +72,7 @@ from photo_tagger.gui_state.items import (
     PhotoItem,
     Proposal,
     apply_proposal,
+    mark_for_reread,
     mark_working,
     recheck_foreign_terms,
     release_working,
@@ -934,9 +935,28 @@ def test_file_type_label_flags_sidecars(tmp_path: Path) -> None:
     """The Type label is the lowercased extension, with +xmp when a sidecar exists."""
     photo = tmp_path / "IMG_0001.CR3"
     photo.write_text("x", encoding="utf-8")
-    assert file_type_label(photo) == "cr3"
+    assert file_type_label(PhotoItem(path=photo)) == "cr3"
     (tmp_path / "IMG_0001.xmp").write_text("<x/>", encoding="utf-8")
-    assert file_type_label(photo) == "cr3+xmp"
+    assert file_type_label(PhotoItem(path=photo)) == "cr3+xmp"
+
+
+def test_the_sidecar_check_looks_once_until_a_write_or_an_undo(tmp_path: Path) -> None:
+    """The Type column, its sort, and the grid asked the disk on every paint, over a NAS too."""
+    photo = tmp_path / "IMG_0001.CR3"
+    photo.write_text("x", encoding="utf-8")
+    item = PhotoItem(path=photo)
+    assert file_type_label(item) == "cr3"
+    sidecar = tmp_path / "IMG_0001.xmp"
+    sidecar.write_text("<x/>", encoding="utf-8")
+    assert file_type_label(item) == "cr3"  # cached: nothing told it the file changed
+
+    mark_for_reread(item)  # what an undo does
+    assert file_type_label(item) == "cr3+xmp"
+
+    sidecar.unlink()
+    job = build_save_job(item, SaveOptions())
+    apply_write_result(item, job, ok=True)
+    assert file_type_label(item) == "cr3"
 
 
 def test_file_dialog_name_filters_puts_configured_types_first() -> None:

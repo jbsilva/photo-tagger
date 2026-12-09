@@ -179,7 +179,7 @@ class PhotoTree(QTreeWidget):
     ) -> SortableTreeItem:
         """Add one photo's row under *parent*, showing it as *label*."""
         item = self._items[str(path)]
-        leaf = SortableTreeItem(parent, [label, file_type_label(path), "", ""])
+        leaf = SortableTreeItem(parent, [label, file_type_label(item), "", ""])
         leaf.setData(0, PATH_ROLE, str(path))
         # Files leave IS_DIR_ROLE unset (None), which reads as "not a folder".
         leaf.setFlags(leaf.flags() | Qt.ItemFlag.ItemIsUserCheckable)
@@ -249,7 +249,7 @@ class PhotoTree(QTreeWidget):
         """Repaint *item*'s Type, Status, and Tagged cells, when the list draws it."""
         leaf = self.leaf_for(item.path)
         if leaf is not None:
-            leaf.setText(COL_TYPE, file_type_label(item.path))
+            leaf.setText(COL_TYPE, file_type_label(item))
             _render_status_cells(leaf, item)
 
     def resort(self) -> None:

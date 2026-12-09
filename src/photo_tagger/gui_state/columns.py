@@ -181,7 +181,7 @@ def photo_sort_key(item: PhotoItem, criterion: str) -> tuple[str, str, str]:
     name = item.path.name.casefold()
     full = str(item.path).casefold()
     if criterion == SORT_TYPE:
-        primary = file_type_label(item.path)
+        primary = file_type_label(item)
     elif criterion == SORT_STATUS:
         # Zero-padded so the numeric rank sorts as a string alongside the other criteria's keys.
         primary = f"{status_sort_rank(item.status):03d}"

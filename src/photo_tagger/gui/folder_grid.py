@@ -43,11 +43,11 @@ from photo_tagger.gui_state.columns import (
     thumb_badges,
     thumb_tooltip,
 )
+from photo_tagger.gui_state.files import sidecar_present
 from photo_tagger.gui_state.navigation import paths_under
 from photo_tagger.gui_state.selection import FILTER_ALL, FILTER_CHOICES, filter_photos
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
-from photo_tagger.metadata.write_plan import existing_sidecar
 
 
 if TYPE_CHECKING:
@@ -343,7 +343,7 @@ class FolderGrid(QWidget):
                 base = self._thumbs[key]
             else:
                 base = self._placeholder
-            badges = thumb_badges(item, has_sidecar=existing_sidecar(item.path) is not None)
+            badges = thumb_badges(item, has_sidecar=sidecar_present(item))
             cell.setIcon(QIcon(_badged_pixmap(base, badges)))
             cell.setToolTip(safe_tooltip(thumb_tooltip(item, badges)))
         finally:
