@@ -11,7 +11,11 @@ from typing import TYPE_CHECKING
 import pydantic_ai
 from loguru import logger
 from pydantic_ai import Agent, AgentRunResult, ModelSettings
-from pydantic_ai.exceptions import IncompleteToolCall, UnexpectedModelBehavior
+from pydantic_ai.exceptions import (
+    IncompleteToolCall,
+    OutputTokenLimitExceeded,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -336,7 +340,9 @@ def _is_token_limit_failure(exc: BaseException) -> bool:
     distinguishing it, hence the text match. A miss costs nothing: the failure is raised as it is
     today.
     """
-    if isinstance(exc, IncompleteToolCall):
+    # OutputTokenLimitExceeded covers both shapes in current pydantic-ai (IncompleteToolCall is
+    # one). The text match stays for older releases, which raised a plain UnexpectedModelBehavior.
+    if isinstance(exc, (OutputTokenLimitExceeded, IncompleteToolCall)):
         return True
     return isinstance(exc, UnexpectedModelBehavior) and "token limit" in str(exc)
 

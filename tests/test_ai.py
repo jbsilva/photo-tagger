@@ -504,6 +504,13 @@ def test_a_key_over_plain_http_to_another_machine_is_flagged(url: str, *, in_cle
     assert ai_module._sends_in_clear(url) is in_clear  # noqa: SLF001
 
 
+def test_a_token_limit_is_recognized_by_its_class_not_only_its_text() -> None:
+    """Pydantic-ai raises OutputTokenLimitExceeded; a reworded message must not hide it."""
+    from pydantic_ai.exceptions import OutputTokenLimitExceeded  # noqa: PLC0415
+
+    assert ai_module._is_token_limit_failure(OutputTokenLimitExceeded("ran out"))  # noqa: SLF001
+
+
 def test_a_thread_model_that_fails_to_build_leaves_no_open_loop() -> None:
     """The loop made for the thread was never closed when the build raised."""
     import asyncio  # noqa: PLC0415
