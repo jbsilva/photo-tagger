@@ -75,9 +75,8 @@ class ReportRow:
     """
     One photo's row in the CSV report, with every field rendering to a single cell.
 
-    Defaults are empty/zero so each frontend can fill only the columns it knows: the CLI leaves
-    ``existing_title``/``existing_description`` blank, the GUI leaves ``from_cache``/``retry`` as
-    ``None`` (it has no cache or retry pass), and a photo that failed before inference still
+    Defaults are empty/zero so each frontend can fill only the columns it knows: the GUI leaves
+    ``retry`` as ``None`` (it has no retry pass), and a photo that failed before inference still
     produces a valid row with whatever was read off the file.
     """
 

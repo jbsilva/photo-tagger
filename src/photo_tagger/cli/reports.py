@@ -117,6 +117,8 @@ def outcome_to_report_row(outcome: ImageOutcome) -> ReportRow:
         keywords=list(outcome.written_keywords),
         hierarchical_keywords=list(outcome.hierarchical_keywords),
         existing_keywords=list(outcome.existing_keywords),
+        existing_title=outcome.existing_title,
+        existing_description=outcome.existing_description,
         camera_model=model or "",
         lens_model=lens or "",
         capture_date=captured or "",

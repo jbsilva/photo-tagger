@@ -1512,6 +1512,7 @@ def test_emit_outcome_emits_zeros_when_inference_is_absent(tmp_path: Path) -> No
     # The CSV-report fields fall back to empty too when the scratch is bare.
     assert outcome.written_keywords == []
     assert outcome.existing_keywords == []
+    assert outcome.existing_title == ""
     assert outcome.camera_info == {}
     assert outcome.location_tags == {}
     assert outcome.gps_position is None
@@ -1535,6 +1536,8 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
         from_cache=True,
         context=ImageContext(
             existing_keywords=KeywordSet(subject=["Old"]),
+            existing_title="Old title",
+            existing_description="Old caption",
             location_tags={"XMP:City": "Hamburg"},
             gps_position="53 N, 9 E",
             camera_info={"EXIF:Model": "Canon EOS R5"},
@@ -1548,6 +1551,8 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
     assert outcome.written_keywords == ["Old", "Beach"]
     assert outcome.hierarchical_keywords == ["Nature|Beach"]
     assert outcome.existing_keywords == ["Old"]
+    assert outcome.existing_title == "Old title"
+    assert outcome.existing_description == "Old caption"
     assert outcome.camera_info == {"EXIF:Model": "Canon EOS R5"}
     assert outcome.location_tags == {"XMP:City": "Hamburg"}
     assert outcome.gps_position == "53 N, 9 E"

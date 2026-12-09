@@ -520,7 +520,8 @@ zeros, so the file never shows the numbers of an earlier run. `--json` streams N
 gathers everything extracted and computed for each image:
 
 - `filename`, `file`, `status`
-- `title`, `description`, `keywords` (the keywords actually written), `hierarchical_keywords`
+- `title`, `description` (what the model answered, also when the run kept the old value or did not
+    write the field), `keywords` (the keywords actually written), `hierarchical_keywords`
 - `existing_keywords`, `existing_title`, `existing_description` (what was already on the file)
 - `camera_model`, `lens_model`, `capture_date`, `gps_position`, `city`, `country` (read EXIF)
 - `input_tokens`, `output_tokens`, `total_tokens`, `seconds`, `from_cache`, `retry`

@@ -52,6 +52,8 @@ def _rich_outcome(file: Path) -> ImageOutcome:
         written_keywords=["Beach", "Sunset"],
         hierarchical_keywords=["Nature|Beach"],
         existing_keywords=["Old"],
+        existing_title="Old Title",
+        existing_description="Old description.",
         camera_info={"EXIF:Model": "Canon EOS R5", "EXIF:LensModel": "RF 100mm"},
         location_tags={"XMP:City": "Hamburg", "XMP:Country": "Germany"},
         gps_position="53 N, 9 E",
@@ -138,6 +140,8 @@ def test_outcome_to_report_row_maps_fields(tmp_path: Path) -> None:
     assert rendered["keywords"] == "Beach; Sunset"
     assert rendered["hierarchical_keywords"] == "Nature|Beach"
     assert rendered["existing_keywords"] == "Old"
+    assert rendered["existing_title"] == "Old Title"
+    assert rendered["existing_description"] == "Old description."
     assert rendered["camera_model"] == "Canon EOS R5"
     assert rendered["lens_model"] == "RF 100mm"
     assert rendered["gps_position"] == "53 N, 9 E"

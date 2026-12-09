@@ -51,6 +51,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- The CLI's `--csv-file` fills `existing_title` and `existing_description`. They were always empty.
 - A run with nothing left to tag writes zeros to `--summary-file`. Before, the file kept the numbers
   of the last run that tagged.
 - `--json` lines carry `written_keywords` and `error`. An error text in the CSV, the NDJSON, the

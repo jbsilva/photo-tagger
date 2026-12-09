@@ -116,6 +116,8 @@ class ImageOutcome:
     written_keywords: list[str] = field(default_factory=list)
     hierarchical_keywords: list[str] = field(default_factory=list)
     existing_keywords: list[str] = field(default_factory=list)
+    existing_title: str = ""
+    existing_description: str = ""
     camera_info: dict[str, str] = field(default_factory=dict)
     location_tags: dict[str, str] = field(default_factory=dict)
     gps_position: str | None = None
@@ -827,6 +829,8 @@ class _PhotoRecord:
             written_keywords=list(merged.subject) if merged is not None else [],
             hierarchical_keywords=list(merged.hierarchical) if merged is not None else [],
             existing_keywords=list(context.existing_keywords.subject) if context else [],
+            existing_title=(context.existing_title or "") if context else "",
+            existing_description=(context.existing_description or "") if context else "",
             camera_info=dict(context.camera_info) if context is not None else {},
             location_tags=dict(context.location_tags) if context is not None else {},
             gps_position=context.gps_position if context is not None else None,
