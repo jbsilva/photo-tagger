@@ -167,6 +167,10 @@ cmd = "pytest tests/test_gui.py -m gui --numprocesses=0"
 env = { QT_QPA_PLATFORM = "offscreen" }
 executor = { extra = "gui", group = "test" }
 
+[tool.poe.tasks.record-exiftool-fixtures]
+help = "Record the real ExifTool's answers to every metadata read, for test_recorded_exiftool.py"
+cmd = "python scripts/record_exiftool_fixtures.py"
+
 [tool.poe.tasks.mutate]
 help = "Mutation-test the suite with mutmut (slow; extra arguments name the mutants to run)"
 cmd = "mutmut run"

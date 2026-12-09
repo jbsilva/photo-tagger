@@ -152,6 +152,18 @@ uv run poe test -m integration
     failure. A missing binary cannot let them pass unseen there. See
     [Installation](../getting-started/installation.md) for the tools to install locally.
 
+## Recorded ExifTool answers
+
+`tests/test_recorded_exiftool.py` runs the metadata readers on what the real ExifTool answered for a
+few fixture photos: a single keyword as a plain string, a list, a number-like keyword, captions,
+GPS, and a RAW with a sidecar. A fake written by hand tends to use a list for every keyword, which
+ExifTool does not. The answers are in `tests/data/exiftool/recorded.json`. If a reader changes what
+it asks ExifTool for, the test fails with "no recorded call". Then record the answers again:
+
+```bash
+uv run poe record-exiftool-fixtures
+```
+
 ## GUI tests
 
 The project tests the optional desktop GUI in two layers. As a result, the suite stays green whether

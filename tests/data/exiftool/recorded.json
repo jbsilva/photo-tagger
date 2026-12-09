@@ -1,0 +1,826 @@
+{
+ "scenarios": {
+  "jpeg_full": {
+   "photo": "IMG.jpg",
+   "files": [
+    "IMG.jpg"
+   ],
+   "calls": [
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords",
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Rights",
+      "EXIF:Copyright",
+      "IPTC:CopyrightNotice",
+      "XMP:Country",
+      "IPTC:Country-PrimaryLocationName",
+      "XMP:City",
+      "IPTC:City",
+      "EXIF:Model",
+      "EXIF:LensModel",
+      "EXIF:DateTimeOriginal",
+      "Composite:GPSPosition",
+      "XMP-dc:Creator",
+      "ImageDataHash"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ",
+      "-api",
+      "ImageHashType=SHA256"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": [
+        "Beach",
+        "Sunset"
+       ],
+       "XMP:HierarchicalSubject": "Animal|Bird|Osprey",
+       "IPTC:Keywords": [
+        "Beach",
+        "2024"
+       ],
+       "XMP:Title": "Osprey at sunset",
+       "XMP:Description": "An osprey over the beach.",
+       "IPTC:Country-PrimaryLocationName": "Portugal",
+       "IPTC:City": "Lisbon",
+       "EXIF:Model": "Model 1",
+       "EXIF:DateTimeOriginal": "2024:06:01 18:30:00",
+       "Composite:GPSPosition": "38.7 -9.1",
+       "XMP:Creator": "Ada Lovelace",
+       "File:ImageDataHash": "2665ed741989b98a5ca21a41df83d01c5ae7e6caeed85a929178930b222b0778"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": [
+        "Beach",
+        "Sunset"
+       ],
+       "XMP:HierarchicalSubject": "Animal|Bird|Osprey",
+       "IPTC:Keywords": [
+        "Beach",
+        "2024"
+       ]
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Title": "Osprey at sunset",
+       "XMP:Description": "An osprey over the beach."
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Title",
+      "IPTC:ObjectName"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": [
+        "Beach",
+        "Sunset"
+       ],
+       "XMP:HierarchicalSubject": "Animal|Bird|Osprey",
+       "IPTC:Keywords": [
+        "Beach",
+        "2024"
+       ],
+       "XMP:Description": "An osprey over the beach.",
+       "XMP:Title": "Osprey at sunset"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "EXIF:DateTimeOriginal"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "EXIF:DateTimeOriginal": "2024:06:01 18:30:00"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "EXIF:Copyright",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "IPTC:CopyrightNotice",
+      "IPTC:Keywords",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:HierarchicalSubject",
+      "XMP:ImageDescription",
+      "XMP:Rights",
+      "XMP:Subject",
+      "XMP:Title",
+      "XMP:WeightedFlatSubject",
+      "ExifTool:Error",
+      "ExifTool:Warning"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "IPTC:Keywords": [
+        "Beach",
+        "2024"
+       ],
+       "XMP:Description": "An osprey over the beach.",
+       "XMP:HierarchicalSubject": "Animal|Bird|Osprey",
+       "XMP:Subject": [
+        "Beach",
+        "Sunset"
+       ],
+       "XMP:Title": "Osprey at sunset"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "EXIF:DateTimeOriginal",
+      "XMP-dc:Creator"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "EXIF:DateTimeOriginal": "2024:06:01 18:30:00",
+       "XMP:Creator": "Ada Lovelace"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Subject",
+      "IPTC:Keywords",
+      "XMP:HierarchicalSubject",
+      "XMP:Creator",
+      "EXIF:Artist",
+      "IPTC:By-line",
+      "XMP:Rights",
+      "EXIF:Copyright",
+      "IPTC:CopyrightNotice",
+      "XMP:Marked",
+      "EXIF:Model",
+      "EXIF:LensModel",
+      "EXIF:DateTimeOriginal",
+      "XMP:City",
+      "IPTC:City",
+      "XMP:Country",
+      "IPTC:Country-PrimaryLocationName",
+      "Composite:GPSPosition"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Title": "Osprey at sunset",
+       "XMP:Description": "An osprey over the beach.",
+       "XMP:Subject": [
+        "Beach",
+        "Sunset"
+       ],
+       "IPTC:Keywords": [
+        "Beach",
+        "2024"
+       ],
+       "XMP:HierarchicalSubject": "Animal|Bird|Osprey",
+       "XMP:Creator": "Ada Lovelace",
+       "EXIF:Model": "Model 1",
+       "EXIF:DateTimeOriginal": "2024:06:01 18:30:00",
+       "IPTC:City": "Lisbon",
+       "IPTC:Country-PrimaryLocationName": "Portugal",
+       "Composite:GPSPosition": "38.7 -9.1"
+      }
+     ]
+    }
+   ]
+  },
+  "jpeg_single_values": {
+   "photo": "IMG.jpg",
+   "files": [
+    "IMG.jpg"
+   ],
+   "calls": [
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords",
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Rights",
+      "EXIF:Copyright",
+      "IPTC:CopyrightNotice",
+      "XMP:Country",
+      "IPTC:Country-PrimaryLocationName",
+      "XMP:City",
+      "IPTC:City",
+      "EXIF:Model",
+      "EXIF:LensModel",
+      "EXIF:DateTimeOriginal",
+      "Composite:GPSPosition",
+      "XMP-dc:Creator",
+      "ImageDataHash"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ",
+      "-api",
+      "ImageHashType=SHA256"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": "solo",
+       "XMP:HierarchicalSubject": "Place|City",
+       "IPTC:Keywords": "one",
+       "File:ImageDataHash": "2665ed741989b98a5ca21a41df83d01c5ae7e6caeed85a929178930b222b0778"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": "solo",
+       "XMP:HierarchicalSubject": "Place|City",
+       "IPTC:Keywords": "one"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Title",
+      "IPTC:ObjectName"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": "solo",
+       "XMP:HierarchicalSubject": "Place|City",
+       "IPTC:Keywords": "one"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "EXIF:DateTimeOriginal"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "EXIF:Copyright",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "IPTC:CopyrightNotice",
+      "IPTC:Keywords",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:HierarchicalSubject",
+      "XMP:ImageDescription",
+      "XMP:Rights",
+      "XMP:Subject",
+      "XMP:Title",
+      "XMP:WeightedFlatSubject",
+      "ExifTool:Error",
+      "ExifTool:Warning"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "IPTC:Keywords": "one",
+       "XMP:HierarchicalSubject": "Place|City",
+       "XMP:Subject": "solo"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "EXIF:DateTimeOriginal",
+      "XMP-dc:Creator"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.jpg"
+     ],
+     "tags": [
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Subject",
+      "IPTC:Keywords",
+      "XMP:HierarchicalSubject",
+      "XMP:Creator",
+      "EXIF:Artist",
+      "IPTC:By-line",
+      "XMP:Rights",
+      "EXIF:Copyright",
+      "IPTC:CopyrightNotice",
+      "XMP:Marked",
+      "EXIF:Model",
+      "EXIF:LensModel",
+      "EXIF:DateTimeOriginal",
+      "XMP:City",
+      "IPTC:City",
+      "XMP:Country",
+      "IPTC:Country-PrimaryLocationName",
+      "Composite:GPSPosition"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.jpg",
+       "XMP:Subject": "solo",
+       "IPTC:Keywords": "one",
+       "XMP:HierarchicalSubject": "Place|City"
+      }
+     ]
+    }
+   ]
+  },
+  "raw_with_sidecar": {
+   "photo": "IMG.orf",
+   "files": [
+    "IMG.orf",
+    "IMG.xmp"
+   ],
+   "calls": [
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords",
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Rights",
+      "EXIF:Copyright",
+      "IPTC:CopyrightNotice",
+      "XMP:Country",
+      "IPTC:Country-PrimaryLocationName",
+      "XMP:City",
+      "IPTC:City",
+      "EXIF:Model",
+      "EXIF:LensModel",
+      "EXIF:DateTimeOriginal",
+      "Composite:GPSPosition",
+      "XMP-dc:Creator",
+      "ImageDataHash"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ",
+      "-api",
+      "ImageHashType=SHA256"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf",
+       "XMP:Subject": "InRaw",
+       "XMP:Title": "Raw title",
+       "File:ImageDataHash": "2665ed741989b98a5ca21a41df83d01c5ae7e6caeed85a929178930b222b0778"
+      },
+      {
+       "SourceFile": "IMG.xmp",
+       "XMP:Subject": [
+        "Side1",
+        "Side2"
+       ],
+       "XMP:Title": "Sidecar title"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf",
+       "XMP:Subject": "InRaw"
+      },
+      {
+       "SourceFile": "IMG.xmp",
+       "XMP:Subject": [
+        "Side1",
+        "Side2"
+       ]
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf",
+       "XMP:Title": "Raw title"
+      },
+      {
+       "SourceFile": "IMG.xmp",
+       "XMP:Title": "Sidecar title"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "XMP:Subject",
+      "XMP:HierarchicalSubject",
+      "XMP:WeightedFlatSubject",
+      "IPTC:Keywords",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Title",
+      "IPTC:ObjectName"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf",
+       "XMP:Subject": "InRaw",
+       "XMP:Title": "Raw title"
+      },
+      {
+       "SourceFile": "IMG.xmp",
+       "XMP:Subject": [
+        "Side1",
+        "Side2"
+       ],
+       "XMP:Title": "Sidecar title"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf"
+     ],
+     "tags": [
+      "EXIF:DateTimeOriginal"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "EXIF:Copyright",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "IPTC:CopyrightNotice",
+      "IPTC:Keywords",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:HierarchicalSubject",
+      "XMP:ImageDescription",
+      "XMP:Rights",
+      "XMP:Subject",
+      "XMP:Title",
+      "XMP:WeightedFlatSubject",
+      "ExifTool:Error",
+      "ExifTool:Warning"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf",
+       "XMP:Subject": "InRaw",
+       "XMP:Title": "Raw title"
+      },
+      {
+       "SourceFile": "IMG.xmp",
+       "XMP:Subject": [
+        "Side1",
+        "Side2"
+       ],
+       "XMP:Title": "Sidecar title"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "EXIF:DateTimeOriginal",
+      "XMP-dc:Creator"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf"
+      },
+      {
+       "SourceFile": "IMG.xmp"
+      }
+     ]
+    },
+    {
+     "files": [
+      "IMG.orf",
+      "IMG.xmp"
+     ],
+     "tags": [
+      "XMP:Title",
+      "IPTC:ObjectName",
+      "XMP:Description",
+      "XMP:ImageDescription",
+      "EXIF:ImageDescription",
+      "IPTC:Caption-Abstract",
+      "XMP:Subject",
+      "IPTC:Keywords",
+      "XMP:HierarchicalSubject",
+      "XMP:Creator",
+      "EXIF:Artist",
+      "IPTC:By-line",
+      "XMP:Rights",
+      "EXIF:Copyright",
+      "IPTC:CopyrightNotice",
+      "XMP:Marked",
+      "EXIF:Model",
+      "EXIF:LensModel",
+      "EXIF:DateTimeOriginal",
+      "XMP:City",
+      "IPTC:City",
+      "XMP:Country",
+      "IPTC:Country-PrimaryLocationName",
+      "Composite:GPSPosition"
+     ],
+     "params": [
+      "-api",
+      "StructFormat=JSONQ"
+     ],
+     "result": [
+      {
+       "SourceFile": "IMG.orf",
+       "XMP:Title": "Raw title",
+       "XMP:Subject": "InRaw"
+      },
+      {
+       "SourceFile": "IMG.xmp",
+       "XMP:Title": "Sidecar title",
+       "XMP:Subject": [
+        "Side1",
+        "Side2"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "exiftool_version": "13.60"
+}
