@@ -158,6 +158,12 @@ def test_system_locale_prefers_the_hint_then_the_environment(
     assert facts.system_locale("es-419") == "es_419"
     monkeypatch.setenv("LANG", "C.UTF-8")
     assert facts.system_locale() == ""
+    # An encoding alone (macOS with no region set) is no language.
+    monkeypatch.setenv("LANG", "UTF-8")
+    assert facts.system_locale() == ""
+    assert facts.system_locale("zh_Hans_CN") == "zh_CN"
+    assert facts.system_locale("sr-Latn-RS") == "sr_RS"
+    assert facts.system_locale("English_United States") == ""
 
 
 def test_local_clock_reports_offset_hour_and_weekday() -> None:

@@ -253,7 +253,13 @@ CRASH_LIBRARIES = (
     "rawpy",
 )
 
-_LOCALE_PATTERN = re.compile(r"^([a-z]{2,3})(?:[_-]([a-z]{2}|\d{3}))?\b", re.IGNORECASE)
+# Language, an optional script (zh_Hans_CN), and an optional region. What follows must be the end,
+# an encoding, or a modifier (see _locale_match). Not \b: "_" is a word character, so with \b
+# zh_Hans_CN matched nothing.
+_LOCALE_PATTERN = re.compile(
+    r"^([a-z]{2,3})(?:[_-][a-z]{4})?(?:[_-]([a-z]{2}|\d{3}))?",
+    re.IGNORECASE,
+)
 
 
 def _locale_match(text: str) -> re.Match[str] | None:
