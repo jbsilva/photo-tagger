@@ -15,6 +15,9 @@
     "*.pyc",
     "__pycache__",
     "*.spec",
-    "src/photo_tagger/locale"
+    "src/photo_tagger/locale",
+    ".beads",
+    ".cursor",
+    ".agents"
   ]
 }

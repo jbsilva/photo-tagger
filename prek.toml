@@ -2,6 +2,10 @@
 # See https://prek.j178.dev for more information.
 #:schema https://www.schemastore.org/prek.json
 
+# bd writes and rewrites these folders (its own files, and the rules it installs for other agents),
+# so formatting or spell-checking them would only fight the next `bd setup`.
+exclude = "^(\\.beads|\\.cursor|\\.agents)/"
+
 [[repos]]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
 rev = "v6.0.0"
