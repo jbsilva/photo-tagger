@@ -477,10 +477,12 @@ class Pacer:
 
     def _announce(self, reason: str, seconds: float) -> None:
         """Tell the caller's UI about a rest; a broken callback must not stop the run."""
-        if self._on_rest is None:
+        # Read the listener once: a watch can swap it from another thread between check and call.
+        callback = self._on_rest
+        if callback is None:
             return
         try:
-            self._on_rest(reason, seconds)
+            callback(reason, seconds)
         except Exception as exc:  # noqa: BLE001 - any callback error must not break the batch.
             logger.exception("pacing_callback_failed", error=str(exc))
 

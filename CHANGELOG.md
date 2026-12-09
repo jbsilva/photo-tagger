@@ -25,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `watch` waits the settle time for a photo stamped in the future too. Before, a copy from a camera
+  whose clock runs ahead could be tagged before it was complete.
 - The Deflate DNG decoder refuses an image over 250 MP before it allocates the pixels.
 - A folder scan skips a file it cannot inspect, and logs a folder it cannot list. Before, such a
   file ended the scan, and an unreadable subfolder was left out without a word.

@@ -39,12 +39,20 @@ class _Fingerprint:
     mtime: float
 
 
+@dataclass(slots=True, frozen=True)
+class _TrackedFile:
+    """A candidate's fingerprint plus when that fingerprint was first observed unchanged."""
+
+    fingerprint: _Fingerprint
+    unchanged_since: float
+
+
 @dataclass(slots=True)
 class _PollState:
     """What the watcher remembers between polls."""
 
     seen: set[Path] = field(default_factory=set)
-    fingerprints: dict[Path, _Fingerprint] = field(default_factory=dict)
+    fingerprints: dict[Path, _TrackedFile] = field(default_factory=dict)
 
 
 def _fingerprint(path: Path) -> _Fingerprint | None:
@@ -57,18 +65,24 @@ def _fingerprint(path: Path) -> _Fingerprint | None:
     return _Fingerprint(stat.st_size, stat.st_mtime)
 
 
-def _has_settled(mtime: float, now: float, settle_seconds: float) -> bool:
+def _has_settled(
+    mtime: float,
+    unchanged_since: float,
+    now: float,
+    settle_seconds: float,
+) -> bool:
     """
-    Report whether a file's last change is far enough back to call it finished.
+    Report whether a file has stayed unchanged long enough to call it finished.
 
-    A camera, card reader or NAS whose clock runs ahead of ours stamps files in the future, and so
-    does any copy that preserves the source mtime (``cp -p``, rsync). Plain subtraction then never
-    reaches *settle_seconds*, so such a photo was re-polled forever and silently never tagged. The
-    caller has already seen two identical polls of it, which is the real evidence that it stopped
-    changing, so take that rather than a clock we do not share.
+    When the file's mtime is in the past, its age tells us whether it already settled before the
+    watch started. When a camera or NAS clock stamps mtime in the future (``now - mtime < 0``), we
+    fall back to how long the fingerprint itself has been observed unchanged instead of bypassing
+    *settle_seconds* immediately.
     """
     age = now - mtime
-    return age >= settle_seconds or age < 0
+    if age < 0:
+        return (now - unchanged_since) >= settle_seconds
+    return age >= settle_seconds
 
 
 def _settled_files(
@@ -81,27 +95,28 @@ def _settled_files(
     """
     Return the candidates that have finished being written, updating *state*.
 
-    A file qualifies when this poll sees exactly what the previous poll saw and its last change is
-    at least *settle_seconds* old. Both conditions matter: the comparison catches a slow copy that
-    is still growing, and the age catches a fast one that finished between two polls of a folder
-    whose files all arrive at once.
+    A file qualifies when this poll sees exactly what the previous poll saw and either its mtime is
+    at least *settle_seconds* old or (for future-stamped clocks) its fingerprint has stayed
+    unchanged for at least *settle_seconds*.
     """
     ready: list[Path] = []
-    current: dict[Path, _Fingerprint] = {}
+    current: dict[Path, _TrackedFile] = {}
     for path in candidates:
         fingerprint = _fingerprint(path)
         if fingerprint is None:
             continue
-        current[path] = fingerprint
         previous = state.fingerprints.get(path)
-        if previous == fingerprint and _has_settled(fingerprint.mtime, now, settle_seconds):
-            ready.append(path)
+        if previous is not None and previous.fingerprint == fingerprint:
+            tracked = previous
+            if _has_settled(fingerprint.mtime, tracked.unchanged_since, now, settle_seconds):
+                ready.append(path)
+        else:
+            tracked = _TrackedFile(fingerprint, unchanged_since=now)
+        current[path] = tracked
     # Keep only what is still pending: anything yielded is now the caller's problem, and anything
     # that vanished between polls should not be remembered either.
     yielded = set(ready)
-    state.fingerprints = {
-        path: fingerprint for path, fingerprint in current.items() if path not in yielded
-    }
+    state.fingerprints = {path: tracked for path, tracked in current.items() if path not in yielded}
     state.seen.update(ready)
     return ready
 

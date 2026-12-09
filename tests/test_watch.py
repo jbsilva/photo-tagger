@@ -71,19 +71,53 @@ def test_watch_waits_for_a_freshly_written_file_to_age(tmp_path: Path) -> None:
 
 def test_watch_tags_a_file_stamped_in_the_future(tmp_path: Path) -> None:
     """
-    A clock ahead of ours must not park a photo forever.
+    A clock ahead of ours must not park a photo forever, nor bypass settle_seconds immediately.
 
-    Cameras, card readers and NAS boxes stamp files in the future when their clock runs fast, and so
-    does any copy that preserves the source mtime. `now - mtime` is then negative and never reaches
-    settle_seconds, so the photo was re-polled on every interval and never tagged.
+    Cameras, card readers and NAS boxes stamp files in the future when their clock runs fast. For
+    those files, settle_seconds is measured from how long the fingerprint itself stays unchanged.
     """
     ahead = _make_photo(tmp_path / "ahead.jpg", age_seconds=-300.0)
     state = _PollState()
     now = time.time()
 
     assert _settled_files([ahead], state, settle_seconds=30.0, now=now) == []
-    # Two identical polls are the real evidence that it stopped changing.
-    assert _settled_files([ahead], state, settle_seconds=30.0, now=now) == [ahead]
+    # Still within settle_seconds of first observation: keep waiting.
+    assert _settled_files([ahead], state, settle_seconds=30.0, now=now + 10.0) == []
+    # After staying unchanged for settle_seconds, the future-stamped file settles.
+    assert _settled_files([ahead], state, settle_seconds=30.0, now=now + 30.0) == [ahead]
+
+
+def test_watch_never_yields_a_file_twice_after_it_vanishes_for_a_poll(tmp_path: Path) -> None:
+    """
+    A folder or root that disappears for one poll (a NAS remount) must not re-tag its photos.
+
+    Another root stays readable meanwhile, so the listing is not empty while the photo is gone.
+    """
+    flaky = tmp_path / "flaky"
+    steady = tmp_path / "steady"
+    flaky.mkdir()
+    steady.mkdir()
+    photo = _make_photo(flaky / "a.jpg")
+    other = _make_photo(steady / "b.jpg")
+    original = photo.read_bytes()
+    step = 0
+
+    def _stop() -> bool:
+        nonlocal step
+        step += 1
+        if step == 3:  # noqa: PLR2004 - the flaky folder is gone for one poll
+            photo.unlink()
+        elif step == 4:  # noqa: PLR2004 - and comes back unchanged
+            photo.write_bytes(original)
+            old = time.time() - 60
+            os.utime(photo, (old, old))
+        return step > 6  # noqa: PLR2004 - bounded poll count
+
+    batches = list(
+        watch_batches([flaky, steady], "jpg", interval_seconds=0, should_stop=_stop),
+    )
+
+    assert sorted(path for batch in batches for path in batch) == sorted([photo, other])
 
 
 def test_watch_skips_a_file_that_vanishes_between_listing_and_stat(tmp_path: Path) -> None:
