@@ -372,6 +372,8 @@ LANG_DEFAULT = "-x-default"
 # Title and description tags. Reads use the generic family-group tag (e.g. "XMP:Title"); writes
 # target the specific namespace tag (e.g. "XMP-dc:Title"). IPTC:ObjectName is shared by both.
 TAG_IPTC_OBJECT_NAME = "IPTC:ObjectName"
+# The IPTC caption. Read and write spelling are the same; IPTC has one group.
+TAG_IPTC_CAPTION = "IPTC:Caption-Abstract"
 TAG_XMP_TITLE = "XMP:Title"
 TAG_XMP_DESCRIPTION = "XMP:Description"
 TAG_EXIF_IMAGE_DESCRIPTION = "EXIF:ImageDescription"

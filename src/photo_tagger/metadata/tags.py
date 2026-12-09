@@ -5,6 +5,7 @@ from enum import IntEnum
 from photo_tagger import __version__
 from photo_tagger.config import (
     TAG_EXIF_IMAGE_DESCRIPTION,
+    TAG_IPTC_CAPTION,
     TAG_IPTC_KEYWORDS,
     TAG_IPTC_OBJECT_NAME,
     TAG_XMP_DESCRIPTION,
@@ -33,6 +34,8 @@ _DESCRIPTION_TAGS: tuple[str, ...] = (
     TAG_XMP_DESCRIPTION,
     TAG_XMP_IMAGE_DESCRIPTION,
     TAG_EXIF_IMAGE_DESCRIPTION,
+    # Last: older tools and many news and stock workflows keep the caption only here.
+    TAG_IPTC_CAPTION,
 )
 
 # Any of these tags being non-empty marks an image as already tagged. Covers the cases

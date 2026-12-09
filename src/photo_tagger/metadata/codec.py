@@ -11,6 +11,7 @@ from photo_tagger.config import (
     LANG_DEFAULT,
     TAG_EXIF_IMAGE_DESCRIPTION,
     TAG_GPS_POSITION,
+    TAG_IPTC_CAPTION,
     TAG_IPTC_KEYWORDS,
     TAG_IPTC_OBJECT_NAME,
     TAG_XMP_WEIGHTED_FLAT_SUBJECT,
@@ -492,6 +493,9 @@ def _build_write_payload(
             # The real IFD0 tag: the XMP mirror above does not touch it on a direct write, so a
             # camera-written description (some write a placeholder) would survive every save.
             payload[TAG_EXIF_IMAGE_DESCRIPTION] = description
+            # And the IPTC caption, as the title goes to IPTC:ObjectName: a photo whose old caption
+            # lived only here kept it beside the new one, and IPTC readers showed the old one.
+            payload[TAG_IPTC_CAPTION] = description
     if title:
         payload[f"XMP-dc:Title{LANG_DEFAULT}"] = title
         if not use_sidecar:

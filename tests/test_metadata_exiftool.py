@@ -837,3 +837,31 @@ def test_xmp_city_and_country_reach_the_prompt_context_and_show(tmp_path: Path) 
     shown = {reading.label: reading.value for reading in read_fields(img, SHOWN_FIELDS)}
     assert shown["City"] == "Lisbon"
     assert shown["Country"] == "Portugal"
+
+
+def test_a_caption_only_in_iptc_counts_and_is_mirrored(tmp_path: Path) -> None:
+    """
+    Older tools keep the caption only in IPTC:Caption-Abstract.
+
+    It was never read, so --preserve-description and --skip-tagged treated the photo as having no
+    caption, and a save left the old IPTC caption beside a new XMP one.
+    """
+    img = _write_jpeg(tmp_path / "iptc.jpg")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            files=[str(img)],
+            tags={"IPTC:Caption-Abstract": "Grandma at the lake, 1987"},
+            params=["-overwrite_original"],
+        )
+    assert read_caption(img) == (None, "Grandma at the lake, 1987")
+    ok, _ = write_metadata_everywhere(
+        img,
+        KeywordSet(),
+        description="A woman by a lake",
+        backup=False,
+        sidecar_mode="none",
+    )
+    assert ok
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        block = et.get_tags(files=[str(img)], tags=["IPTC:Caption-Abstract"])[0]
+    assert block["IPTC:Caption-Abstract"] == "A woman by a lake"

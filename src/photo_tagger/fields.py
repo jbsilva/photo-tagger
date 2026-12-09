@@ -26,6 +26,7 @@ from photo_tagger.config import (
     TAG_EXIF_LENS_MODEL,
     TAG_EXIF_MODEL,
     TAG_GPS_POSITION,
+    TAG_IPTC_CAPTION,
     TAG_IPTC_KEYWORDS,
     TAG_IPTC_OBJECT_NAME,
     TAG_XMP_DESCRIPTION,
@@ -90,7 +91,12 @@ SHOWN_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("Title", (TAG_XMP_TITLE, TAG_IPTC_OBJECT_NAME)),
     FieldSpec(
         "Description",
-        (TAG_XMP_DESCRIPTION, TAG_XMP_IMAGE_DESCRIPTION, TAG_EXIF_IMAGE_DESCRIPTION),
+        (
+            TAG_XMP_DESCRIPTION,
+            TAG_XMP_IMAGE_DESCRIPTION,
+            TAG_EXIF_IMAGE_DESCRIPTION,
+            TAG_IPTC_CAPTION,
+        ),
     ),
     FieldSpec("Keywords", (TAG_XMP_SUBJECT, TAG_IPTC_KEYWORDS)),
     FieldSpec("Hierarchy", (TAG_XMP_HIERARCHICAL_SUBJECT,)),

@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A caption stored only in IPTC (`Caption-Abstract`) is read, kept by `--preserve-description`, and
+  shown by `show`. A save writes the new description there too, so the old one no longer lingers.
 - HEIC and HEIF photos, the format iPhones save, can be tagged. Before, every one failed with
   "cannot identify image file". This adds the `pillow-heif` dependency.
 - Photos up to 500 megapixels open, for example from 200 MP phone cameras. Before, anything over 179
