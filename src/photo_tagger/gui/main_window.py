@@ -157,7 +157,6 @@ from photo_tagger.gui_state import (
     recheck_foreign_terms,
     release_working,
     reports_status,
-    resolve_extra_tags,
     reveal_command,
     save_options_for,
     save_tally,
@@ -166,10 +165,6 @@ from photo_tagger.gui_state import (
     tooltip,
     unsaved_count,
     url_carries_credentials,
-    with_notice_written,
-    with_targets_written,
-    write_save_job,
-    writes_nothing,
 )
 from photo_tagger.gui_state.usage import (
     JOB_GENERATE,
@@ -453,6 +448,9 @@ class MainWindow(QMainWindow):
         self._cancelling = False
         self._save_thread: QThread | None = None
         self._save_worker: SaveWorker | None = None
+        # Save This Photo: one photo, written on a thread of its own so the click returns at once.
+        self._single_save_thread: QThread | None = None
+        self._single_save_worker: SaveWorker | None = None
         # The batch being written, keyed by path: the done handler needs each job's fields to
         # update the Tagged column without re-reading the file.
         self._save_jobs: dict[str, SaveJob] = {}
@@ -2366,61 +2364,6 @@ class MainWindow(QMainWindow):
             self._session_journal = self._open_undo_journal()
         return self._session_journal
 
-    def _copyright_tags_for(self, options: SaveOptions, item: PhotoItem) -> dict[str, str]:
-        """
-        Resolve one photo's copyright tags for the inline (single photo) save path.
-
-        The tags are read fresh, right before the write, which only happens when a copyright is
-        configured at all. The batch path reads the whole batch at once instead.
-        """
-        fields = options.extra_fields
-        if fields is None or fields.is_empty:
-            return {}
-        return resolve_extra_tags(
-            options,
-            item.path,
-            # Strict: a notice that could not be read would be taken for none and written over.
-            # _write_item reports the read error as a failed save.
-            read_field_sources([item.path], fields.source_tags, strict=True),
-        )
-
-    def _write_item(self, item: PhotoItem) -> tuple[bool, bool]:
-        """
-        Write the item's checked fields to disk; return success, and whether a clear stays behind.
-
-        The second is true when the photo itself still holds a field the write cleared: a sidecar
-        cannot hide it, so the status line says so.
-
-        Unchecked fields stay as is. This is the inline path for saving one photo; a whole batch
-        goes through :class:`SaveWorker` instead.
-        """
-        options = self._save_options()
-        job = build_save_job(item, options)
-        kept = False
-        try:
-            extra = self._copyright_tags_for(options, item)
-            job = with_notice_written(job, extra)
-            kept = writes_nothing(job, extra)
-            ok, targets = write_save_job(job, extra, options, journal=self._single_save_journal())
-        except Exception as exc:  # noqa: BLE001 - exiftool itself failing to start must surface
-            # as a failed save, not an uncaught exception Qt swallows into the log unseen.
-            logger.exception("gui_save_single_failed", error=str(exc), file=str(job.path))
-            ok, targets = False, []
-        # Counted as a batch save counts: a stamp alone is no review, and a photo that kept its
-        # notice wrote nothing. Both were counted as full saves.
-        self._usage.saved_single(
-            item,
-            ok=ok,
-            now=time.monotonic(),
-            stamp_only=not reports_status(item, job),
-            kept=kept,
-        )
-        written = with_targets_written(job, targets)
-        # Asked before the write is folded in: it compares the clear with where the fields were.
-        left_in_photo = ok and clear_left_in_photo(item, written)
-        self._apply_write_result(item, written, ok=ok)
-        return ok, left_in_photo
-
     def _apply_write_result(self, item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         """Fold one finished write into its item: the status word, Type, Tagged, and open pane."""
         apply_write_result(item, job, ok=ok)
@@ -2450,11 +2393,44 @@ class MainWindow(QMainWindow):
             )
             return
         self._commit_current()
-        ok, left_in_photo = self._write_item(self._current)
-        name = self._current.path.name
+        item = self._current
+        options = self._save_options()
+        # One photo is one job for the batch's worker: the write is ExifTool work, seconds on a
+        # network share, and the window froze for it when it ran in the click handler.
+        self._single_save_worker = SaveWorker(
+            [build_save_job(item, options)],
+            options=options,
+            journal=self._single_save_journal(),
+        )
+        self._single_save_worker.file_done.connect(self._on_single_save_done)
+        self._single_save_worker.finished.connect(self._on_single_save_finished)
+        self._set_running(running=True)
+        # Nothing to cancel: the write of one photo cannot stop once it started.
+        self._run_bar.cancel_button.setEnabled(False)
+        self._status.setText(_("Saving {name}...").format(name=item.path.name))
+        self._single_save_thread = start_in_thread(self, self._single_save_worker)
+
+    def _on_single_save_done(self, path: str, ok: bool, job: SaveJob, kept: bool) -> None:  # noqa: FBT001 - Qt signal slot arguments.
+        """Fold the write of Save This Photo into its photo, and report it in the status line."""
+        item = self._items.get(path)
+        if item is None:
+            return
+        # Counted as a batch save counts: a stamp alone is no review, and a photo that kept its
+        # notice wrote nothing. Both were counted as full saves.
+        self._usage.saved_single(
+            item,
+            ok=ok,
+            now=time.monotonic(),
+            stamp_only=not reports_status(item, job),
+            kept=kept,
+        )
+        # Asked before the write is folded in: it compares the clear with where the fields were.
+        left_in_photo = ok and clear_left_in_photo(item, job)
+        self._apply_write_result(item, job, ok=ok)
         self._tree.resort()
         self._update_status()
         # Set after _update_status() so the per-photo result stays visible in the status bar.
+        name = item.path.name
         if left_in_photo:
             self._status.setText(
                 _(
@@ -2469,6 +2445,26 @@ class MainWindow(QMainWindow):
                 if ok
                 else _("Failed to save {name}.").format(name=name),
             )
+
+    def _on_single_save_finished(self) -> None:
+        """Free the finished save of one photo and give the window back."""
+        if self._closing:
+            return  # closeEvent waits for the thread itself
+        self._teardown_single_save()
+        self._set_running(running=False)
+        # A watch batch found while the photo was written waited for it.
+        self._watch.take_queued()
+
+    def _teardown_single_save(self) -> None:
+        """Wait for the save of one photo to end, and free its thread and worker."""
+        if self._single_save_worker is not None:
+            self._single_save_worker.disconnect(self)
+            self._single_save_worker.deleteLater()
+            self._single_save_worker = None
+        if self._single_save_thread is not None:
+            # A write half done must finish: the thread is joined, not detached.
+            join_thread(self._single_save_thread)
+            self._single_save_thread = None
 
     def _save_selected(self) -> None:
         self._count("save")
@@ -3090,6 +3086,7 @@ class MainWindow(QMainWindow):
         return (
             self._thread is not None
             or self._save_thread is not None
+            or self._single_save_thread is not None
             or self._pending_pass is not None
             or self._harmonize_thread is not None
             # An undo restores the very files a save or a watch batch would write. A preview
@@ -3303,6 +3300,7 @@ class MainWindow(QMainWindow):
         self._scan.stop()
         self._teardown_thread(closing=True)
         self._teardown_save_thread(closing=True)
+        self._teardown_single_save()
         self._teardown_harmonize_thread()
         self._watch.teardown()
         self._builder_dialog.shutdown()

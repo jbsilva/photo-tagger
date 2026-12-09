@@ -489,7 +489,7 @@ def test_a_photo_whose_metadata_cannot_be_read_is_not_saved(
     assert item.metadata_unreadable
     assert not item.loaded
     assert not window._detail.save_button.isEnabled()  # noqa: SLF001
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
     assert writes == []
     assert "not saved" in window._status.text()  # noqa: SLF001
 
@@ -1696,7 +1696,7 @@ def test_save_current_writes_and_marks_saved(
     window._detail._keywords.setPlainText("Eagle\nSky")  # noqa: SLF001
     # Scanned and found bare, so the column may trust what the save wrote.
     window._items[str(img)].known_fields = set()  # noqa: SLF001
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     item = window._items[str(img)]  # noqa: SLF001
     assert item.status == SAVED
@@ -1732,7 +1732,7 @@ def test_save_writes_both_targets_and_journals_each(
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._save_options_menu.sidecar_actions["both"].setChecked(True)  # noqa: SLF001
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert targets == [False, True]  # the photo, then its sidecar
     assert window._items[str(img)].status == SAVED  # noqa: SLF001
@@ -1761,7 +1761,7 @@ def test_save_keeps_a_caption_whose_overwrite_entry_is_off(
     window._save_options_menu.overwrite_actions[FIELD_DESCRIPTION].setChecked(False)  # noqa: SLF001
     window._detail._description.setPlainText("A new caption.")  # noqa: SLF001
     window._detail._keywords.setPlainText("Eagle")  # noqa: SLF001
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["description"] is None  # the photo keeps "Old caption."
     assert captured["title"] == "Old Title"  # its own entry is still checked
@@ -2099,7 +2099,7 @@ def test_save_marks_failed_when_write_fails(
     monkeypatch.setattr(metadata.write, "write_metadata", lambda *_a, **_k: False)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
     assert window._items[str(img)].status == FAILED  # noqa: SLF001
 
 
@@ -2125,7 +2125,7 @@ def test_save_marks_failed_when_write_raises(
     monkeypatch.setattr(metadata.write, "write_metadata", boom)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
-    window._save_current()  # noqa: SLF001 - must not raise
+    _save_one(window)  # must not raise
     assert window._items[str(img)].status == FAILED  # noqa: SLF001
 
 
@@ -2377,12 +2377,52 @@ def test_save_writes_only_title_and_description_when_keywords_unchecked(
     window._detail._keywords.setPlainText("Eagle")  # noqa: SLF001
     window._save_options_menu.write_keywords.setChecked(False)  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["title"] == "New Title"
     assert captured["description"] == "New description."
     # An empty KeywordSet means write_metadata emits no keyword tags, so existing ones survive.
     assert captured["keywords"].subject == []  # type: ignore[attr-defined]
+
+
+def test_save_this_photo_writes_in_the_background(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The click returns at once: the window says it is saving, and holds its runs until done."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    writing = threading.Event()
+    release = threading.Event()
+
+    def slow_write(*_args: object, **_kwargs: object) -> bool:
+        writing.set()
+        release.wait(10.0)
+        return True
+
+    monkeypatch.setattr(metadata.write, "write_metadata", slow_write)
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
+
+    window._save_current()  # noqa: SLF001
+
+    try:
+        assert writing.wait(5.0), "the worker never reached the write"
+        assert window._status.text() == "Saving a.jpg..."  # noqa: SLF001
+        assert window._busy()  # noqa: SLF001
+        assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+        assert not window._run_bar.cancel_button.isEnabled()  # noqa: SLF001
+    finally:
+        release.set()
+    deadline = time.monotonic() + 10.0
+    while window._single_save_thread is not None:  # noqa: SLF001
+        assert time.monotonic() < deadline, "the save never finished"
+        QApplication.processEvents()
+    assert window._status.text() == "Saved a.jpg."  # noqa: SLF001
+    assert not window._busy()  # noqa: SLF001
+    assert window._detail.save_button.isEnabled()  # noqa: SLF001
 
 
 def test_save_skips_title_when_title_unchecked(
@@ -2399,7 +2439,7 @@ def test_save_skips_title_when_title_unchecked(
     window._detail._title.setText("New Title")  # noqa: SLF001
     window._save_options_menu.write_title.setChecked(False)  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["title"] is None
 
@@ -2420,7 +2460,7 @@ def test_save_with_no_write_fields_nags_and_writes_nothing(
     for checkbox in (options.write_title, options.write_description, options.write_keywords):
         checkbox.setChecked(False)
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert wrote == []
     assert "at least one field" in window._status.text()  # noqa: SLF001
@@ -2438,7 +2478,7 @@ def test_save_keeps_the_exiftool_backup_by_default(
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert window._save_options_menu.backup.isChecked()  # noqa: SLF001
     assert captured["backup"] is True
@@ -2457,7 +2497,7 @@ def test_unchecking_backup_writes_without_an_original_copy(
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._save_options_menu.backup.setChecked(False)  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["backup"] is False
 
@@ -5838,6 +5878,15 @@ def test_keyword_rules_persist_to_the_config_file(
 # ---------------------------------------------------------------------------
 
 
+def _save_one(window: gui.MainWindow, timeout: float = 10.0) -> None:
+    """Press Save This Photo, and pump the event loop until its background write is over."""
+    window._save_current()  # noqa: SLF001
+    deadline = time.monotonic() + timeout
+    while window._single_save_thread is not None:  # noqa: SLF001
+        assert time.monotonic() < deadline, "the save never finished"
+        QApplication.processEvents()
+
+
 def _drain_harmonize(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the background harmonization finishes."""
     deadline = time.monotonic() + timeout
@@ -7072,7 +7121,7 @@ def test_saving_writes_the_vocabulary_spelling_verbatim(
     _select(window, window._tree.leaf_for(photo))  # noqa: SLF001
     window._detail._keywords.setPlainText("gegenlicht")  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     keywords = captured["keywords"]
     assert keywords is not None
@@ -7099,7 +7148,7 @@ def test_photo_by_photo_saves_share_one_journal(
     monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
     for path in (a, b):
         _select(window, window._tree.leaf_for(path))  # noqa: SLF001
-        window._save_current()  # noqa: SLF001
+        _save_one(window)
 
     journals = list_journals()
     assert len(journals) == 1
@@ -7125,7 +7174,7 @@ def test_a_batch_save_gets_its_own_journal(
     monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
     _stub_save_helper(monkeypatch)
     _select(window, window._tree.leaf_for(photo))  # noqa: SLF001
-    window._save_current()  # noqa: SLF001 - one photo by hand first
+    _save_one(window)  # one photo by hand first
 
     window._save_selected()  # noqa: SLF001 - then the batch
     _drain_save(window)
@@ -7669,7 +7718,7 @@ def test_save_writes_the_copyright_dated_by_the_photo(
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     _fill_copyright(window)
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     extra = captured["extra"]
     assert extra["EXIF:Copyright"] == "Copyright (c) 2011 Ada Lovelace"  # type: ignore[index]
@@ -7771,7 +7820,7 @@ def test_a_saved_notice_takes_the_photo_out_of_no_copyright(
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     _fill_copyright(window)
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert not photo_matches_filter(window._items[str(img)], FILTER_NO_COPYRIGHT)  # noqa: SLF001
 
@@ -7796,7 +7845,7 @@ def test_save_reads_the_photo_right_before_the_write(
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     _fill_copyright(window)
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert "EXIF:DateTimeOriginal" in asked[0]
     extra = captured["extra"]
@@ -7816,7 +7865,7 @@ def test_save_writes_nothing_extra_without_a_copyright(
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["extra"] == {}
 
@@ -7842,7 +7891,7 @@ def test_a_copyright_alone_is_enough_to_save(
     for action in (options.write_title, options.write_description, options.write_keywords):
         action.setChecked(False)
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["title"] is None
     assert captured["extra"]["EXIF:Artist"] == "Ada Lovelace"  # type: ignore[index]
@@ -8238,7 +8287,7 @@ def test_write_copyright_toggle_skips_the_block(
     _fill_copyright(window)
     window._save_options_menu.write_copyright.setChecked(False)  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert captured["extra"] == {}
     # The dialog still holds it, ready for the next save.
@@ -9027,7 +9076,7 @@ def test_save_current_preserves_saved_status_and_updates_type_column(
     _select(window, leaf)
     window._detail._title.setText("Saved Title")  # noqa: SLF001
 
-    window._save_current()  # noqa: SLF001
+    _save_one(window)
 
     assert window._status.text() == "Saved a.jpg."  # noqa: SLF001
     assert leaf.text(COL_TYPE) == "jpg+xmp"

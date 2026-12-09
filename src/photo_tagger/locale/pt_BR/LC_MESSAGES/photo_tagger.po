@@ -1564,6 +1564,10 @@ msgstr[0] "Foi salva {saved} de {n} foto marcada."
 msgstr[1] "Foram salvas {saved} de {n} fotos marcadas."
 
 #, python-brace-format
+msgid "Saving {name}..."
+msgstr "Salvando {name}..."
+
+#, python-brace-format
 msgid "Saving {n} photo..."
 msgid_plural "Saving {n} photos..."
 msgstr[0] "Salvando {n} foto..."
