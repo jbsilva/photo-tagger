@@ -208,6 +208,45 @@ def read_metadata_sources(
     return sources
 
 
+_EXIFTOOL_WARNING = "ExifTool:Warning"
+_EXIFTOOL_ERROR = "ExifTool:Error"
+# Warnings that mean ExifTool could not parse the XMP. Matched in lowercase.
+_DAMAGE_WARNINGS = ("format error", "invalid xmp")
+
+
+def _damaged_block(blocks: list[dict[str, Any]]) -> str | None:
+    """
+    Name the first file ExifTool could not parse, or None.
+
+    An error always counts. Of the warnings, only the ones that say the XMP could not be parsed do:
+    ExifTool warns about many harmless things (maker notes it skips), and a truncated sidecar shows
+    up only as "format error", a sidecar of NUL bytes only as "Invalid XMP".
+    """
+    for block in blocks:
+        source = Path(str(block.get("SourceFile", ""))).name
+        if error := block.get(_EXIFTOOL_ERROR):
+            return f"{source}: {error}"
+        warning = str(block.get(_EXIFTOOL_WARNING, ""))
+        if any(marker in warning.casefold() for marker in _DAMAGE_WARNINGS):
+            return f"{source}: {warning}"
+    return None
+
+
+def _unread_target(targets: Sequence[str], blocks: list[dict[str, Any]]) -> str | None:
+    """
+    Name the first of *targets* that came back without a block, or None.
+
+    ExifTool leaves a file it cannot open (no permission, gone mid-read) out of its answer, and
+    exits 1. The salvage keeps the other blocks, so a strict read must look for the gap itself: a
+    missing sidecar block reads as "no keywords" and the write would replace them.
+    """
+    returned = {Path(str(block.get("SourceFile", ""))) for block in blocks}
+    for target in targets:
+        if Path(target) not in returned and Path(_safe_exiftool_path(target)) not in returned:
+            return f"{Path(target).name}: ExifTool returned nothing for it"
+    return None
+
+
 def read_image_context(
     image_path: Path,
     *,
@@ -230,6 +269,11 @@ def read_image_context(
     of returning an empty context. A caller that writes afterwards needs this: an empty context
     looks like a photo with no keywords and no title, and the write would replace them.
     """
+    # The photo itself, not its targets: a sidecar left behind by a deleted photo still answers,
+    # and a read of the sidecar alone would pass for the photo's whole context.
+    if strict and not image_path.exists():
+        msg = f"Could not read the metadata already on {image_path.name}: the file is gone"
+        raise MetadataReadError(msg)
     targets = exiftool_io.metadata_targets(image_path)
     if not targets:
         logger.info("no_metadata_targets_found")
@@ -250,6 +294,10 @@ def read_image_context(
             ],
         ),
     )
+    if strict:
+        # A damaged sidecar reads as a block with no tags at all, which looks like a photo with
+        # nothing on it. Only ExifTool's own complaint tells the two apart.
+        all_tags += [_EXIFTOOL_WARNING, _EXIFTOOL_ERROR]
     params: list[str] = []
     if include_content_hash:
         all_tags.append(_IMAGE_DATA_HASH_TAG)
@@ -263,6 +311,10 @@ def read_image_context(
             raise MetadataReadError(msg) from exc
         logger.exception("failed_to_read_image_context", error=str(exc))
         return ImageContext()
+
+    if strict and (problem := _damaged_block(blocks) or _unread_target(targets, blocks)):
+        msg = f"Could not read the metadata already on {image_path.name}: {problem}"
+        raise MetadataReadError(msg)
 
     ordered = _sidecar_first(blocks)
     existing_keywords = KeywordSet()

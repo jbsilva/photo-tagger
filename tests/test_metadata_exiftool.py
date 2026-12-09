@@ -19,6 +19,7 @@ from loguru import logger
 from PIL import Image
 
 from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
+from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
 from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
@@ -1064,3 +1065,64 @@ def test_a_minor_warning_is_no_refusal_in_any_case() -> None:
 
     assert not _is_refusal("Warning: [Minor] Bad format for XMP-xmp:Rating")
     assert _is_refusal("Warning: Not a floating point number for XMP-xmp:Rating")
+
+
+def test_a_strict_read_refuses_a_truncated_sidecar(tmp_path: Path) -> None:
+    """
+    A damaged sidecar read as a block with no tags, so the photo looked untagged.
+
+    A write in "none" or "both" mode then went ahead as if the sidecar held nothing.
+    """
+    img = _write_jpeg(tmp_path / "IMG.jpg")
+    (tmp_path / "IMG.xmp").write_text(
+        '<?xpacket begin=""?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>',
+        encoding="utf-8",
+    )
+    with pytest.raises(MetadataReadError, match="format error"):
+        read_image_context(img, strict=True)
+
+
+def test_a_strict_read_still_takes_a_healthy_photo_with_no_tags(tmp_path: Path) -> None:
+    """A clean photo also comes back as a block with only SourceFile; that is not damage."""
+    img = _write_jpeg(tmp_path / "clean.jpg")
+    assert read_image_context(img, strict=True).existing_keywords.is_empty()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
+    reason="mode 0 blocks no read on Windows, nor for root",
+)  # cspell:ignore geteuid
+def test_a_strict_read_refuses_a_sidecar_it_cannot_open(tmp_path: Path) -> None:
+    """ExifTool leaves an unreadable file out of its answer, which looked like no sidecar at all."""
+    img = _write_jpeg(tmp_path / "IMG.jpg")
+    sidecar = tmp_path / "IMG.xmp"
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute("-o", str(sidecar), "-XMP-dc:Subject=Heron", str(img))
+    sidecar.chmod(0)
+    try:
+        with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
+            read_image_context(img, strict=True)
+    finally:
+        sidecar.chmod(0o600)
+
+
+def test_a_strict_read_refuses_a_sidecar_of_nul_bytes(tmp_path: Path) -> None:
+    """ExifTool says only "Invalid XMP" about it, without the words "format error"."""
+    img = _write_jpeg(tmp_path / "IMG.jpg")
+    (tmp_path / "IMG.xmp").write_bytes(b"\0" * 64)
+    with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
+        read_image_context(img, strict=True)
+
+
+def test_a_strict_read_refuses_a_photo_that_is_gone(tmp_path: Path) -> None:
+    """Empty data for a vanished file looked like a photo with nothing on it."""
+    with pytest.raises(MetadataReadError, match="gone"):
+        read_image_context(tmp_path / "gone.jpg", strict=True)
+
+
+def test_a_strict_read_refuses_a_gone_photo_whose_sidecar_stayed(tmp_path: Path) -> None:
+    """The sidecar alone answered, and its tags passed for the whole photo's context."""
+    (tmp_path / "IMG.xmp").write_text("<x:xmpmeta xmlns:x='adobe:ns:meta/'/>", encoding="utf-8")
+
+    with pytest.raises(MetadataReadError, match="gone"):
+        read_image_context(tmp_path / "IMG.cr3", strict=True)

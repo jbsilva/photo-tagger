@@ -44,6 +44,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A photo with a damaged XMP sidecar, or one that vanished, fails instead of being written as if it
+  had no metadata.
 - A value ExifTool refuses to store, such as `--set XMP-xmp:Rating=five`, fails the photo and is
   named in the log. Before, the photo was reported as written, and every run wrote it again.
 - Sidecars named the digiKam and darktable way (`IMG.CR3.xmp`) are read and written. Before, their

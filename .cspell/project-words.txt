@@ -328,6 +328,7 @@ xattr
 xdist
 xkbcommon
 xmpmeta
+xpacket
 zizmor
 zizmorcore
 zuban
