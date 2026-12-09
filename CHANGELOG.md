@@ -8,10 +8,14 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A damaged DNG whose tags name one large value many times now fails at once. Before, it could read
+  a terabyte from a small file.
 - `--vocabulary` now matches `bow tie` to a term `Bow ties`, and no longer reads the `'s` of a term
   such as `Bird's` as a plural. Before, `Bow ties` became `Bow ty`.
 - A generated keyword with a `|` inside a level, such as `Duck<Animal|Bird`, now writes every parent
   path. Before, a second run on the same photo added a parent path with the wrong capitalization.
+- A damaged DNG file now fails as an image-read error. Before, some raised another error, asked for
+  terabytes of memory, or gave an all-black image.
 
 ## [0.10.1](https://github.com/jbsilva/photo-tagger/compare/v0.10.0...v0.10.1) - 2026-10-26
 

@@ -1,6 +1,8 @@
 """Tests for the Deflate DNG fallback, on small DNG files that the tests write themselves."""
 
+import io
 import struct
+import time
 import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -15,14 +17,25 @@ import rawpy
 from PIL import Image
 from rawpy._rawpy import LibRawDataError  # rawpy re-exports its errors only at runtime.
 
-from photo_tagger.deflate_dng import open_deflate_dng
+from photo_tagger.deflate_dng import _read, _seek, _Tag, open_deflate_dng
 from photo_tagger.errors import DngDecodeError
 from photo_tagger.image_io import _open_image
 
 
 # TIFF field types.
 _BYTE, _ASCII, _SHORT, _LONG, _RATIONAL, _SRATIONAL = 1, 2, 3, 4, 5, 10
-_CODES = {_BYTE: "B", _SHORT: "H", _LONG: "I", _RATIONAL: "I", _SRATIONAL: "i"}
+_FLOAT, _DOUBLE = 11, 12
+_SLONG = 9
+_CODES = {
+    _BYTE: "B",
+    _SHORT: "H",
+    _LONG: "I",
+    _RATIONAL: "I",
+    _SRATIONAL: "i",
+    _SLONG: "i",
+    _FLOAT: "f",
+    _DOUBLE: "d",
+}
 _DEFLATE, _UNCOMPRESSED = 8, 1
 _WHITE = 1000
 _HALF_WHITE = _WHITE // 2
@@ -43,6 +56,8 @@ _X6_MATRIX = (
 )
 _X6_NEUTRAL = (0.44921875, 1, 0.5224609375)
 _BIG = 10_000  # A max_size that never bins.
+# Far above a decode of the tiny test mosaic, far below 100,000 IFD reads.
+_QUICK_SECONDS = 5.0
 
 type _Order = Literal["<", ">"]
 type _Value = tuple[int, Sequence[float] | bytes]
@@ -251,6 +266,27 @@ def test_every_layout_decodes_to_the_same_image(tmp_path: Path, dng: _Dng) -> No
     np.testing.assert_array_equal(np.asarray(_decode(dng, tmp_path)), expected)
 
 
+def test_an_offset_past_any_file_is_a_decode_error(tmp_path: Path) -> None:
+    """A float SubIFDs offset of 2 ** 44 made Linux refuse the seek with a bare OSError."""
+    # NewSubFileType 1 marks IFD0 as a preview, so the decoder follows SubIFDs to find the raw.
+    tags: dict[int, _Value | None] = {254: (_SHORT, [1]), 330: (_FLOAT, [2.0**44])}
+    path = _Dng(_NOISE[:8, :12], ifd0_tags=tags).write(tmp_path / "a.dng")
+
+    with pytest.raises(DngDecodeError):
+        open_deflate_dng(path, 4)
+
+
+@pytest.mark.parametrize("error", [OSError(22, "Invalid argument"), OverflowError("too big")])
+def test_a_refused_seek_is_a_decode_error(error: Exception) -> None:
+    """Whatever the system says about an offset, the caller gets the decoder's own error."""
+    file = io.BytesIO(b"")
+    with (
+        patch.object(file, "seek", side_effect=error),
+        pytest.raises(DngDecodeError, match="an offset of 7"),
+    ):
+        _seek(file, 7)
+
+
 @pytest.mark.parametrize(
     ("max_size", "size"),
     [(8, (8, 4)), (10, (10, 5)), (_BIG, (32, 16))],
@@ -347,6 +383,17 @@ def _mosaic() -> npt.NDArray[np.uint16]:
         ),
         (_Dng(_mosaic(), raw_tags={279: (_LONG, (1_000_000,))}), "ends early"),
         (_Dng(_uniform((1, 2, 3), size=(1, 8))), "too small"),
+        # Each of these escaped as another error than DngDecodeError.
+        (_Dng(_mosaic(), ifd0_tags={50730: (_SHORT, (1024,))}), "range error"),  # 2 ** 1024
+        (_Dng(_mosaic(), raw_tags={279: (_DOUBLE, (7e13,))}), "ends early"),
+        # 2 ** 4294967295 as a Python integer takes 512 MB.
+        (_Dng(_mosaic(), ifd0_tags={50730: (_LONG, (0xFFFF_FFFF,))}), "range error"),
+        (_Dng(_mosaic(), ifd0_tags={50730: (_DOUBLE, (np.nan,))}), "baseline exposure"),
+        (_Dng(_mosaic(), raw_tags={50717: (_DOUBLE, (np.nan,))}), "white level"),
+        # Black times 2 ** 200, which float32 holds as infinity, is not a number.
+        (_Dng(_uniform((0, 0, 0)), ifd0_tags={50730: (_SRATIONAL, (200,))}), "not numbers"),
+        # One tile of 34 GB: zlib would inflate a small stream into all of it.
+        (_Dng(_mosaic(), tile=16, raw_tags={322: (_LONG, (1 << 31,))}), "cells of"),
     ],
     ids=[
         "uncompressed",
@@ -363,6 +410,13 @@ def _mosaic() -> npt.NDArray[np.uint16]:
         "short-strips",
         "strip-past-the-end",
         "one-row",
+        "huge-exposure",
+        "terabyte-strip",
+        "billion-bit-exposure",
+        "nan-exposure",
+        "nan-white",
+        "nan-pixels",
+        "huge-tile",
     ],
 )
 def test_a_dng_it_cannot_decode_raises(tmp_path: Path, dng: _Dng, message: str) -> None:
@@ -387,6 +441,28 @@ def test_a_file_that_is_not_a_sound_tiff_raises(tmp_path: Path, data: bytes, mes
 
     with pytest.raises(DngDecodeError, match=message):
         open_deflate_dng(path, _BIG)
+
+
+def test_an_empty_black_level_means_zero(tmp_path: Path) -> None:
+    """An empty tag is read as a missing one, not as a NaN level that renders all black."""
+    empty = _Dng(_mosaic(), raw_tags={50714: (_SHORT, ())})
+
+    assert _pixels(_decode(empty, tmp_path)) == _pixels(_decode(_Dng(_mosaic()), tmp_path))
+
+
+class _Shrinking(io.FileIO):
+    """A file that another program cuts short after its size was read."""
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        return super().read(size)[:-1]
+
+
+def test_a_file_cut_during_the_read_raises(tmp_path: Path) -> None:
+    """The size check comes before the read, so the read checks its length again."""
+    path = _Dng(_mosaic()).write(tmp_path / "photo.dng")
+
+    with _Shrinking(path) as file, pytest.raises(DngDecodeError, match="ends early"):
+        _read(file, 8)
 
 
 def test_a_cut_off_file_raises(tmp_path: Path) -> None:
@@ -448,3 +524,54 @@ def test_the_image_loader_keeps_other_raw_formats_away_from_the_dng_decoder(
 
     assert img.size == (4, 4)
     decoder.assert_not_called()
+
+
+def test_a_subifd_list_that_repeats_one_offset_is_read_once(tmp_path: Path) -> None:
+    """
+    One offset listed 100,000 times made the decoder read 100,000 IFDs up front.
+
+    A file of a few hundred KB could allocate gigabytes that way. Repeats are skipped now, and the
+    list is cut at a sane length.
+    """
+    dng = _Dng(_mosaic(), ifd0_tags={330: (_LONG, (8,) * 100_000)})
+    started = time.perf_counter()
+    assert _decode(dng, tmp_path).size  # the raw image here is IFD0 itself
+    assert time.perf_counter() - started < _QUICK_SECONDS
+
+
+def test_tiles_far_wider_than_the_image_are_refused_before_any_inflate(tmp_path: Path) -> None:
+    """
+    Each tile under the pixel limit, but 64 of them for a 1x1024 image came to 15 billion pixels.
+
+    One small stream named by every offset would inflate into all of them.
+    """
+    tags: _Entries = {256: (_LONG, (1,)), 257: (_LONG, (1024,)), 322: (_LONG, (15_000_000,))}
+    dng = _Dng(_mosaic(), tile=16, raw_tags=tags)
+    with pytest.raises(DngDecodeError, match="for a 1x1024 image"):
+        _decode(dng, tmp_path)
+
+
+def test_a_tiled_image_with_negative_sizes_is_refused_by_name(tmp_path: Path) -> None:
+    """A negative width and height multiply to a positive size, and escaped as a ValueError."""
+    dng = _Dng(_mosaic(), tile=16, raw_tags={256: (_SLONG, (-16,)), 257: (_SLONG, (-16,))})
+    with pytest.raises(DngDecodeError, match="an image of"):
+        _decode(dng, tmp_path)
+
+
+def test_an_ifd_that_names_one_big_value_many_times_is_refused(tmp_path: Path) -> None:
+    """
+    Each value had its own 16 MiB cap, but the IFD had none.
+
+    65,535 entries naming the same big value read a terabyte from one small file.
+    """
+    from photo_tagger.deflate_dng import _read_ifd  # noqa: PLC0415 - a private helper.
+
+    count = 9 << 18  # 9 MiB of LONG values, so the second entry breaks the 16 MiB budget
+    data_at = 2 + 3 * 12 + 4
+    entry = struct.pack("<HHI4s", next(iter(_Tag)), _LONG, count, struct.pack("<I", data_at))
+    ifd = struct.pack("<H", 3) + entry * 3 + b"\0" * 4
+    path = tmp_path / "photo.dng"
+    path.write_bytes(ifd + bytes(count * 4))
+
+    with path.open("rb") as file, pytest.raises(DngDecodeError, match="in one IFD"):
+        _read_ifd(file, "<", 0)

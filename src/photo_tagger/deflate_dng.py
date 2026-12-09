@@ -18,6 +18,8 @@ release: ``test_rawpy_still_rejects_integer_deflate_dng`` fails on the Renovate 
 it. Then remove the fallback from ``image_io.py`` with this module.
 """
 
+import math
+import os
 import struct
 import zlib
 from enum import IntEnum
@@ -30,6 +32,7 @@ from photo_tagger.errors import DngDecodeError
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     import numpy.typing as npt
@@ -90,6 +93,8 @@ _RATIONALS = frozenset({5, 10})
 # A tag value larger than this comes from a damaged count, not from a camera.
 _MAX_VALUE_BYTES = 1 << 24
 _MAX_PIXELS = 1 << 30
+# A camera writes a few SubIFDs (previews and the raw image); more than this is a damaged file.
+_MAX_SUB_IFDS = 64
 _CFA = 32803
 _HORIZONTAL_PREDICTOR = 2
 # (tag, default, accepted values, what the decoder needs). Each line is one way to reject a file.
@@ -133,7 +138,9 @@ def open_deflate_dng(path: Path, max_size: int) -> Image.Image:
     try:
         with path.open("rb") as file:
             return _decode(file, max_size)
-    except (struct.error, zlib.error, ValueError) as exc:
+    # ArithmeticError: a damaged tag can hold a number no float holds, such as an exposure of 1024
+    # stops (2 ** 1024) or an infinite orientation (int(inf)).
+    except (struct.error, zlib.error, ValueError, ArithmeticError) as exc:
         raise DngDecodeError(str(exc)) from exc
 
 
@@ -151,11 +158,31 @@ def _decode(file: BinaryIO, max_size: int) -> Image.Image:
 
 
 def _read(file: BinaryIO, size: int) -> bytes:
+    # A damaged byte count can name terabytes, and read() would ask for all of it before it found
+    # the end of the file. A negative one would read to the end.
+    if not 0 <= size <= os.fstat(file.fileno()).st_size - file.tell():
+        msg = "the file ends early"
+        raise DngDecodeError(msg)
     data = file.read(size)
+    # The file can still shrink between the size check and the read.
     if len(data) != size:
         msg = "the file ends early"
         raise DngDecodeError(msg)
     return data
+
+
+def _seek(file: BinaryIO, offset: int) -> None:
+    """Move to *offset*, or raise DngDecodeError for one that no file can have."""
+    # A signed tag type can make an offset negative, and a float one can make it 2 ** 44: Linux
+    # refuses both with OSError, which callers would not take for a damaged file.
+    if offset < 0:
+        msg = f"an offset of {offset}"
+        raise DngDecodeError(msg)
+    try:
+        file.seek(offset)
+    except (OSError, OverflowError) as exc:
+        msg = f"an offset of {offset}"
+        raise DngDecodeError(msg) from exc
 
 
 def _read_header(file: BinaryIO) -> tuple[_Order, int]:
@@ -170,31 +197,46 @@ def _read_header(file: BinaryIO) -> tuple[_Order, int]:
 
 def _read_ifd(file: BinaryIO, order: _Order, offset: int) -> _Ifd:
     """Read the tags the decoder knows from one IFD, and skip the rest unread."""
-    file.seek(offset)
+    _seek(file, offset)
     (count,) = struct.unpack(f"{order}H", _read(file, 2))
     entries = [struct.unpack(f"{order}HHI4s", _read(file, 12)) for _ in range(count)]
-    return {
-        tag: _read_value(file, order, kind, length, inline)
-        for tag, kind, length, inline in entries
-        if tag in _Tag and kind in _FORMATS
-    }
+    ifd: _Ifd = {}
+    # One budget for the whole IFD, not only per value: 65535 entries could each name the same
+    # 16 MiB value, a terabyte of reads from one small file.
+    budget = _MAX_VALUE_BYTES
+    for tag, kind, length, inline in entries:
+        if tag not in _Tag or kind not in _FORMATS:
+            continue
+        layout, size = _value_layout(order, kind, length)
+        budget -= size
+        if budget < 0:
+            msg = f"tag values over {_MAX_VALUE_BYTES} bytes in one IFD"
+            raise DngDecodeError(msg)
+        ifd[tag] = _read_value(file, order, kind, layout, inline)
+    return ifd
 
 
-def _read_value(
-    file: BinaryIO,
-    order: _Order,
-    kind: int,
-    length: int,
-    inline: bytes,
-) -> tuple[float, ...]:
+def _value_layout(order: _Order, kind: int, length: int) -> tuple[str, int]:
+    """Return the struct layout of a tag value and its size in bytes, refusing a huge one."""
     code, per_value = _FORMATS[kind]
     layout = f"{order}{length * per_value}{code}"
     size = struct.calcsize(layout)
     if size > _MAX_VALUE_BYTES:
         msg = f"a tag value of {size} bytes"
         raise DngDecodeError(msg)
+    return layout, size
+
+
+def _read_value(
+    file: BinaryIO,
+    order: _Order,
+    kind: int,
+    layout: str,
+    inline: bytes,
+) -> tuple[float, ...]:
+    size = struct.calcsize(layout)
     if size > len(inline):
-        file.seek(struct.unpack(f"{order}I", inline)[0])
+        _seek(file, struct.unpack(f"{order}I", inline)[0])
         values = struct.unpack(layout, _read(file, size))
     else:
         values = struct.unpack(layout, inline[:size])
@@ -211,13 +253,28 @@ def _first(ifd: _Ifd, tag: _Tag, default: float) -> float:
 
 def _raw_ifd(file: BinaryIO, order: _Order, ifd0: _Ifd) -> _Ifd:
     """Find the full-size Bayer image: IFD0 for the Insta360, a SubIFD behind a preview for most."""
-    subs = [_read_ifd(file, order, int(offset)) for offset in ifd0.get(_Tag.SUB_IFDS, ())]
-    for ifd in (ifd0, *subs):
+    for ifd in _ifd0_then_subs(file, order, ifd0):
         full_size = _first(ifd, _Tag.NEW_SUBFILE_TYPE, 0) == 0
         if full_size and _first(ifd, _Tag.PHOTOMETRIC, 0) == _CFA:
             return ifd
     msg = "no full-size color filter array image"
     raise DngDecodeError(msg)
+
+
+def _ifd0_then_subs(file: BinaryIO, order: _Order, ifd0: _Ifd) -> Iterator[_Ifd]:
+    """
+    Yield IFD0, then each distinct SubIFD, one at a time and at most :data:`_MAX_SUB_IFDS`.
+
+    A camera writes a few SubIFDs. Reading every listed offset up front let a 78 KB file that lists
+    one offset ten thousand times allocate gigabytes; the search now stops at the first full-size
+    image, skips repeats, and gives up after a sane number.
+    """
+    yield ifd0
+    seen: set[int] = set()
+    for offset in ifd0.get(_Tag.SUB_IFDS, ())[:_MAX_SUB_IFDS]:
+        if (position := int(offset)) not in seen:
+            seen.add(position)
+            yield _read_ifd(file, order, position)
 
 
 def _check_supported(ifd: _Ifd) -> None:
@@ -255,11 +312,21 @@ def _read_mosaic(file: BinaryIO, order: _Order, ifd: _Ifd) -> npt.NDArray[np.uin
     width = int(_first(ifd, _Tag.IMAGE_WIDTH, 0))
     height = int(_first(ifd, _Tag.IMAGE_LENGTH, 0))
     cell_width, cell_height, offsets, counts = _layout(ifd, width, height)
-    if not 0 < width * height <= _MAX_PIXELS or cell_width <= 0 or cell_height <= 0:
+    # A tile can be larger than the image, but one larger than the pixel limit is damage: zlib would
+    # inflate a small stream into all of it.
+    cells = (cell_width, cell_height)
+    sizes = (width, height, *cells)
+    if min(sizes) <= 0 or width * height > _MAX_PIXELS or math.prod(cells) > _MAX_PIXELS:
         msg = f"an image of {width}x{height} in cells of {cell_width}x{cell_height}"
         raise DngDecodeError(msg)
-    across = -(-width // cell_width)
-    if len(offsets) != across * -(-height // cell_height) or len(counts) != len(offsets):
+    across, down = -(-width // cell_width), -(-height // cell_height)
+    # Each cell checked alone, a 1-pixel-wide image in tiles of 300 million pixels inflated all of
+    # every tile: one small stream, named by every offset, came to terabytes. The cells together
+    # cover the image and at most one cell's overhang on each side.
+    if across * down * math.prod(cells) > 2 * _MAX_PIXELS:
+        msg = f"cells of {cell_width}x{cell_height} for a {width}x{height} image"
+        raise DngDecodeError(msg)
+    if len(offsets) != across * down or len(counts) != len(offsets):
         msg = f"{len(offsets)} offsets and {len(counts)} byte counts for a {width}x{height} image"
         raise DngDecodeError(msg)
     samples = np.dtype(np.uint16).newbyteorder(order)
@@ -279,7 +346,7 @@ def _read_mosaic(file: BinaryIO, order: _Order, ifd: _Ifd) -> npt.NDArray[np.uin
 
 def _inflate(file: BinaryIO, offset: int, count: int, size: int) -> bytes:
     """Inflate one cell, and stop at *size* bytes so a damaged stream cannot grow without end."""
-    file.seek(offset)
+    _seek(file, offset)
     data = zlib.decompressobj().decompress(_read(file, count), size)
     if len(data) != size:
         msg = f"a strip or tile holds {len(data)} bytes, not {size}"
@@ -314,18 +381,47 @@ def _bin_planes(
 
 def _render(planes: npt.NDArray[np.float32], raw: _Ifd, ifd0: _Ifd) -> npt.NDArray[np.uint8]:
     """Turn camera values into 8-bit sRGB: levels, white balance, color matrix, and exposure."""
-    black = float(np.mean(raw.get(_Tag.BLACK_LEVEL, (0,))))
-    white = _first(raw, _Tag.WHITE_LEVEL, 65535)
-    if white <= black:
-        msg = f"the white level {white} is not above the black level {black}"
+    black, white = _levels(raw)
+    # Damaged tags can take the math past float32. An overflow clips to white, as a blown highlight
+    # does, but a NaN (zero times infinity) would cast to any byte, so it refuses the file instead.
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        camera = (planes - black) / (white - black)
+        # Clip after the white balance, so a blown highlight becomes white and not pink.
+        camera = np.clip(camera * _white_balance(ifd0), 0, 1)
+        rgb = camera @ _camera_to_srgb(ifd0).T.astype(np.float32)
+        rgb *= _exposure_gain(ifd0)
+    if np.isnan(rgb).any():
+        msg = "the color tags make values that are not numbers"
         raise DngDecodeError(msg)
-    camera = (planes - black) / (white - black)
-    # Clip after the white balance, so a blown highlight becomes white and not pink.
-    camera = np.clip(camera * _white_balance(ifd0), 0, 1)
-    rgb = camera @ _camera_to_srgb(ifd0).T.astype(np.float32)
-    rgb = np.clip(rgb * 2 ** _first(ifd0, _Tag.BASELINE_EXPOSURE, 0), 0, 1)
+    rgb = np.clip(rgb, 0, 1)
     encoded = np.where(rgb <= _SRGB_KNEE, rgb * 12.92, 1.055 * rgb ** (1 / 2.4) - 0.055)
     return (encoded * 255 + 0.5).astype(np.uint8)
+
+
+def _levels(raw: _Ifd) -> tuple[float, float]:
+    """Return the black and the white level; an empty or a NaN level would render all black."""
+    # The check below refuses a mean that overflows or mixes infinities.
+    with np.errstate(over="ignore", invalid="ignore"):
+        black = float(np.mean(raw.get(_Tag.BLACK_LEVEL) or (0,)))
+    white = float(_first(raw, _Tag.WHITE_LEVEL, 65535))
+    if not (math.isfinite(black) and math.isfinite(white) and white > black):
+        msg = f"the white level {white} is not above the black level {black}"
+        raise DngDecodeError(msg)
+    return black, white
+
+
+def _exposure_gain(ifd0: _Ifd) -> float:
+    """
+    Return the gain of the baseline exposure.
+
+    The stops are a float first: an integer tag type would make ``2 ** stops`` a Python integer of
+    billions of bits, where exp2 raises OverflowError at once.
+    """
+    stops = float(_first(ifd0, _Tag.BASELINE_EXPOSURE, 0))
+    if not math.isfinite(stops):
+        msg = f"a baseline exposure of {stops} stops"
+        raise DngDecodeError(msg)
+    return math.exp2(stops)
 
 
 def _white_balance(ifd0: _Ifd) -> npt.NDArray[np.float32]:

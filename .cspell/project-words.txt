@@ -84,6 +84,7 @@ fromarray
 frombuffer
 frontends
 frontmatter
+fstat
 fstrings
 ftruncate
 FULLWIDTH
