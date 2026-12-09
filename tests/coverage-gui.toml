@@ -1,0 +1,9 @@
+# Coverage of the Qt shell, for the gui-tests job. The unit run leaves src/photo_tagger/gui out
+# ([tool.coverage.run] in pyproject.toml), because its tests need the gui extra and a Qt platform.
+# This file measures it, reports that package alone, and CI uploads it under a Codecov flag of its
+# own.
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+include = ["src/photo_tagger/gui/*"]

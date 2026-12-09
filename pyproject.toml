@@ -163,7 +163,7 @@ executor = { group = "test" }
 
 [tool.poe.tasks.test-gui]
 help = "Run the GUI tests headless (installs the gui extra)"
-cmd = "pytest tests/test_gui.py -m gui --numprocesses=0"
+cmd = "pytest tests/test_gui.py -m gui --numprocesses=0 --cov-config=tests/coverage-gui.toml"
 env = { QT_QPA_PLATFORM = "offscreen" }
 executor = { extra = "gui", group = "test" }
 

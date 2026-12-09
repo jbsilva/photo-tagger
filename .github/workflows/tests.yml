@@ -120,9 +120,20 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         # One process (-n 0), as poe test-gui runs them: several Qt processes in parallel race and
         # freeze.
+        # The coverage of the Qt shell goes to its own report: the unit run leaves the package out.
         run: >-
           uv run --locked --no-build --no-binary-package photo-tagger
           pytest tests/test_gui.py -m gui -n 0
+          --cov-config=tests/coverage-gui.toml --cov-report=xml:reports/coverage-gui.xml
+
+      - name: Upload GUI coverage to Codecov
+        # Its own flag, so the GUI's coverage shows apart from the core's.
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: reports/coverage-gui.xml
+          flags: gui
 
   lint:
     runs-on: ubuntu-latest
