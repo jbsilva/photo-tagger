@@ -70,6 +70,9 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- The prompt names which GPS number is the latitude and which is the longitude
+  (`latitude 38.7, longitude -9.1`). Before, the model got two bare numbers. Cached results stay
+  valid.
 - A recursive scan logs each symlinked folder it does not follow (`directory_symlink_not_followed`),
   so a photo missing from a run can be traced. The `--skip-from` list gets a newline before a new
   entry when its last line has none, and a path entry with `./` or `//` still matches.

@@ -1,5 +1,7 @@
 """Regression tests for keyword utilities and contextual prompt helpers."""
 
+import pytest
+
 from photo_tagger.keywords import (
     _capitalize_segment,
     _collect_cumulative_entries,
@@ -206,6 +208,26 @@ def test_build_contextual_prompt_includes_metadata_and_truncates_keywords() -> N
     # Both city and country survive; the model gets the full place name.
     assert "- Location: Lisbon, Portugal" in prompt
     assert "- GPS: 38.7 N, 9.1 W" in prompt
+
+
+@pytest.mark.parametrize(
+    ("position", "line"),
+    [
+        ("38.7 -9.1", "- GPS: latitude 38.7, longitude -9.1"),
+        ("-33.85 151.2", "- GPS: latitude -33.85, longitude 151.2"),
+        ("38.7 N, 9.1 W", "- GPS: 38.7 N, 9.1 W"),
+    ],
+)
+def test_the_prompt_names_which_gps_number_is_which(position: str, line: str) -> None:
+    """
+    ExifTool's numeric GPS (``-n``) is two bare numbers: the prompt labels them.
+
+    The model got "38.7 -9.1" with no hint which was the latitude. A value already in another form
+    is passed on as it is.
+    """
+    prompt = build_contextual_prompt("Analyze.", [], {}, {"position": position})
+
+    assert line in prompt.splitlines()
 
 
 def test_merge_keywords_keeps_the_longer_chain_the_photo_already_has() -> None:

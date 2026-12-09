@@ -20,6 +20,25 @@ from photo_tagger.config import (
 _MAX_METADATA_FIELD_CHARS = 200
 
 
+def _labeled_position(position: str) -> str:
+    """
+    Name the latitude and the longitude in ExifTool's numeric GPS position.
+
+    Read with ``-n``, ExifTool gives ``"38.7 -9.1"``: two bare numbers, with no N/S or E/W and no
+    hint which one is the latitude. A value in any other form is returned as it is.
+    """
+    match position.split():
+        case [latitude, longitude]:
+            try:
+                float(latitude)
+                float(longitude)
+            except ValueError:
+                return position
+            return f"latitude {latitude}, longitude {longitude}"
+        case _:
+            return position
+
+
 def _sanitize_field(value: str, *, limit: int = _MAX_METADATA_FIELD_CHARS) -> str:
     """Flatten whitespace and newlines and cap *value* so EXIF text stays on one prompt line."""
     collapsed = " ".join(value.split())
@@ -134,7 +153,7 @@ def build_contextual_prompt(  # noqa: PLR0913 - each kwarg renders an independen
     if (gps_position := (gps_info or {}).get("position")) and (
         clean := _sanitize_field(gps_position)
     ):
-        metadata_lines.append(f"- GPS: {clean}")
+        metadata_lines.append(f"- GPS: {_labeled_position(clean)}")
 
     metadata_lines.extend(_camera_lines(camera_info or {}))
 
