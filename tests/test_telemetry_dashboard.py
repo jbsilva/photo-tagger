@@ -266,6 +266,18 @@ def test_distinct_install_counts_are_unweighted_and_exclude_blank_ids(
     ]
 
 
+def test_an_install_whose_latest_value_is_nan_is_not_counted(transforms: ModuleType) -> None:
+    """NaN is how pandas fills a column an older schema did not send: no value, not a bucket."""
+    events = [
+        {"ts": "2026-09-01T10:00:00Z", "install_id": "u1", "power": "battery"},
+        {"ts": "2026-09-02T10:00:00Z", "install_id": "u2", "power": float("nan")},
+    ]
+
+    rows = transforms.distinct_install_counts(events, "power")
+
+    assert rows == [{"power": "battery", "installs": 1, "share": 1.0, "label": "1 (100%)"}]
+
+
 def test_rich_metric_summaries_and_demo_events(
     transforms: ModuleType,
     demo: ModuleType,

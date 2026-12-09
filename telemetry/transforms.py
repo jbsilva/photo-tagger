@@ -268,9 +268,11 @@ def latest_per_install(
             continue
         if require_field is not None:
             val = raw.get(require_field)
+            # NaN is how pandas fills a column an older schema did not send: no value, not one.
             if (
                 val is None
                 or val == ""
+                or (isinstance(val, float) and math.isnan(val))
                 or (require_field in _POSITIVE_FIELDS and isinstance(val, int | float) and val <= 0)
             ):
                 continue

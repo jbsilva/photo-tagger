@@ -363,7 +363,8 @@ def _(pd, telemetry_transforms):
         return float(data.loc[cumulative >= q * data["weight"].sum(), column].iloc[0])
 
     def counts(frame: pd.DataFrame, column: str, *, top: int | None = None) -> pd.DataFrame:
-        data = frame[frame[column].astype(str) != ""]
+        # NaN fills a column an older schema did not send; astype(str) would make it "nan".
+        data = frame[frame[column].notna() & (frame[column].astype(str) != "")]
         if data.empty:
             return pd.DataFrame(columns=[column, "events", "share", "label"])
         result = data.groupby(column, as_index=False)["weight"].sum()
