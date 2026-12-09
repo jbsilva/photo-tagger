@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "photo_tagger",
+  "project_id": "4184d4e7-d230-4c3d-b638-3be629343019"
+}
