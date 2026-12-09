@@ -95,9 +95,11 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     """
     export_exiftool_path()
     console = Console()
+    # Errors to stderr, as in show and set, so a script that reads the output never takes one in.
+    errors = Console(stderr=True)
     if not inputs and from_export is None:
         logger.error("vocabulary_no_source")
-        console.print("[red]Pass --input/-i and/or --from-export to build a vocabulary.[/red]")
+        errors.print("[red]Pass --input/-i and/or --from-export to build a vocabulary.[/red]")
         raise SystemExit(1)
 
     rules = to_trim_rules(build)
@@ -109,7 +111,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         )
     except DiscoveryError as exc:
         logger.error("vocabulary_source_unreadable", error=str(exc))
-        console.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
     def _on_trimmed(census: KeywordCensus, trimmed: TrimResult) -> None:
@@ -149,17 +151,17 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         # a binary file chosen by mistake) is a bad input, not a crash. A missing ExifTool arrives
         # here as a DiscoveryError, so the OSError below only ever means the write failed.
         logger.error("vocabulary_source_unreadable", error=str(exc))
-        console.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     except PhotoTaggerError as exc:
         # The trimmed list is already worth writing, but silently downgrading to it would hide
         # that the organize pass the user asked for never ran.
         logger.error("vocabulary_organize_failed", error=str(exc))
-        console.print(f"[red]{escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     except OSError as exc:
         logger.error("vocabulary_write_failed", error=str(exc))
-        console.print(f"[red]Could not write vocabulary: {escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]Could not write vocabulary: {escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
     _print_outcome(console, outcome, output, build.report_file)

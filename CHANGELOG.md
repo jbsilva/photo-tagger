@@ -13,6 +13,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- `vocabulary` prints its errors to stderr, as `show` and `set` do.
 - `--frequency-penalty 0` leaves the parameter out of the request, so reasoning models and gateways
   that refuse it work.
 - With `--workers` above 1 and `--session-gap`, a batch keeps one set of worker threads and ExifTool

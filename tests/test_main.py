@@ -1939,10 +1939,11 @@ def test_vocabulary_command_reports_a_missing_exiftool_as_a_read_error(
     ):
         main_module.app(["vocabulary", "--input", str(image), "--output", str(output)])
 
-    printed = capsys.readouterr().out
+    printed = capsys.readouterr()
     assert exit_info.value.code == 1
-    assert "Could not read the keyword source" in printed
-    assert "Could not write" not in printed
+    assert "Could not read the keyword source" in printed.err  # like show and set, not the output
+    assert "Could not read the keyword source" not in printed.out
+    assert "Could not write" not in printed.err
     assert not output.exists()
 
 
