@@ -527,7 +527,7 @@ def test_a_thread_model_that_fails_to_build_leaves_no_open_loop() -> None:
         msg = "no such model"
         raise ProviderError(msg)
 
-    holder = ai_module.ThreadModels(build, ai_module.client_of_model)
+    holder = ai_module.ThreadLocalPool(build, ai_module.client_of_model)
     raised: list[BaseException] = []
 
     def worker() -> None:
@@ -574,7 +574,7 @@ def test_a_thread_asking_after_close_gets_a_new_model() -> None:
         built.append(object())
         return built[-1]
 
-    holder = ai_module.ThreadModels(build, ai_module.client_of_model)
+    holder = ai_module.ThreadLocalPool(build, ai_module.client_of_model)
     answers: list[object] = []
 
     def worker() -> None:

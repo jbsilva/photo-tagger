@@ -34,6 +34,7 @@ from photo_tagger.pipeline import (
     run_batch,
 )
 from photo_tagger.pipeline.analysis import _resolve_photo_inference
+from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.batch import (
     _BatchContext,
     _drain_after_interrupt,
@@ -66,12 +67,11 @@ def _ctx(
     usage: _UsageAccumulator | None = None,
 ) -> _BatchContext:
     """Build a minimal _BatchContext for unit tests."""
+    options = options or ProcessingOptions()
     return _BatchContext(
-        agent=_FAKE_AGENT,
-        options=options or ProcessingOptions(),
-        user_prompt="",
+        analyzer=Analyzer(_FAKE_AGENT, options.analysis_config(""), cache=cache),  # type: ignore[arg-type]
+        options=options,
         usage=usage or _UsageAccumulator(),
-        cache=cache,  # type: ignore[arg-type]
     )
 
 
@@ -756,12 +756,12 @@ def _resolve_for_ctx(
 ) -> tuple[InferenceResult, bool]:
     resolution = _resolve_photo_inference(
         path,
-        ctx.agent,
-        ctx.options.analysis_config(ctx.user_prompt),
+        ctx.analyzer.agent,
+        ctx.analyzer.config,
         contextual_prompt=contextual_prompt,
-        cache=ctx.cache,
+        cache=ctx.analyzer.cache,
         content_key=content_key,
-        inflight=(ctx.inflight, ctx.inflight_lock),
+        inflight=(ctx.analyzer.inflight, ctx.analyzer.inflight_lock),
         callbacks=AnalysisCallbacks(
             on_inference=ctx.usage.add,
             on_failed_usage=ctx.usage.add_failed_usage,
@@ -826,7 +826,7 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
     assert follower_from_cache is True
     assert follower_result.title == leader_result.title == "T"
     assert ctx.usage.cache_hits == 1
-    assert ctx.inflight == {}  # the coordination entry was cleaned up
+    assert ctx.analyzer.inflight == {}  # the coordination entry was cleaned up
 
 
 def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path) -> None:
@@ -873,7 +873,7 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
     assert calls["n"] == 2  # noqa: PLR2004 - leader failed, follower paid its own call
     assert follower_from_cache is False
     assert follower_result.title == "Recovered"
-    assert ctx.inflight == {}
+    assert ctx.analyzer.inflight == {}
     # Cached like a leader's answer, so the next photo with these pixels does not pay again.
     assert cache.store["same-pixels"].title == "Recovered"
 
@@ -3339,7 +3339,8 @@ def test_a_failure_text_hides_the_key_the_agent_sends(tmp_path: Path) -> None:
     )
 
     ctx = _ctx()
-    ctx.agent = SimpleNamespace(model=SimpleNamespace(client=SimpleNamespace(api_key="sk-run")))  # type: ignore[assignment]
+    client = SimpleNamespace(api_key="sk-run")
+    ctx.analyzer.agent = SimpleNamespace(model=SimpleNamespace(client=client))  # type: ignore[assignment]
     record = _PhotoRecord()
     exc = RuntimeError("401 from proxy: Authorization: Bearer sk-run")
 
@@ -3424,7 +3425,7 @@ def test_a_waiting_follower_repairs_the_mixed_answer_its_leader_cached(tmp_path:
     )
     leader = threading.Event()
     leader.set()  # the leader is done: its answer is in the cache
-    ctx.inflight["same"] = leader
+    ctx.analyzer.inflight["same"] = leader
 
     with (
         patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", return_value=clean),
@@ -3439,3 +3440,38 @@ def test_a_waiting_follower_repairs_the_mixed_answer_its_leader_cached(tmp_path:
 
     assert result.title == "Ocarina"
     assert from_cache is False  # the repair paid for a model call
+
+
+def test_an_owned_analyzer_closes_its_cache_once() -> None:
+    """The GUI's run owns its cache: the analyzer closes it, and a second close does nothing."""
+    cache = MagicMock()
+    with (
+        patch("photo_tagger.pipeline.analyzer.close_on_current_loop") as close_client,
+        patch("photo_tagger.pipeline.analyzer.close_thread_loop") as close_loop,
+    ):
+        with Analyzer(_FAKE_AGENT, ProcessingOptions().analysis_config(""), owned=True) as analyzer:
+            analyzer.cache = cache
+        analyzer.close()
+    cache.close.assert_called_once_with()
+    close_client.assert_called_once()
+    close_loop.assert_called_once_with()
+
+
+def test_a_shared_analyzer_leaves_the_cache_and_agent_open() -> None:
+    """The CLI keeps both across a watch's batches, so a batch's analyzer must not close them."""
+    cache = MagicMock()
+    with patch("photo_tagger.pipeline.analyzer.close_thread_loop") as close_loop:
+        Analyzer(_FAKE_AGENT, ProcessingOptions().analysis_config(""), cache=cache).close()
+    cache.close.assert_not_called()
+    close_loop.assert_not_called()
+
+
+def test_a_photo_s_own_config_replaces_the_run_s_for_that_photo(tmp_path: Path) -> None:
+    """The GUI sends a hinted photo's settings this way; the next photo gets the run's again."""
+    run_config = ProcessingOptions().analysis_config("run")
+    hinted = replace(run_config, hint="a heron")
+    analyzer = Analyzer(_FAKE_AGENT, run_config)
+    with patch("photo_tagger.pipeline.analyzer.analyze_photo") as analyze:
+        analyzer.analyze(tmp_path / "a.jpg", config=hinted)
+        analyzer.analyze(tmp_path / "b.jpg")
+    assert [call.args[2] for call in analyze.call_args_list] == [hinted, run_config]

@@ -1,0 +1,138 @@
+"""
+The analysis engine of one run: the agent, one per worker thread, the cache, and their teardown.
+
+The CLI's batch and the GUI's generate worker both analyze photos through an :class:`Analyzer`. It
+hands each worker thread an agent of its own, lets workers that meet the same pixels share one model
+call, and closes every client and event loop it made when the run is over.
+"""
+
+import threading
+from typing import TYPE_CHECKING, Self
+
+from photo_tagger.ai import (
+    ThreadLocalPool,
+    client_of_agent,
+    close_on_current_loop,
+    close_thread_loop,
+)
+from photo_tagger.pipeline.analysis import analyze_photo
+from photo_tagger.providers import sent_api_key
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+    from types import TracebackType
+
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from pydantic_ai import Agent
+
+    from photo_tagger.cache import InferenceCache
+    from photo_tagger.models import GeneratedMetadata
+    from photo_tagger.pipeline.types import AnalysisCallbacks, AnalysisConfig, PhotoAnalysis
+
+    type PhotoAgent = Agent[None, GeneratedMetadata]
+
+
+class Analyzer:
+    """
+    Analyze photos for one run, on as many threads as it likes, and close what it made.
+
+    *agent* serves the thread that built the analyzer. With *agent_factory*, every other thread gets
+    an agent of its own: pydantic-ai runs a call on the calling thread's event loop, and an HTTP
+    connection pool shared between those loops fails with "bound to a different event loop". Without
+    it every thread shares *agent*.
+
+    With *owned*, the run made *agent* and opened *cache* for this analyzer alone, so :meth:`close`
+    closes them too: the agent's client on the calling thread's loop, that loop, and the cache. The
+    CLI keeps both open across the batches of a watch, so its analyzers own neither.
+    """
+
+    def __init__(
+        self,
+        agent: PhotoAgent,
+        config: AnalysisConfig,
+        *,
+        cache: InferenceCache | None = None,
+        agent_factory: Callable[[], PhotoAgent] | None = None,
+        owned: bool = False,
+    ) -> None:
+        """Analyze with *agent* and *config*, through *cache* when there is one."""
+        self.agent = agent
+        self.config = config
+        self.cache = cache
+        self._owned = owned
+        self._owner_thread = threading.get_ident()
+        self._pool = (
+            ThreadLocalPool(agent_factory, client_of_agent) if agent_factory is not None else None
+        )
+        # Content key -> the Event the first worker (the leader) sets once its result is cached.
+        # Followers with the same pixels wait on it and replay the cache instead of paying a
+        # duplicate model call.
+        self.inflight: dict[str, threading.Event] = {}
+        self.inflight_lock = threading.Lock()
+
+    def __enter__(self) -> Self:
+        """Return the analyzer, to be closed when the block ends."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close what the analyzer made, however the block ended."""
+        self.close()
+
+    def thread_agent(self) -> PhotoAgent:
+        """Return the agent the calling thread must use: its own, in a worker thread."""
+        if self._pool is None or threading.get_ident() == self._owner_thread:
+            return self.agent
+        return self._pool.get()
+
+    def api_key(self) -> str | None:
+        """Return the API key the agent sends, so an error message can be scrubbed of it."""
+        return sent_api_key(client_of_agent(self.agent))
+
+    def analyze(
+        self,
+        image_path: Path,
+        *,
+        config: AnalysisConfig | None = None,
+        et: ExifToolHelper | None = None,
+        callbacks: AnalysisCallbacks | None = None,
+    ) -> PhotoAnalysis:
+        """
+        Analyze *image_path* with the calling thread's agent (see :func:`analyze_photo`).
+
+        *config* replaces the run's settings for this photo alone: the GUI sends a photo's own hint
+        this way, and a hinted photo skips the cache.
+        """
+        return analyze_photo(
+            image_path,
+            self.thread_agent(),
+            config or self.config,
+            et=et,
+            cache=self.cache,
+            inflight=(self.inflight, self.inflight_lock),
+            callbacks=callbacks,
+        )
+
+    def close(self) -> None:
+        """
+        Close every worker thread's client and loop, and what the analyzer owns.
+
+        Call it from the thread that built the analyzer, once no worker uses it any more. Closing
+        twice is harmless: a run's ``finally`` and a context manager may both do it.
+        """
+        if self._pool is not None:
+            self._pool.close()
+        if not self._owned:
+            return
+        self._owned = False
+        if self.cache is not None:
+            self.cache.close()
+        # This thread made a loop for the agent's calls; it ends with the run, so both go.
+        close_on_current_loop(client_of_agent(self.agent))
+        close_thread_loop()

@@ -102,7 +102,7 @@ def build_chat_model(
     return OpenAIChatModel(model_name=model_name, provider=provider)
 
 
-class ThreadModels[T]:
+class ThreadLocalPool[T]:
     """
     One model (or agent) per worker thread, each on an event loop of its own, closed together.
 

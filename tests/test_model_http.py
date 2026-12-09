@@ -21,10 +21,7 @@ from pydantic_ai import BinaryContent
 
 from photo_tagger.ai import analyze_image_with_ai, client_of_agent, create_agent
 from photo_tagger.pipeline import ProcessingOptions
-from photo_tagger.pipeline.batch import (
-    _BatchContext,
-    _UsageAccumulator,
-)
+from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.providers import SDK_MAX_RETRIES
 
 
@@ -120,20 +117,18 @@ def test_workers_each_get_an_agent_and_no_call_fails(server: _Server) -> None:
     def build() -> object:
         return create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
 
-    ctx = _BatchContext(
-        agent=build(),  # type: ignore[arg-type]
-        options=ProcessingOptions(),
-        user_prompt="Describe the photo.",
-        usage=_UsageAccumulator(),
+    analyzer = Analyzer(
+        build(),  # type: ignore[arg-type]
+        ProcessingOptions().analysis_config("Describe the photo."),
         agent_factory=build,  # type: ignore[arg-type]
     )
 
     def one(_index: int) -> str:
-        return analyze_image_with_ai(_PIXEL, ctx.thread_agent()).title
+        return analyze_image_with_ai(_PIXEL, analyzer.thread_agent()).title
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         titles = list(pool.map(one, range(32)))
-    ctx.close_thread_agents()
+    analyzer.close()
     assert titles == ["A dog"] * 32
 
 
@@ -143,18 +138,16 @@ def test_the_workers_clients_are_closed_with_the_batch(server: _Server) -> None:
     def build() -> object:
         return create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
 
-    ctx = _BatchContext(
-        agent=build(),  # type: ignore[arg-type]
-        options=ProcessingOptions(),
-        user_prompt="",
-        usage=_UsageAccumulator(),
+    analyzer = Analyzer(
+        build(),  # type: ignore[arg-type]
+        ProcessingOptions().analysis_config(""),
         agent_factory=build,  # type: ignore[arg-type]
     )
     with ThreadPoolExecutor(max_workers=2) as pool:
-        agents = list(pool.map(lambda _i: ctx.thread_agent(), range(2)))
-        list(pool.map(lambda _i: analyze_image_with_ai(_PIXEL, ctx.thread_agent()), range(4)))
+        agents = list(pool.map(lambda _i: analyzer.thread_agent(), range(2)))
+        list(pool.map(lambda _i: analyze_image_with_ai(_PIXEL, analyzer.thread_agent()), range(4)))
 
-    ctx.close_thread_agents()
+    analyzer.close()
 
     clients = [client_of_agent(agent) for agent in agents]
     assert all(isinstance(client, AsyncOpenAI) and client.is_closed() for client in clients)
@@ -163,14 +156,12 @@ def test_the_workers_clients_are_closed_with_the_batch(server: _Server) -> None:
 def test_the_main_thread_keeps_the_agent_it_was_given(server: _Server) -> None:
     """A serial run builds no second agent: the thread that made the batch uses the first one."""
     agent = create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
-    ctx = _BatchContext(
-        agent=agent,
-        options=ProcessingOptions(),
-        user_prompt="",
-        usage=_UsageAccumulator(),
+    analyzer = Analyzer(
+        agent,
+        ProcessingOptions().analysis_config(""),
         agent_factory=lambda: pytest.fail("a serial run must not build an agent"),
     )
-    assert ctx.thread_agent() is agent
+    assert analyzer.thread_agent() is agent
 
 
 def test_a_timed_out_call_is_sent_again_only_as_often_as_we_say(server: _Server) -> None:

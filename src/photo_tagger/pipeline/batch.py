@@ -9,10 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from photo_tagger.ai import (
-    ThreadModels,
-    client_of_agent,
-)
 from photo_tagger.config import (
     DEFAULT_USER_PROMPT,
 )
@@ -33,7 +29,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
-from photo_tagger.providers import redact_urls_in, scrubbed_traceback, sent_api_key
+from photo_tagger.providers import redact_urls_in, scrubbed_traceback
 from photo_tagger.vocabulary import record_dropped_terms
 from photo_tagger.vocabulary.sessions import harmonize_shoot
 
@@ -57,7 +53,7 @@ if TYPE_CHECKING:
     OnImageResult = Callable[["ImageOutcome"], None]
 
 
-from photo_tagger.pipeline.analysis import analyze_photo
+from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.types import (
     AnalysisCallbacks,
     BatchTotals,
@@ -188,23 +184,13 @@ class _BatchContext:
     keyword arguments each.
     """
 
-    agent: Agent[None, GeneratedMetadata]
+    # The run's agents (one per worker thread), cache, and in-flight table.
+    analyzer: Analyzer
     options: ProcessingOptions
-    user_prompt: str
     usage: _UsageAccumulator
-    cache: InferenceCache | None = None
-    # Builds one agent per worker thread (see thread_agent). None: every thread uses `agent`.
-    agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None
-    _thread_agents: ThreadModels[Agent[None, GeneratedMetadata]] | None = None
-    _owner_thread: int = field(default_factory=threading.get_ident)
     on_success: OnSuccess | None = None
     on_image_result: OnImageResult | None = None
     progress: ProgressCallback | None = None
-    # In-flight inference coordination for the concurrent path: content key -> the Event the
-    # first worker (the leader) will set once its result is cached. Followers with the same
-    # pixels wait on it and replay the cache instead of paying a duplicate model call.
-    inflight: dict[str, threading.Event] = field(default_factory=dict)
-    inflight_lock: threading.Lock = field(default_factory=threading.Lock)
     # First-pass failures classified as permanent (see failures.is_permanent_failure), keyed by
     # path so run_batch can route them straight to the final tally instead of a doomed retry pass.
     permanently_failed: dict[Path, str] = field(default_factory=dict)
@@ -224,26 +210,6 @@ class _BatchContext:
     # Set when the run is paced (see photo_tagger.pacing): it decides, at each photo boundary,
     # whether the machine has earned a rest. None means the run works flat out.
     pacer: Pacer | None = None
-
-    def thread_agent(self) -> Agent[None, GeneratedMetadata]:
-        """
-        Return the agent the calling thread must use: its own, in a worker thread.
-
-        pydantic-ai runs each call on the calling thread's event loop. An HTTP connection pool
-        shared between those loops fails with "bound to a different event loop", which failed a
-        third of the photos of a ``--workers`` run. The thread that built the batch keeps ``agent``.
-        """
-        if self.agent_factory is None or threading.get_ident() == self._owner_thread:
-            return self.agent
-        with self.pending_lock:
-            if self._thread_agents is None:
-                self._thread_agents = ThreadModels(self.agent_factory, client_of_agent)
-        return self._thread_agents.get()
-
-    def close_thread_agents(self) -> None:
-        """Close the worker threads' agents, their clients and loops, once the batch is over."""
-        if self._thread_agents is not None:
-            self._thread_agents.close()
 
 
 @dataclass(slots=True)
@@ -347,7 +313,7 @@ def process_photo(
 
     Args:
         image_path: Image to process.
-        ctx: Shared batch context (agent, options, user_prompt, cache, usage).
+        ctx: Shared batch context (analyzer, options, usage).
         et: Optional pre-opened ExifToolHelper. Reused for every read/write in this call
             when supplied, otherwise one helper is opened for the duration of this photo.
             Concurrent callers must NOT share a helper across threads (the underlying
@@ -375,13 +341,9 @@ def process_photo(
         record.context = context
 
     with managed_helper(et) as helper:
-        analysis = analyze_photo(
+        analysis = ctx.analyzer.analyze(
             image_path,
-            ctx.thread_agent(),
-            ctx.options.analysis_config(ctx.user_prompt),
             et=helper,
-            cache=ctx.cache,
-            inflight=(ctx.inflight, ctx.inflight_lock),
             callbacks=AnalysisCallbacks(
                 on_context=_stash_context,
                 on_inference=ctx.usage.add,
@@ -602,7 +564,7 @@ def _record_processing_exception(
     event = "processing_retry_exception" if retry else "processing_exception"
     # The log and the reports print this text, and an SDK error can quote the URL with its key, or
     # the key itself when a proxy echoes the request headers.
-    key = sent_api_key(client_of_agent(ctx.agent))
+    key = ctx.analyzer.api_key()
     error = redact_urls_in(str(exc), api_key=key)
     # Not logger.exception: the traceback carries the causes too, and an SDK error's cause quotes
     # the request URL. The scrubbed traceback goes in as text instead.
@@ -818,7 +780,7 @@ class _Crew:
         """Wait for the threads, then close their helpers and their agents."""
         self.pool.shutdown(wait=True)
         self.helpers.close()
-        ctx.close_thread_agents()
+        ctx.analyzer.close()
 
 
 def _run_pass_concurrent(
@@ -874,7 +836,7 @@ def _run_pass_concurrent(
                 pool.shutdown(wait=False, cancel_futures=True)
                 raise
             except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
-                key = sent_api_key(client_of_agent(ctx.agent))
+                key = ctx.analyzer.api_key()
                 logger.error(
                     "concurrent_worker_exception",
                     file=image_file.name,
@@ -932,7 +894,7 @@ def _drain_after_interrupt(
             logger.error(
                 "concurrent_worker_exception",
                 file=image_file.name,
-                error=redact_urls_in(str(error), api_key=sent_api_key(client_of_agent(ctx.agent))),
+                error=redact_urls_in(str(error), api_key=ctx.analyzer.api_key()),
             )
         ok = future.result() if error is None else False
         if ok:
@@ -1445,24 +1407,26 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
             on_success(path)
 
     ctx = _BatchContext(
-        agent=agent,
+        analyzer=Analyzer(
+            agent,
+            options.analysis_config(user_prompt),
+            cache=cache,
+            agent_factory=agent_factory,
+        ),
         options=options,
-        user_prompt=user_prompt,
         usage=usage,
-        cache=cache,
         on_success=_record_success,
         on_image_result=on_image_result,
         progress=progress,
         session_plan=session_plan,
         journal=journal,
         pacer=pacer,
-        agent_factory=agent_factory,
     )
 
     try:
         passes = _run_all_passes(image_files, ctx, workers=workers)
     finally:
-        ctx.close_thread_agents()
+        ctx.analyzer.close()
         # Waiting for the next batch of a watch is not work.
         if pacer is not None:
             pacer.pause()

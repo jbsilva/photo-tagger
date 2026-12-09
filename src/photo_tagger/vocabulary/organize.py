@@ -44,7 +44,7 @@ from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModelSettings
 
 from photo_tagger.ai import (
-    ThreadModels,
+    ThreadLocalPool,
     build_chat_model,
     client_of_model,
     close_on_current_loop,
@@ -514,7 +514,7 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
     # loop, and one connection pool shared between those loops fails ("bound to a different event
     # loop"). The thread that checked the model keeps the first one.
     owner = threading.get_ident()
-    per_thread = ThreadModels(
+    per_thread = ThreadLocalPool(
         lambda: build_chat_model(
             provider_name,
             model_name,

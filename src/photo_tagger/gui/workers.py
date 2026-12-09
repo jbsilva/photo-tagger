@@ -17,7 +17,7 @@ from exiftool.exceptions import ExifToolException
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
-from photo_tagger.ai import client_of_agent, close_on_current_loop, close_thread_loop, create_agent
+from photo_tagger.ai import close_thread_loop, create_agent
 from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
@@ -49,7 +49,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.undo import undo_run
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
-from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, analyze_photo
+from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceback
 from photo_tagger.vocabulary import prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
@@ -67,11 +67,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-    from pydantic_ai import Agent
 
     from photo_tagger.metadata import FieldSources
     from photo_tagger.metadata.undo import UndoJournal, WriteRecord
-    from photo_tagger.models import GeneratedMetadata
     from photo_tagger.providers import ProviderName
     from photo_tagger.vocabulary import Vocabulary
     from photo_tagger.vocabulary.trim import TrimRules
@@ -245,11 +243,7 @@ class GenerateWorker(QObject):
         for path in paths:
             self.file_failed.emit(str(path), message, kind, err_type, permanent)
 
-    def _run_batch(
-        self,
-        agent: Agent[None, GeneratedMetadata],
-        cache: InferenceCache | None,
-    ) -> None:
+    def _run_batch(self, analyzer: Analyzer) -> None:
         """Analyze every photo in the batch through one shared ExifTool helper."""
         emitted = 0
         try:
@@ -258,7 +252,7 @@ class GenerateWorker(QObject):
                     if self._stop or not self._may_start_next():
                         break
                     try:
-                        proposal = self._generate_one(agent, path, cache, et=helper)
+                        proposal = self._generate_one(analyzer, path, et=helper)
                     except Exception as exc:  # noqa: BLE001 - one photo failure never stops batch.
                         logger.error(
                             "gui_generate_failed",
@@ -302,18 +296,15 @@ class GenerateWorker(QObject):
             self.finished.emit()
             return
 
-        cache: InferenceCache | None = None
+        # Owned: the analyzer closes the cache, the agent's client, and this thread's loop.
+        analyzer = Analyzer(agent, self._config(), owned=True)
         self._start_pacer()
         try:
-            cache = self._open_cache()
+            analyzer.cache = self._open_cache()
             self.started.emit(len(self._paths))
-            self._run_batch(agent, cache)
+            self._run_batch(analyzer)
         finally:
-            if cache is not None:
-                cache.close()
-            # This thread made a loop for the agent's calls; it ends with the run, so both go.
-            close_on_current_loop(client_of_agent(agent))
-            close_thread_loop()
+            analyzer.close()
             if self._shared_pacer is not None:
                 # Detach this worker's callback before releasing it so the watch's pacer never
                 # calls into a deleted QObject, and pause the work clock until the next batch.
@@ -343,17 +334,9 @@ class GenerateWorker(QObject):
             ),
         )
 
-    def _generate_one(
-        self,
-        agent: Agent[None, GeneratedMetadata],
-        path: Path,
-        cache: InferenceCache | None,
-        *,
-        et: ExifToolHelper | None = None,
-    ) -> Proposal:
-        """Analyze *path* through the shared core pipeline and wrap the result as a Proposal."""
-        hint = self._hints.get(str(path), "").strip()
-        config = AnalysisConfig(
+    def _config(self, hint: str = "") -> AnalysisConfig:
+        """Return the run's analysis settings, with a photo's own *hint* when it has one."""
+        return AnalysisConfig(
             user_prompt=self._prompt,
             raw_user_prompt=self._base_prompt,
             output_language=self._output_language,
@@ -372,12 +355,20 @@ class GenerateWorker(QObject):
             bypass_cache_read=self._refresh,
             bypass_cache_all=bool(hint),
         )
-        analysis = analyze_photo(
+
+    def _generate_one(
+        self,
+        analyzer: Analyzer,
+        path: Path,
+        *,
+        et: ExifToolHelper | None = None,
+    ) -> Proposal:
+        """Analyze *path* through the shared core pipeline and wrap the result as a Proposal."""
+        hint = self._hints.get(str(path), "").strip()
+        analysis = analyzer.analyze(
             path,
-            agent,
-            config,
+            config=self._config(hint) if hint else None,
             et=et,
-            cache=cache,
             callbacks=AnalysisCallbacks(
                 on_failed_usage=lambda usage: self.failed_usage.emit(*usage),
             ),
