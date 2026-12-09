@@ -153,6 +153,16 @@ def setup_logging(
         log_folder: Directory where log files are stored
     """
     logger.remove()
+    # The console first: a warning from setting up the file (an old log it cannot delete, a mode
+    # it cannot set) must reach the terminal, not only the file it is about.
+    if console_log_level != "OFF":
+        _CONSOLE_SINK["id"] = logger.add(
+            _STDERR,
+            diagnose=False,
+            level=console_log_level,
+            colorize=True,
+            format=_CONSOLE_FORMAT,
+        )
     if file_log_level != "OFF":
         log_folder.mkdir(parents=True, exist_ok=True)
         prune_logs(log_folder)
@@ -177,11 +187,3 @@ def setup_logging(
             log_file.chmod(0o600)
         except OSError as exc:
             logger.warning("log_file_chmod_failed", file=str(log_file), error=str(exc))
-    if console_log_level != "OFF":
-        _CONSOLE_SINK["id"] = logger.add(
-            _STDERR,
-            diagnose=False,
-            level=console_log_level,
-            colorize=True,
-            format=_CONSOLE_FORMAT,
-        )
