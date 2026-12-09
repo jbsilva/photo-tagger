@@ -93,7 +93,7 @@ from photo_tagger.gui.threads import join_thread, release_thread, start_in_threa
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
-from photo_tagger.gui.widgets import InputWatcher, blurb, busy_cursor, hint_label
+from photo_tagger.gui.widgets import InputWatcher, blurb, busy_cursor, hint_label, safe_tooltip
 from photo_tagger.gui.workers import (
     GenerateWorker,
     HarmonizeWorker,
@@ -2047,7 +2047,8 @@ class MainWindow(QMainWindow):
         """Point one arrow (button and menu entry alike) at *target*, or gray it out."""
         for control in (button, action):
             control.setEnabled(target is not None)
-            control.setToolTip(hint)
+            # A folder named like a tag ("<2024>") would otherwise render as rich text.
+            control.setToolTip(safe_tooltip(hint))
 
     # --- what a save writes, and the dialogs the menus open ---------------------------------------
 

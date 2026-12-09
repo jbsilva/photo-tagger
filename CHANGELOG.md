@@ -69,7 +69,8 @@ This file lists all notable changes to this project. The format follows the
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
 - A prompt file that is not UTF-8 stops the run with a message, in the CLI and the GUI. Before, the
-  CLI stopped with a traceback.
+  CLI stopped with a traceback. GUI: a folder named like `<2024>` shows as written in the Back and
+  Forward tooltips.
 - Telemetry collector: a request with a negative `Content-Length` is refused, and a refused method
   gets an `Allow: POST` header.
 - Telemetry turned off in the GUI stays off for the CLI. The GUI's disclosure counts as shown only
