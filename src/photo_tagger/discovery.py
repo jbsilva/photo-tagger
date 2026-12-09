@@ -461,6 +461,18 @@ def _read_skip_entries(skip_file: Path) -> set[str]:
 _SKIP_FILE_LOCK_TIMEOUT_SECONDS = 30.0
 
 
+def _ends_a_line(path: Path) -> bool:
+    """Say whether *path* is missing, empty, or ends with a newline: an append starts a line."""
+    try:
+        with path.open("rb") as handle:
+            if handle.seek(0, os.SEEK_END) == 0:
+                return True
+            handle.seek(-1, os.SEEK_END)
+            return handle.read(1) in {b"\n", b"\r"}
+    except FileNotFoundError:
+        return True
+
+
 def make_skip_list_appender(skip_file: Path | None) -> Callable[[Path], None] | None:
     """
     Build a callback that appends a file's full path to *skip_file* on each successful process.
@@ -514,8 +526,10 @@ def make_skip_list_appender(skip_file: Path | None) -> Callable[[Path], None] | 
                 if entry in seen or image_path.name in seen:
                     return
                 try:
+                    # A list edited by hand may end without a newline; the entry gets its own line.
+                    lead = "" if _ends_a_line(skip_file) else "\n"
                     with skip_file.open("a", encoding="utf-8") as handle:
-                        handle.write(entry + "\n")
+                        handle.write(lead + entry + "\n")
                 except OSError as exc:
                     logger.warning(
                         "append_skip_file_write_failed",

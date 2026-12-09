@@ -71,7 +71,8 @@ This file lists all notable changes to this project. The format follows the
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
 - A recursive scan logs each symlinked folder it does not follow (`directory_symlink_not_followed`),
-  so a photo missing from a run can be traced.
+  so a photo missing from a run can be traced. The `--skip-from` list gets a newline before a new
+  entry when its last line has none.
 - `photo-tagger vocabulary` and the GUI builder count a RAW+JPEG pair (same folder, same name) as
   one photo. Before, each keyword of a pair got two votes, so `--min-uses 2` kept terms that only
   one shot used.

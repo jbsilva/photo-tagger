@@ -719,3 +719,18 @@ def test_a_recursive_scan_logs_the_symlinked_folder_it_does_not_follow(tmp_path:
 
     assert found == []
     assert skipped == [str(library / "linked")]
+
+
+def test_the_skip_list_appender_starts_a_new_line_after_a_hand_edit(tmp_path: Path) -> None:
+    """A list whose last line has no newline keeps that line, and the entry gets its own."""
+    skip_file = tmp_path / "processed.txt"
+    skip_file.write_text("IMG_0001.CR3", encoding="utf-8")
+    appender = make_skip_list_appender(skip_file)
+    assert appender is not None
+
+    appender(tmp_path / "IMG_0002.CR3")
+
+    assert skip_file.read_text(encoding="utf-8").splitlines() == [
+        "IMG_0001.CR3",
+        str(tmp_path / "IMG_0002.CR3"),
+    ]
