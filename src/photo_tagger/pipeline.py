@@ -524,7 +524,8 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             if callbacks.on_cache_hit is not None:
                 callbacks.on_cache_hit()
             return cached, True, True, False
-        # The leader failed or could not cache; pay our own call rather than give up.
+        # The leader failed or could not cache; pay our own call rather than give up, and cache it
+        # like a leader would, so the next photo with these pixels need not pay again.
         inference, repaired = _run_model_for_photo(
             image_path,
             agent,
@@ -532,6 +533,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             contextual_prompt,
             callbacks,
         )
+        safe_cache_put(cache, content_key, inference, file_name=image_path.name)
         return inference, False, False, repaired
     try:
         inference, repaired = _run_model_for_photo(

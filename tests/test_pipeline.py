@@ -823,7 +823,8 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
             raise RuntimeError(msg)
         return InferenceResult(title="Recovered", description="D", keywords=[])
 
-    ctx = _ctx(cache=_DictCache())
+    cache = _DictCache()
+    ctx = _ctx(cache=cache)
     with (
         patch("photo_tagger.pipeline.analyze_image_with_ai", side_effect=flaky_analyze),
         patch("photo_tagger.pipeline.prepare_image_for_agent", return_value=b"jpeg"),
@@ -852,6 +853,8 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
     assert follower_from_cache is False
     assert follower_result.title == "Recovered"
     assert ctx.inflight == {}
+    # Cached like a leader's answer, so the next photo with these pixels does not pay again.
+    assert cache.store["same-pixels"].title == "Recovered"
 
 
 def test_run_batch_progress_callback_fires_per_image(tmp_path: Path) -> None:
