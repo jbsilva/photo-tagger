@@ -55,6 +55,7 @@ def build_copyright_fields(  # noqa: PLR0913 - one keyword per dialog field.
     marked: bool | None,
     assignments: Iterable[str] | None = None,
     preserve: bool = True,
+    preserve_from_photo: bool = True,
 ) -> tuple[ExtraFields | None, str]:
     """
     Validate what the Copyright dialog holds: the fields, or the message refusing them.
@@ -72,6 +73,7 @@ def build_copyright_fields(  # noqa: PLR0913 - one keyword per dialog field.
             marked=marked,
             assignments=assignments,
             preserve=preserve,
+            preserve_from_photo=preserve_from_photo,
         )
     except FieldError as exc:
         return None, str(exc)
@@ -112,7 +114,10 @@ def planned_copyright(
     """
     if fields is None or fields.is_empty:
         return None
-    payload = fields.resolve(sources.values, existing=sources.written(targets))
+    payload = fields.resolve(
+        sources.values,
+        existing=sources.written(targets, include_photo_for_sidecar=fields.preserve_from_photo),
+    )
     return payload.get(TAG_XMP_RIGHTS) or payload.get(TAG_EXIF_COPYRIGHT) or None
 
 
@@ -122,10 +127,11 @@ def keeps_copyright(
     targets: Iterable[WriteTarget] = (),
 ) -> bool:
     """Whether a save to *targets* keeps the notice: those files have one, and preserve is on."""
-    existing = sources.written(targets)
+    if fields is None:
+        return False
+    existing = sources.written(targets, include_photo_for_sidecar=fields.preserve_from_photo)
     return (
-        fields is not None
-        and fields.preserve
+        fields.preserve
         and fields.writes_notice
         and any(existing.get(tag, "").strip() for tag in COPYRIGHT_READ_TAGS)
     )

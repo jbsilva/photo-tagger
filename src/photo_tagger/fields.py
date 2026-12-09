@@ -140,6 +140,9 @@ class ExtraFields:
     marked: bool | None = None
     tags: Mapping[str, str] = field(default_factory=dict)
     preserve: bool = True
+    # When writing an XMP sidecar, also check the embedded photo for an existing credit or notice
+    # so the sidecar cannot shadow what the photo already carries in XMP-aware catalogs.
+    preserve_from_photo: bool = True
     _notice: Template | None = field(init=False, repr=False, compare=False)
     _rights: Template | None = field(init=False, repr=False, compare=False)
 
@@ -370,6 +373,7 @@ def build_extra_fields(  # noqa: PLR0913 - one keyword per copyright setting.
     marked: bool | None = None,
     assignments: Iterable[str] | None = None,
     preserve: bool = True,
+    preserve_from_photo: bool = True,
 ) -> ExtraFields:
     """
     Validate what the user asked for and bundle it into an :class:`ExtraFields`.
@@ -387,6 +391,7 @@ def build_extra_fields(  # noqa: PLR0913 - one keyword per copyright setting.
         marked=marked,
         tags=tags,
         preserve=preserve,
+        preserve_from_photo=preserve_from_photo,
     )
     if not fields.is_empty:
         logger.debug(
@@ -397,5 +402,6 @@ def build_extra_fields(  # noqa: PLR0913 - one keyword per copyright setting.
             marked=marked,
             raw_tags=len(tags),
             preserve=preserve,
+            preserve_from_photo=preserve_from_photo,
         )
     return fields

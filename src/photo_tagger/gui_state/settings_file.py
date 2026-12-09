@@ -102,6 +102,7 @@ class GuiConfigValues:
     rights: str = ""
     marked: bool | None = None
     preserve_copyright: bool = True
+    preserve_copyright_from_photo: bool = True
     # Window-only, under [gui]: the CLI writes every photo it generates, so it has no flag for it.
     save_after_generating: bool = False
     # Settings > Pacing, under [pacing]. The built-ins pace nothing, so a config the GUI writes
@@ -124,7 +125,12 @@ def _copyright_lines(values: GuiConfigValues) -> list[str]:
         )
         if value
     ]
-    if not entries and values.marked is None and values.preserve_copyright:
+    if (
+        not entries
+        and values.marked is None
+        and values.preserve_copyright
+        and values.preserve_copyright_from_photo
+    ):
         return []
     lines = ["", "[copyright]"]
     lines += [f"{key} = {_toml_str(value)}" for key, value in entries]
@@ -132,6 +138,8 @@ def _copyright_lines(values: GuiConfigValues) -> list[str]:
         lines.append(f"marked = {_toml_bool(values.marked)}")
     if not values.preserve_copyright:
         lines.append("preserve_copyright = false")
+    if not values.preserve_copyright_from_photo:
+        lines.append("preserve_copyright_from_photo = false")
     return lines
 
 
@@ -253,6 +261,7 @@ def _merge_copyright(document: TOMLDocument, values: GuiConfigValues) -> None:
             values.rights,
             values.marked is not None,
             not values.preserve_copyright,
+            not values.preserve_copyright_from_photo,
         ),
     ):
         return
@@ -275,6 +284,10 @@ def _merge_copyright(document: TOMLDocument, values: GuiConfigValues) -> None:
         table.pop("preserve_copyright", None)
     else:
         table["preserve_copyright"] = False
+    if values.preserve_copyright_from_photo:
+        table.pop("preserve_copyright_from_photo", None)
+    else:
+        table["preserve_copyright_from_photo"] = False
     if not table:
         document.pop("copyright", None)
 

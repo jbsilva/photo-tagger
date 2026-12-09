@@ -241,14 +241,15 @@ No model can guess who took a photo or who owns it. You write those fields yours
 into the same ExifTool call as the generated metadata. They belong to the output group, so
 `photo-tagger` and `photo-tagger watch` both take them.
 
-| Flag                                               | Default | Env var | Description                                                                                                          |
-| -------------------------------------------------- | ------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| `--artist`, `--creator` NAME                       | none    | `-`     | Who took the photo. Goes to `EXIF:Artist`, `XMP-dc:Creator`, and `IPTC:By-line`.                                     |
-| `--copyright` TEXT                                 | none    | `-`     | The copyright notice. Goes to `EXIF:Copyright`, `IPTC:CopyrightNotice`, and `XMP-dc:Rights`.                         |
-| `--rights` TEXT                                    | none    | `-`     | `XMP-dc:Rights` alone, for text that reads differently from `--copyright`.                                           |
-| `--marked` / `--not-marked`                        | unset   | `-`     | `XMP-xmpRights:Marked`: under copyright, or in the public domain. If you pass neither, photo-tagger leaves it alone. |
-| `--preserve-copyright` / `--no-preserve-copyright` | keep    | `-`     | Keep the name and the notice a photo already has. `--no-preserve-copyright` replaces them.                           |
-| `--set` TAG=VALUE                                  | none    | `-`     | Any other tag, under its ExifTool name. Repeatable. An empty value deletes the tag.                                  |
+| Flag                                                                     | Default | Env var | Description                                                                                                                                                             |
+| ------------------------------------------------------------------------ | ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--artist`, `--creator` NAME                                             | none    | `-`     | Who took the photo. Goes to `EXIF:Artist`, `XMP-dc:Creator`, and `IPTC:By-line`.                                                                                        |
+| `--copyright` TEXT                                                       | none    | `-`     | The copyright notice. Goes to `EXIF:Copyright`, `IPTC:CopyrightNotice`, and `XMP-dc:Rights`.                                                                            |
+| `--rights` TEXT                                                          | none    | `-`     | `XMP-dc:Rights` alone, for text that reads differently from `--copyright`.                                                                                              |
+| `--marked` / `--not-marked`                                              | unset   | `-`     | `XMP-xmpRights:Marked`: under copyright, or in the public domain. If you pass neither, photo-tagger leaves it alone.                                                    |
+| `--preserve-copyright` / `--no-preserve-copyright`                       | keep    | `-`     | Keep the name and the notice a photo already has. `--no-preserve-copyright` replaces them.                                                                              |
+| `--preserve-copyright-from-photo` / `--no-preserve-copyright-from-photo` | keep    | `-`     | When writing a sidecar, also keep a name or notice embedded in the photo so the sidecar cannot shadow it. `--no-preserve-copyright-from-photo` checks only the sidecar. |
+| `--set` TAG=VALUE                                                        | none    | `-`     | Any other tag, under its ExifTool name. Repeatable. An empty value deletes the tag.                                                                                     |
 
 `--copyright` and `--rights` are templates. `{year}` becomes the year of the photo, from its capture
 date: `EXIF:DateTimeOriginal`, then the XMP and IPTC dates, then `EXIF:CreateDate`. One command
@@ -282,8 +283,10 @@ Copyright (c) {year!} {EXIF:Artist|XMP-dc:Creator|"Studio Lovelace"}
 By default, a photo that already has a notice in EXIF, XMP, or IPTC keeps it, with its XMP rights
 and its rights flag. A photo that already names a creator keeps that name. A second run therefore
 never dates an old notice again, and a folder with photos from other people keeps their credit. When
-the creator is kept, `{artist}` in a new notice names that creator, not `--artist`. Only the files a
-save writes count: a notice in a sidecar does not stop a save into the photo.
+the creator is kept, `{artist}` in a new notice names that creator, not `--artist`. The files a save
+writes count, and a save into a sidecar also checks the photo: XMP-aware catalogs read the sidecar
+first, so a new notice there would hide the one in the photo. `--no-preserve-copyright-from-photo`
+checks only the sidecar. A notice in a sidecar does not stop a save into the photo.
 `--no-preserve-copyright` writes your values over the old ones. `--set` is always written.
 
 EXIF types its copyright and artist fields as ASCII. UTF-8 only became legal there in Exif 3.0 (CIPA

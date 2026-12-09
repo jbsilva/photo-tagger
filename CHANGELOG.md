@@ -6,6 +6,11 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Changed
+
+- With `--preserve-copyright`, a sidecar write also keeps a notice embedded in the photo, so the
+  sidecar cannot hide it. `--no-preserve-copyright-from-photo` checks only the sidecar.
+
 ### Fixed
 
 - XMP sidecars no longer get the IPTC and EXIF tags that ExifTool dropped, and PNG writes skip IPTC.

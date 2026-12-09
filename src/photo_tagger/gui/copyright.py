@@ -111,6 +111,7 @@ class CopyrightDialog(QDialog):
             marked=output.marked,
             assignments=self._tags,
             preserve=output.preserve_copyright,
+            preserve_from_photo=output.preserve_copyright_from_photo,
         )
         if error:
             # A config the CLI would refuse must not take the window down with it. The dialog
@@ -160,6 +161,7 @@ class CopyrightDialog(QDialog):
             "rights": self._rights_field.text().strip(),
             "marked": self._marked_box.currentData(),
             "preserve_copyright": self._preserve_copyright_box.isChecked(),
+            "preserve_copyright_from_photo": self._preserve_from_photo_box.isChecked(),
         }
 
     def _build_form(self, output: OutputSettings) -> QFormLayout:
@@ -215,10 +217,26 @@ class CopyrightDialog(QDialog):
         )
         form.addRow("", self._preserve_copyright_box)
 
+        self._preserve_from_photo_box = QCheckBox(
+            _("Also keep an embedded photo notice when writing a sidecar"),
+        )
+        self._preserve_from_photo_box.setChecked(output.preserve_copyright_from_photo)
+        self._preserve_from_photo_box.setEnabled(output.preserve_copyright)
+        self._preserve_from_photo_box.setToolTip(
+            tooltip(
+                "When writing an XMP sidecar, check the photo itself for an existing credit or "
+                "copyright notice so the sidecar cannot shadow it. Uncheck to look only at the "
+                "sidecar.",
+            ),
+        )
+        form.addRow("", self._preserve_from_photo_box)
+
         for widget in (self._artist_field, self._notice_field, self._rights_field):
             widget.textChanged.connect(self.refresh)
         self._marked_box.currentIndexChanged.connect(self.refresh)
+        self._preserve_copyright_box.toggled.connect(self._preserve_from_photo_box.setEnabled)
         self._preserve_copyright_box.toggled.connect(self.refresh)
+        self._preserve_from_photo_box.toggled.connect(self.refresh)
         return form
 
     def _build_inserts(self) -> QHBoxLayout:
@@ -257,6 +275,7 @@ class CopyrightDialog(QDialog):
             marked=self._marked_box.currentData(),
             assignments=self._tags,
             preserve=self._preserve_copyright_box.isChecked(),
+            preserve_from_photo=self._preserve_from_photo_box.isChecked(),
         )
         year = self._preview_year()
         self._preview.setPlainText(error or copyright_summary(self._fields, year))

@@ -318,6 +318,17 @@ class CopyrightConfig(CopyrightSettings):
             ),
         ),
     ] = True
+    preserve_copyright_from_photo: Annotated[
+        bool,
+        Parameter(
+            name=("--preserve-copyright-from-photo",),
+            help=(
+                "When writing an XMP sidecar, also preserve a credit or copyright notice already "
+                "embedded in the photo so the sidecar cannot shadow it. "
+                "--no-preserve-copyright-from-photo checks only the sidecar itself"
+            ),
+        ),
+    ] = True
     set_tags: Annotated[
         list[str] | None,
         Parameter(

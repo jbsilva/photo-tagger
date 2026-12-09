@@ -271,7 +271,10 @@ def resolve_extra_tags(
     found = sources.get(path, FieldSources())
     return fields.resolve(
         found.values,
-        existing=found.written(save_targets(options, path)),
+        existing=found.written(
+            save_targets(options, path),
+            include_photo_for_sidecar=fields.preserve_from_photo,
+        ),
         photo=str(path),
     )
 

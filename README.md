@@ -293,8 +293,9 @@ The credit goes to `EXIF:Artist`, `XMP-dc:Creator`, and `IPTC:By-line`. The noti
 wording. `--marked` sets `XMP-xmpRights:Marked`. `{year}` is the year of the photo, read from its
 capture date, so a folder of ten years gets ten different notices. A placeholder can also read any
 tag and fall back, as in `{EXIF:Artist|XMP-dc:Creator|"Unknown"}`. A photo that already has a notice
-or a creator keeps it, unless you pass `--no-preserve-copyright`. `--set 'TAG=VALUE'` writes any
-other ExifTool tag.
+or a creator keeps it, unless you pass `--no-preserve-copyright`. A save into a sidecar also checks
+the photo, so the sidecar cannot hide its notice; `--no-preserve-copyright-from-photo` checks only
+the sidecar. `--set 'TAG=VALUE'` writes any other ExifTool tag.
 
 To stamp photos that are already tagged, `photo-tagger set` does the same without calling a model:
 

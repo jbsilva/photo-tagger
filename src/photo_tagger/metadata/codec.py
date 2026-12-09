@@ -85,8 +85,9 @@ class FieldSources:
     What a photo and its sidecar say for the tags a copyright template reads, each file apart.
 
     A template fills from both, the sidecar first, as every other read does. --preserve-copyright
-    looks only at the files a save writes: a notice in a sidecar that an embedded save leaves alone
-    is no reason to leave the photo without one.
+    checks the files a save writes, and a sidecar save checks the photo too: XMP-aware catalogs read
+    the sidecar first, so a new notice there would hide the one in the photo. A notice in a sidecar
+    that an embedded save leaves alone is no reason to leave the photo without one.
     """
 
     image: Mapping[str, str] = field(default_factory=dict)
@@ -97,11 +98,25 @@ class FieldSources:
         """Both files together, the sidecar's answer first."""
         return {**self.image, **self.sidecar}
 
-    def written(self, targets: Iterable[WriteTarget]) -> dict[str, str]:
-        """Return what sits in the files *targets* will write: photo, sidecar, or both."""
+    def written(
+        self,
+        targets: Iterable[WriteTarget],
+        *,
+        include_photo_for_sidecar: bool = True,
+    ) -> dict[str, str]:
+        """
+        Return what counts as already present for a save to *targets*.
+
+        With *include_photo_for_sidecar* on (the default), a sidecar target checks both the photo
+        and its sidecar so writing a sidecar cannot shadow an existing embedded credit or copyright
+        in XMP-aware catalogs. When False, each target checks only its own file.
+        """
         found: dict[str, str] = {}
         for target in targets:
-            found |= self.sidecar if target.use_sidecar else self.image
+            if target.use_sidecar:
+                found |= self.values if include_photo_for_sidecar else self.sidecar
+            else:
+                found |= self.image
         return found
 
 

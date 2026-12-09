@@ -270,7 +270,10 @@ def _resolve_for(
     )
     return fields.resolve(
         sources.values,
-        existing=sources.written(targets),
+        existing=sources.written(
+            targets,
+            include_photo_for_sidecar=fields.preserve_from_photo,
+        ),
         photo=str(image_file),
         skipped=skipped,
     )

@@ -2635,14 +2635,17 @@ def test_keeps_copyright_when_the_photo_has_a_notice_and_preserve_is_on() -> Non
     assert not keeps_copyright(None, has_one, _EMBEDDED)
 
 
-def test_keeps_copyright_looks_only_at_the_files_the_save_writes() -> None:
-    """A notice in the photo does not stop a save that writes only its sidecar, and back."""
+def test_keeps_copyright_checks_the_photo_for_a_sidecar_save_unless_opted_out() -> None:
+    """By default sidecar saves also preserve embedded photo notices; setting off checks sidecar."""
     fields = ExtraFields(notice="(c) {year} Ada")
+    sidecar_only = ExtraFields(notice="(c) {year} Ada", preserve_from_photo=False)
     in_photo = FieldSources(image={"XMP:Rights": "(c) 2011 Grace"})
     in_sidecar = FieldSources(sidecar={"XMP:Rights": "(c) 2011 Grace"})
-    assert not keeps_copyright(fields, in_photo, _SIDECAR)
+    assert keeps_copyright(fields, in_photo, _SIDECAR)
+    assert not keeps_copyright(sidecar_only, in_photo, _SIDECAR)
     assert not keeps_copyright(fields, in_sidecar, _EMBEDDED)
     assert keeps_copyright(fields, in_sidecar, _SIDECAR)
+    assert keeps_copyright(sidecar_only, in_sidecar, _SIDECAR)
 
 
 def test_capture_year_reads_the_first_usable_date() -> None:
@@ -2754,6 +2757,19 @@ def test_config_text_writes_preserve_copyright_only_when_it_is_off() -> None:
     assert tomllib.loads(merged)["copyright"] == {"artist": "Ada"}
     fresh = merged_config_text("", _config_values(preserve_copyright=False))
     assert tomllib.loads(fresh)["copyright"] == {"preserve_copyright": False}
+
+
+def test_config_text_writes_preserve_copyright_from_photo_only_when_it_is_off() -> None:
+    """The GUI saves the opt-out as one line, and turning it back on removes the line."""
+    import tomllib  # noqa: PLC0415 - test-local parser.
+
+    off = _config_values(preserve_copyright_from_photo=False)
+    text = config_toml_text(off)
+    assert tomllib.loads(text)["copyright"] == {"preserve_copyright_from_photo": False}
+    fresh = merged_config_text("", off)
+    assert tomllib.loads(fresh)["copyright"] == {"preserve_copyright_from_photo": False}
+    back_on = merged_config_text(text, _config_values())
+    assert "copyright" not in tomllib.loads(back_on)
 
 
 def test_merged_config_text_drops_a_copyright_table_left_empty() -> None:

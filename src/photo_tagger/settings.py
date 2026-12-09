@@ -88,6 +88,7 @@ class CopyrightSettings:
     rights: str | None = None
     marked: bool | None = None
     preserve_copyright: bool = True
+    preserve_copyright_from_photo: bool = True
     set_tags: list[str] | None = None
 
 
@@ -293,6 +294,7 @@ def to_extra_fields(config: CopyrightSettings) -> ExtraFields:
         marked=config.marked,
         assignments=config.set_tags,
         preserve=config.preserve_copyright,
+        preserve_from_photo=config.preserve_copyright_from_photo,
     )
 
 

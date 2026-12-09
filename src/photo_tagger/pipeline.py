@@ -613,7 +613,10 @@ def _resolve_extra_tags(
     targets = plan_writes(image_path, options.sidecar_mode, options.sidecar_overrides)
     return options.extra_fields.resolve(
         sources.values,
-        existing=sources.written(targets),
+        existing=sources.written(
+            targets,
+            include_photo_for_sidecar=options.extra_fields.preserve_from_photo,
+        ),
         photo=str(image_path),
     )
 

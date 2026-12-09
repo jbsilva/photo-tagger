@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:36+0100\n"
+"POT-Creation-Date: 2026-12-06 20:41+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -162,6 +162,9 @@ msgstr ""
 
 #, python-brace-format
 msgid "Already on the file: {fields}"
+msgstr ""
+
+msgid "Also keep an embedded photo notice when writing a sidecar"
 msgstr ""
 
 msgid "Also revert files changed since the run"
@@ -1696,6 +1699,12 @@ msgid ""
 "When the model answers in two writing systems, ask it again for the "
 "output language ('Ocarina' for a stray '陶笛'). Costs one extra call per "
 "affected photo. Off by default; those photos are marked either way."
+msgstr ""
+
+msgid ""
+"When writing an XMP sidecar, check the photo itself for an existing "
+"credit or copyright notice so the sidecar cannot shadow it. Uncheck to "
+"look only at the sidecar."
 msgstr ""
 
 #, python-brace-format

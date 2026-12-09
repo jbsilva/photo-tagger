@@ -150,6 +150,7 @@ dry_run = false           # Run the model and log results, but write nothing.
 # rights = "© {year} {artist}, All rights reserved"  # XMP-dc:Rights only.
 # marked = true            # XMP-xmpRights:Marked; false declares public domain.
 # preserve_copyright = true  # Keep the name and notice a photo already has.
+# preserve_copyright_from_photo = true  # Also keep an embedded photo notice when writing a sidecar.
 # set_tags = ["XMP-xmpRights:WebStatement=https://example.com/terms"]
 
 [log]

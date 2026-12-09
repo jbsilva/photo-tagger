@@ -2020,8 +2020,8 @@ def test_field_values_find_a_family_one_group_by_the_tag_name() -> None:
     }
 
 
-def test_field_sources_written_reads_only_the_target_files() -> None:
-    """Preserve looks at what the save writes: the photo, its sidecar, or both."""
+def test_field_sources_written_adds_the_photo_to_a_sidecar_unless_opted_out() -> None:
+    """Embedded writes check the photo; sidecar writes check both unless opted out."""
     from pathlib import Path  # noqa: PLC0415
 
     from photo_tagger.metadata import FieldSources  # noqa: PLC0415
@@ -2031,7 +2031,8 @@ def test_field_sources_written_reads_only_the_target_files() -> None:
     photo = WriteTarget(path=Path("a.jpg"), use_sidecar=False, existed=True)
     sidecar = WriteTarget(path=Path("a.xmp"), use_sidecar=True, existed=True)
     assert found.written([photo]) == {"EXIF:Copyright": "a"}
-    assert found.written([sidecar]) == {"XMP:Rights": "b"}
+    assert found.written([sidecar]) == found.values
+    assert found.written([sidecar], include_photo_for_sidecar=False) == {"XMP:Rights": "b"}
     assert found.written([photo, sidecar]) == found.values
 
 
