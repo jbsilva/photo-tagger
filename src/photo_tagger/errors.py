@@ -75,6 +75,10 @@ class BatchError(PhotoTaggerError):
         return f"{failed} of {total} photo(s) failed"
 
 
+class PromptFileError(PhotoTaggerError):
+    """The configured prompt file cannot be read, or holds nothing to send."""
+
+
 class ObservabilityError(PhotoTaggerError):
     """``--otel`` was asked for but tracing cannot be set up (no endpoint, or no OTel SDK)."""
 

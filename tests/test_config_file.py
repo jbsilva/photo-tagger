@@ -15,6 +15,7 @@ from photo_tagger.config_file import (
     export_exiftool_path,
     find_config_file,
     load_config,
+    read_prompt_file,
     user_config_path,
 )
 
@@ -471,6 +472,23 @@ def test_a_config_file_is_parsed_once_until_it_changes(
     config.write_text(f"[output]\nmax_keywords = {_CHANGED}\n", encoding="utf-8")
     assert config_file.load_config(config)["output"]["max_keywords"] == _CHANGED
     assert parses == [config, config]
+
+
+def test_the_prompt_file_reader_has_one_rule_for_both_frontends(tmp_path: Path) -> None:
+    """No file is the default prompt; an empty or unreadable one is an error, in CLI and GUI."""
+    from photo_tagger.config import DEFAULT_USER_PROMPT  # noqa: PLC0415
+    from photo_tagger.errors import PromptFileError  # noqa: PLC0415
+
+    prompt = tmp_path / "prompt.txt"
+    assert read_prompt_file(None) == DEFAULT_USER_PROMPT
+    prompt.write_text("\ufeff  Describe the light.\n", encoding="utf-8")
+    assert read_prompt_file(prompt) == "Describe the light."
+    prompt.write_text("   \n", encoding="utf-8")
+    with pytest.raises(PromptFileError, match="empty"):
+        read_prompt_file(prompt)
+    prompt.write_bytes(b"\xff\xfe\x00\xe9")
+    with pytest.raises(PromptFileError, match="Could not read"):
+        read_prompt_file(prompt)
 
 
 def test_container_element_types_are_validated() -> None:

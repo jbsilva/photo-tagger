@@ -73,6 +73,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- The desktop app refuses an empty `prompt_file` with a warning, as the CLI does. Before, it sent
+  the default prompt without a word.
 - `photo-tagger vocabulary --from-export` keeps each `{synonym}` of the export on its keyword in the
   file it writes. Before, every synonym became a keyword of its own.
 - `--vocabulary` and `--session-gap` match `Lens` to `Lenses` and `Gas` to `Gases`. Before, the

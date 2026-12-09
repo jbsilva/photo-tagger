@@ -29,7 +29,8 @@ from typing import Annotated, Any, get_args, get_origin
 
 from loguru import logger
 
-from photo_tagger.config import Bounds, expand_tilde
+from photo_tagger.config import DEFAULT_USER_PROMPT, Bounds, expand_tilde
+from photo_tagger.errors import PromptFileError
 
 
 if typing.TYPE_CHECKING:
@@ -421,3 +422,24 @@ def apply_overrides[T](instance: T, overrides: dict[str, Any]) -> T:
         return instance
     coerced = {k: _coerce_field(hints.get(k, type(v)), v) for k, v in fitting.items()}
     return replace(instance, **coerced)  # type: ignore[misc,no-any-return]
+
+
+def read_prompt_file(prompt_file: Path | None) -> str:
+    """
+    Return the text of the prompt file the config names, stripped, or the default prompt for none.
+
+    Raises :class:`~photo_tagger.errors.PromptFileError` for a file that cannot be read (a file that
+    is not UTF-8 included) or that holds only whitespace. One rule for both frontends: the CLI
+    stopped on an empty file, while the window quietly sent the default prompt instead.
+    """
+    if prompt_file is None:
+        return DEFAULT_USER_PROMPT
+    try:
+        text = prompt_file.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        msg = f"Could not read the prompt file {prompt_file}: {exc}"
+        raise PromptFileError(msg) from exc
+    if not text:
+        msg = f"The prompt file {prompt_file} is empty"
+        raise PromptFileError(msg)
+    return text

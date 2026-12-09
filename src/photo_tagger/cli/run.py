@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Self
 
 from loguru import logger
 
+from photo_tagger import config_file
 from photo_tagger.ai import client_of_agent, close_on_current_loop, create_agent
 from photo_tagger.cache import build_cache_namespace, open_cache
 from photo_tagger.cli.options import (
@@ -35,7 +36,7 @@ from photo_tagger.cli.telemetry import (
     PhotoStats,
     run_from_totals,
 )
-from photo_tagger.config import CONFIG_PATH_HINT, DEFAULT_USER_PROMPT, default_log_folder
+from photo_tagger.config import CONFIG_PATH_HINT, default_log_folder
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -46,6 +47,7 @@ from photo_tagger.discovery import (
 from photo_tagger.errors import (
     BatchError,
     ObservabilityError,
+    PromptFileError,
 )
 from photo_tagger.locking import FileLock, LockHeldError
 from photo_tagger.logging_setup import setup_logging
@@ -94,13 +96,10 @@ def enable_tracing(log: LogConfig) -> None:
 
 
 def read_prompt_file(prompt_file: Path | None) -> str:
-    """Return the contents of *prompt_file* (stripped) or DEFAULT_USER_PROMPT when None."""
-    if prompt_file is None:
-        return DEFAULT_USER_PROMPT
+    """Return the prompt the run sends (see config_file.read_prompt_file), or exit 1 saying why."""
     try:
-        text = prompt_file.read_text(encoding="utf-8-sig").strip()
-    except (OSError, UnicodeDecodeError) as exc:
-        # A file that is not UTF-8 stopped the run with a traceback.
+        text = config_file.read_prompt_file(prompt_file)
+    except PromptFileError as exc:
         logger.error(
             "prompt_file_read_failed",
             file=str(prompt_file),
@@ -108,10 +107,8 @@ def read_prompt_file(prompt_file: Path | None) -> str:
             hint=CONFIG_PATH_HINT,
         )
         raise SystemExit(1) from exc
-    if not text:
-        logger.error("prompt_file_empty", file=str(prompt_file))
-        raise SystemExit(1)
-    logger.info("prompt_file_loaded", file=str(prompt_file), chars=len(text))
+    if prompt_file is not None:
+        logger.info("prompt_file_loaded", file=str(prompt_file), chars=len(text))
     return text
 
 

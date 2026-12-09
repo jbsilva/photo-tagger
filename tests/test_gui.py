@@ -9388,15 +9388,23 @@ def test_a_failed_generation_after_a_failed_save_is_retried(window: gui.MainWind
     assert item.save_failed is False
 
 
+@pytest.mark.parametrize("content", [None, "  \n"], ids=["missing", "empty"])
 def test_gui_missing_prompt_file_warns_and_aborts_generation(
     qapp: QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    content: str | None,
 ) -> None:
-    """A configured prompt_file that cannot be read warns and stops generation cleanly."""
+    """
+    A configured prompt_file that cannot be read, or is empty, warns and stops generation cleanly.
+
+    An empty one used to send the default prompt without a word, where the CLI stops on it.
+    """
     from photo_tagger.settings import load_defaults  # noqa: PLC0415
 
     missing = tmp_path / "missing_prompt.txt"
+    if content is not None:
+        missing.write_text(content, encoding="utf-8")
     raw = {"artifacts": {"prompt_file": str(missing)}}
     w = gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
     try:

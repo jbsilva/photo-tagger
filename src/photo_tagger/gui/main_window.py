@@ -54,11 +54,10 @@ from PySide6.QtWidgets import (
 
 from photo_tagger import __version__, telemetry
 from photo_tagger.atomic import write_text_atomic
-from photo_tagger.config import DEFAULT_USER_PROMPT
-from photo_tagger.config_file import load_config
+from photo_tagger.config_file import load_config, read_prompt_file
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
-from photo_tagger.errors import ConfigFileError, DiscoveryError
+from photo_tagger.errors import ConfigFileError, DiscoveryError, PromptFileError
 from photo_tagger.failures import FAILURE_OTHER
 from photo_tagger.gui.common import (
     CONFIG_SAVE_ERROR_TITLE,
@@ -2739,12 +2738,10 @@ class MainWindow(QMainWindow):
         once: it may find a batch every minute, and nobody may be there to close each one.
         """
         prompt_file = self._defaults.artifacts.prompt_file
-        if prompt_file is None:
-            return DEFAULT_USER_PROMPT
         try:
-            text = prompt_file.read_text(encoding="utf-8-sig").strip()
-        except (OSError, UnicodeDecodeError) as exc:
-            # Not UTF-8 (a Latin-1 export, a binary picked by mistake) is unreadable here too.
+            return read_prompt_file(prompt_file)
+        except PromptFileError as exc:
+            # Not UTF-8 (a Latin-1 export, a binary picked by mistake), or empty, as in the CLI.
             logger.error("gui_prompt_file_read_failed", file=str(prompt_file), error=str(exc))
             self._status.setText(
                 _("Could not read the prompt file {file}.").format(file=prompt_file),
@@ -2762,7 +2759,6 @@ class MainWindow(QMainWindow):
                 ),
             )
             return None
-        return text or DEFAULT_USER_PROMPT
 
     def _on_failed_usage(self, input_tokens: int, output_tokens: int, total_tokens: int) -> None:
         """Fold tokens burned by retried model attempts before failure into the run tally."""
