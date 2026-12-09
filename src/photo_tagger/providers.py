@@ -210,9 +210,19 @@ def _make_ollama(base_url: str, api_key: str | None) -> ChatProvider:
     return OllamaProvider(base_url=base_url, api_key=api_key)
 
 
+# What a backend without a key sends instead, as pydantic-ai's own Ollama provider does.
+_NO_API_KEY = "api-key-not-set"
+
+
 def _make_openai(base_url: str, api_key: str | None) -> ChatProvider:
-    """Build an OpenAI-compatible provider (LM Studio, llama.cpp, and hosted OpenAI use this)."""
-    return OpenAIProvider(base_url=base_url, api_key=api_key)
+    """
+    Build an OpenAI-compatible provider (LM Studio, llama.cpp, and hosted OpenAI use this).
+
+    Never hand the SDK ``None``: it then reads ``OPENAI_API_KEY`` itself, and a real OpenAI key
+    would go, as a Bearer token, to the LM Studio or llama.cpp host. Hosted OpenAI is unaffected:
+    its key was already resolved from ``OPENAI_API_KEY`` before this point.
+    """
+    return OpenAIProvider(base_url=base_url, api_key=api_key or _NO_API_KEY)
 
 
 @dataclass(frozen=True, slots=True)

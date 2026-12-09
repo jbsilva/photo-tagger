@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- LM Studio and llama.cpp no longer receive `OPENAI_API_KEY` when they have no key of their own. The
+  OpenAI SDK read it by itself and sent it to their URL.
 - An XMP city and country are read again: they reach the prompt, `show`, the CSV report, and the
   window. Before, only the IPTC values were found.
 - Writing a title, description, or copyright notice keeps the other languages of that field. Before,

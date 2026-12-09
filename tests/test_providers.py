@@ -291,3 +291,19 @@ def test_fetch_listing_rejects_non_object_json(monkeypatch: pytest.MonkeyPatch) 
 def test_redact_url_never_raises_and_hides_query_values(url: str, expected: str) -> None:
     """Malformed hosts do not raise, and every query value is hidden while its key stays."""
     assert providers.redact_url(url) == expected
+
+
+@pytest.mark.parametrize("name", ["lmstudio", "llamacpp", "ollama"])
+def test_a_local_provider_never_sends_the_openai_key(
+    name: ProviderName,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    With no key of its own, the OpenAI SDK would read OPENAI_API_KEY by itself.
+
+    That sent a real OpenAI key as a Bearer token to the LM Studio or llama.cpp URL.
+    """
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret")
+    backend = get_backend(name)
+    provider = backend.make_provider("http://example.invalid/v1", backend.resolve_api_key(None))
+    assert provider.client.api_key != "sk-secret"
