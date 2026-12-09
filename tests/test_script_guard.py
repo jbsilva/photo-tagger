@@ -65,6 +65,16 @@ def test_clean_english_is_not_flagged() -> None:
     )
 
 
+def test_a_greek_letter_in_a_camera_or_unit_name_is_no_foreign_word() -> None:
+    """Sony's alpha 7 and 50 micrometers are English; a Greek word next to them still counts."""
+    alpha, beta, mu, logos = "\u03b1", "\u03b2", "\u03bc", "\u03bb\u03cc\u03b3\u03bf\u03c2"
+    titles = [f"Sony {alpha}7IV", f"50{mu}m Mesh", f"{beta}-carotene", f"{mu}4/3 Lens"]
+    assert find_foreign_script(titles) is None
+    finding = find_foreign_script([f"Sony {alpha}7IV with a {logos} Engraving on the Lens Cap"])
+    assert finding is not None
+    assert finding.terms == [logos]
+
+
 def test_accented_latin_is_not_a_foreign_script() -> None:
     """A language is not another script just because it uses diacritics."""
     assert find_foreign_script(["Café Terrace", "Ausstellung für Straßenfoto"]) is None

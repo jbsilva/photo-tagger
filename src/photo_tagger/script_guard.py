@@ -122,6 +122,31 @@ def script_family(char: str) -> str | None:
     return _FAMILIES.get(script, script)
 
 
+def _is_symbol_letter(text: str, index: int) -> bool:
+    """
+    Say whether the Greek letter at *index* stands as a symbol, not as a word.
+
+    Camera and unit names carry one Greek letter against digits or Latin letters (Sony's alpha 7, 50
+    micrometers, beta-carotene). Counted as Greek, such a letter flagged a short English title as
+    mixed and paid for a repair call.
+    """
+    neighbors = text[max(index - 1, 0) : index] + text[index + 1 : index + 2]
+    if any(script_family(char) == "GREEK" for char in neighbors):
+        return False
+    return any(
+        char.isdigit() or char in "-/" or script_family(char) == "LATIN" for char in neighbors
+    )
+
+
+def _without_symbol_letters(text: str) -> str:
+    """Drop the Greek letters that :func:`_is_symbol_letter` reads as symbols from *text*."""
+    return "".join(
+        char
+        for index, char in enumerate(text)
+        if script_family(char) != "GREEK" or not _is_symbol_letter(text, index)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ScriptFinding:
     """One photo's generated text written mostly in *dominant* but carrying *terms* in others."""
@@ -194,7 +219,7 @@ def find_foreign_script(texts: Iterable[str]) -> ScriptFinding | None:
         >>> find_foreign_script(["Ocarina on a White Surface"]) is None
         True
     """
-    pooled = [text for text in texts if text]
+    pooled = [_without_symbol_letters(text) for text in texts if text]
     dominant = _dominant_family(_count_families(pooled))
     if dominant is None:
         return None
@@ -210,7 +235,8 @@ def scripts_in(result: InferenceResult) -> dict[str, int]:
     For a caller that must tell "no letters" from "two scripts tied", where both have no dominant
     script: a tie is still two scripts, which a repair must not pass as fixed.
     """
-    return _count_families([result.title, result.description, *result.keywords])
+    texts = [result.title, result.description, *result.keywords]
+    return _count_families([_without_symbol_letters(text) for text in texts])
 
 
 def find_in_result(result: InferenceResult) -> ScriptFinding | None:

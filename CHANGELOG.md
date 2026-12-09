@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- `--repair-language` leaves a Greek letter in a camera or unit name (`Sony α7IV`, `50μm`) alone.
+  Before, such a title was flagged as mixed, and the model was asked again.
 - A path flag written as `--vocabulary=~/keywords.txt` expands the `~`. A shell does not expand it
   after `=`, so before, the path named a folder called `~` in the current folder.
 - A photo with nothing left to write (every field switched off or kept as the photo has it) counts
