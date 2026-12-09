@@ -204,7 +204,10 @@ def with_notice_written(job: SaveJob, extra: Mapping[str, str]) -> SaveJob:
     notice the photo kept was already known, and the Tagged state only ever grows.
     """
     notices = (TAG_EXIF_COPYRIGHT, TAG_XMP_RIGHTS, TAG_IPTC_COPYRIGHT_NOTICE)
-    return replace(job, copyright=job.copyright and any(extra.get(tag) for tag in notices))
+    return replace(  # NOSONAR S5886 - replace() returns the type of job
+        job,
+        copyright=job.copyright and any(extra.get(tag) for tag in notices),
+    )
 
 
 def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
@@ -219,8 +222,21 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
     """
     if reports_status(item, job):
         item.status = SAVED if ok else FAILED
-    if ok and item.known_fields is not None:
-        item.known_fields = item.known_fields | job.fields
+    if ok:
+        if job.title is not None:
+            item.existing_title = job.title
+        if job.description is not None:
+            item.existing_description = job.description
+        if not job.keywords.is_empty():
+            item.existing_keywords = job.keywords
+        if item.known_fields is not None:
+            item.known_fields = item.known_fields | job.fields
+        # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
+        # re-read them the next time this photo is opened.
+        item.loaded = False
+        item.caption_sources_read = False
+        item.field_sources_read = False
+        item.sources_read = False
 
 
 def photos_to_save(items: Iterable[PhotoItem], options: SaveOptions) -> list[PhotoItem]:

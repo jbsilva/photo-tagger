@@ -9,9 +9,11 @@ from photo_tagger.config import (
     DEFAULT_FREQUENCY_PENALTY,
     DEFAULT_INTERVAL_SECONDS,
     DEFAULT_JPEG_QUALITY,
+    DEFAULT_MAX_TOKENS,
     DEFAULT_OUTPUT_LANGUAGE,
     DEFAULT_SETTLE_SECONDS,
     DEFAULT_TEMPERATURE,
+    DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
 )
 from photo_tagger.gui_state.files import (
@@ -64,31 +66,41 @@ class GenerateOptions:
     pacer: Pacer | None = None
     # The longest edge of the JPEG the model is shown.
     jpeg_dimensions: int = DEFAULT_DIMENSIONS
+    # Sampling, image quality, prompt, retry, and keyword cap knobs from config.
+    jpeg_quality: int = DEFAULT_JPEG_QUALITY
+    temperature: float = DEFAULT_TEMPERATURE
+    max_tokens: int = DEFAULT_MAX_TOKENS
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
+    user_prompt: str = DEFAULT_USER_PROMPT
+    retries: int | None = None
+    max_new_keywords: int | None = None
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
 
 
-def gui_cache_namespace(
+def gui_cache_namespace(  # noqa: PLR0913 - mirrors build_cache_namespace keys.
     model: str,
     output_language: str,
     user_prompt: str = DEFAULT_USER_PROMPT,
     jpeg_dimensions: int = DEFAULT_DIMENSIONS,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE,
+    frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY,
+    jpeg_quality: int = DEFAULT_JPEG_QUALITY,
 ) -> str:
     """
     Build the cache namespace for GUI runs: the model plus the settings a run was made with.
 
-    The GUI runs the agent with the library's sampling defaults, so those (not the CLI flags) key
-    its entries, alongside *jpeg_dimensions*, which is the size the window sends to the model. The
-    metadata language rides along so switching it never replays results generated in the old
-    language, and so does the prompt, which carries the controlled vocabulary when there is one.
+    Matches the CLI's cache namespace so identical settings in CLI and GUI share cached results.
     """
     return build_cache_namespace(
         model,
         user_prompt=user_prompt,
-        temperature=DEFAULT_TEMPERATURE,
-        frequency_penalty=DEFAULT_FREQUENCY_PENALTY,
+        temperature=temperature,
+        frequency_penalty=frequency_penalty,
         jpeg_dimensions=jpeg_dimensions,
-        jpeg_quality=DEFAULT_JPEG_QUALITY,
+        jpeg_quality=jpeg_quality,
         output_language=output_language,
     )
 
@@ -197,11 +209,12 @@ def photos_for_pass(name: str, items: Iterable[PhotoItem]) -> list[PhotoItem]:
     """
     Pick the photos an extra pass re-runs.
 
-    The failed ones, or the ones whose generated text mixes writing systems: a second answer often
-    comes back in one script, the way a second attempt often succeeds.
+    The failed ones (excluding permanent failures that a retry cannot fix), or the ones whose
+    generated text mixes writing systems: a second answer often comes back in one script, the way a
+    second attempt often succeeds.
     """
     if name == RERUN_FAILED:
-        return [item for item in items if item.status == FAILED]
+        return [item for item in items if item.status == FAILED and not item.permanent_failure]
     return [item for item in items if item.foreign_terms]
 
 

@@ -71,7 +71,8 @@ def reveal_command(path: Path, platform_name: str) -> list[str] | None:
     current working directory (whichever folder the user last opened photos from) before PATH.
     """
     if platform_name == "darwin":
-        argv = ["open", "-R", str(path)]
+        # '--' stops filenames starting with '-' from being parsed as options by `open`.
+        argv = ["open", "-R", "--", str(path)]
     elif platform_name.startswith("win"):
         # Explorer's /select switch takes the path in the same argument, comma-separated.
         argv = ["explorer", f"/select,{path}"]

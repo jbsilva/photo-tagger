@@ -25,6 +25,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: **Save Settings as Defaults** writes valid TOML for a value with line breaks.
 - `vocabulary` writes its files atomically and creates missing parent folders.
 - The macOS app includes the telemetry hardware probe and a valid bundle version.
 - `--telemetry=false` now also stops the crash beacon, and `--help` and `--version` no longer start

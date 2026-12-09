@@ -58,6 +58,7 @@ class PhotoItem:
     selected: bool = True
     status: str = PENDING
     error: str = ""
+    permanent_failure: bool = False
     hint: str = ""
     loaded: bool = False
     # Which indicator fields (title/description/keywords) the file already carries. None means
@@ -78,6 +79,7 @@ class PhotoItem:
     # Every title and description found, per field, the one in use first. What it adds over the two
     # fields above is the value a sidecar shadows, which the detail pane names rather than hide.
     existing_caption_sources: dict[str, list[CaptionValue]] = field(default_factory=dict)
+    caption_sources_read: bool = False
     sources_read: bool = False
     has_proposal: bool = False
     from_cache: bool = False
@@ -178,6 +180,7 @@ def apply_proposal(
     item.foreign_terms = list(proposal.foreign_terms)
     item.status = READY
     item.error = ""
+    item.permanent_failure = False
     item.proposed_title = item.title
     item.proposed_description = item.description
     item.proposed_keywords = list(item.keywords)

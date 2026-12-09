@@ -351,6 +351,13 @@ class RunTally:
         if error_type:
             self.failure_types[key] = error_type
 
+    def add_failed_usage(self, usage: tuple[int, int, int]) -> None:
+        """Fold tokens burned by retried attempts before a photo failed into the run totals."""
+        input_tokens, output_tokens, total_tokens = usage
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+        self.total_tokens += total_tokens
+
     def generation_ended(self, now: float, *, rested: float, rests: int) -> None:
         """Close a generation pass, adding the time and the pacing rests it took."""
         self.generate_seconds = max(0.0, now - self.started - self.save_seconds)
@@ -361,13 +368,22 @@ class RunTally:
         """Note when the save of this run started."""
         self.save_started = now
 
-    def photo_saved(self, item: PhotoItem, *, ok: bool, now: float) -> None:
+    def photo_saved(
+        self,
+        item: PhotoItem,
+        *,
+        ok: bool,
+        now: float,
+        stamp_only: bool = False,
+        kept: bool = False,
+    ) -> None:
         """Count one photo this run's save wrote, or failed to."""
         if not ok:
             self.save_failures += 1
             return
         self.saved += 1
-        self.review.add(item, now=now)
+        if not kept:
+            self.review.add(item, now=now, stamp_only=stamp_only)
 
     def save_ended(self, now: float) -> None:
         """Close the save, adding its time."""
@@ -521,7 +537,7 @@ class GuiUsage:
         in the run, but it is no stamp and no review.
         """
         if self.run is not None:
-            self.run.photo_saved(item, ok=ok, now=now)
+            self.run.photo_saved(item, ok=ok, now=now, stamp_only=stamp_only, kept=kept)
         if ok and not kept:
             self._saved.add(str(item.path))
             self.review.add(item, now=now, stamp_only=stamp_only)
@@ -596,6 +612,14 @@ class WindowFacts:
     watch_interval: float
     watch_settle: float
     sidecar_overrides: int = 0  # from the config file: the window has no control for them
+    retries: int = GUI_GENERATE_RETRIES
+    timeout_seconds: float = GUI_BASELINE.timeout_seconds
+    temperature: float = GUI_BASELINE.temperature
+    max_tokens: int = GUI_BASELINE.max_tokens
+    frequency_penalty: float = GUI_BASELINE.frequency_penalty
+    jpeg_quality: int = GUI_BASELINE.jpeg_quality
+    max_keywords: int = 0
+    custom_prompt: bool = False
 
 
 def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Settings:
@@ -607,7 +631,15 @@ def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Se
         secure=facts.url.lower().startswith("https://"),
         custom_url=facts.custom_url,
         api_key=facts.api_key,
+        retries=facts.retries,
+        timeout_seconds=facts.timeout_seconds,
+        temperature=facts.temperature,
+        max_tokens=facts.max_tokens,
+        frequency_penalty=facts.frequency_penalty,
         jpeg_dimensions=facts.jpeg_dimensions,
+        jpeg_quality=facts.jpeg_quality,
+        max_keywords=facts.max_keywords,
+        custom_prompt=facts.custom_prompt,
         repair_language=values.repair_language,
         cache=facts.cache,
         vocabulary=values.vocabulary is not None,

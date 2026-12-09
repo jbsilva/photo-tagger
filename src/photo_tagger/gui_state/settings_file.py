@@ -29,9 +29,8 @@ if TYPE_CHECKING:
 
 
 def _toml_str(value: str) -> str:
-    """Quote *value* as a TOML basic string."""
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+    """Quote *value* as a valid TOML basic string (escaping newlines, tabs, and control chars)."""
+    return tomlkit.string(value).as_string()
 
 
 def _toml_bool(value: bool) -> str:  # noqa: FBT001  # the bool is the value being rendered

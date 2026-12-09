@@ -763,7 +763,7 @@ def test_reveal_command_per_platform(tmp_path: Path) -> None:
     """MacOS and Windows get a reveal argv; Linux falls back to opening the folder (None)."""
     photo = tmp_path / "a.jpg"
     with patch("photo_tagger.programs.shutil.which", lambda name, **_kwargs: f"/bin/{name}"):
-        assert reveal_command(photo, "darwin") == ["/bin/open", "-R", str(photo)]
+        assert reveal_command(photo, "darwin") == ["/bin/open", "-R", "--", str(photo)]
         assert reveal_command(photo, "win32") == ["/bin/explorer", f"/select,{photo}"]
         assert reveal_command(photo, "linux") is None
 
@@ -1713,11 +1713,12 @@ def test_ensure_path_dirs_handles_empty_path() -> None:
 
 def test_login_shell_path_parses_shell_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """The login shell's reported PATH is split into entries, blanks dropped."""
+    monkeypatch.setattr("photo_tagger.gui_state.environment.sys.platform", "darwin")
     monkeypatch.setenv("SHELL", "/bin/zsh")
-    out = os.pathsep.join(["/run/current-system/sw/bin", "/usr/bin", ""])
+    out = "/run/current-system/sw/bin:/usr/bin:"
     monkeypatch.setattr(
         "photo_tagger.gui_state.environment.subprocess.run",
-        lambda *_a, **_k: SimpleNamespace(stdout=out),
+        lambda *_a, **_k: SimpleNamespace(returncode=0, stdout=out),
     )
     assert login_shell_path() == ["/run/current-system/sw/bin", "/usr/bin"]
 
@@ -3011,3 +3012,51 @@ def test_a_hand_edit_on_a_photo_never_generated_is_a_save(tmp_path: Path) -> Non
     item = PhotoItem(path=tmp_path / "a.jpg")
     assert reports_status(item, _job(tmp_path / "a.jpg", title="Typed")) is True
     assert reports_status(item, _job(tmp_path / "a.jpg", copyright_notice=True)) is False
+
+
+def test_config_toml_text_escapes_newlines_and_quotes() -> None:
+    """Newlines and quotes in artist/notice fields still produce valid TOML."""
+    import tomllib  # noqa: PLC0415
+
+    text = config_toml_text(
+        _config_values(
+            artist='Ada "L"\nSecond line',
+            copyright_notice="© {year}\t{artist}",
+        ),
+    )
+    parsed = tomllib.loads(text)
+    assert parsed["copyright"]["artist"] == 'Ada "L"\nSecond line'
+    assert parsed["copyright"]["copyright_notice"] == "© {year}\t{artist}"
+
+
+def test_login_shell_path_handles_banners_windows_and_fish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Banner lines are stripped via markers, non-zero exits and win32 return []."""
+    monkeypatch.setattr("photo_tagger.gui_state.environment.sys.platform", "darwin")
+    monkeypatch.setenv("SHELL", "/opt/homebrew/bin/fish")
+    captured: list[list[str]] = []
+
+    def fake_run(argv: list[str], **_k: object) -> SimpleNamespace:
+        captured.append(argv)
+        return SimpleNamespace(
+            returncode=0,
+            stdout=(
+                "Welcome to fish!\n"
+                "__PHOTO_TAGGER_PATH_START__/opt/homebrew/bin:/usr/bin__PHOTO_TAGGER_PATH_END__\n"
+                "bye\n"
+            ),
+        )
+
+    monkeypatch.setattr("photo_tagger.gui_state.environment.subprocess.run", fake_run)
+    assert login_shell_path() == ["/opt/homebrew/bin", "/usr/bin"]
+    assert "string join" in captured[0][-1]
+
+    monkeypatch.setattr(
+        "photo_tagger.gui_state.environment.subprocess.run",
+        lambda *_a, **_k: SimpleNamespace(returncode=1, stdout="/usr/bin"),
+    )
+    assert login_shell_path() == []
+
+    monkeypatch.setattr("photo_tagger.gui_state.environment.sys.platform", "win32")
+    assert login_shell_path() == []

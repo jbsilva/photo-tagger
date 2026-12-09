@@ -411,8 +411,19 @@ def test_a_stamp_counts_as_copyright_only_not_as_a_plain_edit(tmp_path: Path) ->
 def test_a_save_that_kept_the_notice_is_no_stamp(tmp_path: Path) -> None:
     """A photo that kept its own notice got nothing written, so it is neither stamp nor review."""
     usage = GuiUsage(now=0.0)
+    run = usage.start_run(
+        RunTally(
+            job=JOB_SAVE,
+            trigger=TRIGGER_BATCH,
+            started=0.0,
+            batch_size=2,
+            context=_CONTEXT,
+        ),
+    )
     item = PhotoItem(path=tmp_path / "a.jpg")
     usage.saved(item, ok=True, now=1.0, stamp_only=True, kept=True)
     assert usage.review.stats().copyright_only == 0
+    assert run.review.stats().saved == 0
     usage.saved(item, ok=True, now=2.0, stamp_only=True)
     assert usage.review.stats().copyright_only == 1
+    assert run.review.stats().copyright_only == 1
