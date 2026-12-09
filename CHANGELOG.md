@@ -35,7 +35,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
-- CSV reports also neutralize a formula after leading spaces, tabs, or line breaks.
+- CSV reports also neutralize a formula after leading spaces, tabs, or line breaks, and EXIF values
+  in the prompt are flattened to one line, so photo metadata cannot fake a prompt section.
 - `undo` refuses journal entries that point at a symlink, name a backup outside the photo's folder,
   or hold malformed values.
 - `set` refuses the numbered ExifTool options (`if0=`, `execute1=`) and `api`, `charset`, `d`, and

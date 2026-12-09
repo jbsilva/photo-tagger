@@ -15,6 +15,17 @@ from photo_tagger.config import (
 )
 
 
+# Cap on any single untrusted EXIF/XMP field spliced into the user prompt. Collapsing line breaks
+# stops crafted photo metadata from spoofing the authoritative "Photographer's note" block.
+_MAX_METADATA_FIELD_CHARS = 200
+
+
+def _sanitize_field(value: str, *, limit: int = _MAX_METADATA_FIELD_CHARS) -> str:
+    """Flatten whitespace and newlines and cap *value* so EXIF text stays on one prompt line."""
+    collapsed = " ".join(value.split())
+    return collapsed[:limit]
+
+
 def _first_present(values: dict[str, str], *tags: str) -> str | None:
     """Return the first non-empty value in *values* lookup-ordered by *tags*."""
     for tag in tags:
@@ -39,8 +50,8 @@ def select_location(location_tags: dict[str, str]) -> tuple[str | None, str | No
     Return ``(city, country)`` from a :data:`LOCATION_TAGS` mapping.
 
     XMP-photoshop and IPTC each define their own city/country fields, so this picks the first
-    present in each category, the same fallback order :func:`_format_location` uses for the prompt
-    hint and the CSV report uses for its columns.
+    present in each category. The prompt's Location line and the CSV report's columns both read the
+    place through it, so the two always agree.
     """
     return (
         _first_present(location_tags, *CITY_TAGS),
@@ -48,28 +59,21 @@ def select_location(location_tags: dict[str, str]) -> tuple[str | None, str | No
     )
 
 
-def _format_location(location_tags: dict[str, str]) -> str | None:
-    """
-    Build a "City, Country" hint, falling back to whichever single field is set.
-
-    Returning both means the model gets the full place name (e.g. "Barcelona, Spain") instead of
-    silently losing the city under the older "first hit wins" logic.
-    """
-    city, country = select_location(location_tags)
-    if city and country:
-        return f"{city}, {country}"
-    return city or country
-
-
 def _camera_lines(camera_info: dict[str, str]) -> list[str]:
     """Render ``EXIF:Model`` / ``EXIF:LensModel`` / ``EXIF:DateTimeOriginal`` lines."""
+    fields = (
+        ("Camera", TAG_EXIF_MODEL),
+        ("Lens", TAG_EXIF_LENS_MODEL),
+        ("Captured", TAG_EXIF_DATE_TIME_ORIGINAL),
+    )
     lines: list[str] = []
-    if model := camera_info.get(TAG_EXIF_MODEL):
-        lines.append(f"- Camera: {model}")
-    if lens := camera_info.get(TAG_EXIF_LENS_MODEL):
-        lines.append(f"- Lens: {lens}")
-    if captured := camera_info.get(TAG_EXIF_DATE_TIME_ORIGINAL):
-        lines.append(f"- Captured: {captured}")
+    for label, tag in fields:
+        raw = camera_info.get(tag)
+        if not raw:
+            continue
+        clean = _sanitize_field(raw)
+        if clean:
+            lines.append(f"- {label}: {clean}")
     return lines
 
 
@@ -110,18 +114,27 @@ def build_contextual_prompt(  # noqa: PLR0913 - each kwarg renders an independen
     """
     metadata_lines: list[str] = []
 
-    if unique_keywords := list(dict.fromkeys(flat_keywords)):
+    # Cleaned first, then deduplicated: "Beach" and "Beach\n" are one keyword once flattened.
+    cleaned: dict[str, str] = {}
+    for keyword in flat_keywords:
+        if clean := _sanitize_field(keyword):
+            cleaned.setdefault(clean.casefold(), clean)
+    if unique_keywords := list(cleaned.values()):
         selected = unique_keywords[:max_prompt_flat_keywords]
         line = "- Existing Keywords: " + ", ".join(selected)
         if len(unique_keywords) > max_prompt_flat_keywords:
             line += ", ..."
         metadata_lines.append(line)
 
-    if location_value := _format_location(location_tags):
-        metadata_lines.append(f"- Location: {location_value}")
+    # Each part is capped on its own: capped together, a long city name crowded out the country.
+    city, country = select_location(location_tags)
+    if parts := [clean for part in (city, country) if part and (clean := _sanitize_field(part))]:
+        metadata_lines.append(f"- Location: {', '.join(parts)}")
 
-    if gps_position := (gps_info or {}).get("position"):
-        metadata_lines.append(f"- GPS: {gps_position}")
+    if (gps_position := (gps_info or {}).get("position")) and (
+        clean := _sanitize_field(gps_position)
+    ):
+        metadata_lines.append(f"- GPS: {clean}")
 
     metadata_lines.extend(_camera_lines(camera_info or {}))
 
