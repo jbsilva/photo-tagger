@@ -5,6 +5,7 @@ The functions here invoke exiftool through pyexiftool, so they need the binary o
 to real (small) JPEG files in a tmp directory.
 """
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -42,12 +43,21 @@ from photo_tagger.metadata import (
     write_metadata_everywhere,
 )
 from photo_tagger.metadata.exiftool_io import check_exiftool_version
-from photo_tagger.metadata.undo import BACKUP_SUFFIX, RESTORED, UndoJournal, read_journal, undo_run
+from photo_tagger.metadata.undo import (
+    BACKUP_SUFFIX,
+    DELETED,
+    RESTORED,
+    UndoJournal,
+    read_journal,
+    undo_run,
+)
 from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from photo_tagger.config import SidecarMode
 
 
 _EXIFTOOL_MISSING = shutil.which("exiftool") is None
@@ -1361,3 +1371,133 @@ def test_a_sidecar_seed_that_fails_halfway_leaves_no_partial_file(tmp_path: Path
 
     assert not seeded
     assert not sidecar.exists()
+
+
+def _save_and_undo(photos: list[Path], journal_path: Path, *, sidecar_mode: SidecarMode) -> None:
+    """Write a keyword to each of *photos* with a backup, as a run does, then undo that run."""
+    journal = UndoJournal(journal_path)
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        for photo in photos:
+            ok, _ = write_metadata_everywhere(
+                photo,
+                KeywordSet(subject=["Heron"]),
+                backup=True,
+                sidecar_mode=sidecar_mode,
+                et=et,
+                journal=journal,
+            )
+            assert ok
+    results = undo_run(read_journal(journal.path))
+    assert results
+    assert all(result.action in {RESTORED, DELETED} for result in results)
+
+
+def test_an_undone_embedded_write_gives_back_the_photo_byte_for_byte(tmp_path: Path) -> None:
+    """The fakes only checked which files undo touched, never what it put back."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    original = photo.read_bytes()
+
+    _save_and_undo([photo], tmp_path / "run.jsonl", sidecar_mode="none")
+
+    assert photo.read_bytes() == original
+    assert not (tmp_path / ("IMG.jpg" + BACKUP_SUFFIX)).exists()
+
+
+def test_an_undone_new_sidecar_is_gone_and_the_photo_untouched(tmp_path: Path) -> None:
+    """A sidecar the run made did not exist before it, so undo deletes it."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    original = photo.read_bytes()
+
+    _save_and_undo([photo], tmp_path / "run.jsonl", sidecar_mode="all")
+
+    assert not (tmp_path / "IMG.xmp").exists()
+    assert photo.read_bytes() == original
+
+
+def test_an_undone_write_into_a_sidecar_gives_back_its_old_bytes(tmp_path: Path) -> None:
+    """A sidecar that was there before the run comes back exactly as it was."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    sidecar = tmp_path / "IMG.xmp"
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute("-tagsFromFile", str(photo), "-XMP-dc:Title=Kept", "-o", str(sidecar))
+    before = sidecar.read_bytes()
+
+    _save_and_undo([photo], tmp_path / "run.jsonl", sidecar_mode="all")
+
+    assert sidecar.read_bytes() == before
+
+
+def test_an_undone_pair_gives_back_the_sidecar_they_share(tmp_path: Path) -> None:
+    """A RAW and its JPEG write one sidecar twice; undo puts back what was there before both."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "3"})
+    jpeg = _write_jpeg(tmp_path / "IMG.jpg")
+    sidecar = tmp_path / "IMG.xmp"
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute("-tagsFromFile", str(raw), "-XMP-dc:Title=Kept", "-o", str(sidecar))
+    before = sidecar.read_bytes()
+    jpeg_before = jpeg.read_bytes()
+
+    _save_and_undo([raw, jpeg], tmp_path / "run.jsonl", sidecar_mode="all")
+
+    assert sidecar.read_bytes() == before
+    assert jpeg.read_bytes() == jpeg_before
+
+
+def _flat_tags(path: Path) -> dict[str, object]:
+    """Every tag ExifTool reads from *path* alone, keyed group:name."""
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_metadata([str(path)])
+    return dict(tags)
+
+
+def test_set_writes_the_tags_it_names_and_leaves_every_other_alone(tmp_path: Path) -> None:
+    """`photo-tagger set` with the real tool: only the named tags and the save's own stamp move."""
+    from photo_tagger.cli import app as cli_app  # noqa: PLC0415 - the CLI only for this test
+
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            [str(photo)],
+            # A camera's EXIF block too: made from nothing, ExifTool adds its required tags.
+            {
+                "EXIF:Make": "Camera",
+                "XMP-dc:Title": "Kept",
+                "XMP-xmp:Rating": "2",
+                "XMP-dc:Subject": "Heron",
+            },
+            params=["-overwrite_original"],
+        )
+    before = _flat_tags(photo)
+
+    with contextlib.suppress(SystemExit):
+        cli_app.app(
+            [
+                "set",
+                "--input",
+                str(photo),
+                "--embed-in-photo",
+                "--no-undo-log",
+                "--set",
+                "XMP-xmpRights:WebStatement=https://example.com/terms",
+            ],
+        )
+
+    after = _flat_tags(photo)
+    assert after["XMP:WebStatement"] == "https://example.com/terms"
+    moved = {
+        key
+        for key in before.keys() | after.keys()
+        if before.get(key) != after.get(key) and not key.startswith(("File:", "SourceFile"))
+    }
+    # The save names photo-tagger in the file (ProcessingSoftware, an xmpMM:History event), as
+    # every save does; nothing else may change.
+    assert moved <= {
+        "XMP:WebStatement",
+        "EXIF:ProcessingSoftware",
+        "XMP:HistoryAction",
+        "XMP:HistorySoftwareAgent",
+        "XMP:HistoryWhen",
+        "XMP:HistoryChanged",
+        "XMP:XMPToolkit",
+        "EXIF:ModifyDate",
+    }, moved
