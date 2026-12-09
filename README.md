@@ -122,7 +122,7 @@ Any CLI flag takes precedence over the environment.
 
 You can persist CLI defaults in a TOML file so they apply automatically. Search order:
 
-1. `$PHOTO_TAGGER_CONFIG` environment variable (explicit path)
+1. `--config PATH` on any command, or the `$PHOTO_TAGGER_CONFIG` environment variable
 2. `$XDG_CONFIG_HOME/photo-tagger/config.toml`, or `~/.config/photo-tagger/config.toml` when
    `XDG_CONFIG_HOME` is not set (user-wide)
 

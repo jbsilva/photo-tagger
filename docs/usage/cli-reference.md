@@ -30,6 +30,9 @@ Running `photo-tagger` with image inputs tags them (the default command). Nine s
 | `photo-tagger config`     | Print the settings a command uses and where each comes from, or the `path` of the configuration file.            |
 | `photo-tagger gui`        | Launch the optional desktop GUI. Requires the `gui` extra. See [Desktop GUI](gui.md).                            |
 
+Every command also takes `--config PATH`, which reads that configuration file instead of the usual
+one. It does the same as `PHOTO_TAGGER_CONFIG=PATH`.
+
 `photo-tagger config` prints every setting as TOML, with a comment that names where its value came
 from: `file`, `environment`, or `default`. A flag that you type still wins over all three. It hides
 the API key, and the password and query values of a URL. `photo-tagger config path` prints only the

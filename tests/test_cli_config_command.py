@@ -1,14 +1,17 @@
-"""The ``config`` command and the effective settings behind it."""
+"""The ``config`` command, ``--config PATH``, and the effective settings behind both."""
 
 import contextlib
 import json
+import os
 from enum import StrEnum
 from pathlib import Path
 
 import pytest
 
 from photo_tagger.cli import app as main_module
+from photo_tagger.cli.app import take_config_flag
 from photo_tagger.cli.config_command import render_settings
+from photo_tagger.cli.telemetry import USAGE_EXIT
 from photo_tagger.settings import EffectiveSetting, effective_settings
 
 
@@ -28,6 +31,50 @@ def _main(capsys: pytest.CaptureFixture[str], *args: str) -> str:
 
 def _by_key(rows: list[EffectiveSetting]) -> dict[str, EffectiveSetting]:
     return {f"{row.table}.{row.key}" if row.table else row.key: row for row in rows}
+
+
+@pytest.mark.parametrize(
+    ("tokens", "rest", "path"),
+    [
+        (["--config", "a.toml", "show"], ["show"], "a.toml"),
+        (["show", "--config=a.toml", "-r"], ["show", "-r"], "a.toml"),
+        (["--config", "a.toml", "--config", "b.toml"], [], "b.toml"),
+        # After --, a photo that happens to be called --config.
+        (["--", "--config", "a.toml"], ["--", "--config", "a.toml"], None),
+        (["--config"], [], ""),
+        (["--config="], [], ""),
+        (["-r"], ["-r"], None),
+    ],
+)
+def test_take_config_flag(tokens: list[str], rest: list[str], path: str | None) -> None:
+    """The flag is taken out wherever it is typed; the last one wins; "" means it had no path."""
+    assert take_config_flag(tokens) == (rest, path)
+
+
+def test_config_flag_names_the_file_for_the_whole_process(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """--config sets PHOTO_TAGGER_CONFIG, which every reader of the configuration honors."""
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", os.environ["PHOTO_TAGGER_CONFIG"])
+    path = _write(tmp_path, "workers = 3\n")
+
+    out = _main(capsys, "config", "--config", str(path))
+
+    assert f"# Configuration file: {path}" in out
+    assert "workers = 3  # file" in out
+    assert os.environ["PHOTO_TAGGER_CONFIG"] == str(path)
+
+
+def test_config_flag_without_a_path_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bare --config would otherwise eat the next flag, or nothing at all, without a word."""
+    with pytest.raises(SystemExit) as exc_info:
+        main_module.main(["show", "--config"])
+    assert exc_info.value.code == USAGE_EXIT
+    assert "--config needs the path of a file" in capsys.readouterr().err
 
 
 def test_config_path_prints_the_file_in_use(

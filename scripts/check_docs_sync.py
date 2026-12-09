@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from photo_tagger.cli.app import app
+from photo_tagger.cli.app import CONFIG_FLAG, app
 
 
 if TYPE_CHECKING:
@@ -139,6 +139,8 @@ def main() -> int:
     """Compare the docs against the live CLI and report every disagreement."""
     commands, parameters = _cli_surface()
     known_flags = {name for names in parameters for name in names} | BUILTIN_FLAGS
+    # main() takes --config out before cyclopts parses, so no command declares it.
+    known_flags.add(CONFIG_FLAG)
 
     problems = _missing_commands(commands) + _missing_flags(parameters) + _stale_flags(known_flags)
     if problems:

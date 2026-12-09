@@ -51,7 +51,7 @@ def _describe_file(path: Path | None) -> str:
     if path is None:
         return f"# No configuration file. photo-tagger looks for {user_config_path()}."
     if os.getenv("PHOTO_TAGGER_CONFIG"):
-        return f"# Configuration file: {path} (named by PHOTO_TAGGER_CONFIG)"
+        return f"# Configuration file: {path} (named by --config or PHOTO_TAGGER_CONFIG)"
     return f"# Configuration file: {path}"
 
 

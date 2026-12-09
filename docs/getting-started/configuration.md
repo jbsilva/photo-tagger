@@ -87,11 +87,11 @@ for more.
 A TOML configuration file is the best place for values that you reuse across runs. photo-tagger
 looks for one in this order and uses the **first match**:
 
-1. The path in `$PHOTO_TAGGER_CONFIG`
+1. The path that `--config PATH` or `$PHOTO_TAGGER_CONFIG` names
 2. `$XDG_CONFIG_HOME/photo-tagger/config.toml` (defaults to `~/.config/photo-tagger/config.toml`)
 
 photo-tagger never auto-loads a configuration file from the current working directory. To use a
-project-specific file, pass it explicitly with `PHOTO_TAGGER_CONFIG=/path/to/config.toml`.
+project-specific file, pass it explicitly with `--config /path/to/config.toml`.
 
 To see the value each setting has and where it came from, run `photo-tagger config`.
 

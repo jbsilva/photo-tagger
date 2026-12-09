@@ -54,7 +54,15 @@ from photo_tagger.settings import describe_ignored_key, ignored_config_keys
 from photo_tagger.telemetry.facts import joined
 
 
-app = App(name="photo-tagger", version=__version__, config=CONFIG_SOURCE)
+app = App(
+    name="photo-tagger",
+    version=__version__,
+    config=CONFIG_SOURCE,
+    help_epilogue=(
+        "Every command also takes --config PATH, which reads that configuration file instead of "
+        "the usual one. 'photo-tagger config' shows what a command uses."
+    ),
+)
 
 
 def doctor(
@@ -201,6 +209,49 @@ def meta_flags(tokens: list[str]) -> frozenset[str]:
     return frozenset(found)
 
 
+CONFIG_FLAG = "--config"
+
+
+def take_config_flag(tokens: list[str]) -> tuple[list[str], str | None]:
+    """
+    Take ``--config PATH`` (or ``--config=PATH``) out of *tokens*, and return the rest and the path.
+
+    It is read before parsing because every reader of the configuration (the CLI, the GUI, doctor,
+    the telemetry consent) finds the file through ``PHOTO_TAGGER_CONFIG``, so the flag sets that. A
+    token after ``--`` is a photo, not the flag. The last ``--config`` wins, as for any flag.
+    """
+    end = tokens.index("--") if "--" in tokens else len(tokens)
+    rest: list[str] = []
+    path: str | None = None
+    index = 0
+    while index < end:
+        token = tokens[index]
+        if token == CONFIG_FLAG:
+            if index + 1 >= end:
+                path = ""
+                break
+            path = tokens[index + 1]
+            index += 2
+            continue
+        if token.startswith(f"{CONFIG_FLAG}="):
+            path = token.partition("=")[2]
+        else:
+            rest.append(token)
+        index += 1
+    return [*rest, *tokens[end:]], path
+
+
+def _apply_config_flag(tokens: list[str]) -> list[str]:
+    """Point ``PHOTO_TAGGER_CONFIG`` at the file ``--config`` names, and return the other tokens."""
+    rest, path = take_config_flag(tokens)
+    if path == "":
+        sys.stderr.write(f"photo-tagger: {CONFIG_FLAG} needs the path of a file\n")
+        raise SystemExit(USAGE_EXIT)
+    if path is not None:
+        os.environ["PHOTO_TAGGER_CONFIG"] = path
+    return rest
+
+
 def main(argv: list[str] | None = None) -> None:
     """
     Console entry point: run the CLI, reporting an unhandled crash before re-raising.
@@ -212,7 +263,7 @@ def main(argv: list[str] | None = None) -> None:
     """
     configure_default_console_logging()
     CONFIG_SOURCE.reset()
-    tokens = sys.argv[1:] if argv is None else argv
+    tokens = _apply_config_flag(sys.argv[1:] if argv is None else argv)
     # Before parsing, and before any beacon: running on built-in defaults would ignore every
     # setting in the file, its telemetry opt-out included. doctor still runs, to report it.
     # Help and the version read no setting, so a broken file must not hide them either.
