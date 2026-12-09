@@ -193,3 +193,29 @@ def test_only_a_command_of_another_tool_hides_its_flags(line: str, *, skipped: b
     mod = _load_script("check_docs_sync")
 
     assert bool(mod._FOREIGN_COMMAND_RE.search(line)) is skipped  # noqa: SLF001
+
+
+def test_compiling_reports_fuzzy_entries_and_refuses_an_orphan_catalog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A fuzzy entry ships in English, and a .mo with no .po ships text nobody can edit."""
+    mod = _load_script("compile_translations")
+    catalog = tmp_path / "pt_BR" / "LC_MESSAGES"
+    catalog.mkdir(parents=True)
+    (catalog / "photo_tagger.po").write_text(
+        'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+        '#, fuzzy\nmsgid "Save"\nmsgstr "Store"\n',
+        encoding="utf-8",
+    )
+    orphan = tmp_path / "de" / "LC_MESSAGES"
+    orphan.mkdir(parents=True)
+    (orphan / "photo_tagger.mo").write_bytes(b"")
+    monkeypatch.setattr(mod, "LOCALE_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["compile_translations.py", "--check"])
+
+    assert mod.main() == 1
+    output = capsys.readouterr()
+    assert "pt_BR: 1 fuzzy" in output.out
+    assert str(Path("de/LC_MESSAGES/photo_tagger.mo")) in output.err

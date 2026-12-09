@@ -26,11 +26,23 @@ DOMAIN = "photo_tagger"
 
 def compiled_bytes(po_path: Path) -> bytes:
     """Return the .mo bytes for *po_path*'s catalog."""
+    return _compile(po_path)[0]
+
+
+def _compile(po_path: Path) -> tuple[bytes, int]:
+    """Return the .mo bytes for *po_path*'s catalog, and how many fuzzy entries it left out."""
     with po_path.open("rb") as fh:
         catalog = read_po(fh)
     buffer = BytesIO()
-    write_mo(buffer, catalog)
-    return buffer.getvalue()
+    write_mo(buffer, catalog)  # fuzzy entries are left out, so the app shows the English text
+    fuzzy = sum(1 for message in catalog if message.id and message.fuzzy)
+    return buffer.getvalue(), fuzzy
+
+
+def _orphans(po_files: list[Path]) -> list[Path]:
+    """List the compiled catalogs whose .po is gone: they would ship text nobody can edit."""
+    sources = {po_path.with_suffix(".mo") for po_path in po_files}
+    return sorted(set(LOCALE_DIR.glob(f"*/LC_MESSAGES/{DOMAIN}.mo")) - sources)
 
 
 def main() -> int:
@@ -44,7 +56,10 @@ def main() -> int:
     stale: list[Path] = []
     for po_path in po_files:
         mo_path = po_path.with_suffix(".mo")
-        expected = compiled_bytes(po_path)
+        expected, fuzzy = _compile(po_path)
+        if fuzzy:
+            locale = po_path.parent.parent.name
+            print(f"{locale}: {fuzzy} fuzzy message(s) left out, shown in English")
         current = mo_path.read_bytes() if mo_path.exists() else None
         if current == expected:
             continue
@@ -54,6 +69,10 @@ def main() -> int:
             mo_path.write_bytes(expected)
             print(f"compiled {mo_path.relative_to(LOCALE_DIR.parent.parent.parent)}")
 
+    if orphans := _orphans(po_files):
+        names = ", ".join(str(path) for path in orphans)
+        print(f"compiled catalog(s) with no .po source: {names}\ndelete them", file=sys.stderr)
+        return 1
     if stale:
         names = ", ".join(str(path) for path in stale)
         print(
