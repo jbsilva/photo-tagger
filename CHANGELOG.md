@@ -243,8 +243,10 @@ This file lists all notable changes to this project. The format follows the
 - `vocabulary` counts the spellings of one keyword together for `--min-uses` (`Osprey` once and
   `Ospreys` once make two uses), and no longer treats keywords made only of symbols as one keyword.
 - `vocabulary --from-export` alone keeps every term of the export: `--min-uses` counts uses in
-  photos, which an export does not list. A build that keeps no keyword writes no file and exits 1.
-  Before, it wrote a file of comments that `--vocabulary` refused, and exited 0.
+  photos, which an export does not list. Unset, it is now 1 for such a build and 2 for one from
+  photos; a value you set is kept, with a warning for an export. The GUI's **Used at least this
+  often** has an **Automatic** setting for the same rule. A build that keeps no keyword writes no
+  file and exits 1. Before, it wrote a file of comments that `--vocabulary` refused, and exited 0.
 - Photos with a color profile (Display P3 from a phone, Adobe RGB or ProPhoto from an export) reach
   the model converted to sRGB, and Lab and 32-bit float images keep their colors. Before, their
   colors shifted, and a Lab image came out in false colors.

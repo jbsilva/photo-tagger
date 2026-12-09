@@ -45,7 +45,13 @@ from photo_tagger.vocabulary.matcher import (
     parse_keyword_lines,
     read_vocabulary_text,
 )
-from photo_tagger.vocabulary.trim import KeywordCensus, TrimResult, TrimRules, trim
+from photo_tagger.vocabulary.trim import (
+    DEFAULT_MIN_USES,
+    KeywordCensus,
+    TrimResult,
+    TrimRules,
+    trim,
+)
 
 
 if TYPE_CHECKING:
@@ -376,14 +382,21 @@ def _collect_census(
 
 def _rules_for(request: VocabularyBuildRequest) -> TrimRules:
     """
-    Return the trim rules for *request*: a build from an export alone keeps every term it names.
+    Return the trim rules for *request*, with the minimum use count resolved.
 
     An export lists the catalog's tree: a term appears once whether it tags one photo or a thousand,
-    so "used at least twice" dropped every term of it.
+    so "used at least twice" dropped every term of it. Unset, the minimum is 1 for a build from an
+    export alone, and :data:`DEFAULT_MIN_USES` otherwise. A minimum the user set is kept, but over 1
+    it keeps nothing of an export, and a warning says so.
     """
-    if request.export_file is not None and not request.photo_paths:
-        return replace(request.rules, min_uses=1)
-    return request.rules
+    export_only = request.export_file is not None and not request.photo_paths
+    rules = request.rules
+    if rules.min_uses is None:
+        # dataclasses.replace returns the class it is given.
+        return replace(rules, min_uses=1 if export_only else DEFAULT_MIN_USES)  # NOSONAR
+    if export_only and rules.min_uses > 1:
+        logger.warning("min_uses_above_what_an_export_counts", min_uses=rules.min_uses)
+    return rules
 
 
 def build_vocabulary(

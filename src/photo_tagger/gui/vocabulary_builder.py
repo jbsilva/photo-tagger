@@ -139,8 +139,10 @@ class VocabularyBuilderDialog(QDialog):
         group = QGroupBox(_("Keep a keyword when"))
         form = QFormLayout(group)
         self._min_uses = QSpinBox()
-        self._min_uses.setRange(1, 1000)
-        self._min_uses.setValue(defaults.min_uses)
+        # 0 shows as "Automatic": 2 for photos, 1 for an export alone (it names each keyword once).
+        self._min_uses.setRange(0, 1000)
+        self._min_uses.setSpecialValueText(_("Automatic"))
+        self._min_uses.setValue(defaults.min_uses or 0)
         self._min_uses.setToolTip(
             tooltip(
                 "The most useful knob: in a catalog an AI has been writing to, most keywords are "
@@ -295,7 +297,7 @@ class VocabularyBuilderDialog(QDialog):
             export,
             output,
             rules=TrimRules(
-                min_uses=self._min_uses.value(),
+                min_uses=self._min_uses.value() or None,
                 max_terms=self._max_terms.value() or None,
                 allow_digits=self._digits.isChecked(),
                 # The metadata language from Settings: folding plurals is English morphology, and

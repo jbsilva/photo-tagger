@@ -213,7 +213,8 @@ class WatchSettingsConfig:
 class VocabularyBuildSettings:
     """Filters applied when turning a keyword census into a vocabulary file."""
 
-    min_uses: Annotated[int, MIN_USES_BOUNDS] = 2
+    # None: 2 for a build from photos, 1 for one from a catalog export alone.
+    min_uses: Annotated[int | None, MIN_USES_BOUNDS] = None
     max_terms: Annotated[int | None, MAX_TERMS_BOUNDS] = 4800
     allow_digits: bool = False
     output_language: str = DEFAULT_OUTPUT_LANGUAGE

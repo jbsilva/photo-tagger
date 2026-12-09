@@ -163,9 +163,9 @@ Every generated keyword is matched against the file. Matching ignores case, punc
 spacing, and folds English plurals. In another `--output-language`, a keyword that only adds an
 ending to a long term matches it (`Landschaften` matches `Landschaft`). It never guesses at a typo:
 no rule tells `Ospray` (a typo of `Osprey`) from `Bride` (not a typo of `Bridge`), so a near miss is
-not a match. A match is rewritten to the file's own spelling and hierarchy, so `ospreys`, `Sea
-Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's spelling is used
-exactly as written, so a catalog that keeps its keywords in lower case stays that way.
+not a match. A match is rewritten to the file's own spelling and hierarchy, so `ospreys`,
+`Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's spelling is
+used exactly as written, so a catalog that keeps its keywords in lower case stays that way.
 
 Keywords the file does not cover pass through untouched, unless `--vocabulary-strict` is set. Then
 they are dropped and reported. A generated chain whose leaf the file lacks keeps its nearest parent
@@ -568,8 +568,8 @@ is kept and the photo stays flagged. The repaired answer is what goes into the `
 rerun replays the fix instead of paying for it twice. A mixed answer that a run without
 `--repair-language` cached is repaired when it is replayed, and the fix replaces it in the cache. A
 photo whose repair comes back mixed again keeps its original answer in the cache, and the cache
-notes that the repair was tried. Later runs replay that answer and do not ask again. The photo
-most likely shows that text, such as a sign.
+notes that the repair was tried. Later runs replay that answer and do not ask again. The photo most
+likely shows that text, such as a sign.
 
 In the GUI: **Settings > Rewrite Mixed-Language Output**.
 
@@ -590,19 +590,19 @@ carries the hierarchy those photos really use, so the generated file keeps it.
 
 Nothing is written to your photos or your catalog. The output is a text file to read and edit.
 
-| Flag                   | Default    | Description                                                                               |
-| ---------------------- | ---------- | ----------------------------------------------------------------------------------------- |
-| `-i`, `--input` PATH   | none       | Photos or folders to read keywords from. Repeat the flag. Honors `--ext` and `-r`.        |
-| `-o`, `--output` PATH  | (required) | Where to write the vocabulary file.                                                       |
-| `--from-export` PATH   | none       | Read a Lightroom keyword export (`.txt` or `.csv`) instead of, or as well as, the photos. |
-| `--min-uses` N         | `2`        | The library must use a keyword at least this often to keep it.                            |
-| `--max-terms` N        | `4800`     | Cap the file, dropping the least-used first. `0` means no cap.                            |
-| `--allow-digits`       | `false`    | Keep keywords containing digits (dropped by default as measurements and model numbers).   |
-| `--output-language`    | `English`  | Language the catalog's keywords are in. Only English plurals fold onto their singular.    |
-| `--flat`               | `false`    | Write bare keywords instead of their hierarchies.                                         |
-| `--report` PATH        | none       | Write a CSV of every dropped keyword, its count, and the rule that cut it.                |
-| `--organize`           | `false`    | Model pass for synonyms and a hierarchy (see [below](#organizing-with-the-model)).        |
-| `--organize-workers` N | `1`        | Model requests to run at once while organizing.                                           |
+| Flag                   | Default    | Description                                                                                                 |
+| ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `-i`, `--input` PATH   | none       | Photos or folders to read keywords from. Repeat the flag. Honors `--ext` and `-r`.                          |
+| `-o`, `--output` PATH  | (required) | Where to write the vocabulary file.                                                                         |
+| `--from-export` PATH   | none       | Read a Lightroom keyword export (`.txt` or `.csv`) instead of, or as well as, the photos.                   |
+| `--min-uses` N         | `2`        | The library must use a keyword at least this often to keep it. Unset with `--from-export` alone, it is `1`. |
+| `--max-terms` N        | `4800`     | Cap the file, dropping the least-used first. `0` means no cap.                                              |
+| `--allow-digits`       | `false`    | Keep keywords containing digits (dropped by default as measurements and model numbers).                     |
+| `--output-language`    | `English`  | Language the catalog's keywords are in. Only English plurals fold onto their singular.                      |
+| `--flat`               | `false`    | Write bare keywords instead of their hierarchies.                                                           |
+| `--report` PATH        | none       | Write a CSV of every dropped keyword, its count, and the rule that cut it.                                  |
+| `--organize`           | `false`    | Model pass for synonyms and a hierarchy (see [below](#organizing-with-the-model)).                          |
+| `--organize-workers` N | `1`        | Model requests to run at once while organizing.                                                             |
 
 `--organize` also takes the provider flags, with the same meanings and the same configuration file
 and environment defaults as a tagging run:

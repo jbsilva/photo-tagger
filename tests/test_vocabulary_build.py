@@ -453,11 +453,51 @@ def test_a_build_from_an_export_alone_keeps_every_term_it_names(tmp_path: Path) 
     output = tmp_path / "vocab.txt"
 
     outcome = build_vocabulary(
-        VocabularyBuildRequest(output=output, export_file=export, rules=TrimRules(min_uses=2)),
+        VocabularyBuildRequest(output=output, export_file=export, rules=TrimRules()),
     )
 
     assert outcome.result is not None
     assert "Osprey" in output.read_text(encoding="utf-8")
+
+
+def test_a_minimum_the_user_set_is_kept_even_for_an_export(tmp_path: Path) -> None:
+    """--min-uses 5 on an export was silently replaced by 1; it is kept now, with a warning."""
+    from loguru import logger  # noqa: PLC0415
+
+    from photo_tagger.vocabulary.build import (  # noqa: PLC0415
+        VocabularyBuildRequest,
+        build_vocabulary,
+    )
+
+    export = tmp_path / "export.txt"
+    export.write_text("Animal\n\tBird\n\t\tOsprey\n", encoding="utf-8")
+    warnings: list[str] = []
+    handler = logger.add(
+        lambda message: warnings.append(message.record["message"]),
+        level="WARNING",
+    )
+    try:
+        outcome = build_vocabulary(
+            VocabularyBuildRequest(
+                output=tmp_path / "vocab.txt",
+                export_file=export,
+                rules=TrimRules(min_uses=5),
+            ),
+        )
+    finally:
+        logger.remove(handler)
+
+    assert outcome.result is not None
+    assert outcome.result.kept == []
+    assert "min_uses_above_what_an_export_counts" in warnings
+
+
+def test_an_unset_minimum_is_two_for_a_library_census() -> None:
+    """The default that drops the one-offs an AI wrote to a catalog, where nothing was set."""
+    from photo_tagger.vocabulary.build import VocabularyBuildRequest, _rules_for  # noqa: PLC0415
+
+    request = VocabularyBuildRequest(output=Path("v.txt"), photo_paths=(Path("a.jpg"),))
+    assert _rules_for(request).min_uses == 2  # noqa: PLR2004 - the documented default
 
 
 def test_a_build_that_keeps_nothing_writes_no_file(tmp_path: Path) -> None:

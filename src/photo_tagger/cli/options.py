@@ -959,17 +959,18 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
     """Filters the ``vocabulary`` command applies when turning a keyword census into a file."""
 
     min_uses: Annotated[
-        int,
+        int | None,
         Parameter(
             name=("--min-uses",),
             validator=validators.Number(**MIN_USES_BOUNDS.validator_kwargs()),
             help=(
                 "Keep a keyword only when the library uses it at least this many times. The "
                 "single most useful knob: in a catalog an AI has been writing to, most keywords "
-                "are used once and are one-offs, not vocabulary"
+                "are used once and are one-offs, not vocabulary. Default: 2, or 1 for a build "
+                "from --export alone, which names each keyword once"
             ),
         ),
-    ] = 2
+    ] = None
     max_terms: Annotated[
         int | None,
         Parameter(

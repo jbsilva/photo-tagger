@@ -123,6 +123,10 @@ class KeywordCensus:
         known.extend(alias for alias in dict.fromkeys(aliases) if alias not in known)
 
 
+# How often a keyword of a library census must be used to be kept, when no one said.
+DEFAULT_MIN_USES = 2
+
+
 @dataclass(slots=True, frozen=True)
 class TrimRules:
     """
@@ -132,7 +136,9 @@ class TrimRules:
     command worth running at all.
     """
 
-    min_uses: int = 2
+    # None until the build resolves it: DEFAULT_MIN_USES for a library census, 1 for a catalog
+    # export, which names each keyword once however many photos carry it.
+    min_uses: int | None = None
     max_terms: int | None = 4800
     max_words: int = 3
     max_chars: int = 30
@@ -254,7 +260,7 @@ def trim(census: KeywordCensus, rules: TrimRules | None = None) -> TrimResult:
         total = concept_uses[_concept_key(term, rules)] if rules.collapse_variants else uses
         if (reason := _shape_reason(term, rules)) is not None:
             dropped.append(Dropped(term, uses, reason))
-        elif total < rules.min_uses:
+        elif total < (DEFAULT_MIN_USES if rules.min_uses is None else rules.min_uses):
             dropped.append(Dropped(term, uses, DROP_RARE, f"used {uses}x"))
         else:
             survivors.append((term, uses))
