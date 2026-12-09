@@ -3767,6 +3767,29 @@ def test_language_choice_persists_to_the_config_file(
     assert "interface_language" not in target.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    ("configured", "checked"),
+    [("pt-br", "pt_BR"), ("pt_BR.UTF-8", "pt_BR"), ("xx", "auto"), ("auto", "auto")],
+)
+def test_the_language_menu_checks_the_language_in_effect(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    configured: str,
+    checked: str,
+) -> None:
+    """A code spelled another way, or one no catalog serves, left no entry checked."""
+    from photo_tagger.gui.settings_menu import SettingsMenu  # noqa: PLC0415
+
+    menu = SettingsMenu(
+        window,
+        raw_config={"interface_language": configured},
+        defaults=window._defaults,  # noqa: SLF001
+        cache_file=tmp_path / "cache.db",
+    )
+
+    assert [a.data() for a in menu._language_group.actions() if a.isChecked()] == [checked]  # noqa: SLF001
+
+
 def test_output_language_menu_lists_english_first_then_other(window: gui.MainWindow) -> None:
     """
     The menu offers one-click language entries: English (checked) first, Other...

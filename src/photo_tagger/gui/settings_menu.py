@@ -76,7 +76,14 @@ class SettingsMenu(QMenu):
         self._cache_file = cache_file
         # The persisted UI language choice; "auto" means follow the OS locale. Changing it here
         # rewrites this key and takes effect on the next launch.
-        self._language = str(raw_config.get(i18n.CONFIG_KEY, i18n.AUTO))
+        configured = str(raw_config.get(i18n.CONFIG_KEY, i18n.AUTO))
+        # The menu checks the language in effect: "pt-br" runs as pt_BR, and a code no catalog
+        # serves runs as the system's, so either way one entry is checked.
+        self._language = (
+            i18n.AUTO
+            if configured == i18n.AUTO
+            else i18n.normalize_language(configured) or i18n.AUTO
+        )
         # The language the model writes titles, descriptions, and keywords in. Distinct from the
         # UI language above; persisted under [inference] output_language, which the CLI shares.
         self._output_language = defaults.inference.output_language
