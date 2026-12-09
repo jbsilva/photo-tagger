@@ -440,3 +440,23 @@ def test_a_build_that_keeps_nothing_writes_no_file(tmp_path: Path) -> None:
     assert not outcome.result.kept
     assert not output.exists()
     assert report.is_file()
+
+
+def test_two_spellings_of_one_keyword_count_together_for_the_minimum() -> None:
+    """Judged apart, "Osprey" once and "Ospreys" once both fell below a minimum of two."""
+    census = KeywordCensus()
+    census.uses.update({"Osprey": 1, "Ospreys": 1, "Fluke": 1})
+
+    result = trim(census, TrimRules(min_uses=2))
+
+    assert result.kept == ["Osprey"]
+
+
+def test_two_terms_of_symbols_alone_are_not_one_concept() -> None:
+    """Their loose keys are both empty, which put every emoji in one bucket."""
+    census = KeywordCensus()
+    census.uses.update({"🦅": 3, "🌊": 3})
+
+    result = trim(census, TrimRules(min_uses=1, collapse_variants=True))
+
+    assert sorted(result.kept) == ["🌊", "🦅"]

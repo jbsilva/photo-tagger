@@ -320,6 +320,16 @@ def _rank(census: KeywordCensus) -> list[tuple[str, int]]:
     return sorted(census.uses.items(), key=lambda item: (-item[1], item[0].casefold()))
 
 
+def _concept_key(term: str, rules: TrimRules) -> str:
+    """
+    Name the concept *term* spells, as the matcher compares terms.
+
+    A term of symbols alone has no loose key at all, so it goes by its own spelling: otherwise every
+    emoji would be one concept.
+    """
+    return loose_key(term, fold_plurals=rules.fold_plurals) or term.casefold()
+
+
 def _collapse_variants(
     ranked: list[tuple[str, int]],
     rules: TrimRules,
@@ -337,7 +347,7 @@ def _collapse_variants(
     kept: list[tuple[str, int]] = []
     dropped: list[Dropped] = []
     for term, uses in ranked:
-        key = loose_key(term, fold_plurals=rules.fold_plurals)
+        key = _concept_key(term, rules)
         if (winner := winners.get(key)) is not None:
             dropped.append(Dropped(term, uses, DROP_VARIANT, f"kept {winner}"))
             continue
@@ -357,12 +367,19 @@ def trim(census: KeywordCensus, rules: TrimRules | None = None) -> TrimResult:
     rules = rules or TrimRules()
     ranked = _rank(census)
 
+    # Rarity is the concept's, not one spelling's: "Osprey" once and "Ospreys" once are one keyword
+    # used twice, and judged apart, both fell below a minimum of two before they were joined.
+    concept_uses: Counter[str] = Counter()
+    if rules.collapse_variants:
+        for term, uses in ranked:
+            concept_uses[_concept_key(term, rules)] += uses
     survivors: list[tuple[str, int]] = []
     dropped: list[Dropped] = []
     for term, uses in ranked:
+        total = concept_uses[_concept_key(term, rules)] if rules.collapse_variants else uses
         if (reason := _shape_reason(term, rules)) is not None:
             dropped.append(Dropped(term, uses, reason))
-        elif uses < rules.min_uses:
+        elif total < rules.min_uses:
             dropped.append(Dropped(term, uses, DROP_RARE, f"used {uses}x"))
         else:
             survivors.append((term, uses))
