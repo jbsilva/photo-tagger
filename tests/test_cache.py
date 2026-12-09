@@ -3,7 +3,7 @@
 import inspect
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -96,6 +96,21 @@ def test_open_cache_returns_a_working_cache(tmp_path: Path) -> None:
         got = cache.get("hash-1")
         assert got is not None
         assert got.title == "Round trip"
+
+
+def test_the_prune_finds_old_rows_through_an_index(tmp_path: Path) -> None:
+    """The prune at each open deletes by age, so it must not read the whole table to do it."""
+    from photo_tagger.cache import InferenceCache  # noqa: PLC0415 - test-local
+
+    db = tmp_path / "cache.sqlite3"
+    with InferenceCache(db, model_name="m#x"):
+        pass
+    with closing(sqlite3.connect(db)) as conn:
+        plan = conn.execute(
+            "EXPLAIN QUERY PLAN DELETE FROM inference WHERE created_at < '2000'",
+        ).fetchall()
+
+    assert any("inference_created_at" in str(row) for row in plan)
 
 
 def test_cache_prunes_stale_rows_on_open(tmp_path: Path) -> None:

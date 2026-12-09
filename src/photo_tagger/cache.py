@@ -175,6 +175,8 @@ CREATE TABLE IF NOT EXISTS inference (
     PRIMARY KEY (image_hash, model)
 )
 """
+# The prune at every open deletes by age; without this it read the whole table to find old rows.
+_CREATED_AT_INDEX = "CREATE INDEX IF NOT EXISTS inference_created_at ON inference (created_at)"
 
 
 class InferenceCache:
@@ -204,6 +206,7 @@ class InferenceCache:
             # one's writes. Within this process the lock above serializes everything anyway.
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute(_SCHEMA)
+            self._conn.execute(_CREATED_AT_INDEX)
             self._conn.commit()
             self._prune_stale_rows()
         except BaseException:
