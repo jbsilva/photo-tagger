@@ -1410,6 +1410,9 @@ def _run_pass_concurrent(
                 try:
                     ok = future.result()
                 except BrokenPipeError:
+                    # Wake workers asleep in a pacing rest too: the shutdown below waits for them.
+                    if ctx.pacer is not None:
+                        ctx.pacer.cancel()
                     pool.shutdown(wait=False, cancel_futures=True)
                     raise
                 except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
