@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from photo_tagger.metadata import undo as undo_module
 from photo_tagger.metadata.undo import (
     BACKUP_SUFFIX,
     CHANGED,
@@ -26,6 +27,7 @@ from photo_tagger.metadata.undo import (
     prune_journals,
     read_journal,
     runs_dir,
+    settle_journal,
     undo_run,
 )
 from photo_tagger.metadata.write_plan import WriteTarget
@@ -629,3 +631,87 @@ def test_count_targets_counts_a_shared_sidecar_once(tmp_path: Path) -> None:
     # One per result undo reports, two files here.
     assert count_targets(records) == len(undo_run(records, dry_run=True)) == len(records) - 1
     assert count_targets([]) == 0
+
+
+def _plain_record(target: Path) -> WriteRecord:
+    """Build a record for *target* without a file on disk: settling only reads the target name."""
+    return WriteRecord(image=str(target.with_suffix(".cr3")), target=str(target), created=True)
+
+
+def test_settle_journal_retires_a_fully_undone_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retired run leaves the list, so the latest journal is the run before it."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    folder = runs_dir()
+    folder.mkdir(parents=True)
+    older = folder / "20260101000000000000-1.jsonl"
+    newer = folder / "20260102000000000000-1.jsonl"
+    older.write_text("", encoding="utf-8")
+    newer.write_text("", encoding="utf-8")
+    record = _plain_record(tmp_path / "a.xmp")
+
+    settled = settle_journal(newer, [record], [UndoResult(tmp_path / "a.xmp", DELETED)])
+
+    assert settled == folder / "20260102000000000000-1.jsonl.undone"
+    assert latest_journal() == older
+
+
+def test_settle_journal_keeps_only_what_a_partial_undo_left(tmp_path: Path) -> None:
+    """
+    The entries put back leave the journal, so a later --force finishes the run.
+
+    Kept whole, they failed the second undo as missing, and the run could never be retired.
+    """
+    journal = tmp_path / "run.jsonl"
+    done, left = _plain_record(tmp_path / "a.xmp"), _plain_record(tmp_path / "b.xmp")
+    journal.write_text("", encoding="utf-8")
+    results = [UndoResult(tmp_path / "a.xmp", DELETED), UndoResult(tmp_path / "b.xmp", CHANGED)]
+
+    assert settle_journal(journal, [done, left], results) == journal
+    assert read_journal(journal) == [left]
+
+    assert settle_journal(journal, [left], [UndoResult(tmp_path / "b.xmp", RESTORED)]) == (
+        tmp_path / "run.jsonl.undone"
+    )
+
+
+def test_settle_journal_leaves_a_journal_nothing_was_put_back_from(tmp_path: Path) -> None:
+    """With nothing back, the journal stays as it was."""
+    journal = tmp_path / "run.jsonl"
+    journal.write_text("keep", encoding="utf-8")
+    record = _plain_record(tmp_path / "a.xmp")
+    assert settle_journal(journal, [record], [UndoResult(tmp_path / "a.xmp", CHANGED)]) == journal
+    assert journal.read_text(encoding="utf-8") == "keep"
+
+
+def test_settle_journal_keeps_the_name_of_a_retired_journal(tmp_path: Path) -> None:
+    """An undo of a journal picked with --run that is already retired does not stack suffixes."""
+    journal = tmp_path / "run.jsonl.undone"
+    journal.write_text("", encoding="utf-8")
+    record = _plain_record(tmp_path / "a.xmp")
+    assert settle_journal(journal, [record], [UndoResult(tmp_path / "a.xmp", DELETED)]) == journal
+
+
+def test_settle_journal_survives_a_failed_rename(tmp_path: Path) -> None:
+    """The files are already back, so a rename that fails is only logged."""
+    record = _plain_record(tmp_path / "a.xmp")
+    gone = tmp_path / "gone.jsonl"
+    assert settle_journal(gone, [record], [UndoResult(tmp_path / "a.xmp", DELETED)]) is None
+
+
+def test_prune_journals_also_drops_retired_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retired run counts toward the limits, so it does not pile up forever."""
+    monkeypatch.setattr(undo_module, "_KEEP_RUNS", 1)
+    retired = tmp_path / "20260101000000000000-1.jsonl.undone"
+    kept = tmp_path / "20260102000000000000-1.jsonl"
+    retired.write_text("", encoding="utf-8")
+    kept.write_text("", encoding="utf-8")
+
+    assert prune_journals(tmp_path) == 1
+    assert not retired.exists()
+    assert kept.exists()

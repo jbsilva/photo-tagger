@@ -350,7 +350,9 @@ photo-tagger undo             # carry it out
 Recording happens automatically on every run that writes (not on `--dry-run`, and not with
 `--no-undo-log`), so undo works even without advance planning. `photo-tagger undo --list` shows the
 recorded runs and `--run PATH` picks one other than the newest. Files you edited after the run are
-left alone unless you add `--force`.
+left alone unless you add `--force`. Each undo removes from the journal the files it put back. When
+none is left, undo renames the journal to `*.jsonl.undone`, so the next `photo-tagger undo` goes to
+the run before it.
 
 ## Resume a killed run
 

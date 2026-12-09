@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Self, TypeIs
 
 from loguru import logger
 
-from photo_tagger.atomic import copy_back_in_place
+from photo_tagger.atomic import copy_back_in_place, write_text_atomic
 from photo_tagger.config import state_dir
 from photo_tagger.errors import PhotoTaggerError
 
@@ -43,6 +43,9 @@ if TYPE_CHECKING:
 BACKUP_SUFFIX = "_original"
 
 _JOURNAL_SUFFIX = ".jsonl"
+# Added to a journal once every write in it was put back. The run is done with, so the next undo
+# must step back to the run before it, yet the file stays for the record until it is pruned.
+_UNDONE_SUFFIX = ".undone"
 # Slack when comparing a recorded mtime with the one on disk. Float seconds do not survive a
 # JSON round trip exactly, and this is far below any real edit interval.
 _MTIME_TOLERANCE_SECONDS = 1e-6
@@ -164,7 +167,13 @@ def prune_journals(directory: Path | None = None) -> int:
 
     Best-effort: a failure here must never disturb a run, so every error is logged and swallowed.
     """
-    journals = list_journals(directory)
+    folder = runs_dir() if directory is None else directory
+    try:
+        undone = list(folder.glob(f"*{_JOURNAL_SUFFIX}{_UNDONE_SUFFIX}"))
+    except OSError:  # pragma: no cover - list_journals below logs the same failure
+        undone = []
+    # Undone runs count toward the limits like any other, so they are pruned with them.
+    journals = sorted([*list_journals(directory), *undone], key=lambda p: p.name, reverse=True)
     cutoff = datetime.now(tz=UTC).timestamp() - _KEEP_DAYS * 86400
     removed = 0
     for index, path in enumerate(journals):
@@ -545,3 +554,49 @@ def undo_run(
         counts[result.action] = counts.get(result.action, 0) + 1
     logger.info("undo_finished", entries=len(steps), dry_run=dry_run, counts=counts)
     return results
+
+
+def settle_journal(
+    path: Path,
+    records: list[WriteRecord],
+    results: list[UndoResult],
+) -> Path | None:
+    """
+    Drop what an undo put back from its journal; retire the journal once nothing is left.
+
+    A partial undo (one file edited since, say) used to keep every entry. The entries already put
+    back then failed the next ``undo --force`` as missing, so the run could never be finished, and
+    the runs before it were out of reach. Return the journal's path afterwards, or None when the
+    rename or the rewrite failed: that is logged and swallowed, since the files are already back.
+    """
+    put_back = {str(result.target) for result in results if result.action in {RESTORED, DELETED}}
+    if not put_back:
+        return path
+    remaining = [record for record in records if record.target not in put_back]
+    if not remaining:
+        return _retire_journal(path)
+    text = "".join(json.dumps(asdict(record), ensure_ascii=False) + "\n" for record in remaining)
+    try:
+        write_text_atomic(path, text)
+    except OSError as exc:
+        logger.warning("undo_journal_rewrite_failed", file=str(path), error=str(exc))
+        return None
+    return path
+
+
+def _retire_journal(path: Path) -> Path | None:
+    """
+    Rename a fully undone journal, so the next undo picks the run before it.
+
+    A journal picked with ``--run`` can already carry the suffix; it keeps its name.
+    """
+    if path.name.endswith(_UNDONE_SUFFIX):
+        return path
+    retired = path.with_name(path.name + _UNDONE_SUFFIX)
+    try:
+        # replace, not rename: on Windows rename refuses to overwrite a leftover of the same name.
+        path.replace(retired)
+    except OSError as exc:
+        logger.warning("undo_journal_retire_failed", file=str(path), error=str(exc))
+        return None
+    return retired

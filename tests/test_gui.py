@@ -5579,6 +5579,10 @@ def test_undo_puts_back_what_a_save_wrote(
     assert "Put back 2 files." in window._status.text()  # noqa: SLF001
     assert window._items[str(a)].status == READY  # noqa: SLF001 - the proposal is still there
     assert window._items[str(a)].known_fields is None  # noqa: SLF001 - and will be re-scanned
+    assert list_journals() == []  # the run is retired, so the list steps back past it
+    # The report of what was put back stays, though the list is now empty.
+    details = window._undo_dialog._details.toPlainText()  # noqa: SLF001
+    assert "No recorded runs" not in details
 
 
 def test_undo_preview_touches_nothing(

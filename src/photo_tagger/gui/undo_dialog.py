@@ -34,6 +34,7 @@ from photo_tagger.metadata.undo import (
     count_targets,
     list_journals,
     read_journal,
+    settle_journal,
     undo_run,
 )
 
@@ -107,8 +108,12 @@ class UndoDialog(QDialog):
         self.refresh()
         self.exec()
 
-    def refresh(self) -> None:
-        """List the recorded runs, newest first, with how many files each one wrote."""
+    def refresh(self, *, keep_details: bool = False) -> None:
+        """
+        List the recorded runs, newest first, with how many files each one wrote.
+
+        *keep_details* leaves the text pane alone, so the report of an undo just made stays.
+        """
         self._journals.clear()
         for path in list_journals():
             try:
@@ -122,7 +127,7 @@ class UndoDialog(QDialog):
         listed = self._journals.count()
         if listed:
             self._journals.setCurrentRow(0)
-        else:
+        elif not keep_details:
             self._details.setPlainText(_("No recorded runs to undo."))
         self._undo_button.setEnabled(bool(listed))
 
@@ -137,8 +142,9 @@ class UndoDialog(QDialog):
         if entry is None:
             self._details.setPlainText(_("Pick a run first."))
             return
+        path = Path(entry.data(PATH_ROLE))
         try:
-            records = read_journal(Path(entry.data(PATH_ROLE)))
+            records = read_journal(path)
         except UndoError as exc:
             QMessageBox.warning(self, _("Could not read that run"), str(exc))
             return
@@ -153,8 +159,10 @@ class UndoDialog(QDialog):
         summary = undo_summary(results)
         self.status.emit(_("Preview: {summary}").format(summary=summary) if dry_run else summary)
         if not dry_run:
+            settle_journal(path, records, results)
             self.undone.emit(reverted_images(records, results))
-            self.refresh()
+            # The list changed, but the report of what was just put back stays on screen.
+            self.refresh(keep_details=True)
 
     def _confirm(self, count: int) -> bool:
         """Ask before reverting: this rewrites files, and the run may not be the one in mind."""

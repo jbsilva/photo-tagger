@@ -1935,7 +1935,7 @@ def test_undo_exits_when_there_is_nothing_recorded(
 
 
 def test_undo_puts_back_the_last_run(tmp_path: Path) -> None:
-    """The default target is the newest journal, and a created sidecar is deleted."""
+    """A created sidecar is deleted, and the journal is retired so the next undo steps back."""
     sidecar = tmp_path / "a.xmp"
     sidecar.write_text("generated", encoding="utf-8")
     journal = _journal_with(tmp_path, sidecar, created=True)
@@ -1944,10 +1944,12 @@ def test_undo_puts_back_the_last_run(tmp_path: Path) -> None:
         main_module.app(["undo", "--run", str(journal)])
 
     assert not sidecar.exists()
+    assert not journal.exists()
+    assert journal.with_name(journal.name + ".undone").exists()
 
 
 def test_undo_dry_run_leaves_the_files_alone(tmp_path: Path) -> None:
-    """--dry-run reports the same plan without carrying it out."""
+    """--dry-run reports the same plan without carrying it out, and keeps the journal."""
     sidecar = tmp_path / "a.xmp"
     sidecar.write_text("generated", encoding="utf-8")
     journal = _journal_with(tmp_path, sidecar, created=True)
@@ -1956,6 +1958,7 @@ def test_undo_dry_run_leaves_the_files_alone(tmp_path: Path) -> None:
         main_module.app(["undo", "--run", str(journal), "--dry-run"])
 
     assert sidecar.exists()
+    assert journal.exists()
 
 
 def test_undo_exits_1_when_an_entry_is_left_alone(tmp_path: Path) -> None:
@@ -1970,6 +1973,32 @@ def test_undo_exits_1_when_an_entry_is_left_alone(tmp_path: Path) -> None:
 
     assert exit_info.value.code == 1
     assert sidecar.exists()
+    assert journal.exists()
+
+
+def test_undo_force_finishes_a_run_that_a_first_undo_left_half_done(tmp_path: Path) -> None:
+    """The entry put back the first time leaves the journal, so --force can retire the run."""
+    kept, edited = tmp_path / "a.xmp", tmp_path / "b.xmp"
+    kept.write_text("generated", encoding="utf-8")
+    edited.write_text("generated", encoding="utf-8")
+    journal = _journal_with(tmp_path, kept, created=True)
+    second = _journal_with(tmp_path / "other", edited, created=True)
+    journal.write_text(
+        journal.read_text(encoding="utf-8") + second.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    edited.write_text("edited since the run", encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        main_module.app(["undo", "--run", str(journal)])
+    assert not kept.exists()
+    assert journal.exists()
+
+    with contextlib.suppress(SystemExit):
+        main_module.app(["undo", "--run", str(journal), "--force"])
+    assert not edited.exists()
+    assert not journal.exists()
+    assert journal.with_name(journal.name + ".undone").exists()
 
 
 def test_undo_list_reports_recorded_runs(

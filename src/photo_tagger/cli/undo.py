@@ -18,6 +18,7 @@ from photo_tagger.metadata.undo import (
     latest_journal,
     list_journals,
     read_journal,
+    settle_journal,
     undo_run,
 )
 
@@ -130,5 +131,7 @@ def undo(
     results = undo_run(records, force=force, dry_run=dry_run)
     put_back = sum(result.action in _UNDO_OK_ACTIONS for result in results)
     telemetry.note(entries=len(results), put_back=put_back, left_alone=len(results) - put_back)
+    if not dry_run:
+        settle_journal(journal_path, records, results)
     if not _render_undo_results(results, console, dry_run=dry_run):
         raise SystemExit(1)
