@@ -169,3 +169,21 @@ def test_write_report_header_only_for_empty_rows(tmp_path: Path) -> None:
     header, parsed = _read_csv(target)
     assert header == CSV_FIELDNAMES
     assert parsed == []
+
+
+def test_neutralize_formula_handles_newlines_and_leading_spaces() -> None:
+    """Leading spaces or newlines before formula characters are also neutralized."""
+    from photo_tagger.csv_report import neutralize_formula  # noqa: PLC0415
+
+    assert neutralize_formula(" =1+1") == "' =1+1"
+    assert neutralize_formula("\n=cmd|'/bin/sh'!A0") == "'\n=cmd|'/bin/sh'!A0"
+    assert neutralize_formula("  +SUM(1,2)") == "'  +SUM(1,2)"
+    assert neutralize_formula("  plain text") == "  plain text"
+    assert neutralize_formula("\v=1+1") == "'\v=1+1"
+    assert neutralize_formula("\f@SUM(1)") == "'\f@SUM(1)"
+    assert neutralize_formula("\u00a0=1+1") == "'\u00a0=1+1"
+    # A pipe starts a DDE command, and a zero-width space hid the formula behind it.
+    assert neutralize_formula("|cmd") == "'|cmd"
+    assert neutralize_formula("\u200b=1+1") == "'\u200b=1+1"
+    assert neutralize_formula(" \ufeff @SUM(1)") == "' \ufeff @SUM(1)"
+    assert neutralize_formula("\u200bOsprey") == "\u200bOsprey"

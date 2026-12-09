@@ -13,6 +13,7 @@ every row in hand and writes them at once on an Export action (:func:`write_repo
 """
 
 import csv
+import re
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING
@@ -33,7 +34,13 @@ _LIST_SEP = "; "
 # introducer. A filename or a model-generated keyword can start with any of these; without
 # neutralizing them, opening the report spreadsheet executes attacker- or model-supplied
 # content instead of displaying it as text (CSV/formula injection, CWE-1236).
-_FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
+# A leading pipe starts a DDE command in some import modes.
+_FORMULA_OPERATORS = ("=", "+", "-", "@", "|")
+# Every whitespace character, \v and \f too: a spreadsheet can skip any of them before a formula.
+_FORMULA_TRIGGER_CHARS = (*_FORMULA_OPERATORS, "\t", "\r", "\n", "\v", "\f")
+# The blanks a spreadsheet may skip before a formula: whitespace, and the invisible characters
+# str.lstrip() keeps (zero-width spaces and joiners, the BOM), which hid "=" from the check.
+_LEADING_BLANKS = re.compile(r"\A[\s\u200b\u200c\u200d\u2060\ufeff]+")
 
 
 def neutralize_formula(value: str) -> str:
@@ -50,7 +57,8 @@ def neutralize_formula(value: str) -> str:
         >>> neutralize_formula("Osprey")
         'Osprey'
     """
-    if value.startswith(_FORMULA_TRIGGER_CHARS):
+    bare = _LEADING_BLANKS.sub("", value, count=1)
+    if value.startswith(_FORMULA_TRIGGER_CHARS) or bare.startswith(_FORMULA_OPERATORS):
         return f"'{value}"
     return value
 
@@ -156,9 +164,13 @@ class CsvReportWriter:
         # utf-8-sig: without the BOM, double-clicking the file in Excel decodes it as legacy
         # ANSI and mangles any non-ASCII title or keyword. Python's csv readers strip the BOM.
         self._fh = path.open("w", encoding="utf-8-sig", newline="")
-        self._writer = csv.DictWriter(self._fh, fieldnames=CSV_FIELDNAMES)
-        self._writer.writeheader()
-        self._fh.flush()
+        try:
+            self._writer = csv.DictWriter(self._fh, fieldnames=CSV_FIELDNAMES)
+            self._writer.writeheader()
+            self._fh.flush()
+        except BaseException:
+            self._fh.close()
+            raise
         self._lock = Lock()
 
     def write(self, row: ReportRow) -> None:

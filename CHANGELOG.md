@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- CSV reports also neutralize a cell that starts with `|`, or with `=` behind a zero-width space. A
+  spreadsheet could read either as a command or a formula.
 - Undoing a RAW+JPEG pair that shared a new sidecar no longer leaves an `_original` backup, and undo
   counts files instead of journal lines.
 - `--set` refuses a bare group name such as `XMP=`, `EXIF=`, or `Canon=` (the maker notes), which
@@ -33,6 +35,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- CSV reports also neutralize a formula after leading spaces, tabs, or line breaks.
 - `undo` refuses journal entries that point at a symlink, name a backup outside the photo's folder,
   or hold malformed values.
 - `set` refuses the numbered ExifTool options (`if0=`, `execute1=`) and `api`, `charset`, `d`, and
