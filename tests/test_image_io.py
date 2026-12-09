@@ -138,6 +138,8 @@ def test_a_raw_decodes_at_half_size_only_when_that_is_still_big_enough(
         mock_rawpy.imread.return_value = raw_ctx
         _open_image(src, max_size=1024)
     assert raw_ctx.postprocess.call_args.kwargs["half_size"] is half
+    # The camera's white balance, not LibRaw's daylight default.
+    assert raw_ctx.postprocess.call_args.kwargs["use_camera_wb"] is True
 
 
 def test_a_large_jpeg_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:

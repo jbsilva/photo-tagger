@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- RAW photos reach the model with the camera's white balance, not a daylight default that turned
+  indoor photos orange.
 - 16-bit grayscale PNG and TIFF files, such as film scans, reach the model in their real tones.
   Before, they arrived almost entirely white.
 - Folder scans skip hidden files and folders (macOS `._` files, `.Trashes`) and NAS system folders

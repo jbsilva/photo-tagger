@@ -72,7 +72,9 @@ def _open_raw(image_path: Path, max_size: int) -> Image.Image | None:
             # Half size skips the demosaic and has a quarter of the pixels, which is several times
             # faster. Only when the long side still reaches max_size, so the model loses nothing.
             half = max(raw.sizes.width, raw.sizes.height) // 2 >= max_size
-            rgb = raw.postprocess(half_size=half)
+            # The camera's own white balance, as the DNG fallback below already uses. LibRaw's
+            # default is daylight, so an indoor photo under tungsten reached the model orange.
+            rgb = raw.postprocess(half_size=half, use_camera_wb=True)
     except Exception as exc:  # noqa: BLE001 - rawpy raises bare Exception subclasses
         logger.warning("rawpy_failed", error=str(exc))
     else:
