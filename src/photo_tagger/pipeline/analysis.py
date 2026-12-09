@@ -179,6 +179,34 @@ class _Resolution:
     repaired: bool = False
 
 
+def _replay(  # noqa: PLR0913 - the cached answer and what a repair of it needs.
+    image_path: Path,
+    cached: InferenceResult,
+    *,
+    agent: Agent[None, GeneratedMetadata],
+    config: AnalysisConfig,
+    cache: InferenceCache,
+    content_key: str,
+    callbacks: AnalysisCallbacks,
+) -> _Resolution:
+    """Replay a cached answer, repairing it first when it mixes writing systems."""
+    logger.info("cache_hit", file=image_path.name)
+    result, repaired = _repair_cached_result(
+        image_path,
+        cached,
+        agent,
+        config,
+        cache=cache,
+        content_key=content_key,
+        callbacks=callbacks,
+    )
+    # Only an answer the cache settled is a hit: a repaired one paid for a model call, and counting
+    # it as both made the summary's hits and calls add up to more than the photos.
+    if not repaired and callbacks.on_cache_hit is not None:
+        callbacks.on_cache_hit()
+    return _Resolution(result, from_cache=not repaired, replayed=True, repaired=repaired)
+
+
 def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
     image_path: Path,
     agent: Agent[None, GeneratedMetadata],
@@ -204,10 +232,16 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
         leader_event.wait(timeout=config.timeout_seconds * requests + 30.0)
         cached = safe_cache_get(cache, content_key, file_name=image_path.name)
         if cached is not None:
-            logger.info("cache_hit", file=image_path.name)
-            if callbacks.on_cache_hit is not None:
-                callbacks.on_cache_hit()
-            return _Resolution(cached, from_cache=True, replayed=True)
+            # As any cache hit: a leader whose repair failed cached its mixed-script answer.
+            return _replay(
+                image_path,
+                cached,
+                agent=agent,
+                config=config,
+                cache=cache,
+                content_key=content_key,
+                callbacks=callbacks,
+            )
         # The leader failed or could not cache; pay our own call rather than give up, and cache it
         # like a leader would, so the next photo with these pixels need not pay again.
         inference, repaired = _run_model_for_photo(
@@ -270,21 +304,15 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
     if not config.bypass_cache_read:
         cached = safe_cache_get(cache, content_key, file_name=image_path.name)
         if cached is not None:
-            logger.info("cache_hit", file=image_path.name)
-            result, repaired = _repair_cached_result(
+            return _replay(
                 image_path,
                 cached,
-                agent,
-                config,
+                agent=agent,
+                config=config,
                 cache=cache,
                 content_key=content_key,
                 callbacks=callbacks,
             )
-            # Only an answer the cache settled is a hit: a repaired one paid for a model call, and
-            # counting it as both made the summary's hits and calls add up to more than the photos.
-            if not repaired and callbacks.on_cache_hit is not None:
-                callbacks.on_cache_hit()
-            return _Resolution(result, from_cache=not repaired, replayed=True, repaired=repaired)
         if inflight is not None:
             return _resolve_inflight_miss(
                 image_path,

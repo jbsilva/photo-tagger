@@ -3392,3 +3392,50 @@ def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     assert isinstance(totals, BatchTotals)
     assert totals.retry_successes == 0
     assert totals.failure_kinds == {"metadata-write": 1}
+
+
+def test_a_waiting_follower_repairs_the_mixed_answer_its_leader_cached(tmp_path: Path) -> None:
+    """
+    A leader whose repair failed caches its mixed-script answer; the follower repairs it.
+
+    The follower replayed it as written, where a later plain cache hit repaired the same answer.
+    """
+
+    class _LeaderStillRunningCache:
+        """Miss once (the follower's own look), then hold what the leader cached."""
+
+        def __init__(self) -> None:
+            self.looks = 0
+            self.store = {
+                "same": InferenceResult(title="Ocarina 陶笛", description="D", keywords=[]),
+            }
+
+        def get(self, key: str) -> InferenceResult | None:
+            self.looks += 1
+            return None if self.looks == 1 else self.store.get(key)
+
+        def put(self, key: str, result: InferenceResult) -> None:
+            self.store[key] = result
+
+    clean = InferenceResult(title="Ocarina", description="D", keywords=[])
+    ctx = _ctx(
+        options=ProcessingOptions(repair_language=True, output_language="English"),
+        cache=_LeaderStillRunningCache(),
+    )
+    leader = threading.Event()
+    leader.set()  # the leader is done: its answer is in the cache
+    ctx.inflight["same"] = leader
+
+    with (
+        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", return_value=clean),
+        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+    ):
+        result, from_cache = _resolve_for_ctx(
+            tmp_path / "b.cr3",
+            ctx,
+            contextual_prompt="p",
+            content_key="same",
+        )
+
+    assert result.title == "Ocarina"
+    assert from_cache is False  # the repair paid for a model call
