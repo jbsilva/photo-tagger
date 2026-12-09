@@ -9105,3 +9105,36 @@ def test_switching_provider_forgets_the_old_model_list(window: gui.MainWindow) -
     bar._provider.setCurrentIndex((bar._provider.currentIndex() + 1) % bar._provider.count())  # noqa: SLF001
     assert bar._model.count() == 0  # noqa: SLF001
     assert bar._model.currentText() == "llava:latest"  # noqa: SLF001
+
+
+def test_a_language_the_config_file_refused_leaves_the_menu_as_it_was(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The menu showed the new language although the file still held the old one."""
+    menu = window._settings_menu  # noqa: SLF001
+    monkeypatch.setattr(menu, "_rewrite_config", lambda _rewrite: False)
+    before = menu._output_language  # noqa: SLF001
+
+    menu.set_output_language("Klingon")
+
+    assert menu._output_language == before  # noqa: SLF001
+    checked = [a for a in menu._output_language_group.actions() if a.isChecked()]  # noqa: SLF001
+    assert all("Klingon" not in action.text() for action in checked)
+
+
+def test_a_refused_language_write_unchecks_a_choice_for_an_unknown_code(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With a code the menu does not list, the exclusive group kept the refused choice checked."""
+    menu = window._settings_menu  # noqa: SLF001
+    monkeypatch.setattr(menu, "_rewrite_config", lambda _rewrite: False)
+    menu._language = "xx"  # noqa: SLF001 - a hand-edited config
+    [english] = [a for a in menu._language_group.actions() if a.data() == "en"]  # noqa: SLF001
+    english.setChecked(True)
+
+    menu.set_language("en")
+
+    assert not [a for a in menu._language_group.actions() if a.isChecked()]  # noqa: SLF001
+    assert menu._language_group.isExclusive()  # noqa: SLF001

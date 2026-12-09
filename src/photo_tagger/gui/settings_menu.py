@@ -244,6 +244,7 @@ class SettingsMenu(QMenu):
         for code, label in entries:
             action = QAction(label, self)
             action.setCheckable(True)
+            action.setData(code)
             action.setChecked(code == self._language)
             action.triggered.connect(
                 lambda _checked=False, chosen=code: self.set_language(chosen),
@@ -256,9 +257,17 @@ class SettingsMenu(QMenu):
         if code == self._language:
             return
         self.used.emit("ui_language")
+        # The file first: a write that fails must leave the menu on the choice still in effect.
+        if not self._rewrite_config(lambda existing: config_text_with_language(existing, code)):
+            # An exclusive group ignores an uncheck, and a language code the menu does not list
+            # (a hand-edited config) matches no action: lift the rule so every action can clear.
+            self._language_group.setExclusive(False)
+            for action in self._language_group.actions():
+                action.setChecked(action.data() == self._language)
+            self._language_group.setExclusive(True)
+            return
         self._language = code
-        if self._rewrite_config(lambda existing: config_text_with_language(existing, code)):
-            self.status.emit(_("Language saved. Restart Photo Tagger to apply it."))
+        self.status.emit(_("Language saved. Restart Photo Tagger to apply it."))
 
     def _build_output_language_menu(self) -> None:
         """Add the Metadata Language submenu: one click sets the generated-metadata language."""
@@ -336,12 +345,14 @@ class SettingsMenu(QMenu):
             self._check_output_language_action(normalized)
             return
         self.used.emit("output_language")
-        self._output_language = normalized
-        self._check_output_language_action(normalized)
+        # The file first: a write that fails must leave the menu on the language still in use.
         if not self._rewrite_config(
             lambda existing: config_text_with_output_language(existing, normalized),
         ):
+            self._check_output_language_action(self._output_language)
             return
+        self._output_language = normalized
+        self._check_output_language_action(normalized)
         self.output_language_changed.emit(normalized)
         self.status.emit(
             _("Metadata language set to {language} for the next generation.").format(
