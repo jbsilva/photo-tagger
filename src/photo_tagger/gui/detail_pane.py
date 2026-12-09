@@ -3,6 +3,7 @@
 # The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
 """The detail pane: one photo's preview, its metadata beside the proposal, and its buttons."""
 
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -69,6 +70,8 @@ if TYPE_CHECKING:
 # The on-screen preview in the detail pane. Not what the model sees: that is
 # [inference] jpeg_dimensions, read into MainWindow._model_image_size.
 _PREVIEW_MAX = 640
+# Cap cached detail previews so browsing thousands of photos cannot grow RAM without bound.
+_MAX_PREVIEW_CACHE = 200
 # What the full-size viewer decodes to. Large enough that zooming in shows real detail (more than
 # a 5K display can put up at once), small enough that a RAW file still opens in about a second.
 _VIEWER_MAX = 3200
@@ -111,8 +114,8 @@ class DetailPane(QScrollArea):
         super().__init__(parent)
         self._save_options = save_options
         self._item: PhotoItem | None = None
-        # Keyed by path and kept for the session: small pixmaps, and a folder of them is cheap.
-        self._preview_cache: dict[str, QPixmap] = {}
+        # Bounded LRU cache keyed by path: keeps recent previews instant without unbounded RAM.
+        self._preview_cache: OrderedDict[str, QPixmap] = OrderedDict()
         # One entry only: at _VIEWER_MAX a pixmap is tens of megabytes, and the last one is enough
         # to reopen the photo just looked at instantly without growing over a long session.
         self._viewer_cache: tuple[str, QPixmap] | None = None
@@ -151,10 +154,9 @@ class DetailPane(QScrollArea):
         # so a full grid row of its own broke the columns' symmetry).
         existing_header = QHBoxLayout()
         existing_header.addWidget(_section_label(_("Existing")))
-        self._existing_source = QLabel("")
-        self._existing_source.setObjectName("hint")
-        self._existing_source.setToolTip(
-            tooltip(
+        self._existing_source = _plain_label(
+            object_name="hint",
+            tip=tooltip(
                 "Where the existing metadata was read from: the image file, an XMP sidecar, "
                 "or both.",
             ),
@@ -166,10 +168,9 @@ class DetailPane(QScrollArea):
         # text sits over the fields it is about instead of somewhere else in the pane.
         new_header = QHBoxLayout()
         new_header.addWidget(_section_label(_("New (editable)")))
-        self._review_note = QLabel("")
-        self._review_note.setObjectName("warning")
-        self._review_note.setToolTip(
-            tooltip(
+        self._review_note = _plain_label(
+            object_name="warning",
+            tip=tooltip(
                 "The generated text mixes writing systems. That is right when the photo shows "
                 "that text, and a word the model failed to translate when it does not.",
             ),
@@ -353,14 +354,8 @@ class DetailPane(QScrollArea):
         """Return the fields a review is typed into, for the window's input tracking."""
         return (self._title, self._description, self._keywords, self._hint)
 
-    def show_photo(self, item: PhotoItem) -> None:
-        """
-        Fill the pane from *item*, whose metadata the window has already read, and enable it.
-
-        The preview is drawn separately, by :meth:`render_preview`, so the window can keep the busy
-        cursor up around the reads and the decode together.
-        """
-        self._item = item
+    def _fill_existing(self, item: PhotoItem) -> None:
+        """Populate the read-only Existing column from *item* without touching user edits."""
         sources = ", ".join(source_label(source) for source in item.existing_sources)
         self._existing_source.setText(
             _("(from {sources})").format(sources=sources) if sources else _("(no metadata found)"),
@@ -373,6 +368,16 @@ class DetailPane(QScrollArea):
         self._existing_keywords.setPlainText(existing_kw or _(NONE_LABEL))
         self._existing_copyright.setText(item.existing_copyright or _(NONE_LABEL))
         self.refresh_planned_copyright()
+
+    def show_photo(self, item: PhotoItem) -> None:
+        """
+        Fill the pane from *item*, whose metadata the window has already read, and enable it.
+
+        The preview is drawn separately, by :meth:`render_preview`, so the window can keep the busy
+        cursor up around the reads and the decode together.
+        """
+        self._item = item
+        self._fill_existing(item)
         self._title.setText(item.title)
         self._description.setPlainText(item.description)
         self._keywords.setPlainText(keywords_to_text(item.keywords))
@@ -380,6 +385,13 @@ class DetailPane(QScrollArea):
         self._review_note.setText(foreign_terms_note(item.foreign_terms))
         self._set_enabled(enabled=True)
         self.update_error(item)
+        self.refresh_derived()
+
+    def refresh_after_save(self, item: PhotoItem) -> None:
+        """Refresh the read-only Existing column and diff after a save without losing user edits."""
+        if self._item is not item:
+            return
+        self._fill_existing(item)
         self.refresh_derived()
 
     def close_photo(self) -> None:
@@ -499,9 +511,10 @@ class DetailPane(QScrollArea):
         self._preview.setPixmap(scaled)
 
     def _preview_pixmap(self, item: PhotoItem) -> QPixmap | None:
-        """Decode *item* at preview size, once per photo per session."""
+        """Decode *item* at preview size, reusing a bounded LRU cache."""
         key = str(item.path)
         if key in self._preview_cache:
+            self._preview_cache.move_to_end(key)
             return self._preview_cache[key]
         try:
             content = prepare_image_for_agent(item.path, max_size=_PREVIEW_MAX)
@@ -512,6 +525,8 @@ class DetailPane(QScrollArea):
         pixmap = QPixmap()
         pixmap.loadFromData(content.data)
         self._preview_cache[key] = pixmap
+        while len(self._preview_cache) > _MAX_PREVIEW_CACHE:
+            self._preview_cache.popitem(last=False)
         return pixmap
 
     def forget(self, key: str) -> None:
@@ -540,8 +555,11 @@ class DetailPane(QScrollArea):
             return
         window = self.window()
         viewer = ImageViewerDialog(window, item.path, pixmap)
-        viewer.resize(window.size())
-        viewer.exec()
+        try:
+            viewer.resize(window.size())
+            viewer.exec()
+        finally:
+            viewer.deleteLater()
 
     def _viewer_pixmap(self, item: PhotoItem) -> QPixmap | None:
         """
@@ -562,6 +580,20 @@ class DetailPane(QScrollArea):
         pixmap.loadFromData(content.data)
         self._viewer_cache = (key, pixmap)
         return pixmap
+
+
+def _plain_label(*, object_name: str, tip: str) -> QLabel:
+    """
+    Build a plain-text header note styled by *object_name* with tooltip *tip*.
+
+    *tip* comes in translated: a string passed through as a variable is invisible to the catalog
+    extraction, which only sees literals inside ``tooltip(...)`` and ``_(...)``.
+    """
+    label = QLabel("")
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setObjectName(object_name)
+    label.setToolTip(tip)
+    return label
 
 
 def _section_label(text: str) -> QLabel:

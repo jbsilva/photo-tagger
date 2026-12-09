@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from photo_tagger.config import SidecarOverrides
     from photo_tagger.fields import ExtraFields
-    from photo_tagger.settings import OutputSettings
+    from photo_tagger.settings import OutputSettings as OutputConfig
 
 
 # The Write To submenu, mirroring the CLI's --sidecar-mode. Each entry is (mode, menu label,
@@ -103,7 +103,7 @@ class SaveOptionsMenu(QMenu):
     def __init__(
         self,
         parent: QWidget,
-        output: OutputSettings,
+        output: OutputConfig,
         *,
         sidecar_overrides: SidecarOverrides,
     ) -> None:
@@ -172,11 +172,14 @@ class SaveOptionsMenu(QMenu):
             self.write_copyright,
             *self.overwrite_actions.values(),
             self.backup,
-            *self.sidecar_actions.values(),
         ):
             action.toggled.connect(lambda _on: self.changed.emit())
+        # Exclusive radio actions fire toggled(False) on the old choice and toggled(True) on the
+        # new one; announce only the newly selected choice so changed fires once per switch.
+        for action in self.sidecar_actions.values():
+            action.toggled.connect(lambda on: self.changed.emit() if on else None)
 
-    def _build_overwrite_menu(self, output: OutputSettings) -> QMenu:
+    def _build_overwrite_menu(self, output: OutputConfig) -> QMenu:
         """Build the Overwrite Existing submenu, each entry pre-picked from the config file."""
         checked = {
             FIELD_TITLE: not output.preserve_title,

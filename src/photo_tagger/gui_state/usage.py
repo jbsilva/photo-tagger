@@ -10,6 +10,7 @@ sent.
 
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from photo_tagger import telemetry
@@ -18,7 +19,7 @@ from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_l
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from photo_tagger.fields import ExtraFields
     from photo_tagger.gui_state import GuiConfigValues, PhotoItem, Proposal
@@ -40,6 +41,21 @@ JOB_SAVE = "save"
 # Retries per photo in a window run: fewer than the CLI's, since a person is watching and can retry
 # a failure by hand.
 GUI_GENERATE_RETRIES = 2
+
+
+def gui_retries(raw_config: Mapping[str, object], configured: int) -> int:
+    """
+    Return the retries per photo for every model call the window makes.
+
+    *configured* is ``[provider] retries`` as loaded, which falls back to the CLI's default when the
+    file leaves it out. So it counts only when the config file names it; otherwise the window keeps
+    its own lower count. Generation and the vocabulary build share this one rule.
+    """
+    provider = raw_config.get("provider")
+    if isinstance(provider, dict) and "retries" in provider:
+        return configured
+    return GUI_GENERATE_RETRIES
+
 
 # The window's own defaults, which differ from the CLI's: a broader list of file types, subfolders
 # on, the result cache on, and its own retries. A setting counts as changed against these.
@@ -546,6 +562,40 @@ class GuiUsage:
         """Count a photo saved on its own from the detail pane: part of the session, not a run."""
         self.single_saves += 1
         self.saved(item, ok=ok, now=now)
+
+    def run_end(
+        self,
+        keys: Iterable[str],
+        items: Mapping[str, PhotoItem],
+        *,
+        now: float,
+        outcome: str | None,
+    ) -> RunEnd | None:
+        """
+        Collect what the run in flight left behind, for :meth:`finish_run`; None with no run open.
+
+        *keys* is the batch the run started with. A photo removed from the list since then still
+        counts in the file types, which are about what the run was asked to do, but has no state
+        left to count anywhere else.
+        """
+        tally = self.run
+        if tally is None:
+            return None
+        keys = list(keys)
+        batch = [item for key in keys if (item := items.get(key)) is not None]
+        if tally.job == JOB_GENERATE:
+            succeeded, failed = batch_outcome(batch)
+        else:
+            succeeded, failed = tally.saved, 0
+        return RunEnd(
+            now=now,
+            outcome=outcome,
+            attended=self.clock.engaged_between(tally.started, now),
+            succeeded=succeeded,
+            failed=failed,
+            file_types=telemetry.file_types_summary(Path(key) for key in keys),
+            flagged=sum(1 for item in batch if item.foreign_terms),
+        )
 
     def finish_run(self, end: RunEnd) -> telemetry.RunInfo | None:
         """Close the run in flight and return its beacon, or None when no run was open."""

@@ -27,16 +27,16 @@ module owns one part of that pipeline:
   defaults in `config.py`, and a name to the `ProviderName` Literal. A test makes sure that the two
   stay in sync.
 - `ai.py`: builds the pydantic-ai `Agent` from a backend and runs inference.
-- `pipeline.py`: the batch runner (serial and thread-pool passes, the retry pass, usage accounting).
-  `failures.py` names why a photo failed (a coarse bucket and the exception), for the CLI, the GUI,
-  and telemetry alike.
+- `pipeline.py`: `analyze_photo()` (shared by both CLI and GUI) and `run_batch()` (serial and
+  thread-pool passes, the retry pass, usage accounting). `failures.py` names why a photo failed (a
+  coarse bucket and the exception), for the CLI, the GUI, and telemetry alike.
 - `metadata/`: all ExifTool reads and writes, split into `tags.py`, `codec.py` (pure payload/IPTC
   and diff logic), `exiftool_io.py`, `scan.py`, `read.py`, `write.py`, `write_plan.py`, and
   `undo.py`. `prompt_context.py` turns what a photo already carries into the prompt's metadata
   section. `keywords.py`: the merge logic for hierarchical keywords.
-- `vocabulary/`: controlled vocabulary matching (`matcher.py`), library census/trimming
-  (`build.py`), optional model organization (`organize.py`), and shoot harmonization
-  (`sessions.py`).
+- `vocabulary/`: controlled vocabulary matching (`matcher.py`), library census/trimming and shared
+  `build_vocabulary()` (`build.py`), optional model organization (`organize.py`), and shoot
+  harmonization (`sessions.py`).
 - `script_guard.py`: flags generated text that mixes writing systems (a CJK word in English output).
   It is pure and knows no languages. It reads the dominant script from the text itself and does not
   map `--output-language` to a script. Thus callers run it again on cache replays, and the cache
@@ -65,8 +65,8 @@ module owns one part of that pipeline:
   `programs.py` finds every helper program (ExifTool too) by absolute path, never in the current
   directory. `errors.py`: the hierarchy of domain exceptions.
 - `gui/`: the optional PySide6 desktop frontend (the `photo-tagger gui` command). It reviews before
-  it writes, and runs `create_agent` and `analyze_image_with_ai` on threads of its own, not
-  `run_batch`. `gui/main_window.py` holds the window, `gui/workers.py` holds the background jobs,
+  it writes, reusing `analyze_photo()` and `build_vocabulary()` on background threads.
+  `gui/main_window.py` holds the window, `gui/workers.py` holds the background jobs, and
   `gui/app.py` holds `launch`. Each part of the window has a module of its own: a dialog, a menu, or
   a pane such as `detail_pane.py` or `folder_grid.py`. `gui_state/` holds its Qt-free logic
   (including `usage.py` for telemetry tracking), with unit tests. The GUI only adds to the pipeline:

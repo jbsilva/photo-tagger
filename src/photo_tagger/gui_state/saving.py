@@ -30,6 +30,8 @@ from photo_tagger.metadata import (
     FIELD_DESCRIPTION,
     FIELD_KEYWORDS,
     FIELD_TITLE,
+    SOURCE_IMAGE,
+    SOURCE_SIDECAR,
     FieldSources,
     write_metadata_everywhere,
 )
@@ -118,6 +120,10 @@ class SaveJob:
     # The notice itself is resolved at write time (it needs the capture year). This only says
     # that one goes on, so the No copyright filter lets go of the photo without a rescan.
     copyright: bool = False
+    # Filled in as the write runs: the notice it put on, and the files it wrote. With them the
+    # Existing column follows a save without reading the photo again.
+    notice: str | None = None
+    written: tuple[WriteTarget, ...] = ()
 
     @property
     def fields(self) -> set[str]:
@@ -204,10 +210,18 @@ def with_notice_written(job: SaveJob, extra: Mapping[str, str]) -> SaveJob:
     notice the photo kept was already known, and the Tagged state only ever grows.
     """
     notices = (TAG_EXIF_COPYRIGHT, TAG_XMP_RIGHTS, TAG_IPTC_COPYRIGHT_NOTICE)
+    written = job.copyright and any(extra.get(tag) for tag in notices)
     return replace(  # NOSONAR S5886 - replace() returns the type of job
         job,
-        copyright=job.copyright and any(extra.get(tag) for tag in notices),
+        copyright=written,
+        # The XMP wording first, the order the Existing column reads the photo in.
+        notice=(extra.get(TAG_XMP_RIGHTS) or extra.get(TAG_EXIF_COPYRIGHT)) if written else None,
     )
+
+
+def with_targets_written(job: SaveJob, targets: Iterable[WriteTarget]) -> SaveJob:
+    """Return *job* with the files its write touched, for :func:`apply_write_result`."""
+    return replace(job, written=tuple(targets))  # NOSONAR S5886 - replace() returns the type of job
 
 
 def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
@@ -229,6 +243,9 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
             item.existing_description = job.description
         if not job.keywords.is_empty():
             item.existing_keywords = job.keywords
+        _note_written_sources(item, job)
+        if job.notice is not None:
+            item.existing_copyright = job.notice
         if item.known_fields is not None:
             item.known_fields = item.known_fields | job.fields
         # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
@@ -237,6 +254,22 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         item.caption_sources_read = False
         item.field_sources_read = False
         item.sources_read = False
+
+
+def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
+    """
+    Add the files a text write went to onto the sources the Existing column names.
+
+    The note reads "(from image file)" until the photo is read again, so a save that made a sidecar
+    would otherwise go unmentioned. Only a title, a description, or keywords count, the same tags
+    the read looks for; a copyright stamp alone does not.
+    """
+    if job.title is None and job.description is None and job.keywords.is_empty():
+        return
+    found = set(item.existing_sources)
+    found.update(SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written)
+    # Photo before sidecar, the order the read reports them in.
+    item.existing_sources = [source for source in (SOURCE_IMAGE, SOURCE_SIDECAR) if source in found]
 
 
 def photos_to_save(items: Iterable[PhotoItem], options: SaveOptions) -> list[PhotoItem]:

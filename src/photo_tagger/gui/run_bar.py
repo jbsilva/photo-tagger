@@ -6,7 +6,7 @@
 import time
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -57,12 +57,14 @@ class RunBar(QWidget):
         super().__init__(parent)
         # The window writes this line for everything it has to say, not only for runs.
         self.status = QLabel(_("Drag photos or folders here to begin."))
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setObjectName("status")
         self._progress = QProgressBar()
         self._progress.setMaximumWidth(220)
         self._progress.setFormat("%v / %m")
         self._progress.setVisible(False)
         self._timing = QLabel()
+        self._timing.setTextFormat(Qt.TextFormat.PlainText)
         self._timing.setObjectName("timing")
         self._timing.setVisible(False)
         # When the run in flight started, for the elapsed/remaining readout. None while idle.

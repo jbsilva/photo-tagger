@@ -43,6 +43,10 @@ COL_TYPE = 1
 COL_STATUS = 2
 COL_TAGGED = 3
 
+# View modes for the left photo pane (shared by MainWindow and telemetry reporting).
+VIEW_TREE = "tree"
+VIEW_LIST = "list"
+
 # Placeholder shown when a photo has no existing title/description/keywords. Module-level strings
 # use gettext_noop (extraction marker); their use sites translate with _() at display time.
 NONE_LABEL = gettext_noop("(none)")

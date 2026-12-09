@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:41+0100\n"
+"POT-Creation-Date: 2026-12-06 20:42+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -312,6 +312,9 @@ msgid_plural "Cancelled after saving {saved} photos."
 msgstr[0] "Cancelado após salvar {saved} foto."
 msgstr[1] "Cancelado após salvar {saved} fotos."
 
+msgid "Cancelled. No keywords were changed."
+msgstr "Cancelado. Nenhuma palavra-chave foi alterada."
+
 msgid "Cancelled. Nothing else was generated or saved."
 msgstr "Cancelado. Nada mais foi gerado ou salvo."
 
@@ -462,6 +465,21 @@ msgstr "Não foi possível listar os modelos"
 
 msgid "Could not read that run"
 msgstr "Não foi possível ler essa execução"
+
+#, python-brace-format
+msgid ""
+"Could not read the configured prompt file {file}:\n"
+"{error}"
+msgstr ""
+"Não foi possível ler o arquivo de prompt configurado {file}:\n"
+"{error}"
+
+msgid "Could not read the prompt file"
+msgstr "Não foi possível ler o arquivo de prompt"
+
+#, python-brace-format
+msgid "Could not read the prompt file {file}."
+msgstr "Não foi possível ler o arquivo de prompt {file}."
 
 msgid "Could not read the skip list"
 msgstr "Não foi possível ler a lista de exclusão"

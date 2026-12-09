@@ -10,6 +10,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QInputDialog, QMenu, QMessageBox, QWidget
 
 from photo_tagger import i18n, telemetry
+from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.gui.common import CONFIG_SAVE_ERROR_TITLE, config_target
@@ -81,7 +82,10 @@ class SettingsMenu(QMenu):
         self._output_language = defaults.inference.output_language
         self._repair_language = defaults.inference.repair_language
         # Telemetry on/off: a persisted Settings-menu choice wins over the config-file default, and
-        # a toggle turned on by hand is an opt-in that overrules DO_NOT_TRACK.
+        # a toggle turned on by hand is an opt-in that overrules DO_NOT_TRACK. Keep the config-file
+        # choice separate until the user clicks the toggle so saving unrelated defaults never
+        # clobbers `[telemetry] enabled = false` that the CLI relies on.
+        self._config_telemetry_enabled = defaults.telemetry.enabled
         self._telemetry_enabled, self._telemetry_opted_in = telemetry.gui_choice(
             config_enabled=defaults.telemetry.enabled,
         )
@@ -350,8 +354,7 @@ class SettingsMenu(QMenu):
         target = config_target()
         try:
             existing = target.read_text(encoding="utf-8") if target.exists() else ""
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(rewrite(existing), encoding="utf-8")
+            write_text_atomic(target, rewrite(existing), follow_symlink=True)
         except (OSError, ConfigFileError) as exc:
             # ConfigFileError: the file on disk is not TOML we can rewrite in place. Reporting it
             # is the whole point of the dialog; letting it out of a Qt slot crashed the window.
@@ -393,6 +396,7 @@ class SettingsMenu(QMenu):
         """Persist the choice; checking the box is an opt-in that overrules DO_NOT_TRACK."""
         self._telemetry_enabled = enabled
         self._telemetry_opted_in = enabled
+        self._config_telemetry_enabled = enabled
         telemetry.write_gui_pref(enabled=enabled)
         self._refresh_telemetry_action()
         self.status.emit(
@@ -441,7 +445,7 @@ class SettingsMenu(QMenu):
     def config_values(self) -> dict[str, bool]:
         """Return the toggles as the config file stores them, keyed like GuiConfigValues."""
         return {
-            "telemetry_enabled": self._telemetry_enabled,
+            "telemetry_enabled": self._config_telemetry_enabled,
             "undo_log": self._undo_log_action.isChecked(),
             "notify": self._notify_action.isChecked(),
             "notify_sound": self._notify_sound_action.isChecked(),

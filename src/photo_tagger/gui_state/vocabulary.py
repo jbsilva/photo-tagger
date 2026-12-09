@@ -16,7 +16,7 @@ from photo_tagger.vocabulary.sessions import build_session_vocabulary, plan_sess
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
 
     from photo_tagger.vocabulary import Vocabulary
@@ -25,43 +25,6 @@ if TYPE_CHECKING:
 # How many rejected terms the vocabulary status line names before it stops. The point is to show
 # what kind of keyword is being dropped, not to list every one; the log has them all.
 _MAX_LISTED_DROPPED = 5
-
-
-@dataclass(frozen=True, slots=True)
-class VocabularyOutcome:
-    """
-    What a controlled vocabulary made of one photo's generated keywords.
-
-    ``mapped`` counts the keywords rewritten to the catalog's own spelling and hierarchy, and
-    ``dropped`` names the ones strict mode refused, so a run can report both instead of silently
-    changing what the model said.
-    """
-
-    keywords: list[str] = field(default_factory=list)
-    mapped: int = 0
-    dropped: list[str] = field(default_factory=list)
-
-
-def apply_vocabulary(
-    keywords: Iterable[str],
-    vocabulary: Vocabulary | None,
-    *,
-    strict: bool = False,
-) -> VocabularyOutcome:
-    """
-    Snap generated keywords onto *vocabulary*, or pass them through when there is none.
-
-    The GUI applies this to a proposal before it reaches the review pane, so what you edit is what a
-    save writes, exactly as the CLI's ``--vocabulary`` rewrites keywords before merging them.
-    """
-    if not vocabulary:
-        return VocabularyOutcome(keywords=list(keywords))
-    result = vocabulary.snap(keywords, strict=strict)
-    return VocabularyOutcome(
-        keywords=result.keywords,
-        mapped=len(result.mapped),
-        dropped=list(result.dropped),
-    )
 
 
 def load_vocabulary_file(

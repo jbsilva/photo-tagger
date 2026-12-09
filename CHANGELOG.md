@@ -8,6 +8,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- GUI: generation uses the `[inference]`, `[provider] retries`, `max_keywords`, and `prompt_file`
+  settings, as the CLI does, and shares the CLI's cache entries. Results the GUI cached before are
+  not reused once.
 - With `--workers`, each worker reuses one ExifTool process instead of starting one per photo.
 - Numeric settings are checked against their range from flags, the environment, and `config.toml`
   alike, so a value such as `temperature = 2.5` now stops the run.
@@ -25,6 +28,10 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: closing the window during a model call no longer crashes, and a background save keeps what
+  you typed in the open photo.
+- GUI: **Cancel** during **Harmonize** keeps the keywords, and an ExifTool that cannot start fails
+  each photo with its reason.
 - GUI: **Save Settings as Defaults** writes valid TOML for a value with line breaks.
 - `vocabulary` writes its files atomically and creates missing parent folders.
 - The macOS app includes the telemetry hardware probe and a valid bundle version.

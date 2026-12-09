@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.gui.common import CLOSE_LABEL, DEFAULT_VOCABULARY_FILE
 from photo_tagger.gui.threads import release_thread, start_in_thread
 from photo_tagger.gui.widgets import blurb, button_row, hint_label, path_row
@@ -65,6 +66,7 @@ class VocabularyBuilderDialog(QDialog):
         photo_paths: Callable[[], list[Path]],
         connection: Callable[[], Connection],
         output_language: Callable[[], str],
+        retries: int = DEFAULT_RETRIES,
     ) -> None:
         """
         Build the dialog; the three callables are asked when a build starts, never before.
@@ -76,6 +78,7 @@ class VocabularyBuilderDialog(QDialog):
         self._photo_paths = photo_paths
         self._connection = connection
         self._output_language = output_language
+        self._retries = retries
         self._thread: QThread | None = None
         self._worker: VocabularyBuildWorker | None = None
         # Where the build last wrote, so a finished one can offer to use it.
@@ -306,6 +309,7 @@ class VocabularyBuilderDialog(QDialog):
             model=connection.model,
             api_base_url=connection.api_base_url,
             api_key=connection.api_key,
+            retries=self._retries,
         )
         self._worker.progress.connect(self._status.setText)
         self._worker.done.connect(self._on_done)

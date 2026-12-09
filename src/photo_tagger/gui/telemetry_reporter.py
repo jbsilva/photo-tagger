@@ -1,0 +1,298 @@
+# mypy: ignore-errors
+# static analysis: ignore
+# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+"""GUI telemetry beacon builder, display-fact probe, and first-run disclosure dialog."""
+
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from loguru import logger
+from PySide6 import __version__ as pyside_version
+from PySide6.QtCore import Qt, qVersion
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+
+from photo_tagger import i18n, telemetry
+from photo_tagger.config_file import config_file_kind
+from photo_tagger.gui.common import VIEW_LIST, VIEW_TREE
+from photo_tagger.gui_state import WatchSettings
+from photo_tagger.gui_state.usage import (
+    GUI_BASELINE,
+    JOB_GENERATE,
+    GuiUsage,
+    RunContext,
+    RunTally,
+    WindowFacts,
+    gui_retries,
+    window_settings,
+)
+from photo_tagger.i18n import _
+from photo_tagger.providers import get_backend
+from photo_tagger.settings import known_config_keys
+from photo_tagger.telemetry.facts import changed_settings, config_key_names, env_var_names
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from photo_tagger.fields import ExtraFields
+    from photo_tagger.gui_state import Connection, GuiConfigValues, PhotoItem
+    from photo_tagger.settings import Defaults
+
+
+# How the OS color scheme reads in the launch and session beacons.
+_COLOR_SCHEMES = {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}
+
+
+@dataclass(slots=True, frozen=True)
+class TelemetryHooks:
+    """Read-only window accessors injected into :class:`GuiTelemetryReporter`."""
+
+    connection: Callable[[], Connection]
+    config_values: Callable[[], GuiConfigValues]
+    telemetry_choice: Callable[[], tuple[bool, bool]]
+    telemetry_consent: Callable[[], telemetry.Consent]
+    turn_telemetry_off: Callable[[], None]
+    output_language: Callable[[], str]
+    uses_cache: Callable[[], bool]
+    model_image_size: Callable[[], int]
+    vocabulary_terms: Callable[[], int]
+    copyright_fields: Callable[[], ExtraFields]
+    watch_settings: Callable[[], WatchSettings | None]
+    sidecar_overrides_count: Callable[[], int]
+    wants_chained_save: Callable[[], bool]
+    flat_list: Callable[[], bool]
+
+
+class GuiTelemetryReporter:
+    """
+    Collects window state snapshots and emits launch, run, and session beacons.
+
+    Keeps the telemetry plumbing (display probing, config-diff reporting, first-run consent dialog,
+    and thread flushing on close) separated from ``MainWindow``'s widget orchestration.
+    """
+
+    def __init__(  # noqa: PLR0913 - window state references plus TelemetryHooks.
+        self,
+        parent: QWidget,
+        *,
+        usage: GuiUsage,
+        raw_config: Mapping[str, Any],
+        defaults: Defaults,
+        items: Mapping[str, PhotoItem],
+        hooks: TelemetryHooks,
+    ) -> None:
+        """Bind read-only callables into the window; nothing is sent until a method is called."""
+        self._parent = parent
+        self._usage = usage
+        self._raw_config = raw_config
+        self._defaults = defaults
+        self._items = items
+        self._connection = hooks.connection
+        self._config_values = hooks.config_values
+        self._telemetry_choice = hooks.telemetry_choice
+        self._telemetry_consent = hooks.telemetry_consent
+        self._turn_telemetry_off = hooks.turn_telemetry_off
+        self._output_language = hooks.output_language
+        self._uses_cache = hooks.uses_cache
+        self._model_image_size = hooks.model_image_size
+        self._vocabulary_terms = hooks.vocabulary_terms
+        self._copyright_fields = hooks.copyright_fields
+        self._watch_settings = hooks.watch_settings
+        self._sidecar_overrides_count = hooks.sidecar_overrides_count
+        self._wants_chained_save = hooks.wants_chained_save
+        self._flat_list = hooks.flat_list
+        self._run_keys: list[str] = []
+
+    def maybe_show_notice(self) -> None:
+        """
+        Show the one-time telemetry disclosure on the first run telemetry is active.
+
+        Offers to turn telemetry off right here; otherwise it stays on and can be toggled later from
+        the Settings menu.
+        """
+        if not self._telemetry_consent().send:
+            return
+        if telemetry.first_run_notice(interface="gui") is None:  # already shown on an earlier run
+            return
+        box = QMessageBox(self._parent)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle(_("Anonymous usage telemetry"))
+        box.setText(_("Photo Tagger sends anonymous usage stats to guide development."))
+        box.setInformativeText(
+            _(
+                "It sends the settings and features you use, how runs go, your system, and crash "
+                "reports. It never sends your photos, file names, or anything you write.\n\n"
+                "You can turn this off now, or anytime from Settings > Send Anonymous Telemetry.",
+            ),
+        )
+        keep = box.addButton(_("Keep Enabled"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(_("Turn It Off"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        if box.clickedButton() is not keep:
+            self._turn_telemetry_off()
+
+    def send(self, event: telemetry.Event, *, block: bool = False) -> object:
+        """Send one beacon under this window's toggle; returns the sending thread, if any."""
+        enabled, opted_in = self._telemetry_choice()
+        return telemetry.emit(event, enabled=enabled, opted_in=opted_in, block=block)
+
+    def telemetry_settings(self) -> telemetry.Settings:
+        """Snapshot the window's settings as the bounded values telemetry reports."""
+        connection = self._connection()
+        backend = get_backend(connection.provider)
+        watching = self._watch_settings() or WatchSettings()
+        inference = self._defaults.inference
+        return window_settings(
+            self._config_values(),
+            WindowFacts(
+                url=connection.api_base_url or backend.default_base_url,
+                custom_url=connection.api_base_url is not None,
+                api_key=bool(backend.resolve_api_key(connection.api_key)),
+                cache=self._uses_cache(),
+                jpeg_dimensions=self._model_image_size(),
+                vocabulary_terms=self._vocabulary_terms(),
+                copyright=self._copyright_fields(),
+                watch_interval=watching.interval,
+                watch_settle=watching.settle,
+                sidecar_overrides=self._sidecar_overrides_count(),
+                retries=gui_retries(self._raw_config, self._defaults.provider.retries),
+                timeout_seconds=inference.timeout_seconds,
+                temperature=inference.temperature,
+                max_tokens=inference.max_tokens,
+                frequency_penalty=inference.frequency_penalty,
+                jpeg_quality=inference.jpeg_quality,
+                max_keywords=self._defaults.output.max_keywords or 0,
+                custom_prompt=self._defaults.artifacts.prompt_file is not None,
+            ),
+        )
+
+    def describe_run(self) -> RunContext:
+        """Build the run context from the window's current settings."""
+        settings = self.telemetry_settings()
+        keys, unknown = config_key_names(self._raw_config, known_config_keys())
+        connection = self._connection()
+        return RunContext(
+            provider=connection.provider,
+            model=connection.model,
+            output_language=self._output_language(),
+            ui_language=i18n.current_language(),
+            settings=settings,
+            setup=telemetry.Setup(
+                config_file=config_file_kind(),
+                config_keys=keys,
+                unknown_config_keys=unknown,
+                env_vars=env_var_names(),
+                changed=changed_settings(settings, GUI_BASELINE),
+            ),
+        )
+
+    def run_context(self) -> RunContext:
+        """Describe what a run starts with, degrading safely on any snapshot error."""
+        try:
+            return self.describe_run()
+        except Exception as exc:  # noqa: BLE001 - any snapshot bug must not stop the window.
+            logger.warning("telemetry_snapshot_failed", error=repr(exc))
+            return RunContext(
+                provider="",
+                model="",
+                output_language="",
+                ui_language=i18n.current_language(),
+                settings=telemetry.Settings(),
+                setup=telemetry.Setup(),
+            )
+
+    def display_facts(self) -> telemetry.Display:
+        """Describe the toolkit and the screen the window runs on."""
+        screen = QApplication.primaryScreen()
+        size = screen.size() if screen is not None else None
+        scheme = QApplication.styleHints().colorScheme()
+        if self._parent.isFullScreen():
+            window = "full-screen"
+        elif self._parent.isMaximized():
+            window = "maximized"
+        else:
+            window = f"{self._parent.width()}x{self._parent.height()}"
+        return telemetry.Display(
+            qt_version=qVersion(),
+            pyside_version=pyside_version,
+            screen=f"{size.width()}x{size.height()}@{screen.devicePixelRatio():g}" if size else "",
+            screens=len(QApplication.screens()),
+            color_scheme=_COLOR_SCHEMES.get(scheme, ""),
+            window=window,
+        )
+
+    def start_run(
+        self,
+        job: str,
+        trigger: str,
+        items: list[PhotoItem],
+        *,
+        use_cache: bool = True,
+    ) -> None:
+        """Open the run the window reports when it ends."""
+        self.finish_run()
+        self._run_keys = [str(item.path) for item in items]
+        generating = job == JOB_GENERATE
+        self._usage.start_run(
+            RunTally(
+                job=job,
+                trigger=trigger,
+                started=time.monotonic(),
+                batch_size=len(items),
+                context=self.run_context(),
+                use_cache=use_cache,
+                autosave=generating and self._wants_chained_save(),
+                hinted=sum(1 for item in items if item.hint) if generating else 0,
+                regenerated_flagged=(
+                    sum(1 for item in items if item.foreign_terms) if generating else 0
+                ),
+            ),
+        )
+
+    def finish_run(self, outcome: str | None = None) -> object:
+        """Close the run in flight, if any, and send its beacon; returns the sending thread."""
+        end = self._usage.run_end(
+            self._run_keys,
+            self._items,
+            now=time.monotonic(),
+            outcome=outcome,
+        )
+        if end is None:
+            return None
+        info = self._usage.finish_run(end)
+        self._run_keys = []
+        return self.send(info) if info is not None else None
+
+    def report_launch(self, startup_seconds: float) -> None:
+        """Send the launch beacon: how long the window took to open, and what it opened with."""
+        context = self.run_context()
+        self.send(
+            telemetry.LaunchInfo(
+                startup_seconds=startup_seconds,
+                settings=context.settings,
+                setup=context.setup,
+                display=self.display_facts(),
+            ),
+        )
+
+    def report_close(self, *, unsaved: int) -> None:
+        """
+        Send the run the window closed on, if any, then the session, and wait for both.
+
+        The process exits right after closeEvent, so a beacon still on its daemon thread would be
+        lost; flush waits for both within one budget, instead of one after the other.
+        """
+        run = self.finish_run(telemetry.OUTCOME_CANCELLED)
+        session = self.send(
+            self._usage.session_info(
+                time.monotonic(),
+                context=self.run_context(),
+                unsaved=unsaved,
+                closed_with_unsaved=bool(unsaved),
+                view_mode=VIEW_LIST if self._flat_list() else VIEW_TREE,
+                display=self.display_facts(),
+            ),
+        )
+        telemetry.flush([run, session])

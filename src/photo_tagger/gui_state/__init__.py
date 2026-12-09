@@ -6,6 +6,7 @@ here, one module per part of the window it serves. This package re-exports every
 the tests use, so ``from photo_tagger.gui_state import X`` works whichever module holds X.
 """
 
+from photo_tagger.gui_state.batch_chain import BatchChainState
 from photo_tagger.gui_state.columns import (
     BADGE_COPYRIGHT,
     BADGE_FAILED,
@@ -139,6 +140,7 @@ from photo_tagger.gui_state.saving import (
     save_targets,
     sidecar_overrides_summary,
     with_notice_written,
+    with_targets_written,
     write_save_job,
     writes_nothing,
 )
@@ -205,7 +207,6 @@ from photo_tagger.gui_state.viewer import (
 from photo_tagger.gui_state.vocabulary import (
     _MAX_LISTED_DROPPED,
     HarmonizeResult,
-    apply_vocabulary,
     harmonize_sessions,
     harmonize_summary,
     load_vocabulary_file,
@@ -261,6 +262,7 @@ __all__ = [
     "WORKING",
     "ZOOM_STEP",
     "_MAX_LISTED_DROPPED",
+    "BatchChainState",
     "Connection",
     "FolderNode",
     "GenerateOptions",
@@ -278,7 +280,6 @@ __all__ = [
     "anchored_scroll",
     "apply_proposal",
     "apply_selection",
-    "apply_vocabulary",
     "apply_write_result",
     "ascii_warning",
     "build_copyright_fields",
@@ -381,6 +382,7 @@ __all__ = [
     "vocabulary_summary",
     "watch_status_text",
     "with_notice_written",
+    "with_targets_written",
     "wrap_tooltip",
     "write_save_job",
     "writes_nothing",

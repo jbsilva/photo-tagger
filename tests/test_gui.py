@@ -47,12 +47,20 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem,
 )
 
-from photo_tagger import gui, i18n, image_io, metadata, telemetry
+from photo_tagger import gui, i18n, image_io, metadata, pipeline, telemetry
 from photo_tagger.errors import ProviderError
-from photo_tagger.gui import detail_pane, main_window, select_menu, viewer, widgets, workers
-from photo_tagger.gui.common import COL_STATUS, COL_TAGGED, IS_DIR_ROLE, PATH_ROLE
+from photo_tagger.gui import (
+    app as gui_app,
+    detail_pane,
+    main_window,
+    select_menu,
+    threads,
+    viewer,
+    widgets,
+    workers,
+)
+from photo_tagger.gui.common import COL_STATUS, COL_TAGGED, COL_TYPE, IS_DIR_ROLE, PATH_ROLE
 from photo_tagger.gui.scan_controller import ScanController
-from photo_tagger.gui.threads import release_thread
 from photo_tagger.gui_state import (
     DEFAULT_GUI_EXTENSIONS,
     EXTRA_PASSES,
@@ -76,6 +84,7 @@ from photo_tagger.gui_state import (
     WORKING,
     GenerateOptions,
     HarmonizeResult,
+    Location,
     Proposal,
     SaveJob,
     SaveOptions,
@@ -85,7 +94,7 @@ from photo_tagger.gui_state import (
     gui_cache_namespace,
     photo_matches_filter,
 )
-from photo_tagger.gui_state.usage import TRIGGER_BATCH, TRIGGER_WATCH
+from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES, TRIGGER_BATCH, TRIGGER_WATCH
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     FIELD_DESCRIPTION,
@@ -101,7 +110,10 @@ from photo_tagger.metadata.undo import list_journals, open_journal, read_journal
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
-from photo_tagger.vocabulary import Vocabulary
+from photo_tagger.vocabulary import (
+    Vocabulary,
+    build as vocabulary_build,
+)
 from photo_tagger.vocabulary.build import KeywordCensus, TrimRules
 from photo_tagger.vocabulary.organize import OrganizeStats
 
@@ -116,13 +128,14 @@ def _gui_modules() -> list[ModuleType]:
 
 def _patch_gui(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> None:
     """
-    Replace *name* in every GUI module that imports it.
+    Replace *name* in every GUI module (and shared core pipeline/vocabulary modules) importing it.
 
     A module binds what it imports under its own name, so a patch only takes where it lands in the
     module that makes the call. Patching every one keeps a test from depending on which module that
     is, and failing when none has the name catches a patch that would otherwise quietly do nothing.
     """
-    patched = [module for module in _gui_modules() if hasattr(module, name)]
+    targets = [*_gui_modules(), pipeline, vocabulary_build]
+    patched = [module for module in targets if hasattr(module, name)]
     assert patched, f"no GUI module uses {name}"
     for module in patched:
         monkeypatch.setattr(module, name, value)
@@ -3025,6 +3038,11 @@ def test_go_menu_holds_the_navigation_actions(window: gui.MainWindow) -> None:
 
 
 def _stub_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextmanager
+    def _fake_helper(et: object = None) -> Iterator[object]:
+        yield et if et is not None else object()
+
+    _patch_gui(monkeypatch, "managed_helper", _fake_helper)
     _patch_gui(monkeypatch, "create_agent", lambda *_a, **_k: object())
     _patch_gui(
         monkeypatch,
@@ -3065,6 +3083,54 @@ def test_worker_emits_a_proposal_per_photo(
     assert proposals[0].title == "T"
     assert proposals[0].keywords == ["Eagle"]
     assert finished == [True]
+
+
+def test_worker_reuses_one_exiftool_and_honors_inference_options(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GenerateWorker reuses one ExifTool helper per batch and forwards inference/cap options."""
+    _stub_generation(monkeypatch)
+    helpers_opened = 0
+    seen_et: list[object] = []
+    seen_ai: list[dict[str, object]] = []
+
+    @contextmanager
+    def _counting_helper(et: object = None) -> Iterator[object]:
+        nonlocal helpers_opened
+        if et is not None:
+            yield et
+            return
+        helpers_opened += 1
+        yield f"helper-{helpers_opened}"
+
+    def _capture_context(_path: Path, **kwargs: object) -> ImageContext:
+        seen_et.append(kwargs.get("et"))
+        return ImageContext()
+
+    def _capture_ai(**kwargs: object) -> InferenceResult:
+        seen_ai.append(dict(kwargs))
+        return InferenceResult(title="T", description="D", keywords=["One", "Two", "Three"])
+
+    _patch_gui(monkeypatch, "managed_helper", _counting_helper)
+    _patch_gui(monkeypatch, "read_image_context", _capture_context)
+    _patch_gui(monkeypatch, "analyze_image_with_ai", _capture_ai)
+
+    proposals: list[Proposal] = []
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [Path("/a.jpg"), Path("/b.jpg")],
+        options=GenerateOptions(temperature=0.45, max_new_keywords=2),
+    )
+    worker.file_done.connect(proposals.append)
+    worker.run()
+
+    assert helpers_opened == 1
+    assert seen_et == ["helper-1", "helper-1"]
+    assert all(call["temperature"] == 0.45 for call in seen_ai)  # noqa: PLR2004
+    assert [p.keywords for p in proposals] == [["One", "Two"], ["One", "Two"]]
 
 
 def test_worker_marks_all_failed_when_agent_cannot_build(
@@ -4058,6 +4124,28 @@ def test_bulk_context_menu_checks_unchecks_and_removes(
     assert str(c) in window._items  # noqa: SLF001
 
 
+def test_the_context_menu_remove_drops_a_folder_and_counts_the_use(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Remove From List on a folder row takes its photos off and counts as a Remove, like Delete."""
+    (tmp_path / "shoot").mkdir()
+    keep = _jpeg(tmp_path / "keep.jpg")
+    gone = _jpeg(tmp_path / "shoot" / "a.jpg")
+    also_gone = _jpeg(tmp_path / "shoot" / "b.jpg")
+    window._add_inputs([keep, gone, also_gone])  # noqa: SLF001
+    row = window._tree.row_for(Location(path=tmp_path / "shoot", is_dir=True))  # noqa: SLF001
+    assert row is not None
+
+    menu = window._build_tree_context_menu(row)  # noqa: SLF001
+    assert menu is not None
+    actions = {action.text(): action for action in menu.actions() if action.text()}
+    actions["Remove From List"].trigger()
+
+    assert list(window._items) == [str(keep)]  # noqa: SLF001
+    assert window._usage.features["remove"] == 1  # noqa: SLF001
+
+
 def test_bulk_menu_check_only_and_skip_cache(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -4327,7 +4415,12 @@ def test_a_detached_thread_is_freed_only_once_it_has_stopped(qapp: QApplication)
     thread.started.connect(lambda: busy.wait(5.0), Qt.ConnectionType.DirectConnection)
     thread.start()
 
-    release_thread(thread, timeout_ms=1, detached_event="test_thread_detached", level="DEBUG")
+    threads.release_thread(
+        thread,
+        timeout_ms=1,
+        detached_event="test_thread_detached",
+        level="DEBUG",
+    )
     # Hold the thread between finished and its exit, as a slow worker teardown would.
     thread.finished.connect(lambda: time.sleep(0.2), Qt.ConnectionType.DirectConnection)
     busy.set()
@@ -4339,12 +4432,92 @@ def test_a_detached_thread_is_freed_only_once_it_has_stopped(qapp: QApplication)
     assert thread.stopped_when_freed == [True]
 
 
+# Far above the 50 ms deadline, so only a drain that ignores its deadline fails the check.
+_DRAIN_BUDGET_SECONDS = 5.0
+
+
+def _detached_busy_thread(release: threading.Event) -> QThread:
+    """Start a thread that runs until *release* is set, and detach it the way a timeout does."""
+    thread = QThread()
+    thread.started.connect(lambda: release.wait(10.0), Qt.ConnectionType.DirectConnection)
+    thread.start()
+    threads.release_thread(thread, timeout_ms=1, detached_event="test_detached", level="DEBUG")
+    return thread
+
+
+def test_the_exit_drain_gives_up_on_a_thread_that_does_not_stop(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The exit drain waits within its deadline, never for good.
+
+    A Harmonize or a scan stuck in an ExifTool call kept the process alive after the window closed,
+    since the drain waited for it with no limit.
+    """
+    monkeypatch.setattr(threads, "_DETACHED_THREADS", set())
+    release = threading.Event()
+    _detached_busy_thread(release)
+    started = time.monotonic()
+
+    assert threads.drain_detached_threads(timeout_ms=50) == 1
+    assert time.monotonic() - started < _DRAIN_BUDGET_SECONDS
+
+    release.set()
+    assert threads.drain_detached_threads(timeout_ms=5000) == 0
+
+
+def test_the_exit_drain_frees_every_thread_that_stops_in_time(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Threads that stop within the deadline are all freed, so the process can exit normally."""
+    monkeypatch.setattr(threads, "_DETACHED_THREADS", set())
+    release = threading.Event()
+    _detached_busy_thread(release)
+    _detached_busy_thread(release)
+    release.set()
+
+    assert threads.drain_detached_threads() == 0
+
+
+def test_the_app_ends_the_process_when_threads_outlive_the_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Threads still running after the drain end the process with os._exit, not a normal return.
+
+    A normal return lets interpreter shutdown destroy the running QThread, and Qt aborts for that.
+    """
+    exits: list[int] = []
+    monkeypatch.setattr(gui_app, "drain_detached_threads", lambda: 2)
+    monkeypatch.setattr(gui_app.logger, "remove", lambda: None)
+    monkeypatch.setattr(gui_app.os, "_exit", exits.append)
+
+    gui_app._drain_threads_or_exit(3)  # noqa: SLF001
+
+    assert exits == [3]
+
+
+def test_the_app_returns_normally_once_every_thread_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With nothing left running, the process exits the normal way."""
+    exits: list[int] = []
+    monkeypatch.setattr(gui_app, "drain_detached_threads", lambda: 0)
+    monkeypatch.setattr(gui_app.os, "_exit", exits.append)
+
+    gui_app._drain_threads_or_exit(0)  # noqa: SLF001
+
+    assert exits == []
+
+
 class _FakeScanThread(QObject):
     """
     Stands in for a QThread without starting one, so tests stay fast and deterministic.
 
-    Exposes only what ScanController.stop touches: quit(), wait(ms), deleteLater(), and a finished
-    signal with connect(). It is a QObject because release_thread parents a helper to the thread.
+    Exposes only what ScanController.stop touches: quit(), wait(ms), isFinished(), deleteLater(),
+    and a finished signal with connect(). It is a QObject because release_thread calls setParent.
     """
 
     def __init__(self, *, finishes_in_time: bool) -> None:
@@ -4360,6 +4533,9 @@ class _FakeScanThread(QObject):
 
     def wait(self, _timeout_ms: int) -> bool:
         return self._finishes_in_time
+
+    def isFinished(self) -> bool:  # noqa: N802 - Qt naming convention
+        return False  # a fake that finishes in time is freed before anyone asks
 
     def deleteLater(self) -> None:  # noqa: N802 - Qt naming convention
         self.deleted = True
@@ -5098,8 +5274,8 @@ def test_generation_summary_reports_what_the_vocabulary_changed(
     window: gui.MainWindow,
 ) -> None:
     """The closing status line of a run names the rejected terms, not just a count."""
-    window._vocabulary_mapped = 2  # noqa: SLF001
-    window._vocabulary_dropped = {"Tractor": 3}  # noqa: SLF001
+    window._chain.vocabulary_mapped = 2  # noqa: SLF001
+    window._chain.vocabulary_dropped = {"Tractor": 3}  # noqa: SLF001
 
     summary = window._generation_summary()  # noqa: SLF001
 
@@ -5155,6 +5331,28 @@ def test_harmonizing_makes_a_shoot_agree_with_itself(
 
     assert window._items[str(b)].keywords == ["Osprey"]  # noqa: SLF001
     assert "harmonized" in window._status.text()  # noqa: SLF001
+
+
+def test_cancel_during_a_manual_harmonize_keeps_the_keywords(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancel drops what harmonization found, and says so instead of reporting a harmonize."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window._items[str(a)].keywords = ["Osprey"]  # noqa: SLF001
+    window._items[str(b)].keywords = ["Ospreys"]  # noqa: SLF001
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
+    window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+
+    window._harmonize_now()  # noqa: SLF001
+    window._cancel_generation()  # noqa: SLF001
+    _drain_harmonize(window)
+
+    assert window._items[str(b)].keywords == ["Ospreys"]  # noqa: SLF001
+    assert window._status.text().startswith("Cancelled")  # noqa: SLF001
+    assert not window._busy()  # noqa: SLF001
+    assert window._chain_cancelled is False  # noqa: SLF001
 
 
 def test_harmonize_now_needs_a_session_gap(window: gui.MainWindow) -> None:
@@ -5587,11 +5785,11 @@ def test_the_retry_pass_keeps_the_batch_tallies(
     a, b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     _stub_generation(monkeypatch)  # so the background worker does no real I/O
     window._generated_keys = [str(a), str(b)]  # noqa: SLF001
-    window._vocabulary_mapped = 7  # noqa: SLF001 - what the first pass rewrote
+    window._chain.vocabulary_mapped = 7  # noqa: SLF001 - what the first pass rewrote
 
     window._run_generation([window._items[str(b)]], extra_pass=True)  # noqa: SLF001
 
-    assert window._vocabulary_mapped == 7  # noqa: SLF001, PLR2004 - still the batch's tally
+    assert window._chain.vocabulary_mapped == 7  # noqa: SLF001, PLR2004 - still the batch's tally
     assert window._generated_keys == [str(a), str(b)]  # noqa: SLF001
     window._teardown_thread()  # noqa: SLF001 - join the worker thread the pass started
 
@@ -5848,10 +6046,11 @@ def test_watching_can_save_without_reviewing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The unattended import: opt in, and each generated photo is written straight away."""
+    """The unattended import: opt in, and each generated photo in the batch is written."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
     for path in (a, b):
         window._items[str(path)].status = READY  # noqa: SLF001
+    window._generated_keys = [str(a), str(b)]  # noqa: SLF001 - photos this watch batch generated
     saved: list[int] = []
     monkeypatch.setattr(window, "_run_save", lambda items: saved.append(len(items)))
     window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
@@ -5859,6 +6058,29 @@ def test_watching_can_save_without_reviewing(
     window._continue_after_run()  # noqa: SLF001
 
     assert saved == [2]
+
+
+def test_watch_autosave_leaves_unrelated_manual_proposals_alone(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saving watch writes only its own batch, never manual proposals awaiting review."""
+    manual, watched = _two_ready_photos(window, tmp_path, monkeypatch)
+    for path in (manual, watched):
+        window._items[str(path)].status = READY  # noqa: SLF001
+    window._generated_keys = [str(watched)]  # noqa: SLF001
+    saved: list[list[Path]] = []
+    monkeypatch.setattr(
+        window,
+        "_run_save",
+        lambda items: saved.append([item.path for item in items]),
+    )
+    window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
+
+    window._continue_after_run()  # noqa: SLF001
+
+    assert saved == [[watched]]
 
 
 def test_cancelling_a_save_does_not_restart_it_under_a_watch(
@@ -6126,9 +6348,10 @@ def test_starting_a_build_uses_the_dialog_settings(
 
     worker = window._builder_dialog._worker  # noqa: SLF001
     assert worker is not None
-    assert worker._rules == TrimRules(min_uses=5, max_terms=None, allow_digits=True)  # noqa: SLF001
-    assert worker._paths == [photo]  # noqa: SLF001
-    assert worker._provider is None  # noqa: SLF001 - organizing was left off
+    req = worker._request  # noqa: SLF001
+    assert req.rules == TrimRules(min_uses=5, max_terms=None, allow_digits=True)
+    assert req.photo_paths == (photo,)
+    assert req.provider_name is None  # organizing was left off
     assert not window._builder_dialog._button.isEnabled()  # noqa: SLF001
 
 
@@ -6430,10 +6653,12 @@ class _SharedPacer:
         self.rested_seconds = 30.0
         self.rests_taken = 1
         self.listener: object = None
+        self.listeners: list[object] = []
         self.paused = 0
 
     def listen(self, on_rest: object) -> None:
         self.listener = on_rest
+        self.listeners.append(on_rest)
 
     def wait_before_next(self) -> bool:
         self.rested_seconds += 5.0
@@ -6448,7 +6673,7 @@ def test_a_watch_batch_carries_on_with_the_watch_s_pacer(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The batch reports only its own rests, hears its rests, and stops the clock when done."""
+    """The batch reports only its own rests, hears its rests, and unbinds + pauses when done."""
     _stub_generation(monkeypatch)
     pacer = _SharedPacer()
     options = GenerateOptions(pacer=pacer)
@@ -6457,7 +6682,8 @@ def test_a_watch_batch_carries_on_with_the_watch_s_pacer(
     worker.run()
 
     assert worker.rest_totals() == (5.0, 1)
-    assert pacer.listener is not None
+    assert pacer.listeners[0] is not None
+    assert pacer.listener is None  # unbound in finally so a deleted worker is never called
     assert pacer.paused == 1
 
 
@@ -7695,7 +7921,7 @@ def test_an_extra_pass_follows_the_batch_choice_to_skip_the_cache(
     item = window._items[str(img)]  # noqa: SLF001
     item.status = FAILED
     window._generated_keys = [str(img)]  # noqa: SLF001
-    window._batch_uses_cache = False  # noqa: SLF001
+    window._chain.batch_uses_cache = False  # noqa: SLF001
     window._pending_pass = "failed"  # noqa: SLF001 - the retry pass (RERUN_FAILED)
     window._autosave_action.setChecked(True)  # noqa: SLF001 - the passes serve a chained save
     runs: list[dict[str, object]] = []
@@ -8039,3 +8265,298 @@ def test_uncheck_already_tagged_settles_when_only_unreadable_photos_are_left(
 
     assert window._scan._pending is None  # noqa: SLF001
     assert "Reading metadata" not in window._status.text()  # noqa: SLF001
+
+
+def test_connection_bar_isolates_credentials_per_provider(window: gui.MainWindow) -> None:
+    """Switching providers never sends one provider's API key or URL to another."""
+    bar = window._connection_bar  # noqa: SLF001
+    openai_idx = bar._provider.findData("openai")  # noqa: SLF001
+    ollama_idx = bar._provider.findData("ollama")  # noqa: SLF001
+    bar._provider.setCurrentIndex(openai_idx)  # noqa: SLF001
+    bar._url.setText("https://api.openai.com/v1")  # noqa: SLF001
+    bar._api_key.setText("sk-secret-openai-key")  # noqa: SLF001
+
+    bar._provider.setCurrentIndex(ollama_idx)  # noqa: SLF001
+    assert bar.connection().api_key is None
+    assert bar.connection().api_base_url is None
+
+    bar._provider.setCurrentIndex(openai_idx)  # noqa: SLF001
+    assert bar.connection().api_key == "sk-secret-openai-key"
+    assert bar.connection().api_base_url == "https://api.openai.com/v1"
+
+
+def test_save_options_write_to_switch_emits_changed_once(window: gui.MainWindow) -> None:
+    """Switching exclusive Write To radio entries announces one change, not two."""
+    emissions: list[int] = []
+    window._save_options_menu.changed.connect(lambda: emissions.append(1))  # noqa: SLF001
+    window._save_options_menu.sidecar_actions["none"].setChecked(True)  # noqa: SLF001
+    assert len(emissions) == 1
+
+
+def test_manual_harmonize_does_not_trigger_autosave(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tools > Harmonize Shoots Now finishes cleanly without triggering Save After Generating."""
+    a, _b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window._generated_keys = [str(a)]  # noqa: SLF001
+    window._autosave_action.setChecked(True)  # noqa: SLF001
+    window._harmonize_chained = False  # noqa: SLF001
+    saved: list[object] = []
+    monkeypatch.setattr(window, "_run_save", saved.append)
+
+    window._on_harmonize_finished()  # noqa: SLF001
+
+    assert saved == []
+    assert window._run_bar.generate_button.isEnabled()  # noqa: SLF001
+
+
+def test_save_current_preserves_saved_status_and_updates_type_column(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Single-photo save keeps 'Saved <name>.' visible and refreshes Type (+xmp) and Existing."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+
+    def fake_write(image_path: Path, *_a: object, **_k: object) -> bool:
+        image_path.with_suffix(".xmp").write_text("xmp", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(metadata.write, "write_metadata", fake_write)
+    _add_dir(window, {"a": img})
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf is not None
+    assert leaf.text(COL_TYPE) == "jpg"
+    _select(window, leaf)
+    window._detail._title.setText("Saved Title")  # noqa: SLF001
+
+    window._save_current()  # noqa: SLF001
+
+    assert window._status.text() == "Saved a.jpg."  # noqa: SLF001
+    assert leaf.text(COL_TYPE) == "jpg+xmp"
+    assert window._detail._existing_title.text() == "Saved Title"  # noqa: SLF001
+
+
+def test_undo_resets_session_journal(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Undoing writes drops the active single-save session journal."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    window._session_journal = object()  # type: ignore[assignment]  # noqa: SLF001
+
+    window._on_undone([str(img)])  # noqa: SLF001
+
+    assert window._session_journal is None  # noqa: SLF001
+
+
+def test_plain_text_labels_and_safe_tooltip(window: gui.MainWindow) -> None:
+    """Untrusted labels stay plain text and HTML-like tooltips are escaped."""
+    from photo_tagger.gui.widgets import safe_tooltip  # noqa: PLC0415
+
+    assert window._detail._error_banner.textFormat() == Qt.TextFormat.PlainText  # noqa: SLF001
+    assert window._status.textFormat() == Qt.TextFormat.PlainText  # noqa: SLF001
+    assert safe_tooltip("plain text") == "plain text"
+    escaped = safe_tooltip("<img src=x><b>boom</b>")
+    assert "&lt;img src=x&gt;&lt;b&gt;boom&lt;/b&gt;" in escaped
+
+
+def test_background_save_done_preserves_user_edits_in_open_detail_pane(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finishing a background save refreshes Existing fields without erasing in-progress edits."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf is not None
+    _select(window, leaf)
+
+    window._detail._title.setText("User Typing New Title")  # noqa: SLF001
+    window._detail._description.setPlainText("User Typing Description")  # noqa: SLF001
+    window._detail._hint.setText("User Hint")  # noqa: SLF001
+
+    item = window._items[str(img)]  # noqa: SLF001
+    job = SaveJob(
+        path=img,
+        keywords=KeywordSet(subject=["Tag"]),
+        title="Saved Title",
+        description=None,
+    )
+    window._apply_write_result(item, job, ok=True)  # noqa: SLF001
+
+    assert window._detail._existing_title.text() == "Saved Title"  # noqa: SLF001
+    assert window._detail._title.text() == "User Typing New Title"  # noqa: SLF001
+    assert window._detail._description.toPlainText() == "User Typing Description"  # noqa: SLF001
+    assert window._detail._hint.text() == "User Hint"  # noqa: SLF001
+
+
+def test_gui_missing_prompt_file_warns_and_aborts_generation(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured prompt_file that cannot be read warns and stops generation cleanly."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    missing = tmp_path / "missing_prompt.txt"
+    raw = {"artifacts": {"prompt_file": str(missing)}}
+    w = gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
+    try:
+        img = _jpeg(tmp_path / "a.jpg")
+        _stub_reads(monkeypatch, keywords=[])
+        _add_dir(w, {"a": img})
+        warnings: list[tuple[object, ...]] = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+
+        w._run_generation([w._items[str(img)]])  # noqa: SLF001
+
+        assert len(warnings) == 1
+        assert w._thread is None  # noqa: SLF001
+        assert w._items[str(img)].status == PENDING  # noqa: SLF001
+    finally:
+        w.close()
+
+
+def _window_with_missing_prompt(tmp_path: Path) -> gui.MainWindow:
+    """Build a window whose [artifacts] prompt_file cannot be read."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    raw = {"artifacts": {"prompt_file": str(tmp_path / "missing_prompt.txt")}}
+    return gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
+
+
+def test_an_extra_pass_without_its_prompt_file_ends_the_run(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The window comes back, the run's beacon closes, and the watch takes what it queued."""
+    w = _window_with_missing_prompt(tmp_path)
+    try:
+        img = _jpeg(tmp_path / "a.jpg")
+        _stub_reads(monkeypatch, keywords=[])
+        _add_dir(w, {"a": img})
+        monkeypatch.setattr(QMessageBox, "warning", lambda *_a: None)
+        item = w._items[str(img)]  # noqa: SLF001
+        item.status = FAILED
+        w._autosave_action.setChecked(True)  # noqa: SLF001 - the passes serve a chained save
+        w._chain.begin([item], use_cache=True)  # noqa: SLF001
+        w._start_run(main_window.JOB_GENERATE, TRIGGER_BATCH, [item])  # noqa: SLF001
+        assert w._start_extra_pass()  # noqa: SLF001
+        w._hold_for_chain()  # noqa: SLF001
+        taken: list[bool] = []
+        monkeypatch.setattr(w._watch, "take_queued", lambda: taken.append(True))  # noqa: SLF001
+
+        w._pass_timer.stop()  # noqa: SLF001
+        w._run_pending_pass()  # noqa: SLF001
+
+        assert not w._busy()  # noqa: SLF001
+        assert w._run_bar.generate_button.isEnabled()  # noqa: SLF001
+        assert w._usage.run is None  # noqa: SLF001
+        assert taken == [True]
+    finally:
+        w.close()
+
+
+def test_a_watch_is_warned_once_about_its_prompt_file(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each batch a watch finds fails the same way, but only the first raises a modal warning."""
+    w = _window_with_missing_prompt(tmp_path)
+    try:
+        _stub_reads(monkeypatch, keywords=[])
+        a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+        _add_dir(w, {"a": a, "b": b})
+        warnings: list[tuple[object, ...]] = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+        w._watch._settings = WatchSettings(folders=(tmp_path,))  # noqa: SLF001
+
+        w._run_generation([w._items[str(a)]], trigger=TRIGGER_WATCH)  # noqa: SLF001
+        w._run_generation([w._items[str(b)]], trigger=TRIGGER_WATCH)  # noqa: SLF001
+        w._run_generation([w._items[str(b)]])  # noqa: SLF001 - a click still gets told
+
+        assert len(warnings) == 2  # noqa: PLR2004 - the watch once, the click once
+        assert "prompt file" in w._status.text()  # noqa: SLF001
+        w._watch._settings = None  # noqa: SLF001
+    finally:
+        w.close()
+
+
+def test_gui_telemetry_reports_configured_inference_and_prompt_settings(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    """GUI telemetry reflects [inference], retries, max_keywords, and prompt_file from config."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    prompt_file = tmp_path / "custom.txt"
+    prompt_file.write_text("Custom prompt", encoding="utf-8")
+    raw = {
+        "provider": {"retries": 5},
+        "inference": {"temperature": 0.25, "jpeg_quality": 92, "max_tokens": 1024},
+        "output": {"max_keywords": 12},
+        "artifacts": {"prompt_file": str(prompt_file)},
+    }
+    w = gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
+    try:
+        snap = w._telemetry_settings()  # noqa: SLF001
+        assert snap.retries == 5  # noqa: PLR2004
+        assert w._builder_dialog._retries == 5  # noqa: SLF001, PLR2004
+        assert snap.temperature == pytest.approx(0.25)
+        assert snap.jpeg_quality == 92  # noqa: PLR2004
+        assert snap.max_tokens == 1024  # noqa: PLR2004
+        assert snap.max_keywords == 12  # noqa: PLR2004
+        assert snap.custom_prompt is True
+    finally:
+        w.close()
+
+
+def test_generate_worker_reports_permission_exiftool_start_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Any ExifTool startup failure in GenerateWorker emits file_failed instead of dropping."""
+    from unittest.mock import MagicMock  # noqa: PLC0415
+
+    img = _jpeg(tmp_path / "a.jpg")
+    monkeypatch.setattr(gui.workers, "create_agent", lambda *_a, **_k: object())
+    monkeypatch.setattr(
+        gui.workers,
+        "managed_helper",
+        MagicMock(side_effect=PermissionError("exiftool not executable")),
+    )
+    worker = gui.workers.GenerateWorker("ollama", "m", None, [img])
+    failures: list[tuple[object, ...]] = []
+    worker.file_failed.connect(lambda *args: failures.append(args))
+
+    worker.run()
+
+    assert len(failures) == 1
+    assert failures[0][0] == str(img)
+    assert "exiftool not executable" in str(failures[0][1])
+    assert failures[0][4] is True
+
+
+def test_the_vocabulary_build_retries_as_often_as_generation_when_unset(
+    qapp: QApplication,
+) -> None:
+    """Without [provider] retries the build keeps the window's count, not the CLI's default."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    w = gui.MainWindow(raw_config={}, defaults=load_defaults({}))
+    try:
+        assert w._builder_dialog._retries == GUI_GENERATE_RETRIES  # noqa: SLF001
+        assert w._telemetry_settings().retries == GUI_GENERATE_RETRIES  # noqa: SLF001
+    finally:
+        w.close()

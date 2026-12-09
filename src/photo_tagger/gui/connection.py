@@ -28,7 +28,7 @@ from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES, ProviderName
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from photo_tagger.settings import ProviderSettings
+    from photo_tagger.settings import ProviderSettings as ProviderConfig
 
 
 class ConnectionBar(QWidget):
@@ -44,13 +44,23 @@ class ConnectionBar(QWidget):
     status = Signal(str)
     used = Signal(str)
 
-    def __init__(self, parent: QWidget, provider: ProviderSettings) -> None:
+    def __init__(self, parent: QWidget, provider: ProviderConfig) -> None:
         """Build the row and its dialog, pre-filled from the config file's provider settings."""
         super().__init__(parent)
         self._provider = QComboBox()
         for name in PROVIDER_NAMES:
             self._provider.addItem(PROVIDER_LABELS.get(name, name), name)
-        self._provider.setCurrentIndex(max(0, list(PROVIDER_NAMES).index(provider.provider_name)))
+        names = list(PROVIDER_NAMES)
+        initial_index = (
+            names.index(provider.provider_name) if provider.provider_name in names else 0
+        )
+        self._provider.setCurrentIndex(initial_index)
+        self._active_provider: str = names[initial_index]
+        # Keep URL and API key isolated per provider so switching from a hosted provider (e.g.
+        # OpenAI) to a local server never sends the hosted API key to the local server.
+        self._credentials: dict[str, tuple[str, str]] = {
+            self._active_provider: (provider.api_base_url or "", provider.api_key or ""),
+        }
         # Size to the widest label so "LM Studio" is not clipped.
         self._provider.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self._provider.setMinimumContentsLength(10)
@@ -70,6 +80,7 @@ class ConnectionBar(QWidget):
         refresh.clicked.connect(self.refresh_models)
 
         self._dialog = self._build_dialog(provider)
+        self._provider.currentIndexChanged.connect(self._on_provider_changed)
         connection = QPushButton(_("Connection..."))
         connection.setToolTip(tooltip("Server URL, API key, and a connection test."))
         connection.clicked.connect(lambda: (self.used.emit("connection"), self._dialog.exec()))
@@ -84,7 +95,7 @@ class ConnectionBar(QWidget):
         row.addWidget(refresh)
         row.addWidget(connection)
 
-    def _build_dialog(self, provider: ProviderSettings) -> QDialog:
+    def _build_dialog(self, provider: ProviderConfig) -> QDialog:
         """URL, API key, and the connection test: set-once settings, out of the main window."""
         dialog = QDialog(self)
         dialog.setWindowTitle(_("Connection settings"))
@@ -126,6 +137,14 @@ class ConnectionBar(QWidget):
         self._test_button.clicked.connect(self.test_connection)
         form.addRow(close_row(dialog, self._test_button))
         return dialog
+
+    def _on_provider_changed(self) -> None:
+        """Swap per-provider URL and API key so one provider's credentials never leak to another."""
+        self._credentials[self._active_provider] = (self._url.text(), self._api_key.text())
+        self._active_provider = cast("str", self._provider.currentData())
+        url, key = self._credentials.get(self._active_provider, ("", ""))
+        self._url.setText(url)
+        self._api_key.setText(key)
 
     def connection(self) -> Connection:
         """Read the provider, model, server, and key off the row and the dialog."""

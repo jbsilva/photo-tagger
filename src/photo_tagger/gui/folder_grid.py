@@ -3,6 +3,7 @@
 # The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
 """The folder grid: one folder's photos as thumbnails, filtered and sorted."""
 
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
@@ -22,7 +23,12 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.gui.common import PATH_ROLE
 from photo_tagger.gui.threads import join_thread, release_thread, start_in_thread
-from photo_tagger.gui.widgets import check_state, fit_combo, selection_modifiers_active
+from photo_tagger.gui.widgets import (
+    check_state,
+    fit_combo,
+    safe_tooltip,
+    selection_modifiers_active,
+)
 from photo_tagger.gui.workers import ThumbnailWorker
 from photo_tagger.gui_state import (
     BADGE_COPYRIGHT,
@@ -56,6 +62,8 @@ if TYPE_CHECKING:
 
 
 _THUMB_SIZE = 160  # icon box in the grid
+# Cap cached thumbnails so browsing large libraries does not grow RAM without bound.
+_MAX_THUMB_CACHE = 500
 # How long stop_thumbs waits for the thumbnail job. It runs on every navigation, so this is the
 # longest the window may sit still when the user clicks away from a folder that is still loading.
 # One decode is uninterruptible, and a big RAW takes seconds, so the wait usually times out.
@@ -111,8 +119,8 @@ class FolderGrid(QWidget):
         self._syncing = False
         # Set by a checkbox click, so the itemClicked of the same release does not open the photo.
         self._check_toggled = False
-        # Keyed by path and kept for the session: small pixmaps, and a folder of them is cheap.
-        self._thumbs: dict[str, QPixmap] = {}
+        # Bounded LRU cache keyed by path: keeps active folders fast without unbounded RAM.
+        self._thumbs: OrderedDict[str, QPixmap] = OrderedDict()
         self._placeholder = _make_placeholder()
         self._thumb_thread: QThread | None = None
         self._thumb_worker: ThumbnailWorker | None = None
@@ -292,10 +300,14 @@ class FolderGrid(QWidget):
         try:
             cell.setCheckState(check_state(item.selected))
             key = str(item.path)
-            base = self._thumbs.get(key, self._placeholder)
+            if key in self._thumbs:
+                self._thumbs.move_to_end(key)
+                base = self._thumbs[key]
+            else:
+                base = self._placeholder
             badges = thumb_badges(item, has_sidecar=item.path.with_suffix(".xmp").exists())
             cell.setIcon(QIcon(_badged_pixmap(base, badges)))
-            cell.setToolTip(thumb_tooltip(item, badges))
+            cell.setToolTip(safe_tooltip(thumb_tooltip(item, badges)))
         finally:
             self._syncing = was_syncing
 
@@ -362,6 +374,9 @@ class FolderGrid(QWidget):
         if pixmap.isNull():
             return
         self._thumbs[path] = pixmap
+        self._thumbs.move_to_end(path)
+        while len(self._thumbs) > _MAX_THUMB_CACHE:
+            self._thumbs.popitem(last=False)
         cell = self._cells.get(path)
         if cell is not None:
             self._paint(item, cell)
@@ -384,8 +399,9 @@ class FolderGrid(QWidget):
         Detach instead, the way the metadata scan does. A detached job only feeds _on_thumb_ready,
         which keys everything by path, so a late thumbnail is still the right thumbnail.
 
-        The window's closeEvent passes ``blocking``: the grid owns the QThread, so leaving one
-        running past the teardown would destroy it mid-run.
+        The window's closeEvent passes ``blocking``: nobody waits on a click by then, and the decode
+        in flight is a single thumbnail, so joining it costs seconds at most and leaves nothing for
+        the bounded wait at exit (see drain_detached_threads) to give up on.
         """
         if self._thumb_worker is not None:
             self._thumb_worker.stop()

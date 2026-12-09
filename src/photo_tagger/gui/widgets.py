@@ -3,6 +3,7 @@
 # The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
 """Small widgets and widget helpers the main window and its dialogs share."""
 
+import html
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -10,7 +11,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, Signal
 
 # QMouseEvent only annotates ClickableLabel's Qt override, but it is imported at runtime on
 # purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
-from PySide6.QtGui import QMouseEvent  # noqa: TC002 - runtime on purpose, see the note above.
+from PySide6.QtGui import QMouseEvent  # noqa: TC002 - runtime on purpose per note above.
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -62,16 +63,27 @@ def readonly_box(min_height: int) -> QPlainTextEdit:
 
 def blurb(text: str = "", *, object_name: str = "") -> QLabel:
     """
-    Return a label that wraps, the kind a dialog opens with to explain itself.
+    Return a plain-text label that wraps, the kind a dialog opens with to explain itself.
 
     *object_name* picks a style from the sheet (``hint``, ``warning``, ``error``); empty keeps the
-    plain body text.
+    plain body text. PlainText prevents Qt from parsing untrusted error strings or filenames as rich
+    text.
     """
     label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
     if object_name:
         label.setObjectName(object_name)
     label.setWordWrap(True)
     return label
+
+
+def safe_tooltip(text: str) -> str:
+    """Prevent Qt from parsing untrusted tooltip text as rich-text HTML."""
+    if not text:
+        return ""
+    if "<" in text and ">" in text:
+        return f"<p style='white-space:pre'>{html.escape(text)}</p>"
+    return text
 
 
 def hint_label(text: str) -> QLabel:

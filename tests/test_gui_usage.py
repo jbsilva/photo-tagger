@@ -17,6 +17,7 @@ from photo_tagger.gui_state import FAILED, READY, GuiConfigValues, PhotoItem, Pr
 from photo_tagger.gui_state.usage import (
     ENGAGED_GRACE_SECONDS,
     GUI_BASELINE,
+    GUI_GENERATE_RETRIES,
     JOB_GENERATE,
     JOB_SAVE,
     TRIGGER_BATCH,
@@ -29,6 +30,7 @@ from photo_tagger.gui_state.usage import (
     WindowFacts,
     batch_outcome,
     count_edits,
+    gui_retries,
     run_info,
     window_settings,
 )
@@ -393,8 +395,6 @@ def test_a_generate_run_counts_a_failed_chained_save_as_failed() -> None:
 
 def test_window_settings_report_the_retries_a_window_run_uses() -> None:
     """The window retries a photo fewer times than the CLI, and its beacon says how many."""
-    from photo_tagger.gui_state.usage import GUI_BASELINE, GUI_GENERATE_RETRIES  # noqa: PLC0415
-
     assert GUI_BASELINE.retries == GUI_GENERATE_RETRIES
 
 
@@ -427,3 +427,60 @@ def test_a_save_that_kept_the_notice_is_no_stamp(tmp_path: Path) -> None:
     usage.saved(item, ok=True, now=2.0, stamp_only=True)
     assert usage.review.stats().copyright_only == 1
     assert run.review.stats().copyright_only == 1
+
+
+@pytest.mark.parametrize(
+    ("raw_config", "expected"),
+    [
+        ({}, GUI_GENERATE_RETRIES),
+        ({"provider": {"model": "x"}}, GUI_GENERATE_RETRIES),
+        ({"provider": "not a table"}, GUI_GENERATE_RETRIES),
+        ({"provider": {"retries": 5}}, 5),
+    ],
+)
+def test_gui_retries_follow_the_config_only_when_it_names_them(
+    raw_config: dict[str, object],
+    expected: int,
+) -> None:
+    """Unset, [provider] retries loads the CLI's default, which the window must not take over."""
+    assert gui_retries(raw_config, 5) == expected
+
+
+def test_run_end_counts_a_generate_run_from_its_live_photos(tmp_path: Path) -> None:
+    """Removed photos still name their file type, but only the ones left have a state to count."""
+    done = PhotoItem(path=tmp_path / "a.jpg", status=READY, has_proposal=True)
+    flagged = PhotoItem(
+        path=tmp_path / "b.jpg",
+        status=READY,
+        has_proposal=True,
+        foreign_terms=["陶笛"],
+    )
+    failed = PhotoItem(path=tmp_path / "c.dng", status=FAILED)
+    items = {str(item.path): item for item in (done, flagged, failed)}
+    keys = [*items, str(tmp_path / "gone.png")]
+    usage = GuiUsage(0.0)
+    usage.start_run(_tally(JOB_GENERATE))
+
+    end = usage.run_end(keys, items, now=5.0, outcome=None)
+
+    assert end is not None
+    assert (end.succeeded, end.failed, end.flagged) == (2, 1, 1)
+    assert "png" in end.file_types
+    assert (end.now, end.outcome) == (5.0, None)
+
+
+def test_run_end_takes_a_save_run_s_count_from_its_tally(tmp_path: Path) -> None:
+    """A save run counts what it wrote, never the generation state of its photos."""
+    usage = GuiUsage(0.0)
+    usage.start_run(replace(_tally(JOB_SAVE), saved=4))
+    item = PhotoItem(path=tmp_path / "a.jpg", status=FAILED)
+
+    end = usage.run_end([str(item.path)], {str(item.path): item}, now=1.0, outcome="x")
+
+    assert end is not None
+    assert (end.succeeded, end.failed) == (4, 0)
+
+
+def test_run_end_is_none_without_a_run() -> None:
+    """Closing the window with no run open has no run beacon to send."""
+    assert GuiUsage(0.0).run_end([], {}, now=1.0, outcome=None) is None

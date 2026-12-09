@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from photo_tagger.fields import ExtraFields
-    from photo_tagger.settings import OutputSettings
+    from photo_tagger.settings import OutputSettings as OutputConfig
 
 
 # How much room the preview gets. The floor holds the "nothing is written" line plus one more; the
@@ -90,7 +90,7 @@ class CopyrightDialog(QDialog):
     def __init__(
         self,
         parent: QWidget,
-        output: OutputSettings,
+        output: OutputConfig,
         *,
         preview_year: Callable[[], int],
     ) -> None:
@@ -164,7 +164,7 @@ class CopyrightDialog(QDialog):
             "preserve_copyright_from_photo": self._preserve_from_photo_box.isChecked(),
         }
 
-    def _build_form(self, output: OutputSettings) -> QFormLayout:
+    def _build_form(self, output: OutputConfig) -> QFormLayout:
         """
         Build the five rows the dialog edits.
 

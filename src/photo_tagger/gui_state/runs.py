@@ -238,8 +238,8 @@ def photos_to_write(items: Iterable[PhotoItem]) -> list[PhotoItem]:
     Pick the photos a save nobody reviews is to write: generated, and not written yet.
 
     The caller decides the scope. A run that chains a save passes its own batch, so a proposal left
-    over from an earlier run is not swept up; a watch passes the whole list, because it has no
-    batch, only whatever has landed.
+    over from an earlier run is not swept up. A watch does the same: each batch it finds is a run of
+    its own.
     """
     return [item for item in items if item.has_proposal and item.status == READY]
 

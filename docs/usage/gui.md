@@ -677,12 +677,22 @@ Otherwise, it uses `~/.photo-tagger/cache.sqlite`. **Settings > Cache AI Results
 off for a session. A photo's right-click menu offers **Generate (Skip Cache)** for one-off fresh
 results.
 
-The window surfaces the most common options. From the rest of the `[inference]` table it reads one
-setting: `jpeg_dimensions`, the size that the model is shown. Raising it is what lets a run read
-small text in a photo. It costs time per photo and starts a fresh cache, so see
-[Image size](cli-reference.md#image-size) first. The window always uses the built-in temperature,
-frequency penalty, and JPEG quality. For those, and for the full set of flags, for example custom
-prompts, date-range filters, and logging, use the [CLI](cli-reference.md).
+The window surfaces the most common options. It also reads these settings from the configuration,
+the same way the CLI does:
+
+- The `[inference]` table: `jpeg_dimensions`, `jpeg_quality`, `temperature`, `frequency_penalty`,
+    `max_tokens`, and `timeout_seconds`. `jpeg_dimensions` is the size that the model is shown.
+    Raising it is what lets a run read small text in a photo. It costs time per photo and starts a
+    fresh cache, so see [Image size](cli-reference.md#image-size) first.
+- `retries` in `[provider]`: how many times a failed model call is tried again, for a generation and
+    for **Build Vocabulary**. If the configuration does not set it, the window tries again 2 times.
+    That is less than the CLI, because a person is there to press **Retry Failed**.
+- `max_keywords` in `[output]`: the most AI keywords that one photo keeps.
+- `prompt_file` in `[artifacts]`: a prompt of your own instead of the built-in one. If the window
+    cannot read the file, it does not generate, and it tells you why.
+
+For the full set of flags, for example date-range filters and logging, use the
+[CLI](cli-reference.md).
 
 ### Telemetry
 

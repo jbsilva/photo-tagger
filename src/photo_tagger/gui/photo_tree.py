@@ -19,7 +19,7 @@ from photo_tagger.gui.common import (
     PATH_ROLE,
     STATUS_RANK_ROLE,
 )
-from photo_tagger.gui.widgets import SortableTreeItem, check_state
+from photo_tagger.gui.widgets import SortableTreeItem, check_state, safe_tooltip
 from photo_tagger.gui_state import (
     FAILED,
     SAVED,
@@ -158,7 +158,7 @@ class PhotoTree(QTreeWidget):
             leaf = self._add_leaf(self, path, labels[path])
             # The label is relative to the folder the photos share, so the full path is worth
             # a tooltip here in a way it is not under a folder row that already names it.
-            leaf.setToolTip(COL_NAME, str(path))
+            leaf.setToolTip(COL_NAME, safe_tooltip(str(path)))
 
     def _add_folder_node(self, parent: object, node: FolderNode) -> None:
         """Add one folder's row under *parent*, its subfolders and photos beneath it."""
@@ -245,9 +245,10 @@ class PhotoTree(QTreeWidget):
             folder_item.setCheckState(0, Qt.CheckState.PartiallyChecked)
 
     def refresh(self, item: PhotoItem) -> None:
-        """Repaint *item*'s Status and Tagged cells, when the list draws it."""
+        """Repaint *item*'s Type, Status, and Tagged cells, when the list draws it."""
         leaf = self.leaf_for(item.path)
         if leaf is not None:
+            leaf.setText(COL_TYPE, file_type_label(item.path))
             _render_status_cells(leaf, item)
 
     def resort(self) -> None:
@@ -269,7 +270,7 @@ def _render_status_cells(leaf: QTreeWidgetItem, item: PhotoItem) -> None:
     # Surface on hover what the cell only had room to mark: the failure reason, or the words
     # that made the text mixed. Model errors can be a paragraph long, hence the wrap.
     hover = item.error if item.status == FAILED else foreign_terms_note(item.foreign_terms)
-    leaf.setToolTip(COL_STATUS, wrap_tooltip(hover) if hover else "")
+    leaf.setToolTip(COL_STATUS, safe_tooltip(wrap_tooltip(hover)) if hover else "")
     if item.known_fields is not None:
         leaf.setText(COL_TAGGED, tagged_summary(item.known_fields))
         leaf.setToolTip(COL_TAGGED, wrap_tooltip(tagged_tooltip(item.known_fields)))

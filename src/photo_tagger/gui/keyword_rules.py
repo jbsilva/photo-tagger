@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable
 
-    from photo_tagger.settings import OutputSettings
+    from photo_tagger.settings import OutputSettings as OutputConfig
     from photo_tagger.vocabulary import Vocabulary
 
 
@@ -54,7 +54,7 @@ class KeywordRulesDialog(QDialog):
     def __init__(
         self,
         parent: QWidget,
-        output: OutputSettings,
+        output: OutputConfig,
         *,
         output_language: Callable[[], str],
     ) -> None:

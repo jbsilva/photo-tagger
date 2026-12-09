@@ -16,17 +16,11 @@ from typing import TYPE_CHECKING
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
-from photo_tagger.ai import analyze_image_with_ai, create_agent
-from photo_tagger.cache import (
-    InferenceCache,
-    content_cache_key,
-    open_cache,
-    safe_cache_get,
-    safe_cache_put,
-)
-from photo_tagger.config import DEFAULT_USER_PROMPT
+from photo_tagger.ai import create_agent
+from photo_tagger.cache import InferenceCache, open_cache
+from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.errors import PhotoTaggerError
-from photo_tagger.failures import classify_failure, failure_type
+from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 from photo_tagger.gui_state import (
     GenerateOptions,
     HarmonizeResult,
@@ -34,38 +28,31 @@ from photo_tagger.gui_state import (
     SaveJob,
     SaveOptions,
     WatchSettings,
-    apply_vocabulary,
     gui_cache_namespace,
     harmonize_sessions,
     pacing_status_text,
     resolve_extra_tags,
     with_notice_written,
+    with_targets_written,
     write_save_job,
     writes_nothing,
 )
 from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.image_io import prepare_image_for_agent
-from photo_tagger.language_repair import Ask, RepairStatus, repair_mixed_script, repair_replay
 from photo_tagger.metadata import (
     iter_field_presence,
     managed_helper,
     read_field_sources,
-    read_image_context,
 )
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
-from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
-from photo_tagger.script_guard import find_in_result
+from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, analyze_photo
 from photo_tagger.vocabulary import prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
-    KeywordCensus,
+    BuildCallbacks,
     TrimRules,
-    census_from_export,
-    census_from_photos,
-    render_drop_report,
-    render_vocabulary,
-    trim,
-    vocabulary_header,
+    VocabularyBuildRequest,
+    build_vocabulary,
 )
 from photo_tagger.vocabulary.organize import organize
 from photo_tagger.watch import watch_batches
@@ -77,14 +64,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from exiftool import ExifToolHelper
-    from pydantic_ai import BinaryContent
 
     from photo_tagger.metadata import FieldSources
     from photo_tagger.metadata.undo import UndoJournal
-    from photo_tagger.models import InferenceResult
     from photo_tagger.providers import ProviderName
-    from photo_tagger.vocabulary.build import TrimResult
-    from photo_tagger.vocabulary.organize import OrganizeStats
 
 
 _THUMB_MAX = 200  # pixels for the grid thumbnails the model never sees
@@ -101,7 +84,18 @@ class GenerateWorker(QObject):
 
     started = Signal(int)
     file_done = Signal(object)  # Proposal
-    file_failed = Signal(str, str, str, str)  # path, error message, failure kind, exception type
+    file_failed = Signal(
+        str,
+        str,
+        str,
+        str,
+        bool,
+    )  # path, error message, failure kind, exception type, permanent
+    failed_usage = Signal(
+        int,
+        int,
+        int,
+    )  # input_tokens, output_tokens, total_tokens burned on retry
     resting = Signal(str)  # status line for a pacing rest
     finished = Signal()
 
@@ -140,13 +134,19 @@ class GenerateWorker(QObject):
         self._vocabulary_strict = options.vocabulary_strict
         self._repair_language = options.repair_language
         self._refresh = options.refresh
-        # The longest edge of the JPEG the model is shown. It keys the cache too, so a window that
-        # sends a different size than a CLI run never replays the other one's answers.
         self._jpeg_dimensions = options.jpeg_dimensions
+        self._jpeg_quality = options.jpeg_quality
+        self._temperature = options.temperature
+        self._max_tokens = options.max_tokens
+        self._timeout_seconds = options.timeout_seconds
+        self._frequency_penalty = options.frequency_penalty
+        self._retries = GUI_GENERATE_RETRIES if options.retries is None else options.retries
+        self._max_new_keywords = options.max_new_keywords
+        self._base_prompt = options.user_prompt
         # The vocabulary listing rides in the user prompt (so the model prefers those terms in the
         # first place), which also puts it in the cache namespace below: swapping vocabularies
         # starts a fresh slice instead of replaying keywords chosen under the old one.
-        self._prompt = prompt_with_vocabulary(DEFAULT_USER_PROMPT, options.vocabulary)
+        self._prompt = prompt_with_vocabulary(self._base_prompt, options.vocabulary)
         self._pacing = options.pacing
         self._shared_pacer = options.pacer
         self._pacer: Pacer | None = None
@@ -211,15 +211,42 @@ class GenerateWorker(QObject):
             self.resting.emit("")
         return proceed
 
+    def _fail_paths(self, paths: Iterable[Path], exc: Exception, *, permanent: bool) -> None:
+        """Emit file_failed for every path in *paths* with the same error classification."""
+        kind, err_type = classify_failure(exc), failure_type(exc)
+        message = str(exc)
+        for path in paths:
+            self.file_failed.emit(str(path), message, kind, err_type, permanent)
+
+    def _run_batch(self, agent: object, cache: InferenceCache | None) -> None:
+        """Analyze every photo in the batch through one shared ExifTool helper."""
+        emitted = 0
+        try:
+            with managed_helper(None) as helper:
+                for path in self._paths:
+                    if self._stop or not self._may_start_next():
+                        break
+                    try:
+                        proposal = self._generate_one(agent, path, cache, et=helper)
+                    except Exception as exc:  # noqa: BLE001 - one photo failure never stops batch.
+                        logger.exception("gui_generate_failed", file=path.name, error=str(exc))
+                        self._fail_paths([path], exc, permanent=is_permanent_failure(exc))
+                    else:
+                        self.file_done.emit(proposal)
+                    emitted += 1
+        except Exception as exc:  # noqa: BLE001 - any ExifTool startup/shutdown error fails batch.
+            logger.exception("gui_generate_exiftool_failed", error=str(exc))
+            self._fail_paths(self._paths[emitted:], exc, permanent=True)
+
     def run(self) -> None:
-        """Build the agent once, then generate a proposal per photo."""
+        """Build the agent once, then generate a proposal per photo through one shared ExifTool."""
         try:
             agent = create_agent(
                 self._provider,
                 self._model,
                 api_base_url=self._api_base_url,
                 api_key=self._api_key,
-                retries=GUI_GENERATE_RETRIES,
+                retries=self._retries,
                 output_language=self._output_language,
             )
         except Exception as exc:  # noqa: BLE001
@@ -227,8 +254,7 @@ class GenerateWorker(QObject):
             # means `finished` never fires, so the window stays in the "running" state (buttons
             # disabled, photos stuck at "working...") for the rest of the session.
             logger.exception("gui_agent_construction_failed", error=str(exc))
-            for path in self._paths:
-                self.file_failed.emit(str(path), str(exc), classify_failure(exc), failure_type(exc))
+            self._fail_paths(self._paths, exc, permanent=is_permanent_failure(exc))
             self.finished.emit()
             return
 
@@ -237,29 +263,14 @@ class GenerateWorker(QObject):
         try:
             cache = self._open_cache()
             self.started.emit(len(self._paths))
-            for path in self._paths:
-                if self._stop:
-                    break
-                if not self._may_start_next():
-                    break
-                try:
-                    proposal = self._generate_one(agent, path, cache)
-                except Exception as exc:  # noqa: BLE001
-                    # One photo's failure must not stop the rest of the batch.
-                    logger.exception("gui_generate_failed", file=path.name, error=str(exc))
-                    self.file_failed.emit(
-                        str(path),
-                        str(exc),
-                        classify_failure(exc),
-                        failure_type(exc),
-                    )
-                else:
-                    self.file_done.emit(proposal)
+            self._run_batch(agent, cache)
         finally:
             if cache is not None:
                 cache.close()
             if self._shared_pacer is not None:
-                # Waiting for the watch's next photos is not work, as in the CLI's watch.
+                # Detach this worker's callback before releasing it so the watch's pacer never
+                # calls into a deleted QObject, and pause the work clock until the next batch.
+                self._shared_pacer.listen(None)
                 self._shared_pacer.pause()
             # Unconditional, for the reason given above: whatever went wrong, the window has to
             # hear that the run is over, or it stays in the "running" state (buttons disabled,
@@ -276,142 +287,53 @@ class GenerateWorker(QObject):
                 self._output_language,
                 user_prompt=self._prompt,
                 jpeg_dimensions=self._jpeg_dimensions,
+                temperature=self._temperature,
+                frequency_penalty=self._frequency_penalty,
+                jpeg_quality=self._jpeg_quality,
             ),
         )
 
-    def _ask(self, agent: object, jpeg: BinaryContent) -> Ask:
-        """Return the one model call a repair makes: the photo again, with a new prompt."""
-
-        def ask(prompt: str) -> InferenceResult:
-            return analyze_image_with_ai(image_bytes=jpeg, agent=agent, user_prompt=prompt)
-
-        return ask
-
-    def _repair_one(
+    def _generate_one(
         self,
-        inference: InferenceResult,
-        agent: object,
-        jpeg: BinaryContent,
-        *,
-        file_name: str,
-    ) -> tuple[InferenceResult, bool]:
-        """
-        Ask the model once more when its answer mixed writing systems, if the setting is on.
-
-        See :mod:`photo_tagger.language_repair`: a failed repair keeps the original answer, and the
-        note over the fields still marks it. The flag says whether a repair call answered.
-        """
-        if not self._repair_language:
-            return inference, False
-        result, status = repair_mixed_script(
-            inference,
-            self._ask(agent, jpeg),
-            output_language=self._output_language,
-            file_name=file_name,
-        )
-        return result, status.answered
-
-    def _repair_cached(
-        self,
-        cached: InferenceResult,
         agent: object,
         path: Path,
         cache: InferenceCache | None,
-        content_key: str | None,
-    ) -> tuple[InferenceResult, bool]:
-        """
-        Repair a replayed answer that mixes scripts, when the setting is on, and store the fix.
-
-        An answer cached before the setting was turned on would otherwise come back mixed on every
-        run, as in the CLI pipeline (see :func:`~photo_tagger.language_repair.repair_replay`).
-        """
-        if not self._repair_language or find_in_result(cached) is None:
-            return cached, False
-        jpeg = prepare_image_for_agent(path, max_size=self._jpeg_dimensions)
-        result, status = repair_replay(
-            cached,
-            self._ask(agent, jpeg),
-            output_language=self._output_language,
-            file_name=path.name,
-        )
-        if status is RepairStatus.FIXED and cache is not None and content_key is not None:
-            safe_cache_put(cache, content_key, result, file_name=path.name)
-        return result, status.answered
-
-    def _generate_one(self, agent: object, path: Path, cache: InferenceCache | None) -> Proposal:
-        """Read existing metadata, run the model (or hit the cache), and assemble a proposal."""
-        # The content hash rides along in the context read (one exiftool call), so the cache
-        # key covers the image stream only: embedding metadata does not invalidate the entry.
-        context = read_image_context(path, include_content_hash=cache is not None)
-        gps_info = {"position": context.gps_position} if context.gps_position else {}
+        *,
+        et: ExifToolHelper | None = None,
+    ) -> Proposal:
+        """Analyze *path* through the shared core pipeline and wrap the result as a Proposal."""
         hint = self._hints.get(str(path), "").strip()
-        prompt = build_contextual_prompt(
-            # The hint goes in before the vocabulary listing, as it does on the CLI, so the two
-            # never reorder the prompt between runs and split the cache.
-            prompt_with_vocabulary(
-                prompt_with_hint(DEFAULT_USER_PROMPT, hint),
-                self._vocabulary,
+        config = AnalysisConfig(
+            user_prompt=self._prompt,
+            raw_user_prompt=self._base_prompt,
+            output_language=self._output_language,
+            temperature=self._temperature,
+            max_tokens=self._max_tokens,
+            timeout_seconds=self._timeout_seconds,
+            frequency_penalty=self._frequency_penalty,
+            jpeg_dimensions=self._jpeg_dimensions,
+            jpeg_quality=self._jpeg_quality,
+            retries=self._retries,
+            repair_language=self._repair_language,
+            vocabulary=self._vocabulary,
+            vocabulary_strict=self._vocabulary_strict,
+            max_new_keywords=self._max_new_keywords,
+            hint=hint,
+            bypass_cache_read=self._refresh,
+            bypass_cache_all=bool(hint),
+        )
+        analysis = analyze_photo(
+            path,
+            agent,
+            config,
+            et=et,
+            cache=cache,
+            callbacks=AnalysisCallbacks(
+                on_failed_usage=lambda usage: self.failed_usage.emit(*usage),
             ),
-            context.existing_keywords.subject,
-            context.location_tags,
-            gps_info,
-            camera_info=context.camera_info,
         )
-        # Keying and I/O go through the same swallow-and-degrade helpers as the CLI pipeline,
-        # so a broken cache entry (or unhashable format) costs a model call, never the photo.
-        content_key = content_cache_key(path, context.content_hash) if cache is not None else None
-        # The cache key is keyed on image content only, not on the hint text, and the CLI's
-        # equivalent --hint folds into the run's cache *namespace* instead (one hint for the whole
-        # run). Neither applies here: a GUI hint is per-photo and one-off. Skip both the lookup
-        # and the write when hinted, or a hint-biased answer would be stored under the same key a
-        # later hint-less regeneration of this photo reads from, silently replaying someone else's
-        # correction (or last week's) as if it were the model's generic read.
-        skip_cache = cache is None or content_key is None or hint
-        # A refresh run reads past the entry but still writes: the mixed-script pass asks again
-        # precisely because the stored answer is the unusable one, and replaying it would not be
-        # asking at all. What comes back is a plain generic answer for this photo, so it belongs
-        # under the same key, and a later run of this folder stops resurrecting the old one.
-        cached = (
-            None
-            if skip_cache or self._refresh
-            else safe_cache_get(cache, content_key, file_name=path.name)
-        )
-        inference = cached
-        repaired = False
-        if inference is None:
-            jpeg = prepare_image_for_agent(path, max_size=self._jpeg_dimensions)
-            inference = analyze_image_with_ai(image_bytes=jpeg, agent=agent, user_prompt=prompt)
-            # Before the cache write, as in the CLI pipeline, so what a rerun replays is the
-            # repaired answer and the extra call is paid once.
-            inference, repaired = self._repair_one(inference, agent, jpeg, file_name=path.name)
-            if not skip_cache:
-                safe_cache_put(cache, content_key, inference, file_name=path.name)
-        else:
-            logger.info("gui_cache_hit", file=path.name)
-            inference, repaired = self._repair_cached(inference, agent, path, cache, content_key)
-        # After the cache, not before it: a cached answer is the model's raw output, so a
-        # vocabulary chosen (or made stricter) since it was stored still applies to it.
-        snapped = apply_vocabulary(
-            inference.keywords,
-            self._vocabulary,
-            strict=self._vocabulary_strict,
-        )
-        if snapped.mapped or snapped.dropped:
-            logger.info(
-                "gui_vocabulary_applied",
-                file=path.name,
-                mapped=snapped.mapped,
-                dropped=snapped.dropped,
-            )
-        # Re-checked on a cache hit too: the check is pure, so the flag never has to be stored.
-        finding = find_in_result(inference)
-        if finding is not None:
-            logger.warning(
-                "gui_foreign_script_in_output",
-                file=path.name,
-                dominant=finding.dominant,
-                terms=finding.terms,
-            )
+        context = analysis.context
+        inference = analysis.inference
         return Proposal(
             path=path,
             existing_title=context.existing_title,
@@ -419,23 +341,22 @@ class GenerateWorker(QObject):
             existing_keywords=context.existing_keywords,
             title=inference.title,
             description=inference.description,
-            keywords=snapped.keywords,
+            keywords=analysis.keywords,
             camera_info=dict(context.camera_info),
             location_tags=dict(context.location_tags),
             gps_position=context.gps_position,
             existing_copyright=context.existing_copyright,
-            # A replay that needed a repair paid for a model call, so it is no cache hit.
-            from_cache=cached is not None and not repaired,
-            replayed=cached is not None,
+            from_cache=analysis.from_cache,
+            replayed=analysis.replayed,
             input_tokens=inference.input_tokens,
             output_tokens=inference.output_tokens,
             total_tokens=inference.total_tokens,
             seconds=inference.seconds,
-            vocabulary_mapped=snapped.mapped,
-            vocabulary_dropped=snapped.dropped,
-            foreign_terms=list(finding.terms) if finding is not None else [],
+            vocabulary_mapped=analysis.vocabulary_mapped,
+            vocabulary_dropped=analysis.vocabulary_dropped,
+            foreign_terms=analysis.foreign_terms,
             hinted=bool(hint),
-            repaired=repaired,
+            repaired=analysis.repaired,
         )
 
 
@@ -451,7 +372,7 @@ class SaveWorker(QObject):
     spawning one per photo.
     """
 
-    file_done = Signal(str, bool)  # path, write succeeded
+    file_done = Signal(str, bool, object, bool)  # path, write succeeded, resolved SaveJob, kept
     finished = Signal()
 
     def __init__(
@@ -468,12 +389,6 @@ class SaveWorker(QObject):
         self._journal = journal
         self._emitted = 0
         self._stop = False
-        # The photos with nothing to write, because they keep the notice they have. Filled before
-        # file_done is sent, so the window's slot can tell such a save from a stamp.
-        self.kept: set[str] = set()
-        # Each job as it went out, once its photo's tags were resolved (see with_notice_written).
-        # Filled before file_done is sent, as kept is.
-        self.resolved: dict[str, SaveJob] = {}
 
     def stop(self) -> None:
         """Ask the loop to stop before the next photo; the write in flight finishes."""
@@ -490,7 +405,12 @@ class SaveWorker(QObject):
             # wait forever for photos that can no longer be written.
             logger.exception("gui_save_batch_failed", error=str(exc))
             for job in self._jobs[self._emitted :]:
-                self.file_done.emit(str(job.path), False)  # noqa: FBT003 - Qt signal argument
+                self.file_done.emit(
+                    str(job.path),
+                    False,  # noqa: FBT003 - Qt signal argument
+                    job,
+                    False,  # noqa: FBT003 - Qt signal argument
+                )
         self.finished.emit()
 
     def _field_sources(self, helper: ExifToolHelper) -> dict[Path, FieldSources]:
@@ -511,11 +431,12 @@ class SaveWorker(QObject):
         for job in self._jobs:
             if self._stop:
                 return
+            resolved_job = job
+            kept = False
             try:
                 extra = resolve_extra_tags(self._options, job.path, sources)
-                self.resolved[str(job.path)] = with_notice_written(job, extra)
-                if writes_nothing(job, extra):
-                    self.kept.add(str(job.path))
+                resolved_job = with_notice_written(job, extra)
+                kept = writes_nothing(job, extra)
                 ok, targets = write_save_job(job, extra, self._options, et=helper)
             except Exception as exc:  # noqa: BLE001 - one photo's failure never stops the batch.
                 logger.exception("gui_save_failed", file=job.path.name, error=str(exc))
@@ -523,7 +444,8 @@ class SaveWorker(QObject):
             if self._journal is not None:
                 self._journal.record_writes(job.path, targets, backup=self._options.backup)
             self._emitted += 1
-            self.file_done.emit(str(job.path), ok)
+            resolved_job = with_targets_written(resolved_job, targets)
+            self.file_done.emit(str(job.path), ok, resolved_job, kept)
 
 
 class ThumbnailWorker(QObject):
@@ -715,48 +637,57 @@ class VocabularyBuildWorker(QObject):
         model: str = "",
         api_base_url: str | None = None,
         api_key: str | None = None,
+        retries: int = DEFAULT_RETRIES,
     ) -> None:
         """Store what to read, how to trim it, and where to write it; nothing runs until run."""
         super().__init__()
-        self._paths = paths
-        self._export_file = export_file
-        self._output = output
-        self._rules = rules
-        self._flat = flat
-        self._report_file = report_file
-        self._organize_workers = organize_workers
-        self._provider = provider
-        self._model = model
-        self._api_base_url = api_base_url
-        self._api_key = api_key
+        self._request = VocabularyBuildRequest(
+            output=output,
+            photo_paths=tuple(paths),
+            export_file=export_file,
+            rules=rules,
+            flat=flat,
+            report_file=report_file,
+            organize_workers=organize_workers,
+            provider_name=provider,
+            model_name=model,
+            api_base_url=api_base_url,
+            api_key=api_key,
+            retries=retries,
+        )
 
     def run(self) -> None:
-        """Count, trim, optionally organize, and write the file, reporting either way."""
+        """Count, trim, optionally organize, and atomically write the vocabulary."""
         try:
-            census, source = self._census()
-            if not census.uses:
+            outcome = build_vocabulary(
+                self._request,
+                callbacks=BuildCallbacks(
+                    on_export_read=lambda path: self.progress.emit(
+                        _("Reading {file}...").format(file=path.name),
+                    ),
+                    on_photos_read=lambda count: self.progress.emit(
+                        ngettext(
+                            "Reading the keywords on {n} photo...",
+                            "Reading the keywords on {n} photos...",
+                            count,
+                        ).format(n=count),
+                    ),
+                    on_organize=lambda count, model: self.progress.emit(
+                        _("Organizing {n} keyword(s) with {model}...").format(
+                            n=count,
+                            model=model,
+                        ),
+                    ),
+                ),
+                organize_fn=organize,
+            )
+            if outcome.empty or outcome.result is None:
                 self.failed.emit(
                     _("No keywords found: there is nothing to build a vocabulary from."),
                 )
                 self.finished.emit()
                 return
-            result = trim(census, self._rules)
-            stats: OrganizeStats | None = None
-            if self._provider is not None:
-                result, stats = self._organize(result)
-            header = vocabulary_header(
-                source,
-                len(result.kept),
-                len(result.dropped),
-                self._rules,
-                stats,
-            )
-            self._output.write_text(
-                render_vocabulary(result, header=header, flat=self._flat),
-                encoding="utf-8",
-            )
-            if self._report_file is not None:
-                self._report_file.write_text(render_drop_report(result), encoding="utf-8")
+            result = outcome.result
         except PhotoTaggerError as exc:
             logger.error("gui_vocabulary_build_failed", error=str(exc))
             self.failed.emit(str(exc))
@@ -767,54 +698,12 @@ class VocabularyBuildWorker(QObject):
             self.done.emit(
                 _("Wrote {kept} keyword(s) to {file}, dropped {dropped}.").format(
                     kept=len(result.kept),
-                    file=self._output.name,
+                    file=self._request.output.name,
                     dropped=len(result.dropped),
                 ),
                 len(result.kept),
             )
         self.finished.emit()
-
-    def _census(self) -> tuple[KeywordCensus, str]:
-        """Count the keywords on the photos, in the export, or in both; also name the source."""
-        census = KeywordCensus()
-        sources: list[str] = []
-        if self._export_file is not None:
-            self.progress.emit(_("Reading {file}...").format(file=self._export_file.name))
-            census.merge(
-                # utf-8-sig for the same reason load_vocabulary uses it: a BOM would be read as
-                # part of the first keyword.
-                census_from_export(self._export_file.read_text(encoding="utf-8-sig")),
-            )
-            sources.append(f"keyword export {self._export_file.name} (counts are tree occurrences)")
-        if self._paths:
-            self.progress.emit(
-                ngettext(
-                    "Reading the keywords on {n} photo...",
-                    "Reading the keywords on {n} photos...",
-                    len(self._paths),
-                ).format(n=len(self._paths)),
-            )
-            photos = census_from_photos(self._paths)
-            census.merge(photos)
-            sources.append(f"{photos.photos} photo(s)")
-        return census, " and ".join(sources)
-
-    def _organize(self, result: TrimResult) -> tuple[TrimResult, OrganizeStats]:
-        """Ask the model to fold synonyms and give the kept keywords a hierarchy."""
-        self.progress.emit(
-            _("Organizing {n} keyword(s) with {model}...").format(
-                n=len(result.kept),
-                model=self._model,
-            ),
-        )
-        return organize(
-            result,
-            provider_name=self._provider,
-            model_name=self._model,
-            api_base_url=self._api_base_url,
-            api_key=self._api_key,
-            workers=self._organize_workers,
-        )
 
 
 class WatchWorker(QObject):

@@ -75,7 +75,6 @@ from photo_tagger.gui_state import (
     anchored_scroll,
     apply_proposal,
     apply_selection,
-    apply_vocabulary,
     apply_write_result,
     ascii_warning,
     build_copyright_fields,
@@ -177,6 +176,7 @@ from photo_tagger.gui_state import (
     vocabulary_summary,
     watch_status_text,
     with_notice_written,
+    with_targets_written,
     wrap_tooltip,
     write_save_job,
     writes_nothing,
@@ -598,6 +598,121 @@ def test_gui_cache_namespace_follows_the_image_size() -> None:
 def test_gui_cache_namespace_follows_the_metadata_language() -> None:
     """Switching the metadata language never replays answers written in the old one."""
     assert gui_cache_namespace("m", "English") != gui_cache_namespace("m", "German")
+
+
+def test_gui_cache_namespace_matches_cli_for_same_inference_settings() -> None:
+    """Identical settings produce identical cache namespaces across CLI and GUI."""
+    from photo_tagger.cache import build_cache_namespace  # noqa: PLC0415
+
+    expected = build_cache_namespace(
+        "m",
+        user_prompt="custom",
+        temperature=0.4,
+        frequency_penalty=0.2,
+        jpeg_dimensions=1024,
+        jpeg_quality=88,
+        output_language="German",
+    )
+    actual = gui_cache_namespace(
+        "m",
+        "German",
+        user_prompt="custom",
+        jpeg_dimensions=1024,
+        temperature=0.4,
+        frequency_penalty=0.2,
+        jpeg_quality=88,
+    )
+    assert actual == expected
+
+
+def test_photos_for_pass_skips_permanent_failures() -> None:
+    """Automatic retry pass skips photos marked with a permanent failure."""
+    transient = PhotoItem(path=Path("/a.jpg"), status=FAILED, permanent_failure=False)
+    permanent = PhotoItem(path=Path("/b.jpg"), status=FAILED, permanent_failure=True)
+    assert photos_for_pass(RERUN_FAILED, [transient, permanent]) == [transient]
+
+
+def test_batch_chain_state_runs_passes_once_and_scopes_save_targets() -> None:
+    """BatchChainState drives failed -> mixed-script -> save once per batch without looping."""
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    a = PhotoItem(path=Path("/a.jpg"), status=FAILED)
+    b = PhotoItem(path=Path("/b.jpg"), status=READY, has_proposal=True, foreign_terms=["陶笛"])
+    c = PhotoItem(path=Path("/c.jpg"), status=READY, has_proposal=True)  # outside this batch
+    items = {str(p.path): p for p in (a, b, c)}
+
+    chain = BatchChainState()
+    chain.begin([a, b], use_cache=False)
+    assert chain.batch_uses_cache is False
+
+    # First extra pass: failed photos only.
+    claimed = chain.claim_next_pass(items, wants_save=True)
+    assert claimed == (RERUN_FAILED, [a])
+    taken = chain.take_pending_pass(items, wants_save=True)
+    assert taken == (RERUN_FAILED, [a])
+
+    # Even if a still failed, failed pass is spent; next pass is mixed-script.
+    claimed2 = chain.claim_next_pass(items, wants_save=True)
+    assert claimed2 == (RERUN_MIXED_SCRIPT, [b])
+    assert chain.take_pending_pass(items, wants_save=False) == (RERUN_MIXED_SCRIPT, [])
+
+    # Both passes spent: no more extra passes.
+    assert chain.next_pass(items, wants_save=True) is None
+
+    # Chained save targets stay strictly scoped to the batch (excludes c).
+    assert chain.chained_save_targets(items, wants_save=True, write_fields_chosen=True) == [b]
+    assert chain.chained_save_targets(items, wants_save=True, write_fields_chosen=False) == []
+
+    # Vocabulary and summary reporting reflect batch state.
+    chain.record_vocabulary(mapped=2, dropped=["Tractor"])
+    summary = chain.generation_summary(items)
+    assert "Generation finished." in summary
+    assert "Tractor" in summary
+
+
+def test_batch_chain_state_skips_photos_removed_since_the_batch_began() -> None:
+    """A photo taken off the list mid-chain is not retried, saved, or counted."""
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    kept = PhotoItem(path=Path("/a.jpg"), status=FAILED)
+    removed = PhotoItem(path=Path("/b.jpg"), status=FAILED)
+    chain = BatchChainState()
+    chain.begin([kept, removed], use_cache=True)
+    items = {str(kept.path): kept}
+
+    assert chain.batch_items(items) == [kept]
+    assert chain.claim_next_pass(items, wants_save=True) == (RERUN_FAILED, [kept])
+
+
+def test_batch_chain_state_has_no_pass_to_take_when_none_is_pending() -> None:
+    """The pass timer can fire after Cancel ended the chain; there is then nothing to take."""
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), status=FAILED)
+    chain = BatchChainState()
+    chain.begin([item], use_cache=True)
+
+    assert chain.take_pending_pass({str(item.path): item}, wants_save=True) is None
+
+
+def test_batch_chain_state_end_cancelled_chain_clears_the_cancel_and_the_pass() -> None:
+    """After Cancel the next run starts clean: no stale flag, no pass still owed."""
+    from photo_tagger.gui_state import BatchChainState  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"), status=FAILED)
+    items = {str(item.path): item}
+    # Cancel pressed in the pause before the retry pass.
+    chain = BatchChainState(
+        generated_keys=[str(item.path)],
+        pending_pass=RERUN_FAILED,
+        chain_cancelled=True,
+    )
+
+    chain.end_cancelled_chain()
+
+    assert chain.chain_cancelled is False
+    assert chain.pending_pass is None
+    assert chain.take_pending_pass(items, wants_save=True) is None
 
 
 def test_provider_labels_cover_every_provider() -> None:
@@ -1862,29 +1977,6 @@ def _vocabulary() -> Vocabulary:
     return Vocabulary.from_entries(["Animal|Bird|Osprey", "Sunset"])
 
 
-def test_apply_vocabulary_without_one_passes_the_keywords_through() -> None:
-    """No vocabulary means the model's own wording is what the review pane shows."""
-    outcome = apply_vocabulary(["Ospreys", "Tractor"], None)
-    assert outcome.keywords == ["Ospreys", "Tractor"]
-    assert outcome.mapped == 0
-    assert outcome.dropped == []
-
-
-def test_apply_vocabulary_rewrites_onto_the_catalogs_spelling_and_hierarchy() -> None:
-    """A match comes back as the catalog spells it, carrying the catalog's own parents."""
-    outcome = apply_vocabulary(["ospreys", "Tractor"], _vocabulary())
-    assert outcome.keywords == ["Osprey<Bird<Animal", "Tractor"]
-    assert outcome.mapped == 1
-    assert outcome.dropped == []
-
-
-def test_apply_vocabulary_strict_drops_what_the_catalog_lacks() -> None:
-    """Strict mode is what stops a run seeding the catalog with new keywords."""
-    outcome = apply_vocabulary(["Ospreys", "Tractor"], _vocabulary(), strict=True)
-    assert outcome.keywords == ["Osprey<Bird<Animal"]
-    assert outcome.dropped == ["Tractor"]
-
-
 def test_load_vocabulary_file_reports_an_unusable_file(tmp_path: Path) -> None:
     """Choosing the wrong file is a normal mistake, so it is a message, not an exception."""
     empty = tmp_path / "empty.txt"
@@ -2969,6 +3061,37 @@ def test_a_photo_left_without_a_notice_stays_in_the_no_copyright_filter(tmp_path
     apply_write_result(item, job, ok=True)
 
     assert FIELD_COPYRIGHT not in (item.known_fields or set())
+
+
+def test_a_sidecar_write_shows_up_in_the_existing_sources(tmp_path: Path) -> None:
+    """After a save made a sidecar, the "(from ...)" note names it without a re-read."""
+    photo = tmp_path / "a.dng"
+    item = PhotoItem(path=photo, existing_sources=[SOURCE_IMAGE], existing_copyright="(c) Old")
+    sidecar = WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False)
+    job = with_notice_written(
+        _job(photo, title="T", copyright_notice=True),
+        {"XMP-dc:Rights": "(c) 2026 Ada", "EXIF:Copyright": "(c) 2026 Ada (EXIF)"},
+    )
+
+    apply_write_result(item, with_targets_written(job, [sidecar]), ok=True)
+
+    assert item.existing_sources == [SOURCE_IMAGE, SOURCE_SIDECAR]
+    assert item.existing_copyright == "(c) 2026 Ada"
+
+
+def test_a_failed_or_stamp_only_write_leaves_the_existing_sources(tmp_path: Path) -> None:
+    """Only a text write that worked changes where the photo's text lives."""
+    photo = tmp_path / "a.jpg"
+    sidecar = WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False)
+    failed = PhotoItem(path=photo)
+    apply_write_result(failed, with_targets_written(_job(photo, title="T"), [sidecar]), ok=False)
+    assert failed.existing_sources == []
+
+    stamped = PhotoItem(path=photo, existing_copyright="(c) Kept")
+    stamp = with_notice_written(_job(photo, copyright_notice=True), {"XMP-dc:Creator": "Ada"})
+    apply_write_result(stamped, with_targets_written(stamp, [sidecar]), ok=True)
+    assert stamped.existing_sources == []
+    assert stamped.existing_copyright == "(c) Kept"
 
 
 def test_a_copyright_only_save_leaves_the_generation_status_alone(tmp_path: Path) -> None:

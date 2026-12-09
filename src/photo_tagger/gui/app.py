@@ -22,6 +22,7 @@ from photo_tagger.errors import ObservabilityError
 from photo_tagger.gui.common import LOG_FOLDER
 from photo_tagger.gui.main_window import MainWindow
 from photo_tagger.gui.style import app_icon, stylesheet
+from photo_tagger.gui.threads import drain_detached_threads
 from photo_tagger.gui_state import ensure_path_dirs, login_shell_path
 from photo_tagger.logging_setup import setup_logging
 from photo_tagger.observability import configure_tracing
@@ -39,14 +40,17 @@ def launch(argv: list[str] | None = None) -> int:
     # durable log (with full tracebacks for failed photos) is written for the "Open logs" button.
     # Set up first: until then loguru's own DEBUG sink would print the config load to stderr.
     setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=LOG_FOLDER)
+    # Read config.toml once for the entire launch sequence (exiftool, tracing, UI language, window).
+    raw_config = load_config()
+    defaults = load_defaults(raw_config)
     # And bridge a config-file exiftool path into the env var metadata reads (an exported var wins).
-    if (exiftool_path := load_defaults().exiftool_path) is not None:
+    if (exiftool_path := defaults.exiftool_path) is not None:
         os.environ.setdefault("PHOTO_TAGGER_EXIFTOOL", exiftool_path)
     # The GUI has no command line to pass --otel on, so tracing comes from the [log] table, and the
     # OTLP variables win as they do in the CLI. A misconfigured endpoint must not stop the window
     # from opening: the reason is logged and the app runs untraced, unlike the CLI, where the user
     # asked in this breath and deserves to be told the run will not be observed.
-    log_defaults = load_defaults().log
+    log_defaults = defaults.log
     try:
         configure_tracing(
             enabled=log_defaults.otel,
@@ -63,7 +67,7 @@ def launch(argv: list[str] | None = None) -> int:
     # Resolve the UI language before any widget is built: strings are baked at construction.
     # Qt's system locale is the hint of last resort; it knows the OS language even when no LANG
     # is exported (a Finder/Dock launch).
-    configured = load_config().get("language")
+    configured = raw_config.get("language")
     language = i18n.activate(
         str(configured) if configured else None,
         system_hint=QLocale.system().name(),
@@ -81,7 +85,7 @@ def launch(argv: list[str] | None = None) -> int:
     def _report_crash(exc: BaseException, *, block: bool) -> None:
         # The persisted toggle (or the config default) decides, as it does for the window itself;
         # emit_crash enforces the environment switches on top.
-        enabled, opted_in = telemetry.gui_choice(config_enabled=load_defaults().telemetry.enabled)
+        enabled, opted_in = telemetry.gui_choice(config_enabled=defaults.telemetry.enabled)
         if telemetry.notice_due(interface="gui"):
             # The window has not shown its disclosure yet, so nothing may be sent before it has.
             return
@@ -105,14 +109,44 @@ def launch(argv: list[str] | None = None) -> int:
 
     sys.excepthook = _crash_hook
 
+    # The exit code, if startup or teardown raises before the event loop returns one.
+    code = 1
     try:
-        window = MainWindow()
+        window = MainWindow(raw_config=raw_config, defaults=defaults)
         window.show()
         startup_seconds = time.monotonic() - started
         window.maybe_show_telemetry_notice()
         window.report_launch(startup_seconds)
-        return app.exec()
+        code = app.exec()
     except Exception as exc:
         # A crash outside the event loop (startup, teardown) kills the process; flush the beacon.
         _report_crash(exc, block=True)
         raise
+    finally:
+        sys.excepthook = previous_hook
+        _drain_threads_or_exit(code)
+    return code
+
+
+def _drain_threads_or_exit(code: int) -> None:
+    """
+    Wait a bounded time for the detached threads, then end the process at once if any still run.
+
+    A thread stuck in an ExifTool call can run forever. Returning normally would then let
+    interpreter shutdown destroy its QThread while it runs, and Qt aborts the process for that (an
+    abort signal, exit code 134, and a crash report). os._exit ends the process without running any
+    destructor, so nothing destroys the thread: the OS takes it down with the rest. It also skips
+    atexit handlers and does not flush buffers, so the log sinks and the std streams are flushed
+    first. The telemetry beacons were already flushed when the window closed.
+    """
+    running = drain_detached_threads()
+    if not running:
+        return
+    logger.warning("gui_exit_threads_still_running", threads=running)
+    # remove() closes every sink, which writes out what each one still holds.
+    logger.complete()
+    logger.remove()
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:  # None under pythonw, which has no console
+            stream.flush()
+    os._exit(code)

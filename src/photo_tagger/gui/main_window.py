@@ -12,11 +12,10 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
-from PySide6 import __version__ as pyside_version
-from PySide6.QtCore import QPoint, QSize, Qt, QThread, QTimer, QUrl, qVersion
+from PySide6.QtCore import QPoint, QSize, Qt, QThread, QTimer, QUrl
 
 # QCloseEvent, QDragEnterEvent and QDropEvent are used only in annotations, but they are imported
 # here at runtime on purpose: see the note above closeEvent. Moving them into the TYPE_CHECKING
@@ -53,11 +52,10 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from photo_tagger import __version__, i18n, telemetry
-from photo_tagger.config_file import (
-    config_file_kind,
-    load_config,
-)
+from photo_tagger import __version__, telemetry
+from photo_tagger.atomic import write_text_atomic
+from photo_tagger.config import DEFAULT_USER_PROMPT
+from photo_tagger.config_file import load_config
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
 from photo_tagger.errors import ConfigFileError, DiscoveryError
@@ -70,9 +68,12 @@ from photo_tagger.gui.common import (
     LOG_FOLDER,
     PATH_ROLE,
     PICK_A_FIELD,
+    VIEW_LIST,
+    VIEW_TREE,
     config_target,
 )
 from photo_tagger.gui.connection import ConnectionBar
+from photo_tagger.gui.context_menus import build_bulk_context_menu, build_single_context_menu
 from photo_tagger.gui.copyright import CopyrightDialog
 from photo_tagger.gui.detail_pane import DetailPane
 from photo_tagger.gui.folder_grid import FolderGrid
@@ -85,6 +86,7 @@ from photo_tagger.gui.scan_controller import ScanController
 from photo_tagger.gui.select_menu import SelectMenu
 from photo_tagger.gui.settings_menu import SettingsMenu
 from photo_tagger.gui.style import app_icon, svg_icon
+from photo_tagger.gui.telemetry_reporter import GuiTelemetryReporter, TelemetryHooks
 from photo_tagger.gui.threads import join_thread, release_thread, start_in_thread
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
@@ -97,7 +99,6 @@ from photo_tagger.gui.workers import (
 )
 from photo_tagger.gui_state import (
     DEFAULT_GUI_EXTENSIONS,
-    EXTRA_PASSES,
     FAILED,
     PENDING,
     READY,
@@ -106,6 +107,7 @@ from photo_tagger.gui_state import (
     SAVED,
     SCAN_FILTERS,
     WORKING,
+    BatchChainState,
     GenerateOptions,
     GuiConfigValues,
     HarmonizeResult,
@@ -117,7 +119,6 @@ from photo_tagger.gui_state import (
     SaveOptions,
     SelectionChange,
     TaggedCriterion,
-    WatchSettings,
     apply_proposal,
     apply_selection,
     apply_write_result,
@@ -127,7 +128,6 @@ from photo_tagger.gui_state import (
     deselect_paths,
     expand_inputs,
     extra_pass_status,
-    failure_summary,
     field_tags_to_read,
     file_dialog_name_filters,
     harmonize_summary,
@@ -141,26 +141,21 @@ from photo_tagger.gui_state import (
     new_paths,
     paths_under,
     photo_item_to_report_row,
-    photos_for_pass,
     photos_to_save,
-    photos_to_write,
     recheck_foreign_terms,
     reports_status,
     resolve_extra_tags,
     reveal_command,
-    reveal_label,
-    review_summary,
     save_options_for,
     save_tally,
     search_summary,
     status_summary,
     tooltip,
-    vocabulary_summary,
     with_notice_written,
+    with_targets_written,
     write_save_job,
 )
 from photo_tagger.gui_state.usage import (
-    GUI_BASELINE,
     JOB_GENERATE,
     JOB_SAVE,
     TRIGGER_BATCH,
@@ -169,12 +164,7 @@ from photo_tagger.gui_state.usage import (
     TRIGGER_SINGLE,
     TRIGGER_WATCH,
     GuiUsage,
-    RunContext,
-    RunEnd,
-    RunTally,
-    WindowFacts,
-    batch_outcome,
-    window_settings,
+    gui_retries,
 )
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.metadata import (
@@ -189,21 +179,15 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.pacing import SECONDS_PER_MINUTE
-from photo_tagger.providers import get_backend
-from photo_tagger.settings import (
-    known_config_keys,
-    load_defaults,
-    to_pacing_plan,
-)
-from photo_tagger.telemetry.facts import changed_settings, config_key_names, env_var_names
-from photo_tagger.vocabulary import record_dropped_terms
+from photo_tagger.settings import load_defaults, to_pacing_plan
 
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from photo_tagger.metadata.undo import UndoJournal
+    from photo_tagger.settings import Defaults
 
 
 # How long a run that writes by itself waits before re-running the photos it failed on. The CLI
@@ -238,9 +222,6 @@ _SEARCH_DEBOUNCE_MS = 150
 # How the photo list is laid out, picked from the small view button above it. Each entry is
 # (mode, menu label, tooltip). The wording follows what file browsers call these, rather than
 # inventing our own.
-VIEW_TREE = "tree"
-VIEW_LIST = "list"
-
 _VIEW_MODES: tuple[tuple[str, str, str], ...] = (
     (
         VIEW_TREE,
@@ -276,13 +257,18 @@ class MainWindow(QMainWindow):
     feeds, and the telemetry the window reports.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        raw_config: dict[str, Any] | None = None,
+        defaults: Defaults | None = None,
+    ) -> None:
         """Build the widgets, enable drag-and-drop, and wire the actions."""
         super().__init__()
         # One disk read serves both views of the config: the Defaults dataclasses and the raw
         # dict (for keys whose CLI-oriented defaults the GUI overrides, like extensions).
-        self._raw_config = load_config()
-        self._defaults = load_defaults(self._raw_config)
+        self._raw_config = load_config() if raw_config is None else raw_config
+        self._defaults = load_defaults(self._raw_config) if defaults is None else defaults
         self._items: dict[str, PhotoItem] = {}
         # The Select menu's last name pattern, so refining one is a small edit, not a retype.
         self._last_name_pattern = ""
@@ -292,9 +278,6 @@ class MainWindow(QMainWindow):
         self._closing = False
         # What this window does, for its telemetry: runs, saves, features, busy and idle time.
         self._usage = GuiUsage(time.monotonic())
-        # The photos of the run in flight, kept apart from _generated_keys, which a chained save
-        # empties before the run is over.
-        self._run_keys: list[str] = []
         # The size the model sees, from [inference] jpeg_dimensions. The window used to hardcode
         # its preview size here, which silently ignored the configured value and gave CLI and GUI
         # runs different answers (and separate cache namespaces) for the same photo.
@@ -325,6 +308,33 @@ class MainWindow(QMainWindow):
 
         self._build_central()
         self._build_dialogs()
+        self._telemetry = GuiTelemetryReporter(
+            self,
+            usage=self._usage,
+            raw_config=self._raw_config,
+            defaults=self._defaults,
+            items=self._items,
+            hooks=TelemetryHooks(
+                connection=self._connection_bar.connection,
+                config_values=self._current_config_values,
+                telemetry_choice=self._settings_menu.telemetry_choice,
+                telemetry_consent=self._settings_menu.consent,
+                turn_telemetry_off=self._settings_menu.turn_telemetry_off,
+                output_language=lambda: self._settings_menu.output_language,
+                uses_cache=lambda: self._settings_menu.uses_cache,
+                model_image_size=lambda: self._model_image_size,
+                vocabulary_terms=lambda: (
+                    len(self._keyword_rules_dialog.vocabulary.terms)
+                    if self._keyword_rules_dialog.vocabulary
+                    else 0
+                ),
+                copyright_fields=lambda: self._copyright_dialog.fields,
+                watch_settings=lambda: self._watch.settings,
+                sidecar_overrides_count=lambda: len(self._sidecar_overrides),
+                wants_chained_save=self._wants_chained_save,
+                flat_list=self._flat_list,
+            ),
+        )
         self._build_menus()
         self._refresh_save_tooltips()
         self._show_empty()
@@ -376,6 +386,7 @@ class MainWindow(QMainWindow):
             photo_paths=self._item_paths,
             connection=self._connection_bar.connection,
             output_language=lambda: self._settings_menu.output_language,
+            retries=self._retries(),
         )
         self._builder_dialog.status.connect(self._status.setText)
         self._builder_dialog.used.connect(self._count)
@@ -418,22 +429,14 @@ class MainWindow(QMainWindow):
         # update the Tagged column without re-reading the file.
         self._save_jobs: dict[str, SaveJob] = {}
         self._saved_ok = 0
-        # Keys of the photos the last generation run covered, so a save it chains writes those and
-        # leaves every other proposal for review. Emptied once that save has them.
-        self._generated_keys: list[str] = []
-        # Which of EXTRA_PASSES this batch has already had (each is worth one go, no more), and
-        # the one currently waiting out the pause before it starts.
-        self._passes_done: set[str] = set()
-        self._pending_pass: str | None = None
+        # Qt-free state machine for generate -> extra passes -> harmonize -> auto-save chains.
+        self._chain = BatchChainState()
         # One timer for that pause, so ending the chain can stop it: a stray one-shot left from a
         # cancelled chain would otherwise start the pass of the next run before its own pause.
         self._pass_timer = QTimer(self)
         self._pass_timer.setSingleShot(True)
         self._pass_timer.setInterval(_RETRY_PASS_DELAY_MS)
         self._pass_timer.timeout.connect(self._run_pending_pass)
-        self._batch_uses_cache = True
-        # Set by Cancel between the chain's steps, so the next step ends the chain instead.
-        self._chain_cancelled = False
         # What a chained save adds to its closing line: the vocabulary and review counts the
         # generation reported, which nobody read if the run was left alone.
         self._save_note = ""
@@ -444,8 +447,45 @@ class MainWindow(QMainWindow):
         self._session_journal: UndoJournal | None = None
         self._harmonize_thread: QThread | None = None
         self._harmonize_worker: HarmonizeWorker | None = None
+        # Distinguishes a harmonization chained after generation from a manual Tools > Harmonize.
+        self._harmonize_chained = False
         # The status line a run owns while it works, restored after every pacing rest.
         self._run_status_text = ""
+        # The watch already told that the prompt file cannot be read, so its next batches only
+        # say so in the status line instead of raising one modal warning each.
+        self._prompt_warned_watch: object | None = None
+
+    @property
+    def _generated_keys(self) -> list[str]:
+        return self._chain.generated_keys
+
+    @_generated_keys.setter
+    def _generated_keys(self, value: list[str]) -> None:
+        self._chain.generated_keys = value
+
+    @property
+    def _passes_done(self) -> set[str]:
+        return self._chain.passes_done
+
+    @_passes_done.setter
+    def _passes_done(self, value: set[str]) -> None:
+        self._chain.passes_done = value
+
+    @property
+    def _pending_pass(self) -> str | None:
+        return self._chain.pending_pass
+
+    @_pending_pass.setter
+    def _pending_pass(self, value: str | None) -> None:
+        self._chain.pending_pass = value
+
+    @property
+    def _chain_cancelled(self) -> bool:
+        return self._chain.chain_cancelled
+
+    @_chain_cancelled.setter
+    def _chain_cancelled(self, value: bool) -> None:
+        self._chain.chain_cancelled = value
 
     def _init_keyword_rules(self) -> None:
         """
@@ -459,9 +499,6 @@ class MainWindow(QMainWindow):
         if overrides_error:
             # A config the CLI would refuse must not take the window down with it.
             logger.warning("gui_sidecar_overrides_unusable", error=overrides_error)
-        # What the vocabulary did over the run in flight, for its closing summary line.
-        self._vocabulary_mapped = 0
-        self._vocabulary_dropped: dict[str, int] = {}
 
     def _init_navigation(self) -> None:
         """
@@ -651,8 +688,7 @@ class MainWindow(QMainWindow):
             else:
                 text = config_toml_text(values)
                 note = _("Saved defaults to {target}.")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
+            write_text_atomic(target, text, follow_symlink=True)
         except (OSError, ConfigFileError) as exc:
             # ConfigFileError: the file on disk is not TOML we can rewrite in place. Reporting it
             # is the whole point of the dialog; letting it out of a Qt slot crashed the window.
@@ -1094,7 +1130,10 @@ class MainWindow(QMainWindow):
         tree_item = self._tree.itemAt(pos)
         menu = self._build_tree_context_menu(tree_item)
         if menu is not None:
-            menu.exec(self._tree.viewport().mapToGlobal(pos))
+            try:
+                menu.exec(self._tree.viewport().mapToGlobal(pos))
+            finally:
+                menu.deleteLater()
 
     def _build_tree_context_menu(self, tree_item: QTreeWidgetItem | None) -> QMenu | None:
         """Build the context menu for *tree_item* (a file leaf or a folder), or None."""
@@ -1103,37 +1142,26 @@ class MainWindow(QMainWindow):
         path = tree_item.data(0, PATH_ROLE)
         if path is None:
             return None
+        is_dir = bool(tree_item.data(0, IS_DIR_ROLE))
         # A right-click on one of several selected photos acts on the whole selection.
         selected = self._selected_photo_items()
         clicked_in_selection = any(str(item.path) == path for item in selected)
-        if not bool(tree_item.data(0, IS_DIR_ROLE)) and len(selected) > 1 and clicked_in_selection:
+        if not is_dir and len(selected) > 1 and clicked_in_selection:
             return self._build_bulk_context_menu(selected)
-        menu = QMenu(self._tree)
-        item = self._items.get(path)
-        if not bool(tree_item.data(0, IS_DIR_ROLE)) and item is not None:
-            label = _("Retry Generation") if item.status == FAILED else _("Generate")
-            trigger = TRIGGER_RETRY if item.status == FAILED else TRIGGER_SINGLE
-            generate = menu.addAction(
-                label,
-                lambda: self._run_generation([item], trigger=trigger),
-            )
-            generate.setEnabled(not self._busy())
-            fresh = menu.addAction(
-                _("Generate (Skip Cache)"),
-                lambda: self._run_generation([item], use_cache=False, trigger=TRIGGER_SINGLE),
-            )
-            fresh.setToolTip(
-                tooltip("Call the model even when a cached result exists for this photo."),
-            )
-            fresh.setEnabled(not self._busy())
-            menu.addSeparator()
-        menu.addAction(reveal_label(sys.platform), lambda: self._reveal(Path(path)))
-        menu.addSeparator()
-        remove = menu.addAction(_("Remove From List"))
-        remove.triggered.connect(
-            lambda: (self._tree.setCurrentItem(tree_item), self._remove_selected()),
+        return build_single_context_menu(
+            self._tree,
+            path=path,
+            is_dir=is_dir,
+            item=self._items.get(path),
+            busy=self._busy(),
+            on_generate=lambda targets, use_cache, trigger: self._run_generation(
+                targets,
+                use_cache=use_cache,
+                trigger=trigger,
+            ),
+            on_reveal=self._reveal,
+            on_remove=lambda p, d: self._remove_rows([(p, d)]),
         )
-        return menu
 
     def _selected_photo_items(self) -> list[PhotoItem]:
         """Return the photos behind the tree's currently selected file rows."""
@@ -1148,45 +1176,21 @@ class MainWindow(QMainWindow):
 
     def _build_bulk_context_menu(self, items: list[PhotoItem]) -> QMenu:
         """Build the context menu shown when several photos are selected at once."""
-        menu = QMenu(self)
-        n = len(items)
-        menu.addAction(
-            ngettext("Check {n} Photo", "Check {n} Photos", n).format(n=n),
-            lambda: self._set_items_checked(items, checked=True),
+        return build_bulk_context_menu(
+            self,
+            items=items,
+            busy=self._busy(),
+            on_set_checked=lambda targets, checked: self._set_items_checked(
+                targets,
+                checked=checked,
+            ),
+            on_check_only=self._check_only_items,
+            on_generate=lambda targets, use_cache: self._run_generation(
+                targets,
+                use_cache=use_cache,
+            ),
+            on_remove=self._remove_items,
         )
-        menu.addAction(
-            ngettext("Uncheck {n} Photo", "Uncheck {n} Photos", n).format(n=n),
-            lambda: self._set_items_checked(items, checked=False),
-        )
-        only = menu.addAction(
-            ngettext("Check Only {n} Photo", "Check Only {n} Photos", n).format(n=n),
-            lambda: self._check_only_items(items),
-        )
-        only.setToolTip(
-            tooltip("Check the selected photos and uncheck every other photo in the list."),
-        )
-        menu.addSeparator()
-        generate = menu.addAction(
-            ngettext("Generate {n} Photo", "Generate {n} Photos", n).format(n=n),
-            lambda: self._run_generation(items),
-        )
-        generate.setEnabled(not self._busy())
-        fresh = menu.addAction(
-            ngettext(
-                "Generate {n} Photo (Skip Cache)",
-                "Generate {n} Photos (Skip Cache)",
-                n,
-            ).format(n=n),
-            lambda: self._run_generation(items, use_cache=False),
-        )
-        fresh.setToolTip(tooltip("One-time: call the model even for photos with cached results."))
-        fresh.setEnabled(not self._busy())
-        menu.addSeparator()
-        menu.addAction(
-            _("Remove From List"),
-            lambda: self._remove_items([str(item.path) for item in items]),
-        )
-        return menu
 
     def _on_grid_context_menu(self, where: QPoint, key: str, selected: list[str]) -> None:
         """Offer a thumbnail the same right-click actions as its row in the tree."""
@@ -1196,7 +1200,10 @@ class MainWindow(QMainWindow):
         else:
             menu = self._build_tree_context_menu(self._tree.leaf_for(Path(key)))
         if menu is not None:
-            menu.exec(where)
+            try:
+                menu.exec(where)
+            finally:
+                menu.deleteLater()
 
     def _reveal(self, path: Path) -> None:
         """Show *path* selected in the OS file browser, or open its folder where unsupported."""
@@ -1272,15 +1279,20 @@ class MainWindow(QMainWindow):
 
     def _remove_selected(self) -> None:
         """Remove every selected row (files, and folders with their contents) from the list."""
+        self._remove_rows(
+            (path, bool(tree_item.data(0, IS_DIR_ROLE)))
+            for tree_item in self._tree.selectedItems()
+            if (path := tree_item.data(0, PATH_ROLE)) is not None
+        )
+
+    def _remove_rows(self, rows: Iterable[tuple[str, bool]]) -> None:
+        """Remove each ``(path, is_dir)`` row: a photo, or a folder with every photo under it."""
         self._count("remove")
         removed: list[str] = []
-        for tree_item in self._tree.selectedItems():
-            path = tree_item.data(0, PATH_ROLE)
-            if path is None:
-                continue
-            if bool(tree_item.data(0, IS_DIR_ROLE)):
+        for path, is_dir in rows:
+            if is_dir:
                 prefix = Path(path)
-                removed += [k for k in self._items if Path(k).is_relative_to(prefix)]
+                removed += [key for key in self._items if Path(key).is_relative_to(prefix)]
             else:
                 removed.append(path)
         self._remove_items(removed)
@@ -1527,6 +1539,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self._forward_button)
         row.addSpacing(8)
         self._crumb = QLabel("")
+        self._crumb.setTextFormat(Qt.TextFormat.PlainText)
         self._crumb.setObjectName("crumb")
         row.addWidget(self._crumb, stretch=1)
         return row
@@ -1653,6 +1666,7 @@ class MainWindow(QMainWindow):
         """Read what *item* carries, if that is not done yet, and show it in the detail pane."""
         with busy_cursor():
             self._ensure_loaded(item)
+            self._ensure_caption_sources(item)
             self._ensure_field_sources(item)
             self._ensure_sources(item)
             self._detail.render_preview(item)
@@ -1668,6 +1682,7 @@ class MainWindow(QMainWindow):
             field_tags=field_tags_to_read(self._copyright_dialog.fields),
         )
         item.existing_caption_sources = found
+        item.caption_sources_read = True
         title = first_caption(found[FIELD_TITLE])
         description = first_caption(found[FIELD_DESCRIPTION])
         item.existing_title = title
@@ -1683,6 +1698,13 @@ class MainWindow(QMainWindow):
             item.title = title or ""
             item.description = description or ""
             item.keywords = keyword_lines(context.existing_keywords)
+
+    def _ensure_caption_sources(self, item: PhotoItem) -> None:
+        """Read per-file caption provenance for a photo generated before it was opened."""
+        if item.caption_sources_read:
+            return
+        item.existing_caption_sources = read_caption_values(item.path)
+        item.caption_sources_read = True
 
     def _ensure_field_sources(self, item: PhotoItem) -> None:
         """Read the tags the Copyright row needs, for a photo generated before it opened."""
@@ -2019,6 +2041,9 @@ class MainWindow(QMainWindow):
 
     def _on_undone(self, images: list[str]) -> None:
         """Put the photos an undo reverted back into their pre-save state."""
+        # Start a fresh session journal after any undo so subsequent single saves never append
+        # onto an already-reverted journal.
+        self._session_journal = None
         touched = False
         for key in images:
             item = self._items.get(key)
@@ -2030,6 +2055,7 @@ class MainWindow(QMainWindow):
             item.known_fields = None
             self._scan.reread(key)  # the file changed, so read it again
             item.loaded = False
+            item.caption_sources_read = False
             item.field_sources_read = False
             item.sources_read = False
             self._refresh_status_cell(item)
@@ -2121,13 +2147,17 @@ class MainWindow(QMainWindow):
             ok, targets = False, []
         if (journal := self._single_save_journal()) is not None:
             journal.record_writes(job.path, targets, backup=options.backup)
-        self._apply_write_result(item, job, ok=ok)
+        self._apply_write_result(item, with_targets_written(job, targets), ok=ok)
         return ok
 
     def _apply_write_result(self, item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
-        """Fold one finished write into its item: the status word and the Tagged column."""
+        """Fold one finished write into its item: the status word, Type, Tagged, and open pane."""
         apply_write_result(item, job, ok=ok)
         self._refresh_status_cell(item)
+        if ok and self._current is item:
+            # Refresh only the Existing column and derived views so background saves never wipe
+            # edits the user is actively typing into the New column.
+            self._detail.refresh_after_save(item)
 
     def _save_current(self) -> None:
         self._count("save_one")
@@ -2140,13 +2170,14 @@ class MainWindow(QMainWindow):
         ok = self._write_item(self._current)
         self._usage.saved_single(self._current, ok=ok, now=time.monotonic())
         name = self._current.path.name
+        self._tree.resort()
+        self._update_status()
+        # Set after _update_status() so the per-photo result stays visible in the status bar.
         self._status.setText(
             _("Saved {name}.").format(name=name)
             if ok
             else _("Failed to save {name}.").format(name=name),
         )
-        self._tree.resort()
-        self._update_status()
 
     def _save_selected(self) -> None:
         self._count("save")
@@ -2204,16 +2235,19 @@ class MainWindow(QMainWindow):
         self._save_worker.finished.connect(self._on_save_finished)
         self._save_thread = start_in_thread(self, self._save_worker)
 
-    def _on_save_done(self, path: str, ok: bool) -> None:  # noqa: FBT001 - Qt signal argument
+    def _on_save_done(
+        self,
+        path: str,
+        ok: bool,  # noqa: FBT001 - Qt signal argument
+        resolved_job: SaveJob | None = None,
+        kept: bool = False,  # noqa: FBT001, FBT002 - Qt signal argument
+    ) -> None:
         """Fold one finished write into its item and tick the progress bar."""
         item = self._items.get(path)
-        job = self._save_jobs.get(path)
+        job = resolved_job if resolved_job is not None else self._save_jobs.get(path)
         if item is None or job is None:
             return
-        if self._save_worker is not None:
-            job = self._save_worker.resolved.get(path, job)
         stamp_only = not reports_status(item, job)
-        kept = self._save_worker is not None and path in self._save_worker.kept
         self._usage.saved(item, ok=ok, now=time.monotonic(), stamp_only=stamp_only, kept=kept)
         self._apply_write_result(item, job, ok=ok)
         self._saved_ok += int(ok)
@@ -2261,15 +2295,17 @@ class MainWindow(QMainWindow):
         self._settings_menu.notify_run_finished(self._status.text())
         self._continue_after_run()
 
-    def _teardown_save_thread(self) -> None:
+    def _teardown_save_thread(self, *, closing: bool = False) -> None:
         """Join the save thread and release both it and its worker."""
+        if self._save_worker is not None:
+            self._save_worker.disconnect(self)
+            self._save_worker.deleteLater()
         if self._save_thread is not None:
             join_thread(self._save_thread)
             self._save_thread = None
-        if self._save_worker is not None:
-            self._save_worker.deleteLater()
         self._save_worker = None
-        self._set_running(running=False)
+        if not closing:
+            self._set_running(running=False)
 
     # --- generation, and the passes, harmonization, and save a finished run may chain -------------
 
@@ -2309,6 +2345,11 @@ class MainWindow(QMainWindow):
     ) -> None:
         if self._busy() or not items:
             return
+        user_prompt = self._configured_user_prompt(trigger)
+        if user_prompt is None:
+            if extra_pass is not None:
+                self._end_run_without_pass()
+            return
         # Fold the open photo's visible edits (most importantly a just-typed hint) into its
         # state before the run reads it.
         self._commit_current()
@@ -2316,13 +2357,7 @@ class MainWindow(QMainWindow):
             # An extra pass is the same batch having another go at part of itself, so it keeps
             # the batch (and the passes still owed) the chain is working through, and adds to
             # that batch's tallies rather than reporting the closing line off its own handful.
-            self._generated_keys = [str(item.path) for item in items]
-            self._passes_done = set()
-            # The extra passes follow the batch's own choice: after Skip Cache, a retry must not
-            # replay the cached answer the user chose to skip.
-            self._batch_uses_cache = use_cache
-            self._vocabulary_mapped = 0
-            self._vocabulary_dropped = {}
+            self._chain.begin(items, use_cache=use_cache)
             self._start_run(JOB_GENERATE, trigger, items, use_cache=use_cache)
         elif self._usage.run is not None:
             self._usage.run.pass_started(
@@ -2332,6 +2367,7 @@ class MainWindow(QMainWindow):
             )
         for item in items:
             item.status = WORKING
+            item.permanent_failure = False
             self._refresh_status_cell(item)
         current = self._current
         if current is not None and current in items:
@@ -2348,6 +2384,7 @@ class MainWindow(QMainWindow):
         self._status.setText(self._run_status_text)
 
         connection = self._connection_bar.connection()
+        inference_defaults = self._defaults.inference
         self._worker = GenerateWorker(
             connection.provider,
             connection.model,
@@ -2364,14 +2401,76 @@ class MainWindow(QMainWindow):
                 pacing=self._pacing_dialog.plan,
                 pacer=self._watch.pacer_for(trigger),
                 jpeg_dimensions=self._model_image_size,
+                jpeg_quality=inference_defaults.jpeg_quality,
+                temperature=inference_defaults.temperature,
+                max_tokens=inference_defaults.max_tokens,
+                timeout_seconds=inference_defaults.timeout_seconds,
+                frequency_penalty=inference_defaults.frequency_penalty,
+                user_prompt=user_prompt,
+                retries=self._retries(),
+                max_new_keywords=self._defaults.output.max_keywords,
                 refresh=refresh,
             ),
         )
         self._worker.file_done.connect(self._on_file_done)
         self._worker.file_failed.connect(self._on_file_failed)
+        self._worker.failed_usage.connect(self._on_failed_usage)
         self._worker.resting.connect(self._on_resting)
         self._worker.finished.connect(self._on_generate_finished)
         self._thread = start_in_thread(self, self._worker)
+
+    def _retries(self) -> int:
+        """Return the retries per photo a model call from this window makes."""
+        return gui_retries(self._raw_config, self._defaults.provider.retries)
+
+    def _end_run_without_pass(self) -> None:
+        """
+        Close a run whose extra pass could not start; the batch itself was generated.
+
+        The chain held the window for the pass, so without this the buttons stayed off, the run's
+        telemetry never closed, and a watch never took the batches it queued meanwhile.
+        """
+        self._set_running(running=False)
+        self._finish_run()
+        self._watch.take_queued()
+
+    def _configured_user_prompt(self, trigger: str = TRIGGER_BATCH) -> str | None:
+        """
+        Read the prompt file configured under [artifacts], or return the default prompt.
+
+        Returns None (after warning the user) when a configured prompt_file cannot be read, matching
+        the CLI instead of silently running with the built-in prompt. A watch gets the modal warning
+        once: it may find a batch every minute, and nobody may be there to close each one.
+        """
+        prompt_file = self._defaults.artifacts.prompt_file
+        if prompt_file is None:
+            return DEFAULT_USER_PROMPT
+        try:
+            text = prompt_file.read_text(encoding="utf-8-sig").strip()
+        except OSError as exc:
+            logger.error("gui_prompt_file_read_failed", file=str(prompt_file), error=str(exc))
+            self._status.setText(
+                _("Could not read the prompt file {file}.").format(file=prompt_file),
+            )
+            watch = self._watch.settings if trigger == TRIGGER_WATCH else None
+            if watch is not None and watch is self._prompt_warned_watch:
+                return None
+            self._prompt_warned_watch = watch
+            QMessageBox.warning(
+                self,
+                _("Could not read the prompt file"),
+                _("Could not read the configured prompt file {file}:\n{error}").format(
+                    file=prompt_file,
+                    error=exc,
+                ),
+            )
+            return None
+        return text or DEFAULT_USER_PROMPT
+
+    def _on_failed_usage(self, input_tokens: int, output_tokens: int, total_tokens: int) -> None:
+        """Fold tokens burned by retried model attempts before failure into the run tally."""
+        if self._usage.run is not None:
+            self._usage.run.add_failed_usage((input_tokens, output_tokens, total_tokens))
 
     def _on_resting(self, text: str) -> None:
         """Report a pacing rest, or put the run's own status line back once it ends."""
@@ -2384,8 +2483,10 @@ class MainWindow(QMainWindow):
         # Normalizing the proposal runs the save's own merge, which must not re-capitalize a
         # catalog's terms, so the vocabulary spellings ride along.
         apply_proposal(item, proposal, verbatim=self._verbatim_spellings(), now=time.monotonic())
-        self._vocabulary_mapped += proposal.vocabulary_mapped
-        record_dropped_terms(self._vocabulary_dropped, proposal.vocabulary_dropped)
+        self._chain.record_vocabulary(
+            mapped=proposal.vocabulary_mapped,
+            dropped=proposal.vocabulary_dropped,
+        )
         self._usage.generated(str(item.path), proposal)
         self._refresh_status_cell(item)
         self._run_bar.advance()
@@ -2399,6 +2500,7 @@ class MainWindow(QMainWindow):
         message: str,
         kind: str = FAILURE_OTHER,
         error_type: str = "",
+        permanent: bool = False,  # noqa: FBT001, FBT002 - Qt signal slot argument.
     ) -> None:
         if self._usage.run is not None:
             self._usage.run.failed(path, kind, error_type)
@@ -2407,6 +2509,7 @@ class MainWindow(QMainWindow):
             return
         item.status = FAILED
         item.error = message
+        item.permanent_failure = permanent
         self._refresh_status_cell(item)
         self._run_bar.advance()
         if self._current is item:
@@ -2476,17 +2579,11 @@ class MainWindow(QMainWindow):
 
     def _generation_notes(self) -> str:
         """Report what a run has to say beyond 'it ran': failures, vocabulary, what to re-read."""
-        parts = [
-            failure_summary(sum(1 for item in self._batch_items() if item.status == FAILED)),
-            vocabulary_summary(self._vocabulary_mapped, self._vocabulary_dropped),
-            review_summary(sum(1 for item in self._batch_items() if item.foreign_terms)),
-        ]
-        return " ".join(part for part in parts if part)
+        return self._chain.generation_notes(self._items)
 
     def _generation_summary(self) -> str:
         """Build the closing line: the run finished, what the vocabulary did, what to re-read."""
-        parts = (_("Generation finished."), self._generation_notes())
-        return " ".join(part for part in parts if part)
+        return self._chain.generation_summary(self._items)
 
     def _after_generation(self) -> None:
         """
@@ -2497,13 +2594,13 @@ class MainWindow(QMainWindow):
         does inside a CLI run; here it lands on the proposals, before the review and before any save
         that follows, so the keywords you see are the ones a save would write.
         """
-        if self._chain_cancelled:
+        if self._chain.chain_cancelled:
             self._end_chain()
             return
         if self._start_extra_pass():
             self._hold_for_chain()
             return  # the pass comes back through here when it ends
-        if self._start_harmonize(announce=False):
+        if self._start_harmonize(announce=False, chained=True):
             self._hold_for_chain()
             return  # _on_harmonize_finished picks the chain back up
         self._continue_after_run()
@@ -2529,27 +2626,16 @@ class MainWindow(QMainWindow):
 
     def _end_chain(self) -> None:
         """Close a chain that Cancel stopped between its steps: no pass, and no chained save."""
-        self._chain_cancelled = False
-        self._pending_pass = None
+        self._chain.end_cancelled_chain()
         self._pass_timer.stop()
         self._set_running(running=False)
         self._status.setText(_("Cancelled. Nothing else was generated or saved."))
         self._finish_run(telemetry.OUTCOME_CANCELLED)
         self._watch.take_queued()
 
-    def _batch_items(self) -> list[PhotoItem]:
-        """List the photos of the run the chain is working through, skipping any since removed."""
-        return [item for key in self._generated_keys if (item := self._items.get(key)) is not None]
-
-    def _pass_targets(self, name: str) -> list[PhotoItem]:
-        """Pick what *name* would re-run: nothing when it is spent, switched off, or has no work."""
-        if name in self._passes_done or not self._wants_chained_save():
-            return []
-        return photos_for_pass(name, self._batch_items())
-
     def _next_pass(self) -> str | None:
         """Name the next extra pass this batch owes, in order, or None when it owes none."""
-        return next((name for name in EXTRA_PASSES if self._pass_targets(name)), None)
+        return self._chain.next_pass(self._items, wants_save=self._wants_chained_save())
 
     def _start_extra_pass(self) -> bool:
         """
@@ -2560,30 +2646,30 @@ class MainWindow(QMainWindow):
         odd photo whose text came back in two writing systems. Each pass runs once per batch, so a
         provider that is down, or a photo that really does show foreign text, cannot loop.
         """
-        name = self._next_pass()
-        if name is None:
+        claimed = self._chain.claim_next_pass(self._items, wants_save=self._wants_chained_save())
+        if claimed is None:
             return False
-        targets = self._pass_targets(name)
-        self._passes_done.add(name)
-        self._pending_pass = name
+        name, targets = claimed
         self._status.setText(extra_pass_status(name, len(targets)))
         self._pass_timer.start()
         return True
 
     def _run_pending_pass(self) -> None:
         """Start the pass the pause was for, or pick the chain back up when it has no work left."""
-        if self._closing or self._pending_pass is None:
-            return  # closing, or Cancel already ended the chain during the pause
-        name, self._pending_pass = self._pending_pass, None
+        if self._closing:
+            return
         # Asked again: Save After Generating may have been turned off during the pause.
-        targets = photos_for_pass(name, self._batch_items()) if self._wants_chained_save() else []
+        taken = self._chain.take_pending_pass(self._items, wants_save=self._wants_chained_save())
+        if taken is None:
+            return  # Cancel already ended the chain during the pause
+        name, targets = taken
         if targets and not self._busy():
             # A mixed-script pass reads past the cache: the answer it is unhappy with is the one
             # stored there, so replaying it would not be asking again at all.
             run = self._usage.run
             self._run_generation(
                 targets,
-                use_cache=self._batch_uses_cache,
+                use_cache=self._chain.batch_uses_cache,
                 extra_pass=name,
                 refresh=name == RERUN_MIXED_SCRIPT,
                 # The batch's own trigger, so a watch batch's passes rest on the watch's pacer.
@@ -2599,16 +2685,12 @@ class MainWindow(QMainWindow):
         return self._watch.saves or self._autosave_action.isChecked()
 
     def _chained_save_targets(self) -> list[PhotoItem]:
-        """
-        Pick the photos a finished generation writes without being asked a second time.
-
-        Save After Generating covers the run that just ended, so a proposal left over from an
-        earlier one is still yours to review. A watch started with its own save box checked takes
-        every unsaved proposal instead: it has no batch, only whatever has landed.
-        """
-        if not self._wants_chained_save() or not self._write_fields_chosen():
-            return []
-        return photos_to_write(self._items.values() if self._watch.saves else self._batch_items())
+        """Pick the photos a finished generation writes without being asked a second time."""
+        return self._chain.chained_save_targets(
+            self._items,
+            wants_save=self._wants_chained_save(),
+            write_fields_chosen=self._write_fields_chosen(),
+        )
 
     def _continue_after_run(self) -> None:
         """After a finished run: write what nobody will review, then take what the watch found."""
@@ -2682,16 +2764,18 @@ class MainWindow(QMainWindow):
         else:
             self._run_bar.stop_clock()
 
-    def _teardown_thread(self) -> None:
+    def _teardown_thread(self, *, closing: bool = False) -> None:
         # deleteLater releases the C++ side of the thread and the (parentless, moved) worker;
         # dropping only the Python refs would leak both once per generation run.
+        if self._worker is not None:
+            self._worker.disconnect(self)
+            self._worker.deleteLater()
         if self._thread is not None:
             join_thread(self._thread)
             self._thread = None
-        if self._worker is not None:
-            self._worker.deleteLater()
         self._worker = None
-        self._set_running(running=False)
+        if not closing:
+            self._set_running(running=False)
 
     # --- shoot harmonization ----------------------------------------------------------------------
 
@@ -2701,9 +2785,10 @@ class MainWindow(QMainWindow):
         if self._keyword_rules_dialog.session_gap <= 0:
             self._status.setText(_("Set a session gap first: Settings > Keyword Rules."))
             return
-        self._start_harmonize()
+        if self._start_harmonize(announce=True, chained=False):
+            self._hold_for_chain()
 
-    def _start_harmonize(self, *, announce: bool = True) -> bool:
+    def _start_harmonize(self, *, announce: bool = True, chained: bool = False) -> bool:
         """
         Harmonize the generated proposals on a background thread; report whether it started.
 
@@ -2721,6 +2806,7 @@ class MainWindow(QMainWindow):
             if announce:
                 self._status.setText(harmonize_summary(HarmonizeResult()))
             return False
+        self._harmonize_chained = chained
         self._harmonize_worker = HarmonizeWorker(
             keywords,
             gap_minutes=gap,
@@ -2733,6 +2819,10 @@ class MainWindow(QMainWindow):
 
     def _on_harmonize_done(self, result: HarmonizeResult) -> None:
         """Apply the harmonized keywords to their photos and report what moved."""
+        if self._chain.chain_cancelled:
+            # The worker only reads; nothing is on the photos until this applies its result. So
+            # dropping it is all Cancel needs, and the keywords stay as the user last saw them.
+            return
         for key, keywords in result.keywords.items():
             item = self._items.get(key)
             if item is not None:
@@ -2750,10 +2840,18 @@ class MainWindow(QMainWindow):
         self._status.setText(harmonize_summary(result))
 
     def _on_harmonize_finished(self) -> None:
-        """Release the harmonization thread, then let the rest of the chain carry on."""
+        """Release the harmonization thread, then continue the chain only if it was chained."""
         if self._closing:
             return
+        chained, self._harmonize_chained = self._harmonize_chained, False
         self._teardown_harmonize_thread()
+        if not chained:
+            if self._chain_cancelled:
+                self._status.setText(_("Cancelled. No keywords were changed."))
+            self._chain_cancelled = False
+            self._set_running(running=False)
+            self._watch.take_queued()
+            return
         if self._chain_cancelled:
             self._end_chain()
             return
@@ -2822,8 +2920,8 @@ class MainWindow(QMainWindow):
         self._watch.stop_worker()
         self._folder_grid.stop_thumbs(blocking=True)
         self._scan.stop()
-        self._teardown_thread()
-        self._teardown_save_thread()
+        self._teardown_thread(closing=True)
+        self._teardown_save_thread(closing=True)
         self._teardown_harmonize_thread()
         self._watch.teardown()
         self._builder_dialog.shutdown()
@@ -2836,33 +2934,10 @@ class MainWindow(QMainWindow):
         """
         Show the one-time telemetry disclosure on the first run telemetry is active.
 
-        Offers to turn telemetry off right here; otherwise it stays on and can be toggled later from
-        the Settings menu. Called from :func:`launch` after the window is shown, not from
-        ``__init__``, so the headless test suite (which builds the window directly) never blocks on
-        a modal dialog.
+        Called from :func:`launch` after the window is shown, not from ``__init__``, so the headless
+        test suite (which builds the window directly) never blocks on a modal dialog.
         """
-        if not self._settings_menu.consent().send:
-            return
-        if telemetry.first_run_notice(interface="gui") is None:  # already shown on an earlier run
-            return
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Information)
-        box.setWindowTitle(_("Anonymous usage telemetry"))
-        box.setText(_("Photo Tagger sends anonymous usage stats to guide development."))
-        box.setInformativeText(
-            _(
-                "It sends the settings and features you use, how runs go, your system, and crash "
-                "reports. It never sends your photos, file names, or anything you write.\n\n"
-                "You can turn this off now, or anytime from Settings > Send Anonymous Telemetry.",
-            ),
-        )
-        keep = box.addButton(_("Keep Enabled"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(_("Turn It Off"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(keep)
-        box.exec()
-        if box.clickedButton() is not keep:
-            # Unchecking fires _on_telemetry_toggled, which persists the choice.
-            self._settings_menu.turn_telemetry_off()
+        self._telemetry.maybe_show_notice()
 
     def _count(self, feature: str) -> None:
         """Count one use of a feature, for the session beacon (names from GUI_FEATURES)."""
@@ -2892,91 +2967,9 @@ class MainWindow(QMainWindow):
         if app is not None:
             app.focusChanged.connect(self._touch)
 
-    def _send(self, event: telemetry.Event, *, block: bool = False) -> object:
-        """Send one beacon under this window's toggle; returns the sending thread, if any."""
-        enabled, opted_in = self._settings_menu.telemetry_choice()
-        return telemetry.emit(event, enabled=enabled, opted_in=opted_in, block=block)
-
     def _telemetry_settings(self) -> telemetry.Settings:
         """Snapshot the window's settings as the bounded values telemetry reports."""
-        connection = self._connection_bar.connection()
-        backend = get_backend(connection.provider)
-        watching = self._watch.settings or WatchSettings()
-        vocabulary = self._keyword_rules_dialog.vocabulary
-        return window_settings(
-            self._current_config_values(),
-            WindowFacts(
-                url=connection.api_base_url or backend.default_base_url,
-                custom_url=connection.api_base_url is not None,
-                api_key=bool(backend.resolve_api_key(connection.api_key)),
-                cache=self._settings_menu.uses_cache,
-                jpeg_dimensions=self._model_image_size,
-                vocabulary_terms=len(vocabulary.terms) if vocabulary else 0,
-                copyright=self._copyright_dialog.fields,
-                watch_interval=watching.interval,
-                watch_settle=watching.settle,
-                sidecar_overrides=len(self._sidecar_overrides),
-            ),
-        )
-
-    def _run_context(self) -> RunContext:
-        """
-        Describe what a run starts with: model, languages, settings, and how they were set.
-
-        Telemetry must never stop the window, so a snapshot that raises leaves only the bare facts.
-        """
-        try:
-            return self._describe_run()
-        except Exception as exc:  # noqa: BLE001 - any snapshot bug must not stop the window.
-            logger.warning("telemetry_snapshot_failed", error=repr(exc))
-            return RunContext(
-                provider="",
-                model="",
-                output_language="",
-                ui_language=i18n.current_language(),
-                settings=telemetry.Settings(),
-                setup=telemetry.Setup(),
-            )
-
-    def _describe_run(self) -> RunContext:
-        """Build the run context from the window's current settings."""
-        settings = self._telemetry_settings()
-        keys, unknown = config_key_names(self._raw_config, known_config_keys())
-        connection = self._connection_bar.connection()
-        return RunContext(
-            provider=connection.provider,
-            model=connection.model,
-            output_language=self._settings_menu.output_language,
-            ui_language=i18n.current_language(),
-            settings=settings,
-            setup=telemetry.Setup(
-                config_file=config_file_kind(),
-                config_keys=keys,
-                unknown_config_keys=unknown,
-                env_vars=env_var_names(),
-                changed=changed_settings(settings, GUI_BASELINE),
-            ),
-        )
-
-    def _display_facts(self) -> telemetry.Display:
-        """Describe the toolkit and the screen the window runs on."""
-        screen = QApplication.primaryScreen()
-        size = screen.size() if screen is not None else None
-        scheme = QApplication.styleHints().colorScheme()
-        if self.isFullScreen():
-            window = "full-screen"
-        elif self.isMaximized():
-            window = "maximized"
-        else:
-            window = f"{self.width()}x{self.height()}"
-        return telemetry.Display(
-            qt_version=qVersion(),
-            pyside_version=pyside_version,
-            screen=f"{size.width()}x{size.height()}@{screen.devicePixelRatio():g}" if size else "",
-            screens=len(QApplication.screens()),
-            color_scheme=_COLOR_SCHEMES.get(scheme, ""),
-            window=window,
-        )
+        return self._telemetry.telemetry_settings()
 
     def _start_run(
         self,
@@ -2987,78 +2980,16 @@ class MainWindow(QMainWindow):
         use_cache: bool = True,
     ) -> None:
         """Open the run the window reports when it ends."""
-        self._finish_run()
-        self._run_keys = [str(item.path) for item in items]
-        generating = job == JOB_GENERATE
-        self._usage.start_run(
-            RunTally(
-                job=job,
-                trigger=trigger,
-                started=time.monotonic(),
-                batch_size=len(items),
-                context=self._run_context(),
-                use_cache=use_cache,
-                autosave=generating and self._wants_chained_save(),
-                hinted=sum(1 for item in items if item.hint) if generating else 0,
-                regenerated_flagged=(
-                    sum(1 for item in items if item.foreign_terms) if generating else 0
-                ),
-            ),
-        )
+        self._telemetry.start_run(job, trigger, items, use_cache=use_cache)
 
     def _finish_run(self, outcome: str | None = None) -> object:
         """Close the run in flight, if any, and send its beacon; returns the sending thread."""
-        run = self._usage.run
-        if run is None:
-            return None
-        now = time.monotonic()
-        batch = [item for key in self._run_keys if (item := self._items.get(key)) is not None]
-        info = self._usage.finish_run(
-            RunEnd(
-                now=now,
-                outcome=outcome,
-                attended=self._usage.clock.engaged_between(run.started, now),
-                succeeded=batch_outcome(batch)[0] if run.job == JOB_GENERATE else run.saved,
-                failed=batch_outcome(batch)[1] if run.job == JOB_GENERATE else 0,
-                file_types=telemetry.file_types_summary(Path(key) for key in self._run_keys),
-                flagged=sum(1 for item in batch if item.foreign_terms),
-            ),
-        )
-        self._run_keys = []
-        return self._send(info) if info is not None else None
+        return self._telemetry.finish_run(outcome)
 
     def report_launch(self, startup_seconds: float) -> None:
         """Send the launch beacon: how long the window took to open, and what it opened with."""
-        context = self._run_context()
-        self._send(
-            telemetry.LaunchInfo(
-                startup_seconds=startup_seconds,
-                settings=context.settings,
-                setup=context.setup,
-                display=self._display_facts(),
-            ),
-        )
+        self._telemetry.report_launch(startup_seconds)
 
     def _report_close(self, *, unsaved: int) -> None:
-        """
-        Send the run the window closed on, if any, then the session, and wait for both.
-
-        The process exits right after closeEvent, so a beacon still on its daemon thread would be
-        lost; flush waits for both within one budget, instead of one after the other.
-        """
-        run = self._finish_run(telemetry.OUTCOME_CANCELLED)
-        session = self._send(
-            self._usage.session_info(
-                time.monotonic(),
-                context=self._run_context(),
-                unsaved=unsaved,
-                closed_with_unsaved=bool(unsaved),
-                view_mode=VIEW_LIST if self._flat_list() else VIEW_TREE,
-                display=self._display_facts(),
-            ),
-        )
-        telemetry.flush([run, session])
-
-
-# How the OS color scheme reads in the launch and session beacons.
-_COLOR_SCHEMES = {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}
+        """Send the active run (if any) and the session beacon, and flush both."""
+        self._telemetry.report_close(unsaved=unsaved)
