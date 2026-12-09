@@ -4,6 +4,7 @@ import inspect
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -120,7 +121,7 @@ def test_cache_prunes_stale_rows_on_open(tmp_path: Path) -> None:
     Every settings change writes to a fresh namespace and orphans the old rows, so without this the
     cache file only ever grows.
     """
-    from datetime import UTC, datetime, timedelta  # noqa: PLC0415 - test-local
+    from datetime import timedelta  # noqa: PLC0415 - test-local
 
     from photo_tagger.cache import CACHE_RETENTION_DAYS, InferenceCache  # noqa: PLC0415
 
@@ -134,7 +135,7 @@ def test_cache_prunes_stale_rows_on_open(tmp_path: Path) -> None:
         )
         cache._conn.execute(  # noqa: SLF001
             "INSERT INTO inference SELECT 'stale', model, title, description, keywords_json,"
-            " input_tokens, output_tokens, total_tokens, seconds, created_at"
+            " input_tokens, output_tokens, total_tokens, seconds, created_at, repair_tried"
             " FROM inference WHERE image_hash = 'fresh'",
         )
         cache._conn.execute(  # noqa: SLF001 - restore the fresh row's stamp
@@ -494,3 +495,50 @@ def test_vocabulary_fingerprint_keeps_a_chain_no_longer_one_starts_with() -> Non
     """Sharing words is not covering: A|B is not a part of B|A|C, so it must change the key."""
     fingerprint = Vocabulary.from_entries(["A|B", "B|A|C"]).cache_fingerprint()
     assert sorted(fingerprint.split("\n")) == ["A|B", "B|A|C"]
+
+
+def test_a_new_answer_clears_the_repair_flag(tmp_path: Path) -> None:
+    """The flag is about the answer it was set on: a fresh answer may well repair."""
+    with InferenceCache(tmp_path / "c.sqlite", model_name="m") as cache:
+        cache.put("h", InferenceResult(title="t", description="d", keywords=[]))
+        assert cache.repair_tried("h") is False
+        cache.mark_repair_tried("h")
+        assert cache.repair_tried("h") is True
+        cache.put("h", InferenceResult(title="t2", description="d", keywords=[]))
+        assert cache.repair_tried("h") is False
+        assert cache.repair_tried("missing") is False
+
+
+def test_a_cache_file_from_an_earlier_release_gets_the_repair_flag(tmp_path: Path) -> None:
+    """Its rows keep their answers, with the flag off, so the key and the answers stay valid."""
+    db = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE inference (image_hash TEXT NOT NULL, model TEXT NOT NULL,"
+        " title TEXT NOT NULL, description TEXT NOT NULL, keywords_json TEXT NOT NULL,"
+        " input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,"
+        " total_tokens INTEGER NOT NULL DEFAULT 0, seconds REAL NOT NULL DEFAULT 0.0,"
+        " created_at TEXT NOT NULL, PRIMARY KEY (image_hash, model))",
+    )
+    conn.execute(
+        "INSERT INTO inference (image_hash, model, title, description, keywords_json, created_at)"
+        " VALUES ('h', 'm', 'Heron', 'd', '[]', ?)",
+        (datetime.now(tz=UTC).isoformat(),),
+    )
+    conn.commit()
+    conn.close()
+
+    with InferenceCache(db, model_name="m") as cache:
+        cached = cache.get("h")
+        assert cached is not None
+        assert cached.title == "Heron"
+        assert cache.repair_tried("h") is False
+        cache.mark_repair_tried("h")
+        assert cache.repair_tried("h") is True
+
+
+def test_an_answer_goes_in_with_its_repair_flag(tmp_path: Path) -> None:
+    """Set in a second step, another worker could read the answer without it and repair again."""
+    with InferenceCache(tmp_path / "c.sqlite", model_name="m") as cache:
+        safe_cache_put(cache, "h", _sample_result(), file_name="a.jpg", repair_tried=True)
+        assert cache.repair_tried("h") is True

@@ -149,6 +149,8 @@ This file lists all notable changes to this project. The format follows the
   padding). A tag over 256 characters (a caption pasted into a name field) counts as missing, so the
   template's fallback is written.
 - `--repair-language` leaves a Greek letter in a camera or unit name (`Sony α7IV`, `50μm`) alone.
+- `--repair-language` asks about a photo once. If the repair comes back mixed again (the photo shows
+  that text, such as a sign), the cache notes it, and later runs do not pay for the repair again.
   Before, such a title was flagged as mixed, and the model was asked again.
 - A path flag written as `--vocabulary=~/keywords.txt` expands the `~`. A shell does not expand it
   after `=`, so before, the path named a folder called `~` in the current folder.

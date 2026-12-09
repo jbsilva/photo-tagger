@@ -754,7 +754,7 @@ class _DictCache:
                 self.follower_missed.set()
         return result
 
-    def put(self, key: str, result: InferenceResult) -> None:
+    def put(self, key: str, result: InferenceResult, **_kw: object) -> None:
         self.store[key] = result
 
 
@@ -1084,7 +1084,7 @@ def test_process_photo_writes_to_cache_on_miss(
         def get(self, _key: str) -> None:
             return None
 
-        def put(self, key: str, result: InferenceResult) -> None:
+        def put(self, key: str, result: InferenceResult, **_kw: object) -> None:
             self.put_calls.append((key, result))
 
     cache = _StubCache()
@@ -1111,7 +1111,7 @@ def test_process_photo_keys_cache_on_content_hash(
         def get(self, _key: str) -> None:
             return None
 
-        def put(self, key: str, _result: InferenceResult) -> None:
+        def put(self, key: str, _result: InferenceResult, **_kw: object) -> None:
             self.put_keys.append(key)
 
     cache = _StubCache()
@@ -1138,7 +1138,7 @@ def test_process_photo_cache_hit_survives_metadata_write(
         def get(self, key: str) -> InferenceResult | None:
             return store.get(key)
 
-        def put(self, key: str, result: InferenceResult) -> None:
+        def put(self, key: str, result: InferenceResult, **_kw: object) -> None:
             store[key] = result
 
     options = ProcessingOptions(sidecar_mode="none")
@@ -2593,10 +2593,48 @@ def test_a_repair_that_mixes_scripts_again_keeps_the_original_text(
     assert inference.total_tokens == _MIXED_SCRIPT_RESULT.total_tokens + mixed_again.total_tokens
 
 
+def test_a_repair_that_came_back_mixed_is_not_paid_for_again_on_a_rerun(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    A photo that shows foreign text (a sign) comes back mixed every time it is asked again.
+
+    The original stays cached, so each rerun with --repair-language paid the repair once more.
+    """
+    from photo_tagger.cache import InferenceCache  # noqa: PLC0415
+
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    mixed_again = replace(_REPAIRED_RESULT, title="Painted陶器 Ocarina")
+    patched_pipeline["analyze"].side_effect = [_MIXED_SCRIPT_RESULT, mixed_again]
+    options = ProcessingOptions(repair_language=True)
+    with (
+        InferenceCache(tmp_path / "cache.sqlite", model_name="m") as cache,
+        patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"),
+    ):
+        _process_photo(image, _ctx(options=options, cache=cache))
+        assert cache.repair_tried("key") is True
+        rerun = _PhotoRecord()
+        _process_photo(image, _ctx(options=options, cache=cache), record=rerun)
+
+    # The model call and its one repair; the rerun replays the cache with no call at all.
+    assert patched_pipeline["analyze"].call_count == _WITH_REPAIR
+    assert rerun.from_cache is True
+    assert rerun.inference is not None
+    assert rerun.inference.title == _MIXED_SCRIPT_RESULT.title
+
+
 def _mixed_cache() -> tuple[Any, dict[str, InferenceResult]]:
     """Return a cache already holding a mixed-script answer under "key", and its store."""
     stored: dict[str, InferenceResult] = {"key": _MIXED_SCRIPT_RESULT}
-    cache = cast("Any", SimpleNamespace(get=stored.get, put=stored.__setitem__))
+    cache = cast(
+        "Any",
+        SimpleNamespace(
+            get=stored.get,
+            put=lambda key, result, **_kw: stored.__setitem__(key, result),
+        ),
+    )
     return cache, stored
 
 
@@ -2654,7 +2692,7 @@ def test_the_cache_stores_the_repaired_answer(
         "Any",
         SimpleNamespace(
             get=stored.get,
-            put=stored.__setitem__,
+            put=lambda key, result, **_kw: stored.__setitem__(key, result),
         ),
     )
     ctx = _ctx(options=ProcessingOptions(repair_language=True), cache=cache)
@@ -3409,7 +3447,7 @@ def test_a_waiting_follower_repairs_the_mixed_answer_its_leader_cached(tmp_path:
             self.looks += 1
             return None if self.looks == 1 else self.store.get(key)
 
-        def put(self, key: str, result: InferenceResult) -> None:
+        def put(self, key: str, result: InferenceResult, **_kw: object) -> None:
             self.store[key] = result
 
     clean = InferenceResult(title="Ocarina", description="D", keywords=[])

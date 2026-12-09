@@ -137,6 +137,10 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
     """Repair a replayed mixed-script answer when enabled and update the cache if fixed."""
     if not config.repair_language or not _mixes_as_written(cached, config, image_path.name):
         return cached, False
+    if _repair_tried(cache, content_key):
+        # An earlier run asked and got a mixed answer back: the photo shows that text.
+        logger.info("foreign_script_repair_skipped", file=image_path.name, reason="tried_before")
+        return cached, False
     try:
         jpeg_bytes = prepare_image_for_agent(
             image_path,
@@ -159,7 +163,44 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
         callbacks.on_repair()
     if status is RepairStatus.FIXED:
         safe_cache_put(cache, content_key, result, file_name=image_path.name)
+    elif status is RepairStatus.MIXED_AGAIN:
+        _mark_repair_tried(cache, content_key, file_name=image_path.name)
     return result, status.answered
+
+
+def _cache_answer(  # noqa: PLR0913 - the cache row and what decides its repair flag.
+    cache: InferenceCache,
+    content_key: str,
+    inference: InferenceResult,
+    *,
+    repaired: bool,
+    config: AnalysisConfig,
+    path: Path,
+) -> None:
+    """
+    Cache a fresh answer, flagged when its repair came back mixed again.
+
+    A repair that fixed the answer leaves one script; one that answered and still mixes is the
+    MIXED_AGAIN case, and a rerun must not pay to ask the same question once more.
+    """
+    tried = repaired and _mixes_as_written(inference, config, path.name)
+    safe_cache_put(cache, content_key, inference, file_name=path.name, repair_tried=tried)
+
+
+def _repair_tried(cache: InferenceCache, content_key: str) -> bool:
+    """Say whether the cache holds a failed repair for *content_key*; a read error says no."""
+    try:
+        return cache.repair_tried(content_key)
+    except Exception:  # noqa: BLE001 - sqlite errors must not abort the photo.
+        return False
+
+
+def _mark_repair_tried(cache: InferenceCache, content_key: str, *, file_name: str) -> None:
+    """Flag the cached answer for *content_key* as repaired once already, best-effort."""
+    try:
+        cache.mark_repair_tried(content_key)
+    except Exception as exc:  # noqa: BLE001 - sqlite errors must not abort the photo.
+        logger.warning("inference_cache_put_failed", file=file_name, error=str(exc))
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,7 +292,14 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             contextual_prompt,
             callbacks,
         )
-        safe_cache_put(cache, content_key, inference, file_name=image_path.name)
+        _cache_answer(
+            cache,
+            content_key,
+            inference,
+            repaired=repaired,
+            config=config,
+            path=image_path,
+        )
         return _Resolution(inference, repaired=repaired)
     try:
         inference, repaired = _run_model_for_photo(
@@ -261,7 +309,14 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
             contextual_prompt,
             callbacks,
         )
-        safe_cache_put(cache, content_key, inference, file_name=image_path.name)
+        _cache_answer(
+            cache,
+            content_key,
+            inference,
+            repaired=repaired,
+            config=config,
+            path=image_path,
+        )
         return _Resolution(inference, repaired=repaired)
     finally:
         # Wake the waiters whether we succeeded or raised; they re-check the cache either way.
@@ -332,7 +387,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
         contextual_prompt,
         callbacks,
     )
-    safe_cache_put(cache, content_key, inference, file_name=image_path.name)
+    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=image_path)
     return _Resolution(inference, repaired=repaired)
 
 

@@ -567,8 +567,9 @@ clean answer never pays for it. If the repair fails or comes back mixed again, t
 is kept and the photo stays flagged. The repaired answer is what goes into the `--cache-file`, so a
 rerun replays the fix instead of paying for it twice. A mixed answer that a run without
 `--repair-language` cached is repaired when it is replayed, and the fix replaces it in the cache. A
-photo whose repair comes back mixed again keeps its original answer in the cache, so each run with
-`--repair-language` asks once more for it.
+photo whose repair comes back mixed again keeps its original answer in the cache, and the cache
+notes that the repair was tried. Later runs replay that answer and do not ask again. The photo
+most likely shows that text, such as a sign.
 
 In the GUI: **Settings > Rewrite Mixed-Language Output**.
 

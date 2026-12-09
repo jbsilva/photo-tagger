@@ -59,7 +59,9 @@ of them, and the run writes fresh entries. The old ones are never looked up agai
     still replays the old answer.
 - The repair setting. A cached answer that mixes writing systems is checked again on each replay.
     With `--repair-language`, photo-tagger sends it to the model again, and a fixed answer replaces
-    it in the cache. See [mixed-language output](../usage/cli-reference.md#mixed-language-output).
+    it in the cache. A repair that comes back mixed again sets the row's `repair_tried` column, so
+    later replays do not pay for it again. A new answer for the row clears the column. See
+    [mixed-language output](../usage/cli-reference.md#mixed-language-output).
 
 ### Lookup flow
 

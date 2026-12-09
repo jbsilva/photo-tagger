@@ -153,10 +153,11 @@ def safe_cache_put(
     inference: InferenceResult,
     *,
     file_name: str,
+    repair_tried: bool = False,
 ) -> None:
     """Store *inference* under *cache_key*, logging and swallowing any storage error."""
     try:
-        cache.put(cache_key, inference)
+        cache.put(cache_key, inference, repair_tried=repair_tried)
     except Exception as exc:  # noqa: BLE001 - sqlite errors must not abort the photo.
         logger.warning("inference_cache_put_failed", file=file_name, error=str(exc))
 
@@ -173,9 +174,14 @@ CREATE TABLE IF NOT EXISTS inference (
     total_tokens  INTEGER NOT NULL DEFAULT 0,
     seconds       REAL    NOT NULL DEFAULT 0.0,
     created_at    TEXT    NOT NULL,
+    repair_tried  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (image_hash, model)
 )
 """
+# 1 once --repair-language asked again about the cached answer and got a mixed answer back. The
+# photo shows that text (a sign), so asking on every rerun would pay for the same answer forever.
+# Not part of the key: a write of a new answer resets it.
+_REPAIR_TRIED_COLUMN = "repair_tried"
 # The prune at every open deletes by age; without this it read the whole table to find old rows.
 _CREATED_AT_INDEX = "CREATE INDEX IF NOT EXISTS inference_created_at ON inference (created_at)"
 
@@ -207,6 +213,7 @@ class InferenceCache:
             # one's writes. Within this process the lock above serializes everything anyway.
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute(_SCHEMA)
+            self._add_repair_tried_column()
             self._conn.execute(_CREATED_AT_INDEX)
             self._conn.commit()
             self._prune_stale_rows()
@@ -216,6 +223,15 @@ class InferenceCache:
             self._conn.close()
             raise
         logger.debug("inference_cache_opened", file=str(db_path), model=model_name)
+
+    def _add_repair_tried_column(self) -> None:
+        """Add the repair flag to a cache file that an earlier release made without it."""
+        with closing(self._conn.execute("PRAGMA table_info(inference)")) as cur:
+            columns = {row[1] for row in cur.fetchall()}
+        if _REPAIR_TRIED_COLUMN not in columns:
+            self._conn.execute(
+                "ALTER TABLE inference ADD COLUMN repair_tried INTEGER NOT NULL DEFAULT 0",
+            )
 
     def _prune_stale_rows(self) -> None:
         """
@@ -264,14 +280,19 @@ class InferenceCache:
             seconds=row[6],
         )
 
-    def put(self, image_hash: str, result: InferenceResult) -> None:
-        """Insert or update the cache entry for *image_hash* under the active model."""
+    def put(self, image_hash: str, result: InferenceResult, *, repair_tried: bool = False) -> None:
+        """
+        Insert or update the cache entry for *image_hash* under the active model.
+
+        The repair flag goes in with the answer: set in a second step, another worker could read
+        the answer without it in between and pay for the same repair again.
+        """
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO inference"
                 " (image_hash, model, title, description, keywords_json,"
-                "  input_tokens, output_tokens, total_tokens, seconds, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "  input_tokens, output_tokens, total_tokens, seconds, created_at, repair_tried)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     image_hash,
                     self._model,
@@ -283,7 +304,31 @@ class InferenceCache:
                     result.total_tokens,
                     result.seconds,
                     datetime.now(tz=UTC).isoformat(),
+                    int(repair_tried),
                 ),
+            )
+            self._conn.commit()
+
+    def repair_tried(self, image_hash: str) -> bool:
+        """Say whether a repair of the answer cached for *image_hash* came back mixed again."""
+        with (
+            self._lock,
+            closing(
+                self._conn.execute(
+                    "SELECT repair_tried FROM inference WHERE image_hash = ? AND model = ?",
+                    (image_hash, self._model),
+                ),
+            ) as cur,
+        ):
+            row = cur.fetchone()
+        return bool(row and row[0])
+
+    def mark_repair_tried(self, image_hash: str) -> None:
+        """Note that a repair of the answer cached for *image_hash* came back mixed again."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE inference SET repair_tried = 1 WHERE image_hash = ? AND model = ?",
+                (image_hash, self._model),
             )
             self._conn.commit()
 
