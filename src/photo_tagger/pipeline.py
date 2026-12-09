@@ -477,11 +477,16 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
     """Repair a replayed mixed-script answer when enabled and update the cache if fixed."""
     if not config.repair_language or find_in_result(cached) is None:
         return cached, False
-    jpeg_bytes = prepare_image_for_agent(
-        image_path,
-        jpg_quality=config.jpeg_quality,
-        max_size=config.jpeg_dimensions,
-    )
+    try:
+        jpeg_bytes = prepare_image_for_agent(
+            image_path,
+            jpg_quality=config.jpeg_quality,
+            max_size=config.jpeg_dimensions,
+        )
+    except Exception as exc:  # noqa: BLE001 - a failed repair keeps the cached answer.
+        # The cached answer is still good; losing it to a decoder hiccup would fail a tagged photo.
+        logger.warning("foreign_script_repair_failed", file=image_path.name, error=str(exc))
+        return cached, False
     result, status = repair_replay(
         cached,
         lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),

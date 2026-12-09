@@ -3134,6 +3134,23 @@ def test_a_ctrl_c_while_a_session_is_written_ends_the_run_as_interrupted(
     assert completed
 
 
+def test_a_cached_answer_survives_a_repair_whose_image_cannot_be_prepared(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A good cached answer was lost to a decoder error in the optional repair step."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    cache, _stored = _mixed_cache()
+    ctx = _ctx(options=ProcessingOptions(repair_language=True), cache=cache)
+    with (
+        patch("photo_tagger.pipeline.content_cache_key", return_value="key"),
+        patch("photo_tagger.pipeline.prepare_image_for_agent", side_effect=OSError("decoder")),
+    ):
+        assert process_photo(image, ctx)
+    patched_pipeline["analyze"].assert_not_called()
+
+
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
