@@ -259,3 +259,40 @@ def test_build_session_vocabulary_folds_variants_inside_a_hierarchy() -> None:
     )
 
     assert vocabulary.chain_for("Птица") == ["Животные", "Птица"]
+
+
+def test_build_session_vocabulary_keeps_leaf_folded_into_parent_and_avoids_self_loops() -> None:
+    """A leaf folded into a parent-only variant stays in the vocabulary without self-loops."""
+    # "Landschaften" (leaf) and "Landschaft" (parent) are close enough to merge in German.
+    vocabulary = build_session_vocabulary(
+        [
+            ["Wald<Landschaft"],
+            ["See<Landschaft"],
+            ["Landschaften<Landschaft"],
+        ],
+        output_language="German",
+    )
+    assert vocabulary.match("Landschaften") == "Landschaft"
+    # No self-referential "Landschaft|Landschaft" chain.
+    assert vocabulary.chain_for("Landschaft") is None
+
+
+def test_build_session_vocabulary_folds_tied_variants_the_same_way_in_any_order() -> None:
+    """Two variants used equally often fold onto the same one whichever photo came first."""
+    for photos in ([["Landschaften"], ["Landschaft"]], [["Landschaft"], ["Landschaften"]]):
+        vocabulary = build_session_vocabulary(photos, output_language="German")
+        assert vocabulary.match("Landschaften") == "Landschaft"
+
+
+def test_build_session_vocabulary_orders_tied_terms_alphabetically() -> None:
+    """Worker threads finish in any order, so equal counts cannot keep arrival order."""
+    first = build_session_vocabulary([["Zebra"], ["Apple"]])
+    second = build_session_vocabulary([["Apple"], ["Zebra"]])
+    assert first.terms == second.terms == ("Apple", "Zebra")
+
+
+def test_a_shoot_chain_that_repeats_its_leaf_still_ends_on_it() -> None:
+    """Deduplicated from the root, the chain counted under "Osprey" ended on "Bird"."""
+    vocabulary = build_session_vocabulary([["Osprey<Bird<Osprey"], ["Osprey<Bird<Osprey"]])
+
+    assert vocabulary.chain_for("Osprey") == ["Bird", "Osprey"]

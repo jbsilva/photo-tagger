@@ -149,7 +149,11 @@ def _register_chain(registry: dict[str, list[str]], chain: list[str]) -> None:
         registry[leaf_key] = chain
 
 
-def _seed_longest_from_existing(hierarchical_keywords: Iterable[str]) -> dict[str, list[str]]:
+def _seed_longest_from_existing(
+    hierarchical_keywords: Iterable[str],
+    *,
+    verbatim: Mapping[str, str] | None = None,
+) -> dict[str, list[str]]:
     """
     Prime the longest-chain registry with existing hierarchical entries.
 
@@ -159,7 +163,7 @@ def _seed_longest_from_existing(hierarchical_keywords: Iterable[str]) -> dict[st
     """
     registry: dict[str, list[str]] = {}
     for entry in hierarchical_keywords:
-        normalized = _normalize_chain_parts(entry.split("|"))
+        normalized = _normalize_chain_parts(entry.split("|"), verbatim)
         _register_chain(registry, normalized)
     return registry
 
@@ -308,7 +312,7 @@ def merge_keywords(
     existing_hierarchical = [kw for kw in existing_kw.hierarchical if "|" in kw]
     hierarchical_seen = {kw.casefold() for kw in existing_hierarchical}
 
-    chain_registry = _seed_longest_from_existing(existing_hierarchical)
+    chain_registry = _seed_longest_from_existing(existing_hierarchical, verbatim=verbatim)
     new_subjects = _process_new_keywords(
         new_keywords,
         flat,

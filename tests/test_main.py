@@ -242,7 +242,7 @@ def test_cli_vocabulary_reaches_the_pipeline_and_the_prompt(tmp_path: Path) -> N
     options = captured["options"]
     assert options.vocabulary.match("ospreys") == "Osprey"
     assert options.vocabulary_strict is True
-    assert "- Animal > Bird > Osprey" in captured["user_prompt"]
+    assert "- Animal | Bird | Osprey" in captured["user_prompt"]
 
 
 def test_cli_session_gap_builds_a_plan_for_the_batch(tmp_path: Path) -> None:
@@ -1740,6 +1740,28 @@ def test_vocabulary_command_organizes_when_asked(tmp_path: Path) -> None:
     written = output.read_text(encoding="utf-8")
     assert "Organized by test-model" in written
     assert "Categories (written to your photos as parents): Lighting" in written
+
+
+def test_vocabulary_command_reports_a_missing_exiftool_as_a_read_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No ExifTool means the photos could not be read; blaming the output file would mislead."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    output = tmp_path / "vocabulary.txt"
+
+    with (
+        patch("photo_tagger.metadata.exiftool_io.exiftool_executable", return_value=None),
+        patch("photo_tagger.metadata.exiftool_io.find_program", return_value=None),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main_module.app(["vocabulary", "--input", str(image), "--output", str(output)])
+
+    printed = capsys.readouterr().out
+    assert exit_info.value.code == 1
+    assert "Could not read the keyword source" in printed
+    assert "Could not write" not in printed
+    assert not output.exists()
 
 
 def test_vocabulary_command_exits_1_when_the_provider_is_unreachable(tmp_path: Path) -> None:

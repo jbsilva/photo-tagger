@@ -38,8 +38,12 @@ from loguru import logger
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError
 from photo_tagger.keywords import parse_hierarchical_keyword
-from photo_tagger.metadata import read_keyword_sets
-from photo_tagger.vocabulary import loose_key, parse_keyword_lines
+from photo_tagger.metadata import managed_helper, read_keyword_sets
+from photo_tagger.vocabulary.matcher import (
+    extract_lightroom_csv_keywords,
+    loose_key,
+    parse_keyword_lines,
+)
 
 
 if TYPE_CHECKING:
@@ -64,9 +68,9 @@ _PHOTO_BATCH = 200
 # real ones ("35Mm") are easier to add back by hand than the hundreds of others are to remove.
 _DIGIT_RE = re.compile(r"\d")
 
-# Punctuation no subject keyword needs. '<' and '|' are the hierarchy separators, so a term
-# carrying one would be re-read as a path.
-_ODD_PUNCTUATION_RE = re.compile(r"[%/<>@&*+=\\|]")
+# Punctuation no subject keyword needs. '<', '|', braces, brackets, and control newlines are
+# syntax in rendered vocabulary files, so a term carrying one would corrupt the file when re-read.
+_ODD_PUNCTUATION_RE = re.compile(r"[%/<>@&*+=\\|{}\[\]\r\n]")
 
 DROP_RARE = "rare"
 DROP_DIGITS = "digits"
@@ -112,6 +116,21 @@ class KeywordCensus:
             # "Bird" belongs, and without this an intermediate term would render flat.
             if depth > 1:
                 self.chains.setdefault(segment, Counter())[tuple(cleaned[:depth])] += weight
+
+    def add_photo(self, chains: Iterable[Sequence[str]]) -> None:
+        """
+        Record one photo's keyword *chains*, giving each term and each placement one vote.
+
+        ``Animal|Bird`` and ``Animal|Cat`` on one photo still mean one photo that uses "Animal", so
+        the photo is counted on its own first and every count is then capped at one.
+        """
+        photo = KeywordCensus()
+        for chain in chains:
+            photo.add(chain)
+        self.uses.update(photo.uses.keys())
+        for term, placements in photo.chains.items():
+            self.chains.setdefault(term, Counter()).update(placements.keys())
+        self.photos += 1
 
     def best_chain(self, term: str) -> tuple[str, ...]:
         """Return the most-used chain ending in *term*, or an empty tuple when it is always flat."""
@@ -182,17 +201,26 @@ def census_from_photos(
     """
     census = KeywordCensus()
     paths = list(image_paths)
-    for start in range(0, len(paths), _PHOTO_BATCH):
-        batch = paths[start : start + _PHOTO_BATCH]
-        read = read_keyword_sets(batch, et=et)
-        if batch and not read:
-            msg = f"could not read keywords from {len(batch)} photo(s); is exiftool working?"
-            raise DiscoveryError(msg)
-        for keywords in read.values():
-            census.photos += 1
-            for chain in _chains_of(keywords):
-                census.add(chain)
-        logger.debug("keyword_census_progress", photos=census.photos, terms=len(census.uses))
+    try:
+        with managed_helper(et) as helper:
+            for start in range(0, len(paths), _PHOTO_BATCH):
+                batch = paths[start : start + _PHOTO_BATCH]
+                read = read_keyword_sets(batch, et=helper)
+                if batch and not read:
+                    msg = (
+                        f"could not read keywords from {len(batch)} photo(s); is exiftool working?"
+                    )
+                    raise DiscoveryError(msg)
+                for keywords in read.values():
+                    census.add_photo(_chains_of(keywords))
+                logger.debug(
+                    "keyword_census_progress",
+                    photos=census.photos,
+                    terms=len(census.uses),
+                )
+    except OSError as exc:
+        msg = f"could not read keywords from photos: {exc}"
+        raise DiscoveryError(msg) from exc
     logger.info("keyword_census_done", photos=census.photos, terms=len(census.uses))
     return census
 
@@ -205,6 +233,8 @@ def census_from_export(text: str) -> KeywordCensus:
     carries no usage at all. It is a usable proxy (a term filed in many places is one the catalog
     leans on) but it is not the same measure, so a run should say which one it used.
     """
+    if (keyword_column := extract_lightroom_csv_keywords(text)) is not None:
+        text = keyword_column
     census = KeywordCensus()
     for entry in parse_keyword_lines(text):
         census.add(entry.chain, credit_ancestors=False)
@@ -272,7 +302,7 @@ def _shape_reason(term: str, rules: TrimRules) -> str | None:
     """Return why *term* is not keyword-shaped, or None when it is."""
     if not rules.allow_digits and _DIGIT_RE.search(term):
         return DROP_DIGITS
-    if _ODD_PUNCTUATION_RE.search(term):
+    if _ODD_PUNCTUATION_RE.search(term) or term.startswith("# ") or term == "#":
         return DROP_PUNCTUATION
     if len(term) > rules.max_chars:
         return DROP_TOO_LONG
@@ -352,6 +382,27 @@ def trim(census: KeywordCensus, rules: TrimRules | None = None) -> TrimResult:
     )
 
 
+def _resolve_chain(
+    term: str,
+    result: TrimResult,
+    kept: set[str],
+    organized: set[str],
+    winner_by_key: dict[str, str],
+) -> list[str]:
+    """Filter *term*'s hierarchy chain down to surviving kept or organized terms."""
+    chain: list[str] = []
+    for segment in result.chain_for(term):
+        if segment in kept or segment in organized:
+            resolved = segment
+        else:
+            key = loose_key(segment, fold_plurals=result.fold_plurals)
+            resolved = winner_by_key.get(key, "") if key else ""
+        # Case-insensitively, so a parent spelled two ways is still one level.
+        if resolved and resolved.casefold() not in {segment.casefold() for segment in chain}:
+            chain.append(resolved)
+    return chain
+
+
 def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = False) -> str:
     """
     Render the kept terms as a vocabulary file, hierarchies included where they are known.
@@ -370,12 +421,19 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     "Sand", and a vocabulary imposes its hierarchy on every photo it matches.
     """
     kept = set(result.kept)
+    # Map loose keys of kept terms so a parent collapsed as a variant ("Animals" -> "Animal")
+    # resolves to the surviving spelling instead of being stripped from its children's chains.
+    winner_by_key: dict[str, str] = {}
+    for term in result.kept:
+        if key := loose_key(term, fold_plurals=result.fold_plurals):
+            winner_by_key.setdefault(key, term)
     # A category invented by the organize pass is a legitimate parent even though it is not itself
-    # a kept keyword; a parent from the census is only allowed if it survived the trim.
+    # a kept keyword; a parent from the census is only allowed if it (or its variant winner)
+    # survived the trim.
     organized = {segment for chain in result.chains.values() for segment in chain}
     lines = []
     for term in kept:
-        chain = [] if flat else [s for s in result.chain_for(term) if s in kept or s in organized]
+        chain = [] if flat else _resolve_chain(term, result, kept, organized, winner_by_key)
         line = "|".join(chain) if len(chain) > 1 else term
         if aliases := result.synonyms.get(term):
             line += "".join(f" {{{alias}}}" for alias in aliases)
@@ -445,7 +503,7 @@ def render_drop_report(result: TrimResult) -> str:
     with a digit or a fixed word.
     """
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(["keyword", "uses", "reason", "detail"])
     for entry in sorted(result.dropped, key=lambda item: (-item.uses, item.term.casefold())):
         writer.writerow([neutralize_formula(entry.term), entry.uses, entry.reason, entry.detail])

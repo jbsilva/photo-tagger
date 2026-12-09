@@ -23,7 +23,9 @@ from photo_tagger.vocabulary.organize import (
     KeywordGroup,
     OrganizedChunk,
     _apply_groups,
+    _build_chain,
     _chunks,
+    _Keywords,
     _request,
     choose_categories,
     organize,
@@ -41,7 +43,13 @@ def _result(*terms: str) -> TrimResult:
 def _fake_replies(categories: list[str], groups: list[KeywordGroup]) -> Any:  # noqa: ANN401
     """Patch the two model calls: first the categories, then every chunk."""
 
-    def run(chat_model: object, output_type: object, system_prompt: str, prompt: str) -> object:
+    def run(
+        chat_model: object,
+        output_type: object,
+        system_prompt: str,
+        prompt: str,
+        **_kwargs: object,
+    ) -> object:
         del chat_model, output_type, system_prompt, prompt
         run.calls += 1  # type: ignore[attr-defined]
         if run.calls == 1:  # type: ignore[attr-defined]
@@ -343,7 +351,29 @@ def test_apply_groups_caps_how_deep_a_hierarchy_goes() -> None:
         terms,
         ["Root"],
     )
-    assert applied.chains["F"] == ("C", "D", "E", "F")
+    # A keyword past the cap moves up under the deepest ancestor allowed, and keeps its name.
+    assert applied.chains["F"] == ("Root", "A", "B", "F")
+    assert applied.chains["D"] == ("Root", "A", "B", "D")
+    assert applied.chains["C"] == ("Root", "A", "B", "C")
+    # Each keyword has one path: every parent's own chain is the prefix its children carry.
+    for chain in applied.chains.values():
+        parent = chain[-2]
+        if parent in applied.chains:
+            assert applied.chains[parent] == chain[:-1]
+
+
+def test_apply_groups_files_a_tree_under_its_root_category_only() -> None:
+    """A category given to a middle keyword would contradict the chain of its own parent."""
+    applied = _apply_groups(
+        [
+            KeywordGroup(preferred="Bird"),
+            KeywordGroup(preferred="Osprey", parent="Bird", category="Places"),
+        ],
+        ["Bird", "Osprey"],
+        ["Places"],
+    )
+    assert "Bird" not in applied.chains
+    assert applied.chains["Osprey"] == ("Bird", "Osprey")
 
 
 def test_apply_groups_moves_a_parent_onto_the_keyword_that_kept_it() -> None:
@@ -416,3 +446,34 @@ def test_request_asks_for_no_reasoning() -> None:
         _request(_stub_model(), CategoryList, "system", "prompt")
 
     assert agent.run_sync.call_args.kwargs["model_settings"]["openai_reasoning_effort"] == "none"
+
+
+def test_keywords_resolve_an_exact_spelling_before_a_loose_one() -> None:
+    """Two kept terms that share a loose key ("Cat", "Cats") each resolve to themselves."""
+    known = _Keywords.of(["Cat", "Cats"], fold_plurals=True)
+    assert known.resolve("cats") == "Cats"
+    assert known.resolve("Cat") == "Cat"
+    assert known.resolve("CAT!") == "Cat"
+
+
+def test_organize_forwards_the_retry_count_to_every_request() -> None:
+    """--retries reaches the category call and each chunk call, not a fixed default."""
+    groups = [KeywordGroup(preferred="Golden Hour", category="Lighting")]
+    with _no_provider(), _fake_replies(["Lighting"], groups) as request:
+        organize(
+            _result("Golden Hour"),
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+            retries=5,
+        )
+
+    assert [call.kwargs["retries"] for call in request.call_args_list] == [5, 5]
+
+
+def test_a_category_spelled_like_the_root_in_another_case_is_not_added_again() -> None:
+    """Compared by exact case, it filed Bird as animal|Animal|Bird."""
+    chain = _build_chain("Bird", {"Bird": "Animal"}, {"Animal": "animal"}, {})
+
+    assert chain == ("Animal", "Bird")

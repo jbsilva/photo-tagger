@@ -311,3 +311,13 @@ def test_prompt_with_hint_tells_the_model_to_trust_the_note() -> None:
         "The photographer knows what is in the photo. If this note conflicts with your own "
         "identification, trust the note."
     )
+
+
+def test_merge_keywords_keeps_verbatim_spelling_in_existing_hierarchies() -> None:
+    """A lower-case catalog path stays lower case when the merge rebuilds its parents."""
+    existing = KeywordSet(subject=[], hierarchical=["landschaft|gegenlicht|baum"], weighted=[])
+    verbatim = {term: term for term in ("landschaft", "gegenlicht", "baum")}
+
+    merged = merge_keywords(existing, ["baum"], verbatim=verbatim)
+
+    assert merged.hierarchical == ["landschaft|gegenlicht|baum", "landschaft|gegenlicht"]

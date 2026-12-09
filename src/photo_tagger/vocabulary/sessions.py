@@ -209,7 +209,8 @@ def _variant_map(spellings: dict[str, Counter[str]]) -> dict[str, str]:
     mentions = Counter({concept: counter.total() for concept, counter in spellings.items()})
     canonical: dict[str, str] = {}
     accepted: list[str] = []
-    for concept, _count in mentions.most_common():
+    # Sort by (-count, concept) so ties break deterministically regardless of worker arrival order.
+    for concept, _count in sorted(mentions.items(), key=lambda item: (-item[1], item[0])):
         target = fuzzy_key_match(concept, accepted)
         if target is None:
             accepted.append(concept)
@@ -248,13 +249,21 @@ def build_session_vocabulary(
     for leaf, seen in chains.items():
         target = merged_chains.setdefault(canonical[leaf], Counter())
         for chain, count in seen.items():
-            target[tuple(canonical[segment] for segment in chain)] += count
+            # Collapse duplicate segments if parent and child folded into the same concept. The last
+            # of them stays, so the chain still ends on the leaf it was counted under.
+            mapped = tuple(reversed(dict.fromkeys(canonical[s] for s in reversed(chain))))
+            if len(mapped) > 1:
+                target[mapped] += count
+
+    # Aggregate leaf totals under their canonical concept so a leaf folded into a parent-only
+    # concept is not dropped from the vocabulary.
+    canonical_totals: Counter[str] = Counter()
+    for concept, count in totals.items():
+        canonical_totals[canonical[concept]] += count
 
     entries: list[str] = []
-    for concept, _count in totals.most_common():
-        if canonical[concept] != concept:
-            continue  # Folded into another concept, which carries its spellings already.
-        if (seen := merged_chains.get(concept)) is not None:
+    for concept, _count in sorted(canonical_totals.items(), key=lambda item: (-item[1], item[0])):
+        if (seen := merged_chains.get(concept)) is not None and seen:
             entries.append("|".join(_spell(_most_common_chain(seen), spellings)))
         else:
             entries.append(_most_common_spelling(spellings[concept]))

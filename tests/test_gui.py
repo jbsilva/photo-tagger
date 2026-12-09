@@ -5007,7 +5007,7 @@ def test_worker_lists_the_vocabulary_in_the_prompt(
     worker.run()
 
     assert "Controlled Vocabulary" in prompts[0]
-    assert "Animal > Bird > Osprey" in prompts[0]
+    assert "Animal | Bird | Osprey" in prompts[0]
 
 
 def test_vocabulary_is_part_of_the_cache_namespace(qapp: QApplication) -> None:

@@ -19,8 +19,8 @@ from photo_tagger.vocabulary import (
 from photo_tagger.vocabulary.matcher import (
     _explicit_chain,
     _flag_prefix_len,
-    _lightroom_csv_keywords,
     _singularize,
+    extract_lightroom_csv_keywords,
 )
 
 
@@ -237,11 +237,11 @@ def test_prompt_section_lists_hierarchies_without_their_prefixes() -> None:
     """Only the deepest path of a branch is listed, parent-first."""
     vocab = Vocabulary.from_entries(parse_keyword_lines(LIGHTROOM_EXPORT))
     section = vocab.prompt_section()
-    assert "- Animal > Bird > Osprey" in section
-    assert "- Animal > Mammal > Pet" in section
+    assert "- Animal | Bird | Osprey" in section
+    assert "- Animal | Mammal | Pet" in section
     assert "- Landscape" in section
     assert "- Animal\n" not in section
-    assert "- Animal > Bird\n" not in section
+    assert "- Animal | Bird\n" not in section
 
 
 def test_prompt_section_truncates_a_large_catalog() -> None:
@@ -282,6 +282,12 @@ def test_load_vocabulary_reads_a_lightroom_csv_export(tmp_path: Path) -> None:
     assert from_csv.match("sea hawk") == "Osprey"
 
 
+def test_lightroom_csv_joins_a_keyword_split_by_a_carriage_return() -> None:
+    """A quoted field holding a Windows line break is still one keyword, not two."""
+    text = 'Y,Y,Y,N,"Sea\r\nHawk"\nY,Y,Y,N,Bird\n'
+    assert extract_lightroom_csv_keywords(text) == "Sea  Hawk\nBird"
+
+
 def test_lightroom_csv_keeps_a_keyword_that_contains_a_comma() -> None:
     """Lightroom leaves such a keyword unquoted, so the row is joined back up, not truncated."""
     text = (
@@ -289,17 +295,17 @@ def test_lightroom_csv_keeps_a_keyword_that_contains_a_comma() -> None:
         "Y,Y,Y,N,City\n"
         "Y,Y,Y,N,\tGdansk, Poland\n"
     )
-    assert _lightroom_csv_keywords(text) == "City\n\tGdansk, Poland"
+    assert extract_lightroom_csv_keywords(text) == "City\n\tGdansk, Poland"
 
 
 def test_lightroom_csv_reads_an_export_without_a_header() -> None:
     """Only a row that names its columns is dropped; a headerless export keeps every keyword."""
-    assert _lightroom_csv_keywords("Y,Y,Y,N,Animal\nY,Y,Y,N,\tBird\n") == "Animal\n\tBird"
+    assert extract_lightroom_csv_keywords("Y,Y,Y,N,Animal\nY,Y,Y,N,\tBird\n") == "Animal\n\tBird"
 
 
 def test_lightroom_csv_keeps_a_single_letter_keyword() -> None:
     """The last field is never mistaken for one more option column."""
-    assert _lightroom_csv_keywords("Y,Y,Y,N,Animal\nY,Y,Y,N,X\n") == "Animal\nX"
+    assert extract_lightroom_csv_keywords("Y,Y,Y,N,Animal\nY,Y,Y,N,X\n") == "Animal\nX"
 
 
 @pytest.mark.parametrize(
@@ -316,7 +322,7 @@ def test_lightroom_csv_keeps_a_single_letter_keyword() -> None:
 )
 def test_lightroom_csv_ignores_anything_that_is_not_one(text: str) -> None:
     """A plain keyword list is left alone, commas in the terms or not, and so is a broken file."""
-    assert _lightroom_csv_keywords(text) is None
+    assert extract_lightroom_csv_keywords(text) is None
 
 
 def test_load_vocabulary_warns_when_the_catalog_outgrows_fuzzy_matching(
@@ -570,19 +576,19 @@ def test_flag_prefix_len_counts_single_letter_columns(row: list[str], expected: 
 
 def test_a_csv_export_with_one_flag_column_drops_its_header() -> None:
     """A header row names its columns, so it is no keyword, whatever the number of flags."""
-    assert _lightroom_csv_keywords("Export,Keyword\nY,Osprey\nY,Bird\n") == "Osprey\nBird"
+    assert extract_lightroom_csv_keywords("Export,Keyword\nY,Osprey\nY,Bird\n") == "Osprey\nBird"
 
 
 def test_a_csv_keyword_with_a_line_break_stays_one_keyword() -> None:
     """A quoted field can hold a line break; it becomes a space."""
     text = 'Y,Y,"Sea\nHawk"\nY,Y,Osprey\n'
 
-    assert _lightroom_csv_keywords(text) == "Sea Hawk\nOsprey"
+    assert extract_lightroom_csv_keywords(text) == "Sea Hawk\nOsprey"
 
 
 def test_a_csv_with_no_keyword_text_is_not_a_lightroom_export() -> None:
     """Flags with blank keywords leave nothing to read, so the plain parser gets the file."""
-    assert _lightroom_csv_keywords("Y,Y, \nY,Y, \n") is None
+    assert extract_lightroom_csv_keywords("Y,Y, \nY,Y, \n") is None
 
 
 def test_an_indented_comment_is_skipped() -> None:
@@ -653,12 +659,12 @@ def test_a_file_at_the_size_limit_loads(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
 def test_only_the_first_line_decides_a_csv_export() -> None:
     """A plain list with a comma further down is no CSV: a CSV export has one on every line."""
-    assert _lightroom_csv_keywords("Osprey\nY,Bird\nY,Fish\n") is None
+    assert extract_lightroom_csv_keywords("Osprey\nY,Bird\nY,Fish\n") is None
 
 
 def test_a_csv_export_after_a_blank_line_is_still_read() -> None:
     """Blank lines before the first row do not hide the export."""
-    assert _lightroom_csv_keywords("\n\nY,Y,Osprey\nY,Y,Bird\n") == "Osprey\nBird"
+    assert extract_lightroom_csv_keywords("\n\nY,Y,Osprey\nY,Y,Bird\n") == "Osprey\nBird"
 
 
 def test_an_english_vocabulary_folds_the_plural_of_a_term_and_a_synonym() -> None:
@@ -667,3 +673,35 @@ def test_an_english_vocabulary_folds_the_plural_of_a_term_and_a_synonym() -> Non
 
     assert vocabulary.match("bird") == "Birds"
     assert vocabulary.match("hawk") == "Osprey"
+
+
+def test_real_term_declared_later_beats_earlier_synonym() -> None:
+    """Two-pass registration prevents a synonym from shadowing a real canonical term."""
+    vocabulary = Vocabulary.from_entries(["Osprey {Hawk}", "Hawk"])
+    assert vocabulary.match("Hawk") == "Hawk"
+    assert vocabulary.match("Osprey") == "Osprey"
+
+
+def test_folds_plurals_accepts_bcp47_english_codes_and_underscores() -> None:
+    """BCP-47 English locales fold plurals, and underscores act as word separators."""
+    assert folds_plurals("en-US") is True
+    assert folds_plurals("en_GB") is True
+    assert loose_key("bird_of_prey") == "bird of prey"
+
+
+def test_punctuation_only_term_does_not_collide_via_empty_loose_key() -> None:
+    """Terms with an empty loose key never match unrelated punctuation-only queries."""
+    vocabulary = Vocabulary.from_entries(["!!!"])
+    assert vocabulary.match("???") is None
+    assert vocabulary.match("!!!") == "!!!"
+
+
+def test_explicit_chain_unwinds_indentation_stack() -> None:
+    """An explicit root-level chain resets stale parents from earlier indented blocks."""
+    entries = parse_keyword_lines("Animal\n\tBird\nPlace|Beach\n\tSand\n")
+    assert [entry.chain for entry in entries] == [
+        ["Animal"],
+        ["Animal", "Bird"],
+        ["Place", "Beach"],
+        ["Sand"],
+    ]

@@ -89,7 +89,7 @@ _MIN_PLURAL_CHARS = 3
 _COMMENT_RE = re.compile(r"^#(\s|$)")
 
 _SYNONYM_RE = re.compile(r"\{([^{}]*)\}")
-_NON_ALPHANUMERIC_RE = re.compile(r"[^\w\s]+", re.UNICODE)
+_NON_ALPHANUMERIC_RE = re.compile(r"[^\w\s]+|_+", re.UNICODE)
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -115,7 +115,7 @@ def folds_plurals(output_language: str) -> bool:
 
     English only, and deliberately so: :func:`_singularize` encodes English morphology, which is
     wrong for other languages rather than merely unhelpful. The name is matched loosely because
-    ``--output-language`` is free text ("English", "british english", "en").
+    ``--output-language`` is free text ("English", "british english", "en", "en-US").
 
     Examples:
         >>> folds_plurals("English"), folds_plurals("en")
@@ -124,7 +124,11 @@ def folds_plurals(output_language: str) -> bool:
         (False, False)
     """
     normalized = output_language.strip().casefold()
-    return "english" in normalized or normalized in ("en", "eng")
+    return (
+        "english" in normalized
+        or normalized in ("en", "eng")
+        or normalized.startswith(("en-", "en_"))
+    )
 
 
 def loose_key(term: str, *, fold_plurals: bool = True) -> str:
@@ -249,7 +253,7 @@ def _flag_prefix_len(row: list[str]) -> int:
     return length
 
 
-def _lightroom_csv_keywords(text: str) -> str | None:
+def extract_lightroom_csv_keywords(text: str) -> str | None:
     """
     Lift the keyword column out of a Lightroom CSV keyword export, or return None.
 
@@ -282,8 +286,43 @@ def _lightroom_csv_keywords(text: str) -> str | None:
         return None
 
     # A quoted field can hold a line break, which would otherwise split one keyword into two.
-    keywords = [",".join(row[columns:]).replace("\n", " ") for row in rows]
+    keywords = [",".join(row[columns:]).replace("\r", " ").replace("\n", " ") for row in rows]
     return "\n".join(keywords) if any(keyword.strip() for keyword in keywords) else None
+
+
+def read_vocabulary_text(path: Path) -> str:
+    """Read a UTF-8 vocabulary or keyword-export file while enforcing :data:`_MAX_FILE_CHARS`."""
+    try:
+        # Size before contents: len(text) can only be measured once the whole file is in memory,
+        # and pointing --vocabulary at a disk image should not cost a gigabyte of it. UTF-8 never
+        # spends more than four bytes on a character, so a file this big is over the limit too.
+        if path.stat().st_size > _MAX_FILE_CHARS * _UTF8_MAX_BYTES_PER_CHAR:
+            logger.error("vocabulary_file_too_large", file=str(path), bytes=path.stat().st_size)
+            msg = f"Vocabulary file {path} is larger than {_MAX_FILE_CHARS} characters"
+            raise VocabularyError(msg)
+        # utf-8-sig, not utf-8: Notepad and Excel write a BOM, and read as plain UTF-8 it becomes
+        # part of the first keyword, which then goes back onto photos as a near-duplicate.
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        logger.error("vocabulary_read_failed", file=str(path), error=str(exc))
+        msg = f"Could not read vocabulary file {path}: {exc}"
+        raise VocabularyError(msg) from exc
+    except UnicodeDecodeError as exc:
+        logger.error("vocabulary_decode_failed", file=str(path), error=str(exc))
+        msg = f"Vocabulary file {path} is not valid UTF-8 text"
+        raise VocabularyError(msg) from exc
+
+    if len(text) > _MAX_FILE_CHARS:
+        logger.error("vocabulary_file_too_large", file=str(path), chars=len(text))
+        msg = f"Vocabulary file {path} is larger than {_MAX_FILE_CHARS} characters"
+        raise VocabularyError(msg)
+    return text
+
+
+def _unwind_stack(stack: list[tuple[int, str]], indent: int) -> None:
+    """Drop ancestors at or deeper than *indent* so sibling or shallower lines attach cleanly."""
+    while stack and stack[-1][0] >= indent:
+        stack.pop()
 
 
 def parse_keyword_lines(text: str) -> list[_Entry]:
@@ -308,7 +347,9 @@ def parse_keyword_lines(text: str) -> list[_Entry]:
         indent = _indent_width(raw_line)
         name, synonyms = _split_synonyms(raw_line)
         if path := _explicit_chain(name):
-            # A full path on one line stands alone; it never parents the lines below it.
+            # A full path on one line stands alone; unwind any stale parent at or deeper than
+            # this indent so a subsequent line does not inherit an unrelated ancestor.
+            _unwind_stack(stack, indent)
             entries.append(_Entry(path, synonyms))
             continue
         term = _clean_segment(name)
@@ -317,8 +358,7 @@ def parse_keyword_lines(text: str) -> list[_Entry]:
             if synonyms and entries:
                 entries[-1].synonyms.extend(synonyms)
             continue
-        while stack and stack[-1][0] >= indent:
-            stack.pop()
+        _unwind_stack(stack, indent)
         chain = [parent for _, parent in stack] + [term]
         stack.append((indent, term))
         entries.append(_Entry(chain, synonyms))
@@ -338,6 +378,23 @@ class SnapResult:
     keywords: list[str] = field(default_factory=list)
     mapped: dict[str, str] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)
+
+
+def _register_synonyms(
+    deferred: Iterable[tuple[list[str], str]],
+    exact: dict[str, str],
+    loose: dict[str, str],
+    *,
+    fold_plurals: bool,
+) -> None:
+    """Attach synonyms via setdefault so real canonical terms always win on collision."""
+    for synonyms, canonical_leaf in deferred:
+        for synonym in synonyms:
+            # A synonym only aliases an existing term and is not a term itself, so a generated
+            # "Sea Hawk" comes back as the catalog's "Osprey".
+            exact.setdefault(synonym.casefold(), canonical_leaf)
+            if loose_syn := loose_key(synonym, fold_plurals=fold_plurals):
+                loose.setdefault(loose_syn, canonical_leaf)
 
 
 @dataclass(slots=True, frozen=True)
@@ -388,10 +445,14 @@ class Vocabulary:
             if (canonical := exact.get(key)) is not None:
                 return canonical
             exact[key] = term
-            loose.setdefault(loose_key(term, fold_plurals=fold_plurals), term)
+            if loose_term := loose_key(term, fold_plurals=fold_plurals):
+                loose.setdefault(loose_term, term)
             terms.append(term)
             return term
 
+        # Pass 1: register all real terms and chains so a synonym declared early in the file can
+        # never shadow a real canonical term declared on a later line.
+        deferred_synonyms: list[tuple[list[str], str]] = []
         for entry in entries:
             parsed = entry if isinstance(entry, _Entry) else _entry_from_string(entry)
             if parsed is None:
@@ -401,14 +462,10 @@ class Vocabulary:
             current = chains.get(leaf_key)
             if current is None or len(canonical_chain) > len(current):
                 chains[leaf_key] = canonical_chain
-            for synonym in parsed.synonyms:
-                # Synonyms only ever alias an existing term; they are not terms themselves, so a
-                # generated "Sea Hawk" comes back as the catalog's "Osprey".
-                exact.setdefault(synonym.casefold(), canonical_chain[-1])
-                loose.setdefault(
-                    loose_key(synonym, fold_plurals=fold_plurals),
-                    canonical_chain[-1],
-                )
+            if parsed.synonyms:
+                deferred_synonyms.append((parsed.synonyms, canonical_chain[-1]))
+
+        _register_synonyms(deferred_synonyms, exact, loose, fold_plurals=fold_plurals)
 
         return cls(
             terms=tuple(terms),
@@ -439,6 +496,8 @@ class Vocabulary:
         if (hit := self.exact.get(stripped.casefold())) is not None:
             return hit
         key = loose_key(stripped, fold_plurals=self.fold_plurals)
+        if not key:
+            return None
         if (hit := self.loose.get(key)) is not None:
             return hit
         if len(self.terms) > _FUZZY_MAX_TERMS:
@@ -500,14 +559,18 @@ class Vocabulary:
 
     def _display_paths(self) -> list[str]:
         """
-        Render one ``Parent > Child`` line per term, dropping lines a longer one already shows.
+        Render one ``Parent | Child`` line per term, dropping lines a longer one already shows.
 
-        Without the prefix pass an indented catalog lists "Animal", then "Animal > Bird", then
-        "Animal > Bird > Osprey": three lines to say what the last one says on its own.
+        Without the prefix pass an indented catalog lists "Animal", then "Animal | Bird", then
+        "Animal | Bird | Osprey": three lines to say what the last one says on its own.
+
+        Using ``|`` (Lightroom's root-first separator) instead of ``>`` avoids inversion when a
+        model echoes a vocabulary line verbatim, because ``parse_hierarchical_keyword`` reads ``>``
+        leaf-first and ``|`` root-first.
         """
         paths = [self.chains.get(term.casefold(), [term]) for term in self.terms]
-        covered = {" > ".join(chain[:depth]) for chain in paths for depth in range(1, len(chain))}
-        return [line for chain in paths if (line := " > ".join(chain)) not in covered]
+        covered = {" | ".join(chain[:depth]) for chain in paths for depth in range(1, len(chain))}
+        return [line for chain in paths if (line := " | ".join(chain)) not in covered]
 
     def prompt_section(self, *, max_entries: int = _PROMPT_MAX_ENTRIES) -> str:
         """
@@ -528,7 +591,7 @@ class Vocabulary:
         return (
             "Controlled Vocabulary. These are the only keyword names this catalog uses. Whenever "
             "a term below fits what you see, write it exactly as spelled here instead of a "
-            "synonym or a variant of it. Hierarchies are shown parent > child; output them the "
+            "synonym or a variant of it. Hierarchies are shown parent | child; output them the "
             "usual way, leaf-first with '<'.\n" + listing
         )
 
@@ -581,7 +644,7 @@ def load_vocabulary(path: Path, *, output_language: str = DEFAULT_OUTPUT_LANGUAG
     Read a vocabulary file and index it for keywords written in *output_language*.
 
     Accepts either Lightroom keyword-list export, ``.txt`` or ``.csv`` (see
-    :func:`_lightroom_csv_keywords`), or a plain list of terms and paths (see
+    :func:`extract_lightroom_csv_keywords`), or a plain list of terms and paths (see
     :func:`parse_keyword_lines`). Raises :class:`VocabularyError` when the file cannot be read or
     holds no usable term, because silently continuing with an empty vocabulary would drop every
     keyword in strict mode.
@@ -590,35 +653,9 @@ def load_vocabulary(path: Path, *, output_language: str = DEFAULT_OUTPUT_LANGUAG
     :func:`folds_plurals`). Keep the file in the same language you generate in; a German run cannot
     match an English catalog whatever the matcher does.
     """
-    try:
-        # Size before contents, which is what makes the limit below worth having: len(text) can
-        # only be measured once the whole file is in memory, and pointing --vocabulary at a disk
-        # image should not cost a gigabyte of it. UTF-8 never spends more than four bytes on a
-        # character, so a file this big cannot be within the character limit either.
-        if path.stat().st_size > _MAX_FILE_CHARS * _UTF8_MAX_BYTES_PER_CHAR:
-            logger.error("vocabulary_file_too_large", file=str(path), bytes=path.stat().st_size)
-            msg = f"Vocabulary file {path} is larger than {_MAX_FILE_CHARS} characters"
-            raise VocabularyError(msg)
-        # utf-8-sig, not utf-8: Notepad and Excel write a BOM, and read as plain UTF-8 it becomes
-        # part of the first keyword. That term then matches loosely and is written back to the
-        # photos with an invisible character in front of it, which is a near-duplicate of the very
-        # keyword the file exists to pin down.
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
-        logger.error("vocabulary_read_failed", file=str(path), error=str(exc))
-        msg = f"Could not read vocabulary file {path}: {exc}"
-        raise VocabularyError(msg) from exc
-    except UnicodeDecodeError as exc:
-        logger.error("vocabulary_decode_failed", file=str(path), error=str(exc))
-        msg = f"Vocabulary file {path} is not valid UTF-8 text"
-        raise VocabularyError(msg) from exc
+    text = read_vocabulary_text(path)
 
-    if len(text) > _MAX_FILE_CHARS:
-        logger.error("vocabulary_file_too_large", file=str(path), chars=len(text))
-        msg = f"Vocabulary file {path} is larger than {_MAX_FILE_CHARS} characters"
-        raise VocabularyError(msg)
-
-    if (keyword_column := _lightroom_csv_keywords(text)) is not None:
+    if (keyword_column := extract_lightroom_csv_keywords(text)) is not None:
         logger.debug("vocabulary_csv_export_detected", file=str(path))
         text = keyword_column
 

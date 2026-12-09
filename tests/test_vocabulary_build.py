@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -68,7 +69,7 @@ def test_census_from_photos_counts_one_vote_per_photo(monkeypatch: pytest.Monkey
         return {path: photos[path] for path in paths}
 
     monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", fake_read)
-    census = census_from_photos(list(photos))
+    census = census_from_photos(list(photos), et=MagicMock())
 
     assert census.photos == len(photos)
     assert dict(census.uses) == {"Animal": 1, "Bird": 1, "Osprey": 1, "Golden Hour": 2}
@@ -92,7 +93,7 @@ def test_census_from_photos_reports_a_failed_read_instead_of_zero(
     monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", failed_read)
 
     with pytest.raises(DiscoveryError, match="exiftool"):
-        census_from_photos([Path("a.jpg")])
+        census_from_photos([Path("a.jpg")], et=MagicMock())
 
 
 def test_census_from_export_counts_tree_occurrences() -> None:
@@ -114,6 +115,14 @@ def test_trim_drops_rare_terms_and_keeps_the_rest() -> None:
         ("19.5V", DROP_DIGITS),
         ("50% Off", DROP_DIGITS),
         ("Bird/Raptor", DROP_PUNCTUATION),
+        # Braces, brackets, and line breaks are syntax in a rendered vocabulary file, and a
+        # leading "# " would be read back as a comment.
+        ("Sea {Hawk}", DROP_PUNCTUATION),
+        ("Bird [Raptor]", DROP_PUNCTUATION),
+        ("Bird\rRaptor", DROP_PUNCTUATION),
+        ("Bird\nRaptor", DROP_PUNCTUATION),
+        ("# Heading", DROP_PUNCTUATION),
+        ("#", DROP_PUNCTUATION),
         ("Man Riding A Bicycle", DROP_TOO_MANY_WORDS),
         ("Supercalifragilisticexpialidocious Bird", DROP_TOO_LONG),
     ],
@@ -272,3 +281,54 @@ def test_vocabulary_header_records_what_the_model_organized() -> None:
 
     assert "# Organized by qwen-vl: 4 keyword(s) folded into a synonym" in header
     assert "# Categories (written to your photos as parents): Animal, Place." in header
+
+
+def test_census_from_export_reads_lightroom_csv_exports() -> None:
+    """Lightroom CSV keyword exports strip flag columns before parsing."""
+    csv_text = (
+        "Include On Export,Export Containing,Export Synonyms,Will Export,Keyword\n"
+        "Y,Y,Y,Y,Animal\n"
+        "Y,Y,Y,Y,\tBird\n"
+        "Y,Y,Y,Y,\t\tOsprey\n"
+    )
+    census = census_from_export(csv_text)
+    assert dict(census.uses) == {"Animal": 1, "Bird": 1, "Osprey": 1}
+    assert census.best_chain("Osprey") == ("Animal", "Bird", "Osprey")
+
+
+def test_census_from_photos_counts_shared_ancestors_once_per_photo(tmp_path: Path) -> None:
+    """Two sibling hierarchies on one photo credit their shared ancestor once, not twice."""
+    from unittest.mock import patch  # noqa: PLC0415
+
+    from photo_tagger.models import KeywordSet  # noqa: PLC0415
+    from photo_tagger.vocabulary.build import census_from_photos  # noqa: PLC0415
+
+    photo = tmp_path / "a.jpg"
+    photo.write_bytes(b"x")
+    kw = KeywordSet(
+        subject=["Animal", "Bird", "Eagle", "Hawk"],
+        hierarchical=["Animal|Bird|Eagle", "Animal|Bird|Hawk"],
+    )
+    with (
+        patch("photo_tagger.vocabulary.build.managed_helper") as helper_cm,
+        patch("photo_tagger.vocabulary.build.read_keyword_sets", return_value={photo: kw}),
+    ):
+        helper_cm.return_value.__enter__.return_value = None
+        census = census_from_photos([photo])
+
+    assert census.uses["Animal"] == 1
+    assert census.uses["Bird"] == 1
+    assert census.uses["Eagle"] == 1
+    assert census.uses["Hawk"] == 1
+
+
+def test_render_vocabulary_remaps_variant_collapsed_parents() -> None:
+    """A parent collapsed as a variant ("Animals" -> "Animal") survives in child chains."""
+    census = KeywordCensus()
+    census.uses["Animal"] = 10
+    census.add(("Animals", "Osprey"), weight=5)
+    census.uses["Animals"] = 3
+
+    result = trim(census, TrimRules(min_uses=2))
+    rendered = render_vocabulary(result)
+    assert "Animal|Osprey" in rendered

@@ -169,29 +169,39 @@ def _chunks(terms: Sequence[str], size: int = _CHUNK_SIZE) -> list[list[str]]:
 
 @dataclass(frozen=True, slots=True)
 class _Keywords:
-    """The keywords a reply may name, by loose key, folded the way the trim folded them."""
+    """The keywords a reply may name, indexed by exact casefold first and loose key second."""
 
+    by_exact: dict[str, str]
     by_key: dict[str, str]
     fold_plurals: bool = True
 
     @classmethod
     def of(cls, terms: Iterable[str], *, fold_plurals: bool) -> _Keywords:
-        """Index *terms* by their loose key."""
-        by_key = {loose_key(term, fold_plurals=fold_plurals): term for term in terms}
-        return cls(by_key, fold_plurals)
+        """Index *terms* by exact casefolded spelling and by loose key."""
+        by_exact: dict[str, str] = {}
+        by_key: dict[str, str] = {}
+        for term in terms:
+            by_exact.setdefault(term.casefold(), term)
+            if key := loose_key(term, fold_plurals=fold_plurals):
+                by_key.setdefault(key, term)
+        return cls(by_exact, by_key, fold_plurals)
 
     def resolve(self, candidate: str) -> str | None:
         """
         Map a string the model returned back to the keyword that was sent, or None if invented.
 
-        Matching is loose (case, punctuation, plurals where the language folds them) because a model
-        retyping a list will change a capital or drop a hyphen; it is not free-form, because the
-        result must be a keyword the library actually uses.
+        Exact case-insensitive matches win first so two terms that share a loose key stay distinct.
+        Otherwise matching is loose (case, punctuation, plurals where the language folds them)
+        because a model retyping a list may change a capital or drop a hyphen.
         """
         stripped = candidate.strip()
         if not stripped:
             return None
-        return self.by_key.get(loose_key(stripped, fold_plurals=self.fold_plurals))
+        if (exact := self.by_exact.get(stripped.casefold())) is not None:
+            return exact
+        if key := loose_key(stripped, fold_plurals=self.fold_plurals):
+            return self.by_key.get(key)
+        return None
 
 
 def _request[T: BaseModel](
@@ -199,6 +209,8 @@ def _request[T: BaseModel](
     output_type: type[T],
     system_prompt: str,
     prompt: str,
+    *,
+    retries: int = 2,
 ) -> T | None:
     """
     Run one text request, returning None instead of raising.
@@ -213,7 +225,7 @@ def _request[T: BaseModel](
         chat_model,
         output_type=output_type,  # type: ignore[arg-type]
         system_prompt=system_prompt,
-        retries=2,
+        retries=retries,
     )
     try:
         result = agent.run_sync(
@@ -243,6 +255,7 @@ def choose_categories(
     terms: Sequence[str],
     *,
     fold_plurals: bool = True,
+    retries: int = 2,
 ) -> list[str]:
     """
     Ask once for the library's top-level categories, and sanity-check the answer.
@@ -256,7 +269,7 @@ def choose_categories(
         + ", ".join(sample)
         + f"\n\nName between {_MIN_CATEGORIES} and {_MAX_CATEGORIES} top-level categories."
     )
-    output = _request(chat_model, CategoryList, _CATEGORY_SYSTEM_PROMPT, prompt)
+    output = _request(chat_model, CategoryList, _CATEGORY_SYSTEM_PROMPT, prompt, retries=retries)
     if output is None:
         return []
 
@@ -288,6 +301,8 @@ def _organize_chunk(
     chat_model: OpenAIChatModel,
     chunk: Sequence[str],
     categories: Sequence[str],
+    *,
+    retries: int = 2,
 ) -> OrganizedChunk | None:
     """Ask the model to group one chunk of keywords under the fixed categories."""
     prompt = (
@@ -296,7 +311,7 @@ def _organize_chunk(
         + "\n\nKeywords:\n"
         + "\n".join(f"- {term}" for term in chunk)
     )
-    return _request(chat_model, OrganizedChunk, _ORGANIZE_SYSTEM_PROMPT, prompt)
+    return _request(chat_model, OrganizedChunk, _ORGANIZE_SYSTEM_PROMPT, prompt, retries=retries)
 
 
 @dataclass(slots=True)
@@ -363,20 +378,29 @@ def _build_chain(
     reply), so the walk stops the moment it revisits a keyword: a cycle yields the chain built so
     far rather than looping. Depth is capped for the same reason a vocabulary is capped at all, and
     because a Lightroom keyword nobody can read is no better than no hierarchy.
+
+    Only the root's category counts: a category is where a whole tree is filed, and taking one from
+    a middle level would file this keyword's ancestors somewhere their own chains do not say.
     """
     chain = [term]
     seen = {term}
-    while (parent := parent_of.get(chain[0])) is not None and len(chain) < _MAX_DEPTH:
+    while (parent := parent_of.get(chain[0])) is not None:
         # A parent folded into a synonym belongs to whichever keyword kept it.
         parent = aliased.get(parent, parent)
         if parent in seen:
             break
         seen.add(parent)
         chain.insert(0, parent)
-    if (category := category_of.get(chain[0])) is not None and category != chain[0]:
-        # The category is a level like any other, so the broadest parent gives way to it rather
-        # than the chain growing past the cap.
-        return (category, *chain[: _MAX_DEPTH - 1])
+    # Compared case-insensitively: "animal" and "Animal" are one level, never Animal|animal|Bird.
+    if (category := category_of.get(chain[0])) is not None and category.casefold() not in {
+        segment.casefold() for segment in chain
+    }:
+        chain.insert(0, category)
+    if len(chain) > _MAX_DEPTH:
+        # Too deep: the keyword moves up to the deepest ancestor the cap allows. Cutting the top
+        # or a middle level instead would give that ancestor a second, shorter path here, so one
+        # keyword would sit under two parents. Every ancestor keeps the chain it has on its own.
+        chain = [*chain[: _MAX_DEPTH - 1], term]
     return tuple(chain)
 
 
@@ -430,6 +454,7 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
     api_base_url: str | None,
     api_key: str | None,
     workers: int = 1,
+    retries: int = 2,
 ) -> tuple[TrimResult, OrganizeStats]:
     """
     Fold synonyms together and give the kept keywords a hierarchy, using the model.
@@ -450,12 +475,17 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
         api_base_url=api_base_url,
         api_key=api_key,
     )
-    categories = choose_categories(chat_model, result.kept, fold_plurals=result.fold_plurals)
+    categories = choose_categories(
+        chat_model,
+        result.kept,
+        fold_plurals=result.fold_plurals,
+        retries=retries,
+    )
     chunks = _chunks(result.kept)
     logger.info("vocabulary_organize_started", chunks=len(chunks), terms=len(result.kept))
 
     def run_chunk(chunk: list[str]) -> _Applied:
-        replies = _organize_chunk(chat_model, chunk, categories)
+        replies = _organize_chunk(chat_model, chunk, categories, retries=retries)
         if replies is None:
             return _Applied(failed=True)
         return _apply_groups(replies.groups, chunk, categories, fold_plurals=result.fold_plurals)

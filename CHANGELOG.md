@@ -24,6 +24,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `vocabulary` reads Lightroom's CSV keyword export and counts a shared parent once per photo.
+  `--organize` keeps the keyword itself, and one parent path, when a chain is too deep.
 - A reader that stops early, as in `--json | head`, now ends the run at once and quietly. Before,
   tagging went on and the run exited with 120.
 - `watch` checks its options at startup and counts only the photos it tagged, and runs that start in
