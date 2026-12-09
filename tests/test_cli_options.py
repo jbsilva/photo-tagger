@@ -2,6 +2,7 @@
 
 import dataclasses
 import inspect
+import typing
 
 import pytest
 
@@ -126,3 +127,20 @@ def test_each_command_takes_every_config_option_it_has_a_flag_for(command: str) 
     expected = (flags & _config_option_names()) - _DELIBERATELY_NOT_FROM_CONFIG.get(command, set())
 
     assert allowed == expected
+
+
+@pytest.mark.parametrize(
+    ("config_cls", "settings_cls"),
+    _settings_pairs(),
+    ids=lambda cls: cls.__name__,
+)
+def test_flag_types_match_the_settings_types(config_cls: type, settings_cls: type) -> None:
+    """
+    A flag re-declares its field with the settings type, only wrapped in its annotation.
+
+    The settings schema is the one source of what a value may be; a flag that changed the type would
+    take values from the command line that the GUI and the config file refuse.
+    """
+    flag_hints = typing.get_type_hints(config_cls)
+    for name, settings_type in typing.get_type_hints(settings_cls).items():
+        assert flag_hints[name] == settings_type, name
