@@ -204,7 +204,11 @@ class ExtraFields:
             artist = "" if keep_creator else (self.artist or "")
             missing = skipped if skipped is not None else []
             payload |= self._notice_tags(values, artist=artist, photo=photo, skipped=missing)
-        payload.update(self.tags)
+        for tag, value in self.tags.items():
+            lowered = tag.casefold()
+            for existing_tag in [k for k in payload if k.casefold() == lowered]:
+                del payload[existing_tag]
+            payload[tag] = value
         return payload
 
     def preview(self, year: int) -> dict[str, str]:
@@ -288,11 +292,12 @@ def non_ascii_tags(payload: Mapping[str, str]) -> list[str]:
 
 
 # One tag, optionally behind groups: ``Artist``, ``XMP-dc:Rights``, ``EXIF:IFD0:Copyright``. No
-# wildcard, and no operator glued to the name: ``Keywords+=`` edits a list, which --set does not.
-_TAG_NAME = re.compile(r"^(?:[A-Za-z][A-Za-z0-9-]*:)*[A-Za-z][A-Za-z0-9_-]*$")
+# wildcard, no trailing '-', and no operator glued to the name: ``Keywords+=`` and ``Keywords-=``
+# edit a list, which --set does not.
+_TAG_NAME = re.compile(r"^(?:[A-Za-z][A-Za-z0-9-]*:)*[A-Za-z](?:[\w-]*\w)?$", re.ASCII)
 # Groups whose "tags" are facts about the file, not metadata in it. Writing them renames, moves, or
 # re-dates the file, or makes a link to it.
-_FILE_GROUPS = frozenset({"file", "system", "composite", "exiftool"})
+_FILE_GROUPS = frozenset({"file", "system", "composite", "exiftool", "extra", "macos"})
 # The same pseudo-tags, named without their group, and ExifTool's own options spelled as tags.
 # cspell:disable - ExifTool tag names in lower case, not words.
 _PSEUDO_TAGS = frozenset(
@@ -306,35 +311,105 @@ _PSEUDO_TAGS = frozenset(
         "filepermissions",
         "fileuserid",
         "forcewrite",
+        "geolocate",
         "geosync",
         "geotag",
         "geotime",
         "hardlink",
         "symlink",
         "testname",
+        "zoneidentifier",
         # ExifTool options, which it reads as such even when spelled like a tag.
         "addtagsfromfile",
         "alltagsfromfile",
+        "api",
+        "charset",
+        "config",
         "csv",
+        "d",
+        "delete_original",
+        "execute",
+        "if",
         "j",
         "json",
+        "o",
+        "out",
+        "overwrite_original",
+        "overwrite_original_in_place",
+        "p",
+        "restore_original",
+        "sep",
+        "srcfile",
+        "stay_open",
         "tagsfromfile",
+        "textout",
+        "w",
     },
 )
+# Numbered ExifTool options such as -if0, -if1, -execute0.
+_NUMBERED_EXIFTOOL_OPTION = re.compile(r"^(?:if|execute)\d+$", re.ASCII)
 # Prefixes of the macOS extended attributes and Spotlight fields ExifTool offers as tags.
 _PSEUDO_PREFIXES = ("xattr", "mditem")
 # cspell:enable - back to checking.
 
 
+# cspell:ignore makernotes printim canondr4 canonvrd nikonsettings - ExifTool names, casefolded.
+# Group names that ExifTool reads as "every tag in this block" when they stand alone: "--set XMP="
+# deletes the whole XMP block (in sidecar mode, the whole sidecar), "EXIF=" every EXIF tag. Of the
+# family 0 and 1 groups of ExifTool 13.60, these are the blocks a bare "NAME=" deletes. It refuses
+# the rest itself ("not writable"), and a few, such as Location and Software, are real tags.
+_BLOCK_GROUPS = frozenset(
+    {
+        "exif",
+        "xmp",
+        "iptc",
+        "icc_profile",
+        "makernotes",
+        "canon",
+        "canondr4",
+        "canonvrd",
+        "nikon",
+        "nikonsettings",
+        "adobe",
+        "json",
+        "seal",
+        "xml",
+        "photoshop",
+        "jfif",
+        "trailer",
+        "gps",
+        "ifd0",
+        "ifd1",
+        "exififd",
+        "interopifd",
+        "printim",
+    },
+)
+_BLOCK_GROUP_PATTERN = re.compile(r"^(?:xmp-[\w-]+|app\d{1,2})$", re.ASCII | re.IGNORECASE)
+
+
+def _is_block_group(tag: str) -> bool:
+    """Say whether *tag* is a bare group name, which ExifTool reads as every tag in that block."""
+    name = tag.casefold()
+    return ":" not in name and (name in _BLOCK_GROUPS or bool(_BLOCK_GROUP_PATTERN.match(name)))
+
+
 def _check_tag_name(tag: str, item: str) -> None:
     """Refuse a --set target that is not one plain metadata tag (see :data:`_PSEUDO_TAGS`)."""
     groups, _sep, name = tag.rpartition(":")
+    lowered = name.casefold()
     if not _TAG_NAME.match(tag):
         reason = "is not a tag name (letters, digits, '-' and '_', optionally behind GROUP:)"
-    elif name.casefold() in _PSEUDO_TAGS or name.casefold().startswith(_PSEUDO_PREFIXES):
+    elif (
+        lowered in _PSEUDO_TAGS
+        or lowered.startswith(_PSEUDO_PREFIXES)
+        or _NUMBERED_EXIFTOOL_OPTION.match(lowered)
+    ):
         reason = "is not metadata in the photo: writing it would change the file itself"
     elif any(group.casefold() in _FILE_GROUPS for group in groups.split(":") if group):
         reason = "names a group of file facts, not metadata in the photo"
+    elif _is_block_group(tag):
+        reason = "is a whole block of tags, not one tag: it would replace or delete all of them"
     else:
         return
     logger.error("field_assignment_refused", item=item, tag=tag)

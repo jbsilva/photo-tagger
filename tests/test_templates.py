@@ -193,3 +193,9 @@ def test_an_unknown_month_still_gives_the_year() -> None:
 def test_a_date_without_a_time_is_midnight() -> None:
     """A date with no clock part formats its hour, minute, and second as zero."""
     assert format_date("2019:05:04", "%H:%M:%S") == "00:00:00"
+
+
+def test_format_date_rejects_iso_week_year_on_partial_dates_and_allows_escaped_percent() -> None:
+    """%G on a year-only date would shift 2021 to 2020; %% literal escapes stay valid."""
+    assert format_date("2021", "%G") is None
+    assert format_date("2019", "%Y %%foo") == "2019 %foo"

@@ -54,8 +54,9 @@ _OFFSET = re.compile(r"[Z+]|(?<=.{10})-")
 _DATE_PARTS = 6
 # A year, a month, and a day: what any strftime code beyond the year needs.
 _FULL_DATE_PARTS = 3
-# Any strftime code other than a year's needs the month and the day too.
-_BEYOND_YEAR = re.compile(r"%[^YyCG%]")
+# Any strftime code other than a calendar year's needs the month and the day too. %G (ISO week
+# year) depends on Jan 1's weekday and returns the previous year for years like 2021.
+_BEYOND_YEAR = re.compile(r"%[^YyC]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +202,7 @@ def format_date(raw: str, fmt: str) -> str | None:
     text = _OFFSET.split(text, maxsplit=1)[0]
     parts = [int(number) for number in _NUMBER.findall(text)[:_DATE_PARTS]]
     if len(parts) < _FULL_DATE_PARTS or 0 in parts[1:_FULL_DATE_PARTS]:
-        if _BEYOND_YEAR.search(fmt):
+        if _BEYOND_YEAR.search(fmt.replace("%%", "")):
             return None
         parts = [parts[0], 1, 1]
     year, month, day, *clock = parts

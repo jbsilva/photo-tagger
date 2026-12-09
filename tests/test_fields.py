@@ -283,6 +283,15 @@ def test_non_ascii_tags_is_empty_for_a_plain_notice() -> None:
         "System:FileName=x.jpg",
         "HardLink=x",
         "Keywords+=extra",
+        "Keywords-=extra",
+        "FileName-=x.jpg",
+        "ZoneIdentifier=",
+        # cspell:disable-next-line - ExifTool pseudo-tag name.
+        "Geolocate=1",
+        "Extra:UserParam=x",
+        "MacOS:MDItemComment=x",
+        "restore_original=1",
+        "w=/tmp/out.txt",
         "XAttrQuarantine=x",
         "tagsFromFile=/tmp/other.jpg",
         "json=/tmp/tags.json",
@@ -294,6 +303,14 @@ def test_parse_assignment_refuses_what_is_not_one_metadata_tag(item: str) -> Non
         parse_assignment(item)
 
 
+def test_raw_tags_override_case_variant_duplicates() -> None:
+    """A --set tag in different casing replaces the generated key instead of sending both."""
+    fields = ExtraFields(artist="Ada", tags={"xmp-dc:creator": "Grace"})
+    payload = fields.resolve(_taken(2025))
+    assert payload["xmp-dc:creator"] == "Grace"
+    assert TAG_XMP_CREATOR not in payload
+
+
 @pytest.mark.parametrize(
     "item",
     ["Artist=Ada", "XMP-dc:Rights=R", "EXIF:IFD0:Copyright=(c) Ada", "XMP-xmpRights:Marked=True"],
@@ -302,3 +319,49 @@ def test_parse_assignment_accepts_plain_tags(item: str) -> None:
     """Ordinary tags, with or without their groups, still go through."""
     tag, _value = parse_assignment(item)
     assert tag == item.partition("=")[0]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "EXIF=",
+        "XMP=",
+        "IPTC=",
+        "MakerNotes=",
+        "ICC_Profile=",
+        "xmp-dc=",
+        "APP14=",
+        "GPS=",
+        # Blocks ExifTool 13.60 also deletes whole: the maker notes of a Canon or Nikon RAW.
+        "Canon=",
+        "Nikon=",
+        "CanonVRD=",
+        "XML=",
+    ],
+)
+def test_set_refuses_a_bare_group_name(item: str) -> None:
+    """ExifTool reads a bare group as every tag in it: "XMP=" deleted the whole XMP block."""
+    with pytest.raises(FieldError, match="whole block"):
+        parse_assignment(item)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "AllDates=2024:01:01 10:00:00",
+        "XMP:Rating=5",
+        "GPSLatitude=1",
+        "Location=Pier",
+        "Event=Race",
+    ],
+)
+def test_set_still_takes_tags_whose_names_start_like_a_group(item: str) -> None:
+    """Only a bare block is refused: AllDates, GPSLatitude, and Location are single tags."""
+    assert parse_assignment(item)[0] == item.split("=", 1)[0]
+
+
+@pytest.mark.parametrize("item", ["if0=1", "execute1=foo", "api=LargeFileSupport", "charset=utf8"])
+def test_parse_assignment_refuses_numbered_and_misc_exiftool_options(item: str) -> None:
+    """Numbered ExifTool options (-if0, -execute1) and non-tag flags must be refused."""
+    with pytest.raises(FieldError, match="not metadata"):
+        parse_assignment(item)

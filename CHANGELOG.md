@@ -13,6 +13,10 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--set` refuses a bare group name such as `XMP=`, `EXIF=`, or `Canon=` (the maker notes), which
+  ExifTool reads as "every tag in that block" and would wipe.
+- `--set` refuses more ExifTool option names (such as `if` and `execute`) and names that end in `-`.
+  Notice templates handle `%G` and `%%` on a photo dated only by its year.
 - XMP sidecars no longer get the IPTC and EXIF tags that ExifTool dropped, and PNG writes skip IPTC.
   IPTC text in unmarked UTF-8 now reads back correctly.
 - A save writes to an existing `IMG.XMP` sidecar instead of creating a second `IMG.xmp` beside it.
@@ -27,6 +31,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- `set` refuses the numbered ExifTool options (`if0=`, `execute1=`) and `api`, `charset`, `d`, and
+  `sep`, as it already refused `if` and `execute`.
 - A file name with a line break or a leading `-` can no longer pass options to ExifTool. A bulk scan
   skips such a file and reads the rest of the folder.
 
