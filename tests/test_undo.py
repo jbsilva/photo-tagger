@@ -633,6 +633,14 @@ def test_count_targets_counts_a_shared_sidecar_once(tmp_path: Path) -> None:
     assert count_targets([]) == 0
 
 
+def test_read_journal_reports_a_file_that_is_not_utf8(tmp_path: Path) -> None:
+    """A journal with bytes that are not UTF-8 is an UndoError, not a traceback."""
+    journal = tmp_path / "bad.jsonl"
+    journal.write_bytes(b"\xff\xfe{}")
+    with pytest.raises(UndoError, match="Could not read"):
+        read_journal(journal)
+
+
 def _plain_record(target: Path) -> WriteRecord:
     """Build a record for *target* without a file on disk: settling only reads the target name."""
     return WriteRecord(image=str(target.with_suffix(".cr3")), target=str(target), created=True)

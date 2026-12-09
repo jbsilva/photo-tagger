@@ -323,7 +323,7 @@ def read_journal(path: Path) -> list[WriteRecord]:
     """
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         msg = f"Could not read undo journal {path}: {exc}"
         raise UndoError(msg) from exc
 
