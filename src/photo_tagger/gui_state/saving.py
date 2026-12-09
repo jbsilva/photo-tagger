@@ -33,9 +33,9 @@ from photo_tagger.metadata import (
     FieldSources,
     write_metadata_everywhere,
 )
+from photo_tagger.metadata.write_plan import WriteTarget, parse_sidecar_overrides, plan_writes
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import select_camera_fields, select_location
-from photo_tagger.write_plan import WriteTarget, parse_sidecar_overrides, plan_writes
 
 
 if TYPE_CHECKING:

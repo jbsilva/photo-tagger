@@ -383,12 +383,10 @@ source_modules = [
     "photo_tagger.telemetry_facts",
     "photo_tagger.telemetry_state",
     "photo_tagger.templates",
-    "photo_tagger.undo",
     "photo_tagger.vocabulary",
     "photo_tagger.vocabulary_build",
     "photo_tagger.vocabulary_organize",
     "photo_tagger.watch",
-    "photo_tagger.write_plan",
     "photo_tagger.cli_fields",
     "photo_tagger.cli_options",
     "photo_tagger.cli_reports",
@@ -444,12 +442,10 @@ source_modules = [
     "photo_tagger.telemetry_facts",
     "photo_tagger.telemetry_state",
     "photo_tagger.templates",
-    "photo_tagger.undo",
     "photo_tagger.vocabulary",
     "photo_tagger.vocabulary_build",
     "photo_tagger.vocabulary_organize",
     "photo_tagger.watch",
-    "photo_tagger.write_plan",
 ]
 forbidden_modules = [
     "photo_tagger.cli_fields",
@@ -504,7 +500,11 @@ forbidden_modules = [
 name = "The pure modules do no I/O"
 type = "forbidden"
 source_modules = [
+    "photo_tagger.fields",
     "photo_tagger.keywords",
+    "photo_tagger.metadata.codec",
+    "photo_tagger.metadata.tags",
+    "photo_tagger.metadata.write_plan",
     "photo_tagger.models",
     "photo_tagger.prompt_context",
     "photo_tagger.script_guard",
@@ -515,7 +515,11 @@ forbidden_modules = [
     "exiftool",
     "httpx2",
     "openai",
-    "photo_tagger.metadata",
+    "photo_tagger.metadata.exiftool_io",
+    "photo_tagger.metadata.read",
+    "photo_tagger.metadata.scan",
+    "photo_tagger.metadata.undo",
+    "photo_tagger.metadata.write",
     "photo_tagger.telemetry",
     "pydantic_ai",
 ]

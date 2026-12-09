@@ -49,6 +49,7 @@ from photo_tagger.errors import (
 )
 from photo_tagger.locking import FileLock, LockHeldError
 from photo_tagger.logging_setup import setup_logging
+from photo_tagger.metadata.undo import open_journal
 from photo_tagger.notify import APP_NAME, notify
 from photo_tagger.observability import configure_tracing
 from photo_tagger.pacing import Pacer, build_pacer
@@ -56,7 +57,6 @@ from photo_tagger.pipeline import BatchTotals, ImageOutcome, ProcessingOptions, 
 from photo_tagger.progress import batch_progress
 from photo_tagger.prompt_context import prompt_with_hint
 from photo_tagger.sessions import plan_sessions
-from photo_tagger.undo import open_journal
 from photo_tagger.vocabulary import load_vocabulary, prompt_with_vocabulary
 
 
@@ -68,8 +68,8 @@ if TYPE_CHECKING:
 
     from photo_tagger.cache import InferenceCache
     from photo_tagger.csv_report import CsvReportWriter
+    from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
-    from photo_tagger.undo import UndoJournal
 
 
 def enable_tracing(log: LogConfig) -> None:

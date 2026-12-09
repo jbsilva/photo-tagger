@@ -20,11 +20,6 @@ from photo_tagger.metadata import (
     SOURCE_SIDECAR,
     TAG_EXIF_PROCESSING_SOFTWARE,
     WriteResult,
-    _block_has_indicator,
-    _build_write_payload,
-    _coerce_to_list,
-    _dedup_preserving_first_case,
-    _value_is_present,
     find_field_presence,
     find_tagged_images,
     first_caption,
@@ -42,9 +37,16 @@ from photo_tagger.metadata import (
     write_metadata,
     write_metadata_everywhere,
 )
+from photo_tagger.metadata.codec import (
+    _block_has_indicator,
+    _build_write_payload,
+    _coerce_to_list,
+    _dedup_preserving_first_case,
+    _value_is_present,
+)
+from photo_tagger.metadata.write_plan import parse_sidecar_overrides, plan_writes, use_sidecar_for
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
-from photo_tagger.write_plan import parse_sidecar_overrides, plan_writes, use_sidecar_for
 
 
 if TYPE_CHECKING:
@@ -75,7 +77,7 @@ def test_managed_helper_uses_configured_executable(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/opt/et/exiftool")
     helper = _fake_helper()
     with (
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper) as ctor,
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper) as ctor,
         managed_helper(None) as opened,
     ):
         assert opened is helper
@@ -91,8 +93,8 @@ def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.M
     monkeypatch.delenv("PHOTO_TAGGER_EXIFTOOL", raising=False)
     helper = _fake_helper()
     with (
-        patch("photo_tagger.metadata.find_program", return_value="/usr/bin/exiftool"),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper) as ctor,
+        patch("photo_tagger.metadata.exiftool_io.find_program", return_value="/usr/bin/exiftool"),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper) as ctor,
         managed_helper(None),
     ):
         pass
@@ -105,8 +107,8 @@ def test_managed_helper_refuses_an_exiftool_found_nowhere_on_path(
     """Falling back to the bare name would let Windows run an exiftool.exe from the photo folder."""
     monkeypatch.delenv("PHOTO_TAGGER_EXIFTOOL", raising=False)
     with (
-        patch("photo_tagger.metadata.find_program", return_value=None),
-        patch("photo_tagger.metadata.ExifToolHelper") as ctor,
+        patch("photo_tagger.metadata.exiftool_io.find_program", return_value=None),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as ctor,
         pytest.raises(FileNotFoundError, match="exiftool is not on PATH"),
         managed_helper(None),
     ):
@@ -118,7 +120,7 @@ def test_managed_helper_yields_supplied_helper_without_opening() -> None:
     """A caller-supplied helper is reused as-is; no new ExifToolHelper is constructed."""
     supplied = MagicMock()
     with (
-        patch("photo_tagger.metadata.ExifToolHelper") as ctor,
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as ctor,
         managed_helper(supplied) as opened,
     ):
         assert opened is supplied
@@ -318,7 +320,7 @@ def test_write_metadata_everywhere_follows_an_override(tmp_path: Path) -> None:
     img.write_text("x")
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok, written = write_metadata_everywhere(
             img,
             KeywordSet(subject=["Bird"]),
@@ -344,7 +346,7 @@ def test_write_metadata_everywhere_writes_both_targets(tmp_path: Path) -> None:
     img.write_text("x")
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok, written = write_metadata_everywhere(
             img,
             KeywordSet(subject=["Bird"]),
@@ -368,7 +370,7 @@ def test_write_metadata_everywhere_saves_exif_tags_under_both_without_the_sideca
     img.write_text("x")
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok, written = write_metadata_everywhere(
             img,
             KeywordSet(),
@@ -388,7 +390,7 @@ def test_write_metadata_everywhere_reports_a_half_written_photo(tmp_path: Path) 
     helper = _fake_helper()
     helper.set_tags.side_effect = [None, ValueError("boom")]
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok, written = write_metadata_everywhere(
             img,
             KeywordSet(subject=["Bird"]),
@@ -408,7 +410,7 @@ def test_write_metadata_skips_a_target_that_already_carries_every_value(tmp_path
     helper = _fake_helper([{"XMP:Subject": "Bird", "XMP:Rights": "© 2019 Ada", "XMP:Marked": True}])
     extra = {"XMP-dc:Rights": "© 2019 Ada", "XMP-xmpRights:Marked": "True"}
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         result = write_metadata(img, KeywordSet(subject=["Bird"]), extra=extra)
 
     assert result == WriteResult.UNCHANGED
@@ -422,7 +424,7 @@ def test_write_metadata_writes_only_the_tags_that_changed(tmp_path: Path) -> Non
     (tmp_path / "a.xmp").write_text("x")
     helper = _fake_helper([{"XMP:Subject": ["Bird"], "XMP:Rights": "© 2018 Ada"}])
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         result = write_metadata(
             img,
             KeywordSet(subject=["Bird"]),
@@ -439,7 +441,7 @@ def test_write_metadata_always_writes_a_tag_it_cannot_compare(tmp_path: Path) ->
     helper = _fake_helper([{"EXIF:Copyright": "X", "XMP:Rights": "X"}])
     extra = {"IFD0:Copyright": "X", "XMP-dc:Rights": "X", "XMP-other:Rights": "X"}
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         write_metadata(img, KeywordSet(), extra=extra, use_sidecar=False)
 
     assert set(helper.set_tags.call_args.kwargs["tags"]) == {*extra, TAG_EXIF_PROCESSING_SOFTWARE}
@@ -450,7 +452,7 @@ def test_an_embedded_write_names_photo_tagger_as_its_software(tmp_path: Path) ->
     img = _jpeg_file(tmp_path / "a.jpg")
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         write_metadata(img, KeywordSet(subject=["Bird"]), use_sidecar=False)
 
     kwargs = helper.set_tags.call_args.kwargs
@@ -464,7 +466,7 @@ def test_a_sidecar_write_logs_the_save_in_xmp_only(tmp_path: Path) -> None:
     img = tmp_path / "a.dng"
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         write_metadata(img, KeywordSet(subject=["Bird"]), use_sidecar=True)
 
     kwargs = helper.set_tags.call_args.kwargs
@@ -477,7 +479,7 @@ def test_a_set_processing_software_wins_over_the_stamp(tmp_path: Path) -> None:
     img = _jpeg_file(tmp_path / "a.jpg")
     helper = _fake_helper([{"EXIF:ProcessingSoftware": "Mine"}])
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         write_metadata(
             img,
             KeywordSet(subject=["Bird"]),
@@ -507,7 +509,7 @@ def test_write_metadata_everywhere_leaves_an_untouched_target_out_of_the_journal
     (tmp_path / "a.xmp").write_text("x")
     helper = _fake_helper([{"XMP:Subject": "Bird"}])
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok, written = write_metadata_everywhere(
             img,
             KeywordSet(subject=["Bird"]),
@@ -577,8 +579,8 @@ def test_find_tagged_images_returns_paths_with_indicator(tmp_path: Path) -> None
     ]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         tagged = find_tagged_images([a, b])
 
@@ -601,7 +603,7 @@ def test_find_tagged_images_credits_every_image_sharing_a_sidecar(tmp_path: Path
     sidecar.write_text("x")
 
     fake_helper = _fake_helper([{"SourceFile": str(sidecar), "XMP:Subject": ["Beach"]}])
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
         tagged = find_tagged_images([raw, jpg])
 
     assert tagged == {raw, jpg}
@@ -609,7 +611,7 @@ def test_find_tagged_images_credits_every_image_sharing_a_sidecar(tmp_path: Path
 
 def test_find_tagged_images_returns_empty_for_empty_input() -> None:
     """An empty input list short-circuits without invoking exiftool."""
-    with patch("photo_tagger.metadata.ExifToolHelper") as helper:
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as helper:
         assert find_tagged_images([]) == set()
     helper.assert_not_called()
 
@@ -626,8 +628,8 @@ def test_find_tagged_images_degrades_to_empty_on_exiftool_error(tmp_path: Path) 
     fake_helper.get_tags.side_effect = ValueError("exiftool unavailable")
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         assert find_tagged_images([a]) == set()
 
@@ -648,8 +650,8 @@ def test_find_field_presence_classifies_each_field(tmp_path: Path) -> None:
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         presence = find_field_presence([a, b, c])
 
@@ -673,8 +675,8 @@ def test_find_field_presence_reads_the_copyright_notice(tmp_path: Path) -> None:
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         presence = find_field_presence([exif, iptc, xmp, blank])
 
@@ -701,10 +703,10 @@ def test_find_field_presence_unions_image_and_sidecar(tmp_path: Path) -> None:
     )
     with (
         patch(
-            "photo_tagger.metadata.metadata_targets",
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
             side_effect=lambda _p: [str(image), str(sidecar)],
         ),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         presence = find_field_presence([image])
 
@@ -721,7 +723,7 @@ def test_find_field_presence_credits_every_image_sharing_a_sidecar(tmp_path: Pat
     sidecar.write_text("x")
 
     fake_helper = _fake_helper([{"SourceFile": str(sidecar), "XMP:Title": "T"}])
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
         presence = find_field_presence([raw, jpg])
 
     assert presence[raw] == {FIELD_TITLE}
@@ -730,7 +732,7 @@ def test_find_field_presence_credits_every_image_sharing_a_sidecar(tmp_path: Pat
 
 def test_find_field_presence_empty_input_skips_exiftool() -> None:
     """An empty input list returns an empty map without invoking exiftool."""
-    with patch("photo_tagger.metadata.ExifToolHelper") as helper:
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as helper:
         assert find_field_presence([]) == {}
     helper.assert_not_called()
 
@@ -748,8 +750,8 @@ def test_find_field_presence_degrades_on_exiftool_error(tmp_path: Path) -> None:
     helper = _fake_helper()
     helper.get_tags.side_effect = ValueError("boom")
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert find_field_presence([img]) == {}
 
@@ -780,8 +782,8 @@ def test_find_tagged_images_salvages_batch_with_one_bad_file(tmp_path: Path) -> 
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert find_tagged_images([good, bad]) == {good}
 
@@ -805,10 +807,10 @@ def test_a_broken_sidecar_does_not_hide_what_the_photo_carries(tmp_path: Path) -
     )
     with (
         patch(
-            "photo_tagger.metadata.metadata_targets",
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
             side_effect=lambda p: [str(p), str(sidecar)],
         ),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         context = read_image_context(photo)
 
@@ -831,8 +833,8 @@ def test_find_field_presence_salvages_batch_with_one_bad_file(tmp_path: Path) ->
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         presence = find_field_presence([good, bad])
 
@@ -847,8 +849,8 @@ def test_batched_get_tags_falls_back_when_nothing_to_salvage(tmp_path: Path) -> 
     helper = _fake_helper()
     helper.get_tags.side_effect = ExifToolExecuteError(1, "", "exiftool blew up", [])
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert find_tagged_images([img]) == set()
         assert find_field_presence([img]) == {}
@@ -859,8 +861,8 @@ def test_find_field_presence_skips_paths_with_no_targets(tmp_path: Path) -> None
     ghost = tmp_path / "missing.cr3"  # never created
     helper = _fake_helper()
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert find_field_presence([ghost]) == {ghost: set()}
     helper.get_tags.assert_not_called()
@@ -872,8 +874,8 @@ def test_find_field_presence_ignores_unrecognized_source_file(tmp_path: Path) ->
     img.write_text("x")
     helper = _fake_helper([{"SourceFile": "/elsewhere/other.cr3", "XMP:Title": "T"}])
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert find_field_presence([img]) == {img: set()}
 
@@ -894,8 +896,8 @@ def test_iter_field_presence_splits_the_read_into_batches(tmp_path: Path) -> Non
         {"SourceFile": name, "XMP:Title": "T"} for name in files
     ]
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper) as ctor,
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper) as ctor,
     ):
         batches = list(iter_field_presence(paths, batch_size=2))
 
@@ -915,8 +917,8 @@ def test_iter_field_presence_counts_a_failed_batch_and_keeps_going(tmp_path: Pat
         [{"SourceFile": str(path), "XMP:Title": "T"} for path in paths[2:]],
     ]
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         batches = list(iter_field_presence(paths, batch_size=2))
 
@@ -930,8 +932,8 @@ def test_iter_field_presence_stops_reading_when_abandoned(tmp_path: Path) -> Non
     paths = _presence_images(tmp_path, 6)
     helper = _fake_helper([])
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         batches = iter_field_presence(paths, batch_size=2)
         next(batches)
@@ -957,8 +959,8 @@ def test_iter_field_presence_pulls_its_input_one_batch_at_a_time(tmp_path: Path)
             yield path
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         batches = iter_field_presence(feed(), batch_size=2)
         next(batches)
@@ -971,7 +973,10 @@ def test_iter_field_presence_pulls_its_input_one_batch_at_a_time(tmp_path: Path)
 def test_iter_field_presence_degrades_when_exiftool_cannot_start(tmp_path: Path) -> None:
     """With no exiftool binary the read yields nothing, so every photo stays unknown."""
     paths = _presence_images(tmp_path, 2)
-    with patch("photo_tagger.metadata.ExifToolHelper", side_effect=FileNotFoundError("exiftool")):
+    with patch(
+        "photo_tagger.metadata.exiftool_io.ExifToolHelper",
+        side_effect=FileNotFoundError("exiftool"),
+    ):
         assert list(iter_field_presence(paths)) == []
         assert find_field_presence(paths) == {}
 
@@ -985,8 +990,8 @@ def test_find_tagged_images_skips_paths_with_no_targets(tmp_path: Path) -> None:
     fake_helper.__exit__.return_value = False
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         assert find_tagged_images([ghost]) == set()
     fake_helper.get_tags.assert_not_called()
@@ -1013,8 +1018,8 @@ def test_read_image_context_batches_keywords_location_camera_and_gps(tmp_path: P
     ]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(img)
 
@@ -1047,8 +1052,8 @@ def test_read_image_context_skips_blank_camera_location_and_gps_tags(tmp_path: P
     ]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(img)
 
@@ -1070,8 +1075,8 @@ def test_read_image_context_includes_content_hash_when_requested(tmp_path: Path)
     ]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(img, include_content_hash=True)
 
@@ -1093,8 +1098,8 @@ def test_read_image_context_omits_content_hash_by_default(tmp_path: Path) -> Non
     fake_helper.get_tags.return_value = [{"XMP:Subject": ["Beach"]}]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(img)
 
@@ -1116,8 +1121,8 @@ def test_read_image_context_content_hash_none_when_unsupported(tmp_path: Path) -
     fake_helper.get_tags.return_value = [{"SourceFile": str(img), "XMP:Subject": ["Beach"]}]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(img, include_content_hash=True)
 
@@ -1140,8 +1145,8 @@ def test_read_image_context_collapses_case_duplicates_across_blocks(tmp_path: Pa
     ]
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(img)
 
@@ -1158,8 +1163,8 @@ def test_read_image_context_returns_empty_when_no_targets(tmp_path: Path) -> Non
     fake_helper.__exit__.return_value = False
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         context = read_image_context(ghost)
 
@@ -1241,8 +1246,8 @@ def test_find_tagged_images_returns_empty_when_no_block_is_tagged(tmp_path: Path
     helper = _fake_helper([{"SourceFile": str(img), "File:FileSize": 100}])
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert find_tagged_images([img]) == set()
 
@@ -1255,8 +1260,8 @@ def test_read_image_context_returns_empty_on_exiftool_error(tmp_path: Path) -> N
     helper.get_tags.side_effect = ValueError("boom")
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         context = read_image_context(img)
 
@@ -1269,7 +1274,7 @@ def test_write_metadata_with_backup_omits_overwrite_param(tmp_path: Path) -> Non
     img = tmp_path / "img.cr3"
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok = write_metadata(img, KeywordSet(subject=["Bird"]), backup=True)
 
     assert ok == WriteResult.WRITTEN
@@ -1281,7 +1286,7 @@ def test_write_metadata_without_backup_passes_overwrite_original(tmp_path: Path)
     img = tmp_path / "img.cr3"
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         ok = write_metadata(img, KeywordSet(subject=["Bird"]), backup=False)
 
     assert ok == WriteResult.WRITTEN
@@ -1298,7 +1303,7 @@ def test_write_metadata_targets_the_sidecar_by_default(tmp_path: Path) -> None:
     img = tmp_path / "img.cr3"
     helper = _fake_helper()
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         write_metadata(img, KeywordSet(subject=["Bird"]), use_sidecar=True)
         write_metadata(img, KeywordSet(subject=["Bird"]), use_sidecar=False)
 
@@ -1355,8 +1360,8 @@ def test_read_caption_prefers_xmp_over_the_fallback_tags(tmp_path: Path) -> None
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_caption(img) == ("Preferred Title", "Preferred caption.")
 
@@ -1382,8 +1387,8 @@ def test_read_caption_ignores_an_empty_preferred_tag(tmp_path: Path) -> None:
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_caption(img) == ("Fallback Title", "Fallback caption.")
 
@@ -1394,7 +1399,7 @@ def test_write_metadata_returns_false_on_exiftool_error(tmp_path: Path) -> None:
     helper = _fake_helper()
     helper.set_tags.side_effect = ValueError("boom")
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         assert write_metadata(img, KeywordSet(subject=["Bird"])) == WriteResult.FAILED
 
 
@@ -1418,7 +1423,7 @@ def test_write_metadata_retries_a_minor_error_ignoring_it(tmp_path: Path) -> Non
         None,
     ]
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         written = write_metadata(
             img,
             KeywordSet(subject=["Bird"]),
@@ -1439,7 +1444,7 @@ def test_write_metadata_does_not_retry_an_error_m_would_not_waive(tmp_path: Path
     helper = _fake_helper()
     helper.set_tags.side_effect = _execute_error("Error: File format error - img.dng\n")
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         assert write_metadata(img, KeywordSet(subject=["Bird"])) == WriteResult.FAILED
 
     assert helper.set_tags.call_count == 1
@@ -1458,8 +1463,8 @@ def test_read_caption_reads_title_and_description_with_fallbacks(tmp_path: Path)
         [{"IPTC:ObjectName": "Fallback Title", "EXIF:ImageDescription": "Fallback caption."}],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_caption(img) == ("Fallback Title", "Fallback caption.")
 
@@ -1483,8 +1488,11 @@ def test_read_caption_prefers_the_sidecar_over_the_image(tmp_path: Path) -> None
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img), str(sidecar)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch(
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
+            return_value=[str(img), str(sidecar)],
+        ),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         title, description = read_caption(img)
     assert description == "A real caption."
@@ -1505,8 +1513,11 @@ def test_read_caption_values_reports_what_the_sidecar_shadows(tmp_path: Path) ->
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img), str(sidecar)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch(
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
+            return_value=[str(img), str(sidecar)],
+        ),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         found = read_caption_values(img)
 
@@ -1535,8 +1546,11 @@ def test_read_caption_values_heads_the_list_with_the_winning_tag(tmp_path: Path)
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img), str(sidecar)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch(
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
+            return_value=[str(img), str(sidecar)],
+        ),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         found = read_caption_values(img)
 
@@ -1552,8 +1566,8 @@ def test_read_image_context_reads_the_existing_caption(tmp_path: Path) -> None:
         [{"SourceFile": str(img), "XMP:Title": "A title", "XMP:Description": "A caption."}],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         context = read_image_context(img)
     assert context.existing_title == "A title"
@@ -1569,8 +1583,8 @@ def test_read_image_context_prefers_the_xmp_notice(tmp_path: Path) -> None:
         [{"SourceFile": str(img), "EXIF:Copyright": "(c) 2019 Ada", "XMP:Rights": "© 2019 Ada"}],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         context = read_image_context(img)
     assert context.existing_copyright == "© 2019 Ada"
@@ -1582,15 +1596,15 @@ def test_read_caption_returns_none_when_absent(tmp_path: Path) -> None:
     img.write_text("x")
     helper = _fake_helper([{"SourceFile": str(img)}])
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_caption(img) == (None, None)
 
 
 def test_read_caption_returns_none_when_no_targets(tmp_path: Path) -> None:
     """A missing file (no metadata targets) returns (None, None) without calling exiftool."""
-    with patch("photo_tagger.metadata.metadata_targets", return_value=[]):
+    with patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]):
         assert read_caption(tmp_path / "ghost.cr3") == (None, None)
 
 
@@ -1601,8 +1615,8 @@ def test_read_caption_returns_none_on_exiftool_error(tmp_path: Path) -> None:
     helper = _fake_helper()
     helper.get_tags.side_effect = ValueError("boom")
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_caption(img) == (None, None)
 
@@ -1682,8 +1696,8 @@ def test_read_metadata_sources_reports_image_and_sidecar(tmp_path: Path) -> None
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img), xmp]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img), xmp]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_metadata_sources(img) == [SOURCE_IMAGE, SOURCE_SIDECAR]
 
@@ -1699,8 +1713,8 @@ def test_read_metadata_sources_deduplicates_same_source(tmp_path: Path) -> None:
         ],
     )
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_metadata_sources(img) == [SOURCE_IMAGE]
 
@@ -1711,15 +1725,15 @@ def test_read_metadata_sources_skips_targets_without_metadata(tmp_path: Path) ->
     img.write_text("x")
     helper = _fake_helper([{"SourceFile": str(img), "EXIF:Make": "Canon"}])
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_metadata_sources(img) == []
 
 
 def test_read_metadata_sources_empty_when_no_targets(tmp_path: Path) -> None:
     """A missing file yields no sources without calling exiftool."""
-    with patch("photo_tagger.metadata.metadata_targets", return_value=[]):
+    with patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]):
         assert read_metadata_sources(tmp_path / "ghost.cr3") == []
 
 
@@ -1730,8 +1744,8 @@ def test_read_metadata_sources_returns_empty_on_exiftool_error(tmp_path: Path) -
     helper = _fake_helper()
     helper.get_tags.side_effect = ValueError("boom")
     with (
-        patch("photo_tagger.metadata.metadata_targets", return_value=[str(img)]),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(img)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
         assert read_metadata_sources(img) == []
 
@@ -1744,7 +1758,7 @@ def test_read_capture_times_parses_exif_timestamps(tmp_path: Path) -> None:
         [{"SourceFile": str(photo), "EXIF:DateTimeOriginal": "2026:05:01 09:15:30"}],
     )
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         times = read_capture_times([photo])
 
     # Naive by definition: EXIF records the camera's own clock, with no zone.
@@ -1765,13 +1779,13 @@ def test_read_capture_times_skips_missing_and_malformed_values(tmp_path: Path) -
         ],
     )
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         assert read_capture_times([blank, broken]) == {}
 
 
 def test_read_capture_times_returns_empty_for_no_existing_files(tmp_path: Path) -> None:
     """Paths that are not files never reach exiftool."""
-    with patch("photo_tagger.metadata.ExifToolHelper") as ctor:
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as ctor:
         assert read_capture_times([tmp_path / "gone.cr3"]) == {}
     ctor.assert_not_called()
 
@@ -1783,7 +1797,7 @@ def test_read_capture_times_survives_an_exiftool_error(tmp_path: Path) -> None:
     helper = _fake_helper()
     helper.get_tags.side_effect = ValueError("boom")
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         assert read_capture_times([photo]) == {}
 
 
@@ -1795,7 +1809,7 @@ def test_read_capture_times_survives_a_missing_exiftool_binary(tmp_path: Path) -
     # What pyexiftool raises when it cannot find the binary at all.
     helper.get_tags.side_effect = FileNotFoundError('"exiftool" is not found, on path')
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         assert read_capture_times([photo]) == {}
 
 
@@ -1806,7 +1820,7 @@ def test_write_metadata_reports_a_missing_exiftool_binary(tmp_path: Path) -> Non
     helper = _fake_helper()
     helper.set_tags.side_effect = FileNotFoundError('"exiftool" is not found, on path')
 
-    with patch("photo_tagger.metadata.ExifToolHelper", return_value=helper):
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
         written = write_metadata(photo, title="T", description="D", keywords=KeywordSet())
 
     assert written == WriteResult.FAILED
@@ -1833,10 +1847,10 @@ def test_read_keyword_sets_merges_image_and_sidecar_keywords(tmp_path: Path) -> 
     )
     with (
         patch(
-            "photo_tagger.metadata.metadata_targets",
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
             side_effect=lambda p: [str(p), str(p.with_suffix(".xmp"))],
         ),
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=fake_helper),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
         keywords = read_keyword_sets([image, bare])
 
@@ -1851,8 +1865,11 @@ def test_read_keyword_sets_reports_an_exiftool_failure_as_an_empty_dict(tmp_path
     image.write_text("x")
 
     with (
-        patch("photo_tagger.metadata.metadata_targets", side_effect=lambda p: [str(p)]),
-        patch("photo_tagger.metadata.ExifToolHelper", side_effect=ValueError("no exiftool")),
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch(
+            "photo_tagger.metadata.exiftool_io.ExifToolHelper",
+            side_effect=ValueError("no exiftool"),
+        ),
     ):
         assert read_keyword_sets([image]) == {}
 
@@ -1860,7 +1877,7 @@ def test_read_keyword_sets_reports_an_exiftool_failure_as_an_empty_dict(tmp_path
 def test_read_keyword_sets_with_no_paths_reads_nothing(tmp_path: Path) -> None:
     """An empty batch short-circuits before exiftool is opened."""
     assert read_keyword_sets([]) == {}
-    with patch("photo_tagger.metadata.metadata_targets", return_value=[]):
+    with patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]):
         assert read_keyword_sets([tmp_path / "gone.cr3"]) == {tmp_path / "gone.cr3": KeywordSet()}
 
 
@@ -1870,7 +1887,7 @@ def test_read_fields_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None:
     image.write_bytes(b"\xff\xd8stub")
 
     with patch(
-        "photo_tagger.metadata._batched_get_tags",
+        "photo_tagger.metadata.scan._batched_get_tags",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_fields(image, SHOWN_FIELDS) == []
@@ -1882,7 +1899,7 @@ def test_read_all_tags_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None
     image.write_bytes(b"\xff\xd8stub")
 
     with patch(
-        "photo_tagger.metadata.managed_helper",
+        "photo_tagger.metadata.scan.managed_helper",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_all_tags(image) == {}
@@ -1928,7 +1945,7 @@ def test_field_sources_written_reads_only_the_target_files() -> None:
     from pathlib import Path  # noqa: PLC0415
 
     from photo_tagger.metadata import FieldSources  # noqa: PLC0415
-    from photo_tagger.write_plan import WriteTarget  # noqa: PLC0415
+    from photo_tagger.metadata.write_plan import WriteTarget  # noqa: PLC0415
 
     found = FieldSources(image={"EXIF:Copyright": "a"}, sidecar={"XMP:Rights": "b"})
     photo = WriteTarget(path=Path("a.jpg"), use_sidecar=False, existed=True)
@@ -1946,7 +1963,7 @@ def test_read_field_sources_answers_every_photo_even_when_the_read_fails(tmp_pat
     image.write_bytes(b"x")
     assert read_field_sources([image], ())[image].values == {}
     with patch(
-        "photo_tagger.metadata.managed_helper",
+        "photo_tagger.metadata.scan.managed_helper",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_field_sources([image], ("EXIF:Artist",))[image].values == {}
@@ -1954,7 +1971,7 @@ def test_read_field_sources_answers_every_photo_even_when_the_read_fails(tmp_pat
 
 def test_fit_bytes_never_cuts_inside_a_character() -> None:
     """A cut that lands inside a multi-byte character drops the whole character."""
-    from photo_tagger.metadata import _fit_bytes  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _fit_bytes  # noqa: PLC0415
 
     assert _fit_bytes("a" * 31 + "Ł", 32) == "a" * 31
     assert _fit_bytes("short", 32) == "short"
@@ -1962,7 +1979,7 @@ def test_fit_bytes_never_cuts_inside_a_character() -> None:
 
 def test_fit_iptc_cuts_only_iptc_values_with_a_known_limit() -> None:
     """XMP has no such limit, and an IPTC dataset without a known one is left to ExifTool."""
-    from photo_tagger.metadata import _fit_iptc  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _fit_iptc  # noqa: PLC0415
 
     long = "x" * 100
     fitted = _fit_iptc(
@@ -1978,7 +1995,7 @@ def test_fit_iptc_cuts_only_iptc_values_with_a_known_limit() -> None:
 
 def test_iptc_recoding_only_when_a_new_value_needs_utf8() -> None:
     """ASCII values keep the block as it is; a non-ASCII one re-encodes the values already there."""
-    from photo_tagger.metadata import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:City": "Zürich", "IPTC:ApplicationRecordVersion": 4, "XMP:Title": "t"}
     assert _iptc_recoding({"IPTC:By-line": "Ada"}, current) == {}
@@ -1994,7 +2011,7 @@ def test_writable_in_drops_the_groups_a_file_type_cannot_hold() -> None:
     """IPTC goes nowhere in a WebP or a CR3, so it is not sent there at all."""
     from pathlib import Path  # noqa: PLC0415
 
-    from photo_tagger.metadata import _writable_in  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _writable_in  # noqa: PLC0415
 
     tags = {"IPTC:Keywords": ["a"], "XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
     assert _writable_in(Path("x.webp"), tags) == {"XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
@@ -2004,7 +2021,7 @@ def test_writable_in_drops_the_groups_a_file_type_cannot_hold() -> None:
 
 def test_changed_payload_matches_tag_names_whatever_their_case() -> None:
     """``xmp-dc:rights`` reads back as XMP:Rights, so the same value is not written again."""
-    from photo_tagger.metadata import _changed_payload  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _changed_payload  # noqa: PLC0415
 
     payload: dict[str, str | list[str]] = {"xmp-dc:rights": "R"}
     assert _changed_payload(payload, {"XMP:Rights": "R"}, use_sidecar=False) == {}
@@ -2012,7 +2029,7 @@ def test_changed_payload_matches_tag_names_whatever_their_case() -> None:
 
 def test_tag_family_knows_multi_group_and_family_one_names() -> None:
     """EXIF:IFD0:Copyright and IFD0:Copyright are EXIF, so a GIF drops them before comparing."""
-    from photo_tagger.metadata import _tag_family  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _tag_family  # noqa: PLC0415
 
     assert _tag_family("EXIF:IFD0:Copyright") == "EXIF"
     assert _tag_family("IFD0:Copyright") == "EXIF"
@@ -2022,7 +2039,7 @@ def test_tag_family_knows_multi_group_and_family_one_names() -> None:
 
 def test_iptc_recoding_is_case_insensitive_and_skips_an_unread_block() -> None:
     """A --set in lower case replaces the value, and a failed read re-encodes nothing."""
-    from photo_tagger.metadata import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:City": "Zürich", "IPTC:Headline": "(Binary data 50 bytes, use -b option)"}
     recoded = _iptc_recoding({"iptc:city": "Łódź"}, current)
@@ -2033,7 +2050,7 @@ def test_iptc_recoding_is_case_insensitive_and_skips_an_unread_block() -> None:
 
 def test_a_set_of_processing_software_wins_over_the_stamp_in_any_spelling() -> None:
     """A --set of the tag, with or without a group, is the user's choice and is not overwritten."""
-    from photo_tagger.metadata import _software_stamp  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _software_stamp  # noqa: PLC0415
 
     for tag in ("EXIF:ProcessingSoftware", "IFD0:processingsoftware", "ProcessingSoftware"):
         assert _software_stamp({tag: "MyTool"}, use_sidecar=False) == {}
@@ -2047,7 +2064,7 @@ def test_plan_writes_notes_a_backup_that_predates_the_write(tmp_path: Path) -> N
     ExifTool keeps it and writes the file anyway, so undo must not restore it: that would drop every
     run in between.
     """
-    from photo_tagger.write_plan import plan_writes  # noqa: PLC0415
+    from photo_tagger.metadata.write_plan import plan_writes  # noqa: PLC0415
 
     photo = tmp_path / "img.jpg"
     photo.write_bytes(b"x")
@@ -2069,8 +2086,11 @@ def test_managed_helper_searches_path_for_a_configured_bare_name(
     monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "exiftool")
     helper = _fake_helper()
     with (
-        patch("photo_tagger.metadata.find_program", return_value="/usr/bin/exiftool") as found,
-        patch("photo_tagger.metadata.ExifToolHelper", return_value=helper) as ctor,
+        patch(
+            "photo_tagger.metadata.exiftool_io.find_program",
+            return_value="/usr/bin/exiftool",
+        ) as found,
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper) as ctor,
         managed_helper(None),
     ):
         pass

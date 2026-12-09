@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from photo_tagger.undo import (
+from photo_tagger.metadata.undo import (
     BACKUP_SUFFIX,
     CHANGED,
     DELETED,
@@ -27,7 +27,7 @@ from photo_tagger.undo import (
     runs_dir,
     undo_run,
 )
-from photo_tagger.write_plan import WriteTarget
+from photo_tagger.metadata.write_plan import WriteTarget
 
 
 _STARTED_AT = datetime(2026, 5, 1, 9, 0, tzinfo=UTC)
@@ -190,7 +190,7 @@ def test_prune_journals_keeps_the_newest_and_drops_the_ancient(
 ) -> None:
     """Both retention limits apply: a count of recent runs, and an age cutoff."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr("photo_tagger.undo._KEEP_RUNS", 2)
+    monkeypatch.setattr("photo_tagger.metadata.undo._KEEP_RUNS", 2)
     folder = runs_dir()
     folder.mkdir(parents=True)
     recent = [folder / f"2026050{i}090000-1.jsonl" for i in (1, 2, 3)]
@@ -388,7 +388,7 @@ def test_undo_walks_the_journal_backwards(tmp_path: Path) -> None:
         order.append(record.target)
         return UndoResult(Path(record.target), DELETED)
 
-    with patch("photo_tagger.undo._undo_one", side_effect=spy):
+    with patch("photo_tagger.metadata.undo._undo_one", side_effect=spy):
         undo_run(records)
 
     assert order == [str(tmp_path / "b.xmp"), str(target)]

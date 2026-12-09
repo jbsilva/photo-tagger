@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from photo_tagger.i18n import _, gettext_noop, ngettext
-from photo_tagger.undo import (
+from photo_tagger.metadata.undo import (
     CHANGED,
     DELETED,
     FAILED as UNDO_FAILED,
@@ -18,7 +18,7 @@ from photo_tagger.undo import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from photo_tagger.undo import UndoResult, WriteRecord
+    from photo_tagger.metadata.undo import UndoResult, WriteRecord
 
 
 # How to read the timestamp a journal's filename starts with, by its width. The shorter one is a

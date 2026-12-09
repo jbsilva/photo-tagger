@@ -1,0 +1,342 @@
+"""Single-photo and targeted metadata reads via ExifTool."""
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from loguru import logger
+
+from photo_tagger.config import (
+    CAMERA_TAGS,
+    LOCATION_TAGS,
+    TAG_EXIF_DATE_TIME_ORIGINAL,
+    TAG_GPS_POSITION,
+)
+from photo_tagger.fields import COPYRIGHT_READ_TAGS
+from photo_tagger.metadata import exiftool_io
+from photo_tagger.metadata.codec import (
+    CaptionValue,
+    FieldReading,
+    FieldSources,
+    ImageContext,
+    _accumulate_keyword_blocks,
+    _block_has_indicator,
+    _dedup_keyword_set,
+    _extract_content_hash,
+    _extract_gps,
+    _extract_named_tags,
+    _first_tag_value,
+    _is_sidecar_block,
+    _parse_exif_datetime,
+    _printable_tags,
+    _readings_for_field,
+    _sidecar_first,
+    _winner_first,
+    field_values,
+)
+from photo_tagger.metadata.exiftool_io import (
+    _EXIFTOOL_ERRORS,
+    _batched_get_tags,
+    _build_target_index,
+    _images_for_block,
+    managed_helper,
+)
+from photo_tagger.metadata.tags import (
+    _DESCRIPTION_TAGS,
+    _IMAGE_DATA_HASH_TAG,
+    _IMAGE_HASH_API,
+    _KEYWORD_TAG_TO_FIELD,
+    _TAGGED_INDICATOR_TAGS,
+    _TITLE_TAGS,
+    FIELD_DESCRIPTION,
+    FIELD_TITLE,
+    SOURCE_IMAGE,
+    SOURCE_SIDECAR,
+)
+from photo_tagger.models import KeywordSet
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from datetime import datetime
+
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+
+    from photo_tagger.fields import FieldSpec
+
+
+def read_fields(
+    image_path: Path,
+    specs: Sequence[FieldSpec],
+    *,
+    et: ExifToolHelper | None = None,
+) -> list[FieldReading]:
+    """
+    Read the fields in *specs* off a photo and its XMP sidecar, in one exiftool call.
+
+    Returns one entry per distinct value, in the order *specs* lists the fields; a field nothing
+    carries is simply absent. This is what ``photo-tagger show`` prints, and it reports the tag
+    behind every value because "which copyright does Lightroom actually see" is a question about the
+    tag, not about the photo.
+    """
+    targets = exiftool_io.metadata_targets(image_path)
+    if not targets:
+        return []
+
+    tags = list(dict.fromkeys(tag for spec in specs for tag in spec.tags))
+    try:
+        blocks = _batched_get_tags(et, files=targets, tags=tags)
+    except _EXIFTOOL_ERRORS as exc:
+        logger.exception("failed_to_read_fields", file=str(image_path), error=str(exc))
+        return []
+    return [reading for spec in specs for reading in _readings_for_field(spec, blocks)]
+
+
+def read_all_tags(
+    image_path: Path,
+    *,
+    et: ExifToolHelper | None = None,
+) -> dict[str, dict[str, str]]:
+    """
+    Read every tag exiftool reports, keyed by the file it came from.
+
+    The escape hatch behind ``show --all``: the curated field list answers the usual question, and
+    this answers the unusual one without making the user leave the tool. Binary payloads (thumbnail
+    data, colour profiles) are left out, since a terminal cannot show them anyway.
+    """
+    targets = exiftool_io.metadata_targets(image_path)
+    if not targets:
+        return {}
+
+    try:
+        with managed_helper(et) as helper:
+            blocks: list[dict[str, Any]] = helper.get_metadata(files=targets)
+    except _EXIFTOOL_ERRORS as exc:
+        logger.exception("failed_to_read_all_tags", file=str(image_path), error=str(exc))
+        return {}
+
+    by_file: dict[str, dict[str, str]] = {}
+    for block in blocks:
+        source = str(block.get("SourceFile", image_path))
+        by_file[source] = _printable_tags(block)
+    return by_file
+
+
+def read_caption_values(
+    image_path: Path,
+    *,
+    et: ExifToolHelper | None = None,
+) -> dict[str, list[CaptionValue]]:
+    """
+    Read every title and description on a photo, the one photo-tagger uses first.
+
+    Keyed by :data:`FIELD_TITLE` and :data:`FIELD_DESCRIPTION`, each holding one entry per file that
+    carries the field, the one in use first. :func:`first_caption` picks the value in use.
+
+    The GUI needs the rest of the list to show that the photo itself still holds a caption the
+    sidecar shadows: the value every XMP-aware tool ignores but ``exiftool photo.dng`` prints.
+    """
+    fields: dict[str, list[CaptionValue]] = {FIELD_TITLE: [], FIELD_DESCRIPTION: []}
+    targets = exiftool_io.metadata_targets(image_path)
+    if not targets:
+        return fields
+
+    try:
+        blocks = _batched_get_tags(et, files=targets, tags=[*_TITLE_TAGS, *_DESCRIPTION_TAGS])
+    except _EXIFTOOL_ERRORS as e:
+        logger.exception("failed_to_read_caption", error=str(e))
+        return fields
+
+    ordered = _sidecar_first(blocks)
+    for field_name, tags in ((FIELD_TITLE, _TITLE_TAGS), (FIELD_DESCRIPTION, _DESCRIPTION_TAGS)):
+        # One block is one file, so what is left inside it is the tag priority.
+        per_file = [
+            CaptionValue(
+                value=value,
+                source=SOURCE_SIDECAR if _is_sidecar_block(block) else SOURCE_IMAGE,
+            )
+            for block in ordered
+            if (value := _first_tag_value([block], tags)) is not None
+        ]
+        fields[field_name] = _winner_first(per_file, _first_tag_value(ordered, tags))
+    return fields
+
+
+def read_metadata_sources(
+    image_path: Path,
+    *,
+    et: ExifToolHelper | None = None,
+) -> list[str]:
+    """
+    Report where existing metadata lives: the image file, an XMP sidecar, or both.
+
+    Returns a list of source labels (:data:`SOURCE_IMAGE`, :data:`SOURCE_SIDECAR`) for the targets
+    that actually carry an indicator tag (keywords, title, or description), so the GUI can tell the
+    user whether what it shows came from the photo or its sidecar. Returns an empty list when
+    neither target has any such metadata.
+    """
+    targets = exiftool_io.metadata_targets(image_path)
+    if not targets:
+        return []
+
+    try:
+        blocks = _batched_get_tags(et, files=targets, tags=list(_TAGGED_INDICATOR_TAGS))
+    except _EXIFTOOL_ERRORS as exc:
+        logger.exception("failed_to_read_metadata_sources", error=str(exc))
+        return []
+
+    sources: list[str] = []
+    for block in blocks:
+        if not _block_has_indicator([block]):
+            continue
+        label = SOURCE_SIDECAR if _is_sidecar_block(block) else SOURCE_IMAGE
+        if label not in sources:
+            sources.append(label)
+    return sources
+
+
+def read_image_context(
+    image_path: Path,
+    *,
+    et: ExifToolHelper | None = None,
+    include_content_hash: bool = False,
+    field_tags: Sequence[str] = (),
+) -> ImageContext:
+    """
+    Fetch every read-only tag the pipeline needs in a single exiftool call.
+
+    This is the production read path, used by both the CLI's ``process_photo`` and the GUI worker.
+
+    When *include_content_hash* is set, the same call also reads ImageDataHash so callers can key a
+    cache on the image content rather than the whole file. It is off by default because hashing the
+    image data is wasted work when no cache is configured. *field_tags* are the tags a copyright
+    template reads (see :attr:`~photo_tagger.fields.ExtraFields.source_tags`).
+    """
+    targets = exiftool_io.metadata_targets(image_path)
+    if not targets:
+        logger.info("no_metadata_targets_found")
+        return ImageContext()
+
+    keyword_tags = [tag for tag, _ in _KEYWORD_TAG_TO_FIELD]
+    all_tags = list(
+        dict.fromkeys(
+            [
+                *keyword_tags,
+                *_TITLE_TAGS,
+                *_DESCRIPTION_TAGS,
+                *COPYRIGHT_READ_TAGS,
+                *LOCATION_TAGS,
+                *CAMERA_TAGS,
+                TAG_GPS_POSITION,
+                *field_tags,
+            ],
+        ),
+    )
+    params: list[str] = []
+    if include_content_hash:
+        all_tags.append(_IMAGE_DATA_HASH_TAG)
+        params = _IMAGE_HASH_API
+
+    try:
+        blocks = _batched_get_tags(et, files=targets, tags=all_tags, params=params)
+    except _EXIFTOOL_ERRORS as exc:
+        logger.exception("failed_to_read_image_context", error=str(exc))
+        return ImageContext()
+
+    existing_keywords = KeywordSet()
+    _accumulate_keyword_blocks(blocks, existing_keywords)
+    _dedup_keyword_set(existing_keywords)
+
+    location_tags = _extract_named_tags(blocks, LOCATION_TAGS)
+    camera_info = _extract_named_tags(blocks, CAMERA_TAGS)
+    gps_position = _extract_gps(blocks)
+
+    logger.debug(
+        "image_context_read",
+        subject_count=len(existing_keywords.subject),
+        hierarchical_count=len(existing_keywords.hierarchical),
+        location_tag_count=len(location_tags),
+        camera_tag_count=len(camera_info),
+        gps_present=gps_position is not None,
+    )
+    return ImageContext(
+        existing_keywords=existing_keywords,
+        existing_title=_first_tag_value(blocks, _TITLE_TAGS),
+        existing_description=_first_tag_value(blocks, _DESCRIPTION_TAGS),
+        existing_copyright=_first_tag_value(blocks, COPYRIGHT_READ_TAGS),
+        location_tags=location_tags,
+        gps_position=gps_position,
+        camera_info=camera_info,
+        content_hash=_extract_content_hash(blocks) if include_content_hash else None,
+        field_sources=field_values(blocks, field_tags),
+    )
+
+
+def read_capture_times(
+    image_paths: Iterable[Path],
+    *,
+    et: ExifToolHelper | None = None,
+) -> dict[Path, datetime]:
+    """
+    Read ``EXIF:DateTimeOriginal`` for every path in a single exiftool call.
+
+    Returns naive datetimes in the camera's own local time, which is what a capture timestamp means
+    and what makes gaps between frames comparable. Paths whose tag is missing, blank, or malformed
+    are simply absent from the result, leaving the caller free to fall back to the file mtime.
+    """
+    paths = [path for path in image_paths if path.is_file()]
+    if not paths:
+        return {}
+
+    try:
+        blocks = _batched_get_tags(
+            et,
+            files=[str(p) for p in paths],
+            tags=[TAG_EXIF_DATE_TIME_ORIGINAL],
+        )
+    except _EXIFTOOL_ERRORS as exc:
+        logger.exception("failed_to_read_capture_times", error=str(exc))
+        return {}
+
+    by_source = {path: path for path in paths}
+    times: dict[Path, datetime] = {}
+    for block in blocks:
+        source = block.get("SourceFile")
+        raw = block.get(TAG_EXIF_DATE_TIME_ORIGINAL)
+        if not source or not raw:
+            continue
+        image_path = by_source.get(Path(str(source)))
+        parsed = _parse_exif_datetime(str(raw))
+        if image_path is not None and parsed is not None:
+            times[image_path] = parsed
+    logger.debug("capture_times_read", requested=len(paths), found=len(times))
+    return times
+
+
+def read_field_sources(
+    image_paths: Iterable[Path],
+    tags: Sequence[str],
+    *,
+    et: ExifToolHelper | None = None,
+) -> dict[Path, FieldSources]:
+    """
+    Read *tags* from every photo in *image_paths* and its sidecar, in one batched exiftool call.
+
+    For the callers that have read nothing yet, such as the ``set`` command and a GUI save. The
+    pipeline reads the same tags with the rest of a photo's context instead (see
+    :func:`read_image_context`). Every input path gets an answer, empty when the read failed.
+    """
+    paths = list(image_paths)
+    answers = {path: FieldSources() for path in paths}
+    targets, target_to_images = _build_target_index(paths)
+    if not tags or not targets:
+        return answers
+    try:
+        blocks = _batched_get_tags(et, files=targets, tags=list(tags))
+    except _EXIFTOOL_ERRORS as exc:
+        logger.exception("failed_to_read_field_sources", error=str(exc))
+        return answers
+    per_photo: dict[Path, list[dict[str, Any]]] = {path: [] for path in paths}
+    for block in blocks:
+        for path in _images_for_block(block, target_to_images):
+            per_photo[path].append(block)
+    return {path: field_values(found, tags) for path, found in per_photo.items()}

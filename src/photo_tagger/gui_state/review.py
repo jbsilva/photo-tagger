@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-# metadata.py keeps the sources as stable identifiers; only the window turns them into words.
+# The metadata package keeps the sources as stable identifiers; only the window puts them in words.
 _SOURCE_LABELS = {
     SOURCE_IMAGE: gettext_noop("image file"),
     SOURCE_SIDECAR: gettext_noop("XMP sidecar"),

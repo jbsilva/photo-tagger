@@ -41,12 +41,12 @@ from photo_tagger.metadata import (
     read_image_context,
     write_metadata_everywhere,
 )
+from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.prompt_context import build_contextual_prompt
 from photo_tagger.script_guard import find_in_result
 from photo_tagger.sessions import build_session_vocabulary
 from photo_tagger.vocabulary import record_dropped_terms
-from photo_tagger.write_plan import plan_writes
 
 
 if TYPE_CHECKING:
@@ -57,10 +57,10 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent, BinaryContent
 
     from photo_tagger.fields import ExtraFields
+    from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.pacing import Pacer
     from photo_tagger.sessions import SessionPlan
-    from photo_tagger.undo import UndoJournal
     from photo_tagger.vocabulary import Vocabulary
 
     OnSuccess = Callable[[Path], None]

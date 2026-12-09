@@ -192,10 +192,10 @@ from photo_tagger.metadata import (
     read_image_context,
     read_metadata_sources,
 )
+from photo_tagger.metadata.undo import open_journal
 from photo_tagger.pacing import SECONDS_PER_MINUTE
 from photo_tagger.providers import get_backend
 from photo_tagger.telemetry_facts import changed_settings, config_key_names, env_var_names
-from photo_tagger.undo import open_journal
 from photo_tagger.vocabulary import record_dropped_terms
 
 
@@ -203,7 +203,7 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable
 
-    from photo_tagger.undo import UndoJournal
+    from photo_tagger.metadata.undo import UndoJournal
 
 
 # How long a run that writes by itself waits before re-running the photos it failed on. The CLI

@@ -29,7 +29,7 @@ from photo_tagger.gui_state import (
     undo_summary,
 )
 from photo_tagger.i18n import _, ngettext
-from photo_tagger.undo import UndoError, list_journals, read_journal, undo_run
+from photo_tagger.metadata.undo import UndoError, list_journals, read_journal, undo_run
 
 
 if TYPE_CHECKING:

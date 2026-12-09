@@ -1,0 +1,245 @@
+"""Tag constants, group tables, IPTC byte limits, and write result codes for metadata."""
+
+from enum import IntEnum
+
+from photo_tagger import __version__
+from photo_tagger.config import (
+    TAG_EXIF_IMAGE_DESCRIPTION,
+    TAG_IPTC_KEYWORDS,
+    TAG_IPTC_OBJECT_NAME,
+    TAG_XMP_DESCRIPTION,
+    TAG_XMP_HIERARCHICAL_SUBJECT,
+    TAG_XMP_IMAGE_DESCRIPTION,
+    TAG_XMP_SUBJECT,
+    TAG_XMP_TITLE,
+    TAG_XMP_WEIGHTED_FLAT_SUBJECT,
+)
+from photo_tagger.fields import COPYRIGHT_READ_TAGS
+
+
+# Tag and api option that make exiftool hash the image data only, skipping metadata. The result
+# comes back under the "File:" group, hence the separate key constant.
+_IMAGE_DATA_HASH_TAG = "ImageDataHash"
+
+
+_IMAGE_DATA_HASH_KEY = "File:ImageDataHash"
+
+
+_IMAGE_HASH_API = ["-api", "ImageHashType=SHA256"]
+
+
+# Existing title/description tags, in read priority order (first non-empty wins). The GUI
+# surfaces these so a user can see and edit what is already on the photo before saving.
+_TITLE_TAGS: tuple[str, ...] = (TAG_XMP_TITLE, TAG_IPTC_OBJECT_NAME)
+
+
+# TAG_XMP_IMAGE_DESCRIPTION is the read spelling of XMP-tiff:ImageDescription, the mirror
+# write_metadata itself produces, so our own sidecars (and other tools' tiff namespace
+# descriptions) count on re-read.
+_DESCRIPTION_TAGS: tuple[str, ...] = (
+    TAG_XMP_DESCRIPTION,
+    TAG_XMP_IMAGE_DESCRIPTION,
+    TAG_EXIF_IMAGE_DESCRIPTION,
+)
+
+
+# Any of these tags being non-empty marks an image as already tagged. Covers the cases
+# where another tool (Lightroom, exiftool by hand, a previous photo-tagger run) wrote
+# keywords, a description, or a title to either the image or its XMP sidecar.
+_TAGGED_INDICATOR_TAGS: tuple[str, ...] = (
+    TAG_XMP_SUBJECT,
+    TAG_XMP_HIERARCHICAL_SUBJECT,
+    TAG_XMP_WEIGHTED_FLAT_SUBJECT,
+    TAG_IPTC_KEYWORDS,
+    *_DESCRIPTION_TAGS,
+    *_TITLE_TAGS,
+)
+
+
+# Names of the metadata fields a caller can ask about individually (vs the coarse "any
+# indicator" check above). Stable identifiers the GUI's field-aware deselect uses.
+FIELD_TITLE = "title"
+
+
+FIELD_DESCRIPTION = "description"
+
+
+FIELD_KEYWORDS = "keywords"
+
+
+FIELD_COPYRIGHT = "copyright"
+
+
+# The fields that make a photo "tagged". Copyright is not one of them: many cameras stamp a notice
+# on every frame, and that photo still waits for its title, description, and keywords.
+TAGGED_FIELDS = frozenset({FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS})
+
+
+# The exiftool tags that mark each field as populated. A field counts as present when any of
+# its tags carries content, on either the image or its XMP sidecar.
+_FIELD_PRESENCE_TAGS: dict[str, tuple[str, ...]] = {
+    FIELD_TITLE: _TITLE_TAGS,
+    FIELD_DESCRIPTION: _DESCRIPTION_TAGS,
+    FIELD_KEYWORDS: (
+        TAG_XMP_SUBJECT,
+        TAG_XMP_HIERARCHICAL_SUBJECT,
+        TAG_XMP_WEIGHTED_FLAT_SUBJECT,
+        TAG_IPTC_KEYWORDS,
+    ),
+    FIELD_COPYRIGHT: COPYRIGHT_READ_TAGS,
+}
+
+
+# How many images one presence read covers. A batch is the smallest unit a caller can report
+# progress for or stop at, so a small one keeps the GUI's scan bar moving and its Stop button
+# prompt. Splitting costs about a millisecond per extra call (the exiftool process is shared and
+# stays open), which is nothing against a network share where a single file costs a round trip and
+# reading a few thousand of them runs for minutes.
+PRESENCE_BATCH_SIZE = 25
+
+
+# Tags read from a photo when collecting "existing" keywords, paired with the
+# KeywordSet field they feed. Applied in order, so XMP entries arrive before the
+# IPTC fall-back.
+_KEYWORD_TAG_TO_FIELD: tuple[tuple[str, str], ...] = (
+    (TAG_XMP_SUBJECT, "subject"),
+    (TAG_XMP_HIERARCHICAL_SUBJECT, "hierarchical"),
+    (TAG_XMP_WEIGHTED_FLAT_SUBJECT, "weighted"),
+    (TAG_IPTC_KEYWORDS, "subject"),
+)
+
+
+# Human-readable labels for where existing metadata lives.
+SOURCE_IMAGE = "image file"
+
+
+SOURCE_SIDECAR = "XMP sidecar"
+
+
+# How exiftool renders a value it will not print: a thumbnail, an ICC profile, a maker note blob.
+_BINARY_MARKER = "(Binary data"
+
+
+# The family 0 groups a read reports. A tag named with any other group (IFD0, Canon, Keys, System)
+# is looked up by its name alone, since the read reports it under a family 0 group of its own.
+# cspell:disable - ExifTool group names in lower case, not words.
+_READ_FAMILIES = frozenset(
+    {
+        "composite",
+        "exif",
+        "file",
+        "icc_profile",
+        "iptc",
+        "jfif",
+        "makernotes",
+        "photoshop",
+        "png",
+        "quicktime",
+        "riff",
+        "xmp",
+    },
+)
+
+
+# The tag families an XMP sidecar can hold: XMP, and a tag with no group, which ExifTool places
+# itself. It drops any other group without complaint, but a payload left with nothing in it fails
+# the write outright ("Nothing to write"), which is what a --set of EXIF tags under the default
+# sidecar mode would otherwise do to every photo in the run.
+_SIDECAR_FAMILIES = frozenset({"XMP", ""})
+
+
+# Tag groups a file type cannot hold, by suffix. ExifTool drops such a tag without complaint, so it
+# never reads back, the unchanged check sees it as missing on every run, and the file is rewritten
+# (and its history grows) each time. WebP was measured; the others follow ExifTool's list of the
+# groups each format can write (HEIF and AVIF, CR3, and JPEG XL hold EXIF and XMP; GIF holds XMP).
+_UNWRITABLE_GROUPS: dict[str, frozenset[str]] = {
+    ".webp": frozenset({"IPTC"}),
+    ".heic": frozenset({"IPTC"}),
+    ".heif": frozenset({"IPTC"}),
+    ".avif": frozenset({"IPTC"}),
+    ".cr3": frozenset({"IPTC"}),
+    ".jxl": frozenset({"IPTC"}),
+    ".gif": frozenset({"IPTC", "EXIF"}),
+}
+
+
+# EXIF's family-1 group names, which a --set may use instead of EXIF itself.
+_EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
+
+
+# IPTC's byte limit per dataset, for the ones photo-tagger and a --set commonly write. ExifTool cuts
+# a longer value itself, but not on a character boundary, so what it writes never reads back as
+# what was sent and the file would be rewritten on every save. photo-tagger cuts first instead.
+_IPTC_MAX_BYTES = {
+    "By-line": 32,
+    "By-lineTitle": 32,
+    "Caption-Abstract": 2000,
+    "City": 32,
+    "CopyrightNotice": 128,
+    "Country-PrimaryLocationName": 64,
+    "Credit": 32,
+    "Headline": 256,
+    "Keywords": 64,
+    "ObjectName": 64,
+    "Province-State": 32,
+    "Source": 32,
+    "Sub-location": 32,
+    "SupplementalCategories": 32,
+    "Writer-Editor": 32,
+}
+
+
+_IPTC_CHARSET_TAG = "IPTC:CodedCharacterSet"
+
+
+# The escape sequence that marks IPTC text as UTF-8, as a read under -n returns it, and its name.
+_IPTC_UTF8_VALUES = frozenset({"\x1b%G", "UTF8"})
+
+
+# Datasets that describe the IPTC block itself and are not copied when it is re-encoded.
+_IPTC_STRUCTURAL = frozenset(
+    {"CodedCharacterSet", "EnvelopeRecordVersion", "ApplicationRecordVersion"},
+)
+
+
+_IPTC_LIMITS_BY_NAME = {name.casefold(): limit for name, limit in _IPTC_MAX_BYTES.items()}
+
+
+# The name every save stamps into the files it changes, as digiKam and Lightroom do.
+SOFTWARE_AGENT = f"photo-tagger {__version__}"
+
+
+# IFD0 ProcessingSoftware (0x000b) names the program that edited the photo after the camera, which
+# is what digiKam writes. IFD0 Software (0x0131) is not touched: it holds the camera's firmware,
+# and a metadata edit is no reason to lose it. xmp:CreatorTool names the tool that made the image,
+# so it is left alone too.
+TAG_EXIF_PROCESSING_SOFTWARE = "EXIF:ProcessingSoftware"
+
+
+# What exiftool puts in front of an error it would downgrade to a warning under -m. Matched
+# case-insensitively: exiftool spells it "[minor]" in errors and "[Minor]" in some warnings.
+_MINOR_ERROR_MARKER = "[minor]"
+
+
+# exiftool's "ignore minor errors and warnings" flag.
+_IGNORE_MINOR_ERRORS = "-m"
+
+
+class WriteResult(IntEnum):
+    """
+    What :func:`write_metadata` did to its target.
+
+    An IntEnum so FAILED is falsy and a caller can test the result as a bool (``if not result``).
+    UNCHANGED is the case a bool cannot say: the file already carried every value, so it was not
+    touched, and the undo journal must not claim it.
+    """
+
+    FAILED = 0
+    WRITTEN = 1
+    UNCHANGED = 2
+
+
+# The family-0 group ExifTool reports a written group under (its default -G read spelling).
+# Groups not listed here cannot be matched to what a read returns, so their tags always count as
+# changed and are written.
+_READ_GROUPS = {"exif": "EXIF", "iptc": "IPTC", "xmp": "XMP"}

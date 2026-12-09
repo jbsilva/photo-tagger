@@ -6,8 +6,8 @@ icon: lucide/tags
 
 photo-tagger reads whatever metadata a photo already carries and feeds the useful parts into the
 model prompt. It writes the result back as Lightroom-compatible tags. Two modules do this work:
-[`metadata.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/metadata.py)
-talks to ExifTool, and
+[`metadata/`](https://github.com/jbsilva/photo-tagger/tree/main/src/photo_tagger/metadata) talks to
+ExifTool, and
 [`keywords.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/keywords.py)
 parses and merges hierarchical keywords. This page explains the round trip from read to write.
 

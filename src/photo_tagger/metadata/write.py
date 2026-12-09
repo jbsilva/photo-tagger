@@ -1,0 +1,196 @@
+"""Diff-aware metadata writing to image files and XMP sidecars via ExifTool."""
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from loguru import logger
+
+from photo_tagger.metadata.codec import (
+    _build_write_payload,
+    _changed_payload,
+    _fit_iptc,
+    _iptc_recoding,
+    _read_list,
+    _software_stamp,
+    _writable_in,
+    history_event_param,
+)
+from photo_tagger.metadata.exiftool_io import (
+    _EXIFTOOL_ERRORS,
+    _set_tags,
+    managed_helper,
+)
+from photo_tagger.metadata.tags import WriteResult
+from photo_tagger.metadata.write_plan import WriteTarget, plan_writes, write_target
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from pathlib import Path
+
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+
+    from photo_tagger.config import SidecarMode, SidecarOverrides
+    from photo_tagger.models import KeywordSet
+
+
+def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are clearer as kwargs.
+    image_path: Path,
+    keywords: KeywordSet,
+    *,
+    description: str | None = None,
+    title: str | None = None,
+    extra: Mapping[str, str] | None = None,
+    backup: bool = True,
+    sidecar_mode: SidecarMode,
+    sidecar_overrides: SidecarOverrides | None = None,
+    et: ExifToolHelper | None = None,
+) -> tuple[bool, list[WriteTarget]]:
+    """
+    Write *image_path*'s metadata everywhere *sidecar_mode* asks for.
+
+    An entry in *sidecar_overrides* for the photo's extension wins over the mode (see
+    :func:`plan_writes`).
+
+    Returns whether every target was saved, and the ones that were written, for the caller's undo
+    journal. A target that already carried every value counts as saved but was not touched, so it is
+    left out. A partial failure under "both" still reports what landed, so undo can revert it.
+    """
+    targets = plan_writes(image_path, sidecar_mode, sidecar_overrides)
+    # A --set of EXIF tags under "both": the photo takes them, and the sidecar has nothing to hold.
+    # That is not a failure, and there is no file to write or to journal.
+    idle_sidecar = len(targets) > 1 and not _build_write_payload(
+        keywords,
+        description,
+        title,
+        use_sidecar=True,
+        extra=extra,
+    )
+    saved = 0
+    written: list[WriteTarget] = []
+    for target in targets:
+        if target.use_sidecar and idle_sidecar:
+            saved += 1
+            continue
+        result = write_metadata(
+            image_path,
+            keywords,
+            description=description,
+            title=title,
+            extra=extra,
+            backup=backup,
+            use_sidecar=target.use_sidecar,
+            et=et,
+        )
+        if not result:
+            continue
+        saved += 1
+        if result != WriteResult.UNCHANGED:
+            written.append(target)
+    return (saved == len(targets), written)
+
+
+def _read_current(
+    helper: ExifToolHelper,
+    target: Path,
+    tags: Iterable[str],
+) -> dict[str, Any] | None:
+    """Read *tags* off *target* as it is now, or None when there is nothing to compare with."""
+    if not target.exists():
+        return None
+    try:
+        blocks = helper.get_tags(files=[str(target)], tags=list(tags))
+    except _EXIFTOOL_ERRORS as exc:
+        # A failed read only costs the comparison: the write goes ahead as before.
+        logger.warning("metadata_compare_read_failed", target=str(target), error=str(exc))
+        return None
+    return dict(blocks[0]) if blocks else None
+
+
+def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as kwargs.
+    image_path: Path,
+    keywords: KeywordSet,
+    *,
+    description: str | None = None,
+    title: str | None = None,
+    extra: Mapping[str, str] | None = None,
+    backup: bool = True,
+    use_sidecar: bool = True,
+    et: ExifToolHelper | None = None,
+) -> WriteResult:
+    """
+    Write tags to either the image file or an XMP sidecar in Lightroom-compatible format.
+
+    Only the tags whose value differs from what the target already carries are written. ExifTool
+    rewrites a file even for identical values, which moves its mtime, and a backup tool such as
+    rsync then copies an unchanged photo again. A write that does happen also names photo-tagger as
+    its software (see :data:`SOFTWARE_AGENT`).
+
+    Args:
+        image_path: Path to the image file. The sidecar shares its name with a `.xmp` extension.
+        keywords: A :class:`KeywordSet` of subject, hierarchical, and weighted keywords.
+        description: Optional short description to write to XMP (and, when embedding, to
+            EXIF:ImageDescription, so no camera-written value survives underneath).
+        title: Optional short title to write to XMP-dc:Title and IPTC:ObjectName.
+        extra: Optional resolved tag map for the fields the model has no part in (copyright,
+            creator, raw `--set` assignments). See :mod:`photo_tagger.fields`.
+        backup: If True, let ExifTool create a backup (`_original` suffix where applicable).
+        use_sidecar: If True, write to a sidecar; otherwise embed in the source file.
+        et: Optional already-open ExifToolHelper to reuse across a batch.
+
+    Returns:
+        WRITTEN on success, UNCHANGED when the target already carried every value (it is not
+        touched), and FAILED on failure.
+    """
+    target_path = write_target(image_path, use_sidecar=use_sidecar)
+    payload = _build_write_payload(
+        keywords,
+        description,
+        title,
+        use_sidecar=use_sidecar,
+        extra=extra,
+    )
+    if not use_sidecar:
+        payload = _fit_iptc(_writable_in(target_path, payload))
+    if not payload:
+        logger.warning("no_data_to_write", file=image_path.name)
+        return WriteResult.FAILED
+
+    try:
+        with managed_helper(et) as helper:
+            current = _read_current(helper, target_path, _read_list(payload))
+            pending = (
+                payload
+                if current is None
+                else _changed_payload(payload, current, use_sidecar=use_sidecar)
+            )
+            if not pending:
+                logger.info("metadata_unchanged", target=str(target_path))
+                return WriteResult.UNCHANGED
+            # The stamp joins only a write that happens anyway. Compared like the rest, it would
+            # never match (the history grows with every save), and no file would stay untouched.
+            params: list[str] = [] if backup else ["-overwrite_original"]
+            params.append(history_event_param(datetime.now().astimezone()))
+            stamp = _writable_in(target_path, _software_stamp(payload, use_sidecar=use_sidecar))
+            recoding = {} if use_sidecar else _iptc_recoding(pending, current)
+            set_kwargs: dict[str, Any] = {
+                "tags": pending | stamp | recoding,
+                "files": [str(target_path)],
+                "params": params,
+            }
+            _set_tags(helper, set_kwargs, target_path)
+    except _EXIFTOOL_ERRORS as e:
+        logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
+        return WriteResult.FAILED
+
+    logger.info(
+        "metadata_written_successfully",
+        target=str(target_path),
+        mode="sidecar" if use_sidecar else "embedded",
+        subject_keywords=len(keywords.subject),
+        hierarchical_keywords=len(keywords.hierarchical),
+        extra_tags=len(extra or {}),
+        changed_tags=len(pending),
+        backup_created=backup,
+    )
+    return WriteResult.WRITTEN

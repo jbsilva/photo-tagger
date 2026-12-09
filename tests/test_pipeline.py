@@ -18,6 +18,7 @@ from photo_tagger.errors import BatchError
 from photo_tagger.failures import FAILURE_METADATA_WRITE, FAILURE_MODEL_API
 from photo_tagger.fields import ExtraFields
 from photo_tagger.metadata import FieldSources, ImageContext
+from photo_tagger.metadata.undo import UndoJournal
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import Pacer, PacingPlan
 from photo_tagger.pipeline import (
@@ -35,7 +36,6 @@ from photo_tagger.pipeline import (
     run_batch,
 )
 from photo_tagger.sessions import SessionPlan
-from photo_tagger.undo import UndoJournal
 from photo_tagger.vocabulary import Vocabulary
 
 
@@ -107,7 +107,7 @@ def patched_pipeline(stub_image_bytes: BinaryContent) -> Any:  # noqa: ANN401
                 seconds=0.1,
             ),
         ) as analyze,
-        patch("photo_tagger.metadata.write_metadata", return_value=True) as write,
+        patch("photo_tagger.metadata.write.write_metadata", return_value=True) as write,
     ):
         yield {"analyze": analyze, "write": write}
 
@@ -1768,7 +1768,7 @@ def test_run_batch_session_defers_success_until_the_write(
 
     with (
         patch("photo_tagger.pipeline.process_photo", side_effect=two_photo_session["process"]),
-        patch("photo_tagger.metadata.write_metadata", side_effect=failing_write),
+        patch("photo_tagger.metadata.write.write_metadata", side_effect=failing_write),
         pytest.raises(BatchError),
     ):
         run_batch(
@@ -1802,7 +1802,7 @@ def test_run_batch_session_write_failure_is_final(
 
     with (
         patch("photo_tagger.pipeline.process_photo", side_effect=counting_process),
-        patch("photo_tagger.metadata.write_metadata", return_value=False),
+        patch("photo_tagger.metadata.write.write_metadata", return_value=False),
         pytest.raises(BatchError) as batch_error,
     ):
         run_batch(
@@ -1836,7 +1836,7 @@ def test_run_batch_session_progress_reports_the_write_not_the_analysis(
 
     with (
         patch("photo_tagger.pipeline.process_photo", side_effect=two_photo_session["process"]),
-        patch("photo_tagger.metadata.write_metadata", return_value=False),
+        patch("photo_tagger.metadata.write.write_metadata", return_value=False),
         pytest.raises(BatchError),
     ):
         run_batch(
@@ -1860,7 +1860,7 @@ def test_run_batch_session_progress_ticks_once_per_written_photo(
 
     with (
         patch("photo_tagger.pipeline.process_photo", side_effect=two_photo_session["process"]),
-        patch("photo_tagger.metadata.write_metadata", return_value=True),
+        patch("photo_tagger.metadata.write.write_metadata", return_value=True),
     ):
         run_batch(
             files,
@@ -2003,7 +2003,7 @@ def test_run_batch_session_with_no_usable_analysis_writes_nothing(tmp_path: Path
 
     with (
         patch("photo_tagger.pipeline.process_photo", return_value=False),
-        patch("photo_tagger.metadata.write_metadata") as write,
+        patch("photo_tagger.metadata.write.write_metadata") as write,
         pytest.raises(BatchError),
     ):
         run_batch(

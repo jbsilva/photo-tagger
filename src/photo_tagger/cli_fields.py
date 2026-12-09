@@ -51,9 +51,9 @@ from photo_tagger.metadata import (
     sidecar_can_hold,
     write_metadata_everywhere,
 )
+from photo_tagger.metadata.undo import open_journal
+from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import KeywordSet
-from photo_tagger.undo import open_journal
-from photo_tagger.write_plan import plan_writes
 
 
 if TYPE_CHECKING:
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 
     from photo_tagger.fields import ExtraFields
     from photo_tagger.metadata import FieldReading
-    from photo_tagger.undo import UndoJournal
+    from photo_tagger.metadata.undo import UndoJournal
 
 
 def _quiet_logging() -> None:

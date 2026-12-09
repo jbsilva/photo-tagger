@@ -7,7 +7,7 @@ from cyclopts import Parameter, validators
 from rich.console import Console
 
 from photo_tagger import telemetry
-from photo_tagger.undo import (
+from photo_tagger.metadata.undo import (
     DELETED,
     RESTORED,
     UndoError,

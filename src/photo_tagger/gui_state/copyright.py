@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from photo_tagger.metadata import (
         FieldSources,
     )
-    from photo_tagger.write_plan import WriteTarget
+    from photo_tagger.metadata.write_plan import WriteTarget
 
 
 def capture_year(sources: FieldSources) -> int | None:

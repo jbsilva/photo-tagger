@@ -80,9 +80,9 @@ if TYPE_CHECKING:
     from pydantic_ai import BinaryContent
 
     from photo_tagger.metadata import FieldSources
+    from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import InferenceResult
     from photo_tagger.providers import ProviderName
-    from photo_tagger.undo import UndoJournal
     from photo_tagger.vocabulary_build import TrimResult
     from photo_tagger.vocabulary_organize import OrganizeStats
 

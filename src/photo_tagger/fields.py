@@ -84,7 +84,7 @@ class FieldSpec:
 
 
 # What ``photo-tagger show`` reports, in reading order. Title and description use the readers'
-# tag priority (see metadata.py), so the value shown first is the one a catalog picks up.
+# tag priority (see metadata/tags.py), so the value shown first is the one a catalog picks up.
 SHOWN_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("Title", (TAG_XMP_TITLE, TAG_IPTC_OBJECT_NAME)),
     FieldSpec(
