@@ -734,3 +734,12 @@ def test_the_skip_list_appender_starts_a_new_line_after_a_hand_edit(tmp_path: Pa
         "IMG_0001.CR3",
         str(tmp_path / "IMG_0002.CR3"),
     ]
+
+
+def test_a_full_path_skip_entry_matches_however_it_is_spelled(tmp_path: Path) -> None:
+    """A path entry with ``./`` or a doubled separator still names the photo the scan found."""
+    photo = tmp_path / "shoot" / "IMG_0001.CR3"
+    entries = {f"{tmp_path}/shoot/./IMG_0001.CR3", f"{tmp_path}//shoot//img_0002.cr3"}
+    other = tmp_path / "shoot" / "IMG_0002.CR3"
+
+    assert skip_list_matches([photo, other], entries) == {photo, other}

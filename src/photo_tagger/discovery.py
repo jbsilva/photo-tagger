@@ -270,12 +270,21 @@ def load_skip_list(skip_file: Path, *, appended_to: Path | None = None) -> set[s
     return entries
 
 
+def _path_key(path: str) -> str:
+    """
+    Return the form a full-path skip entry is compared in.
+
+    On Windows, normpath turns forward slashes into backslashes, so a list written either way
+    matches the paths the scan finds there. Elsewhere it only folds ``./`` and doubled separators.
+    """
+    return os.path.normpath(path).casefold()
+
+
 def _split_skip_keys(skip_entries: set[str]) -> tuple[set[str], set[str]]:
     """Split skip entries into name-only keys and full-path keys (both casefolded)."""
-    name_keys = {
-        entry.casefold() for entry in skip_entries if os.sep not in entry and "/" not in entry
-    }
-    path_keys = {entry.casefold() for entry in skip_entries if entry.casefold() not in name_keys}
+    names = {entry for entry in skip_entries if os.sep not in entry and "/" not in entry}
+    name_keys = {entry.casefold() for entry in names}
+    path_keys = {_path_key(entry) for entry in skip_entries - names}
     return name_keys, path_keys
 
 
@@ -293,7 +302,7 @@ def skip_list_matches(image_files: list[Path], skip_entries: set[str]) -> set[Pa
     return {
         path
         for path in image_files
-        if path.name.casefold() in name_keys or str(path).casefold() in path_keys
+        if path.name.casefold() in name_keys or _path_key(str(path)) in path_keys
     }
 
 
