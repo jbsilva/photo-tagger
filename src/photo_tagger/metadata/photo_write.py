@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from loguru import logger
 
-from photo_tagger.metadata.codec import _build_write_payload
-from photo_tagger.metadata.exiftool_io import _target_lock
+from photo_tagger.metadata.codec import build_write_payload
+from photo_tagger.metadata.exiftool_io import target_lock
 from photo_tagger.metadata.tags import WriteResult
 from photo_tagger.metadata.write import write_metadata
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
@@ -92,7 +92,7 @@ def plan_photo_write(
     if changes.is_empty():
         return []
     targets = plan_writes(image_path, policy.sidecar_mode, policy.sidecar_overrides)
-    if len(targets) > 1 and not _build_write_payload(
+    if len(targets) > 1 and not build_write_payload(
         changes.keywords,
         changes.description,
         changes.title,
@@ -134,7 +134,7 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     saved = 0
     written: list[WriteTarget] = []
     for target in targets:
-        with _target_lock(target.path):
+        with target_lock(target.path):
             now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
             result = write_metadata(
                 image_path,

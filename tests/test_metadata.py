@@ -41,15 +41,14 @@ from photo_tagger.metadata import (
     read_image_context,
     read_keyword_sets,
     read_metadata_sources,
-    write_metadata,
     write_photo,
 )
 from photo_tagger.metadata.codec import (
-    _block_has_indicator,
-    _build_write_payload,
     _coerce_to_list,
     _dedup_preserving_first_case,
-    _value_is_present,
+    block_has_indicator,
+    build_write_payload,
+    value_is_present,
 )
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_COMMON_ARGS,
@@ -58,11 +57,12 @@ from photo_tagger.metadata.exiftool_io import (
     parse_exiftool_version,
 )
 from photo_tagger.metadata.tags import (
-    _TAGGED_INDICATOR_TAGS,
     CAPTION_FIELDS,
     KEYWORD_VIEWS,
+    TAGGED_INDICATOR_TAGS,
     block_damage,
 )
+from photo_tagger.metadata.write import write_metadata
 from photo_tagger.metadata.write_plan import (
     parse_sidecar_overrides,
     plan_writes,
@@ -279,7 +279,7 @@ def test_prompt_with_hint_composes_with_the_contextual_prompt() -> None:
 
 def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
     """Embedded writes include IPTC mirrors; sidecar writes stick to XMP-only tags."""
-    embedded = _build_write_payload(
+    embedded = build_write_payload(
         KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"], weighted=["Beach"]),
         description="A short desc.",
         title="A title",
@@ -294,7 +294,7 @@ def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
     assert embedded["XMP-dc:Title-x-default"] == "A title"
     assert embedded["IPTC:ObjectName"] == "A title"
 
-    sidecar = _build_write_payload(
+    sidecar = build_write_payload(
         KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"], weighted=["Beach"]),
         description="A short desc.",
         title="A title",
@@ -310,18 +310,18 @@ def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
 def test_every_tag_of_the_field_table_is_written_and_read() -> None:
     """The payload, the presence scan, and the readers take their tags from one table."""
     keywords = KeywordSet(subject=["a"], hierarchical=["b"], weighted=["c"])
-    embedded = _build_write_payload(keywords, description="d", title="t", use_sidecar=False)
-    sidecar = _build_write_payload(keywords, description="d", title="t", use_sidecar=True)
+    embedded = build_write_payload(keywords, description="d", title="t", use_sidecar=False)
+    sidecar = build_write_payload(keywords, description="d", title="t", use_sidecar=True)
     for spec in (*CAPTION_FIELDS, *KEYWORD_VIEWS):
         assert set(spec.xmp_tags) <= set(sidecar)
         assert set(spec.xmp_tags) | set(spec.embedded_tags) <= set(embedded)
         assert not set(spec.embedded_tags) & set(sidecar)
-        assert set(spec.read_tags) <= set(_TAGGED_INDICATOR_TAGS)
+        assert set(spec.read_tags) <= set(TAGGED_INDICATOR_TAGS)
 
 
 def test_build_write_payload_skips_blank_values() -> None:
     """Empty keyword lists / blank title and description produce no entries."""
-    payload = _build_write_payload(KeywordSet(), description=None, title=None, use_sidecar=True)
+    payload = build_write_payload(KeywordSet(), description=None, title=None, use_sidecar=True)
     assert payload == {}
 
 
@@ -655,14 +655,14 @@ def test_write_photo_leaves_an_untouched_target_out_of_the_journal(
 
 def test_build_write_payload_sets_the_exif_description_only_when_embedding() -> None:
     """A sidecar holds XMP only; the photo itself also gets the real IFD0 tag replaced."""
-    sidecar = _build_write_payload(
+    sidecar = build_write_payload(
         KeywordSet(),
         description="A short desc.",
         title=None,
         use_sidecar=True,
     )
     assert TAG_EXIF_IMAGE_DESCRIPTION not in sidecar
-    embedded = _build_write_payload(
+    embedded = build_write_payload(
         KeywordSet(),
         description="A short desc.",
         title=None,
@@ -673,25 +673,25 @@ def test_build_write_payload_sets_the_exif_description_only_when_embedding() -> 
 
 def test_value_is_present_distinguishes_blanks_from_content() -> None:
     """Blank strings, None, and empty lists count as "no value"."""
-    assert _value_is_present("hello") is True
-    assert _value_is_present(["", "x"]) is True
-    assert _value_is_present(0) is True  # numeric 0 stringifies to "0"
-    assert _value_is_present(None) is False
-    assert _value_is_present("") is False
-    assert _value_is_present("   ") is False
-    assert _value_is_present([]) is False
-    assert _value_is_present(["", " "]) is False
+    assert value_is_present("hello") is True
+    assert value_is_present(["", "x"]) is True
+    assert value_is_present(0) is True  # numeric 0 stringifies to "0"
+    assert value_is_present(None) is False
+    assert value_is_present("") is False
+    assert value_is_present("   ") is False
+    assert value_is_present([]) is False
+    assert value_is_present(["", " "]) is False
 
 
 def test_block_has_indicator_matches_any_indicator_tag() -> None:
     """Any populated indicator tag flips the indicator True; otherwise False."""
-    assert _block_has_indicator([{"XMP:Subject": ["Beach"]}]) is True
-    assert _block_has_indicator([{"XMP:Description": "A scene."}]) is True
-    assert _block_has_indicator([{"IPTC:ObjectName": "A title"}]) is True
+    assert block_has_indicator([{"XMP:Subject": ["Beach"]}]) is True
+    assert block_has_indicator([{"XMP:Description": "A scene."}]) is True
+    assert block_has_indicator([{"IPTC:ObjectName": "A title"}]) is True
     # Non-indicator tag alone (e.g., file size) should not trigger the indicator.
-    assert _block_has_indicator([{"File:FileSize": 1234}]) is False
-    assert _block_has_indicator([{"XMP:Subject": []}]) is False
-    assert _block_has_indicator([]) is False
+    assert block_has_indicator([{"File:FileSize": 1234}]) is False
+    assert block_has_indicator([{"XMP:Subject": []}]) is False
+    assert block_has_indicator([]) is False
 
 
 def test_find_tagged_images_returns_paths_with_indicator(tmp_path: Path) -> None:
@@ -1687,7 +1687,7 @@ def test_read_caption_prefers_xmp_over_the_fallback_tags(tmp_path: Path) -> None
     """
     With both tag families present (even across blocks), the XMP value wins.
 
-    Guards the read priority: swapping the loop nesting in _first_tag_value would let a sidecar's
+    Guards the read priority: swapping the loop nesting in first_tag_value would let a sidecar's
     IPTC/EXIF values shadow the preferred XMP-dc ones.
     """
     img = tmp_path / "a.cr3"
@@ -2241,7 +2241,7 @@ def test_read_fields_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None:
     image.write_bytes(b"\xff\xd8stub")
 
     with patch(
-        "photo_tagger.metadata.read._batched_get_tags",
+        "photo_tagger.metadata.read.batched_get_tags",
         side_effect=FileNotFoundError("no exiftool"),
     ):
         assert read_fields(image, SHOWN_FIELDS) == []
@@ -2334,10 +2334,10 @@ def test_fit_bytes_never_cuts_inside_a_character() -> None:
 
 def test_fit_iptc_cuts_only_iptc_values_with_a_known_limit() -> None:
     """XMP has no such limit, and an IPTC dataset without a known one is left to ExifTool."""
-    from photo_tagger.metadata.codec import _fit_iptc  # noqa: PLC0415
+    from photo_tagger.metadata.codec import fit_iptc  # noqa: PLC0415
 
     long = "x" * 100
-    fitted = _fit_iptc(
+    fitted = fit_iptc(
         {"IPTC:By-line": long, "IPTC:Keywords": [long], "XMP-dc:Creator": long, "IPTC:Foo": long},
     )
     assert fitted == {
@@ -2350,36 +2350,36 @@ def test_fit_iptc_cuts_only_iptc_values_with_a_known_limit() -> None:
 
 def test_iptc_recoding_only_when_a_new_value_needs_utf8() -> None:
     """ASCII values keep the block as it is; a non-ASCII one re-encodes the values already there."""
-    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:City": "Zürich", "IPTC:ApplicationRecordVersion": 4, "XMP:Title": "t"}
-    assert _iptc_recoding({"IPTC:By-line": "Ada"}, current) == {}
-    assert _iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {
+    assert iptc_recoding({"IPTC:By-line": "Ada"}, current) == {}
+    assert iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {
         "IPTC:CodedCharacterSet": "UTF8",
         "IPTC:City": "Zürich",
     }
     utf8 = {**current, "IPTC:CodedCharacterSet": "\x1b%G"}
-    assert _iptc_recoding({"IPTC:By-line": "Łukasz"}, utf8) == {}
+    assert iptc_recoding({"IPTC:By-line": "Łukasz"}, utf8) == {}
 
 
 def test_writable_in_drops_the_groups_a_file_type_cannot_hold() -> None:
     """IPTC goes nowhere in a WebP or a CR3, so it is not sent there at all."""
     from pathlib import Path  # noqa: PLC0415
 
-    from photo_tagger.metadata.codec import _writable_in  # noqa: PLC0415
+    from photo_tagger.metadata.codec import writable_in  # noqa: PLC0415
 
     tags = {"IPTC:Keywords": ["a"], "XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
-    assert _writable_in(Path("x.webp"), tags) == {"XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
-    assert _writable_in(Path("x.CR3"), tags) == {"XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
-    assert _writable_in(Path("x.jpg"), tags) == tags
+    assert writable_in(Path("x.webp"), tags) == {"XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
+    assert writable_in(Path("x.CR3"), tags) == {"XMP-dc:Subject": ["a"], "EXIF:Artist": "Ada"}
+    assert writable_in(Path("x.jpg"), tags) == tags
 
 
 def test_changed_payload_matches_tag_names_whatever_their_case() -> None:
     """``xmp-dc:rights`` reads back as XMP:Rights, so the same value is not written again."""
-    from photo_tagger.metadata.codec import _changed_payload  # noqa: PLC0415
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
 
     payload: dict[str, str | list[str]] = {"xmp-dc:rights": "R"}
-    assert _changed_payload(payload, {"XMP:Rights": "R"}, use_sidecar=False) == {}
+    assert changed_payload(payload, {"XMP:Rights": "R"}, use_sidecar=False) == {}
 
 
 def test_tag_family_knows_multi_group_and_family_one_names() -> None:
@@ -2394,10 +2394,10 @@ def test_tag_family_knows_multi_group_and_family_one_names() -> None:
 
 def test_iptc_recoding_fits_special_instructions_to_its_limit() -> None:
     """A 247-byte Latin-1 SpecialInstructions grew past 256 bytes in UTF-8 and was cut mid-word."""
-    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:SpecialInstructions": "é" * 247}
-    recoded = _iptc_recoding({"IPTC:By-line": "Łukasz"}, current)
+    recoded = iptc_recoding({"IPTC:By-line": "Łukasz"}, current)
     text = recoded["IPTC:SpecialInstructions"]
     assert len(text.encode("utf-8")) <= 256  # noqa: PLR2004 - the dataset's limit
     assert text == "é" * 128  # cut on a character, never inside one
@@ -2405,47 +2405,47 @@ def test_iptc_recoding_fits_special_instructions_to_its_limit() -> None:
 
 def test_iptc_recoding_leaves_a_block_with_an_unknown_non_ascii_dataset() -> None:
     """With no known limit, a re-encoded value could be cut anywhere: the block is left alone."""
-    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:SomeNewDataset": "Café"}
-    assert _iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {}
+    assert iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {}
 
 
 def test_iptc_recoding_sees_non_ascii_inside_a_list_of_an_unknown_dataset() -> None:
     """Str() of a list escaped the no-break space into ASCII, and the guard let it through."""
-    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:SomeNewList": ["Photo\xa0Paris"]}
-    assert _iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {}
+    assert iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {}
 
 
 def test_iptc_recoding_never_copies_back_a_dataset_set_in_another_spelling() -> None:
     """A --set of IPTC:IPTCApplication:Headline lost to the old Headline copied back."""
-    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:Headline": "Old"}
-    recoded = _iptc_recoding({"IPTC:IPTCApplication:Headline": "Łódź"}, current)
+    recoded = iptc_recoding({"IPTC:IPTCApplication:Headline": "Łódź"}, current)
     assert "IPTC:Headline" not in recoded
 
 
 def test_iptc_recoding_is_case_insensitive_and_skips_an_unread_block() -> None:
     """A --set in lower case replaces the value, and a failed read re-encodes nothing."""
-    from photo_tagger.metadata.codec import _iptc_recoding  # noqa: PLC0415
+    from photo_tagger.metadata.codec import iptc_recoding  # noqa: PLC0415
 
     current = {"IPTC:City": "Zürich", "IPTC:Headline": "(Binary data 50 bytes, use -b option)"}
-    recoded = _iptc_recoding({"iptc:city": "Łódź"}, current)
+    recoded = iptc_recoding({"iptc:city": "Łódź"}, current)
     assert "IPTC:City" not in recoded
     assert "IPTC:Headline" not in recoded
-    assert _iptc_recoding({"IPTC:City": "Łódź"}, None) == {}
+    assert iptc_recoding({"IPTC:City": "Łódź"}, None) == {}
 
 
 def test_a_set_of_processing_software_wins_over_the_stamp_in_any_spelling() -> None:
     """A --set of the tag, with or without a group, is the user's choice and is not overwritten."""
-    from photo_tagger.metadata.codec import _software_stamp  # noqa: PLC0415
+    from photo_tagger.metadata.codec import software_stamp  # noqa: PLC0415
 
     for tag in ("EXIF:ProcessingSoftware", "IFD0:processingsoftware", "ProcessingSoftware"):
-        assert _software_stamp({tag: "MyTool"}, use_sidecar=False) == {}
-    assert _software_stamp({"XMP-dc:Title": "t"}, use_sidecar=False)
+        assert software_stamp({tag: "MyTool"}, use_sidecar=False) == {}
+    assert software_stamp({"XMP-dc:Title": "t"}, use_sidecar=False)
 
 
 def test_plan_writes_notes_a_backup_that_predates_the_write(tmp_path: Path) -> None:
@@ -2510,10 +2510,10 @@ def test_sidecar_can_hold_knows_the_exif_family_one_groups() -> None:
 @pytest.mark.parametrize("bad_path", ["a\n-if\nsystem(1).jpg", "a\r-o.jpg", "a\x00.jpg", ""])
 def test_safe_exiftool_path_rejects_control_characters(bad_path: str) -> None:
     """Paths with newlines or NULs cannot split arguments on ExifTool's -stay_open pipe."""
-    from photo_tagger.metadata.exiftool_io import _safe_exiftool_path  # noqa: PLC0415
+    from photo_tagger.metadata.exiftool_io import safe_exiftool_path  # noqa: PLC0415
 
     with pytest.raises(ValueError, match=r"Unsafe path|Empty path"):
-        _safe_exiftool_path(bad_path)
+        safe_exiftool_path(bad_path)
 
 
 @pytest.mark.parametrize("relative", ["-evil.jpg", "\u2212evil.jpg", "#comment.jpg", " lead.jpg"])
@@ -2521,14 +2521,14 @@ def test_safe_exiftool_path_prefixes_ambiguous_relative_paths(relative: str) -> 
     """Relative paths starting with option or comment markers get a ./ prefix."""
     import os  # noqa: PLC0415
 
-    from photo_tagger.metadata.exiftool_io import _safe_exiftool_path  # noqa: PLC0415
+    from photo_tagger.metadata.exiftool_io import safe_exiftool_path  # noqa: PLC0415
 
-    assert _safe_exiftool_path(relative) == f".{os.sep}{relative}"
+    assert safe_exiftool_path(relative) == f".{os.sep}{relative}"
 
 
 def test_metadata_targets_deduplicates_xmp_and_shared_sidecar(tmp_path: Path) -> None:
     """Passing an .xmp directly is not duplicated, and RAW+JPEG pairs read a shared .xmp once."""
-    from photo_tagger.metadata.exiftool_io import _build_target_index, metadata_targets  # noqa: PLC0415
+    from photo_tagger.metadata.exiftool_io import build_target_index, metadata_targets  # noqa: PLC0415
 
     raw = tmp_path / "IMG_0001.CR3"
     jpg = tmp_path / "IMG_0001.JPG"
@@ -2537,7 +2537,7 @@ def test_metadata_targets_deduplicates_xmp_and_shared_sidecar(tmp_path: Path) ->
         p.write_bytes(b"x")
 
     assert metadata_targets(xmp) == [str(xmp)]
-    all_targets, index = _build_target_index([raw, jpg])
+    all_targets, index = build_target_index([raw, jpg])
     assert all_targets.count(str(xmp)) == 1
     assert index[xmp] == [raw, jpg]
 
@@ -2581,13 +2581,13 @@ def test_find_tagged_images_skips_one_unsafe_filename_without_hiding_folder(
 
 def test_bulk_reads_go_to_exiftool_in_chunks_of_200(tmp_path: Path) -> None:
     """Thousands of files in one call can fill the stderr pipe and hang; chunks keep it bounded."""
-    from photo_tagger.metadata.exiftool_io import _batched_get_tags  # noqa: PLC0415
+    from photo_tagger.metadata.exiftool_io import batched_get_tags  # noqa: PLC0415
 
     files = [str(tmp_path / f"{index}.jpg") for index in range(450)]
     helper = _fake_helper()
     helper.get_tags.side_effect = lambda files, **_: [{"SourceFile": name} for name in files]
 
-    blocks = _batched_get_tags(helper, files=files, tags=["XMP:Subject"])
+    blocks = batched_get_tags(helper, files=files, tags=["XMP:Subject"])
 
     sizes = [len(call.kwargs["files"]) for call in helper.get_tags.call_args_list]
     assert sizes == [200, 200, 50]
@@ -2596,13 +2596,13 @@ def test_bulk_reads_go_to_exiftool_in_chunks_of_200(tmp_path: Path) -> None:
 
 def test_target_lock_is_one_lock_per_file(tmp_path: Path) -> None:
     """Two spellings of one file share a lock; another file gets its own."""
-    from photo_tagger.metadata.exiftool_io import _target_lock  # noqa: PLC0415
+    from photo_tagger.metadata.exiftool_io import target_lock  # noqa: PLC0415
 
     sidecar = tmp_path / "IMG.xmp"
-    lock = _target_lock(sidecar)
+    lock = target_lock(sidecar)
 
-    assert _target_lock(tmp_path / "sub" / ".." / "IMG.xmp") is lock
-    assert _target_lock(tmp_path / "other.xmp") is not lock
+    assert target_lock(tmp_path / "sub" / ".." / "IMG.xmp") is lock
+    assert target_lock(tmp_path / "other.xmp") is not lock
 
 
 def test_writes_to_one_shared_sidecar_never_overlap(tmp_path: Path) -> None:
@@ -2629,7 +2629,7 @@ def test_writes_to_one_shared_sidecar_never_overlap(tmp_path: Path) -> None:
         helper = _fake_helper([])
         write_metadata(photo, KeywordSet(subject=["A"]), use_sidecar=True, et=helper)
 
-    with patch("photo_tagger.metadata.write._set_tags", side_effect=slow_set):
+    with patch("photo_tagger.metadata.write.apply_tags", side_effect=slow_set):
         threads = [threading.Thread(target=save, args=(photo,)) for photo in (raw, jpeg)]
         for thread in threads:
             thread.start()
@@ -2641,20 +2641,20 @@ def test_writes_to_one_shared_sidecar_never_overlap(tmp_path: Path) -> None:
 
 def test_read_list_skips_ungrouped_tags_and_read_key_handles_ifd0() -> None:
     """Ungrouped --set names never reach get_tags as bare -option flags."""
-    from photo_tagger.metadata.codec import _read_key, _read_list  # noqa: PLC0415
+    from photo_tagger.metadata.codec import _read_key, read_list  # noqa: PLC0415
 
     assert _read_key("IFD0:Copyright") == "EXIF:Copyright"
     assert _read_key("EXIF:IFD0:Copyright") == "EXIF:Copyright"
-    assert _read_list({"restore_original": "1", "XMP-dc:Title": "Hi"}) == ["XMP-dc:Title"]
+    assert read_list({"restore_original": "1", "XMP-dc:Title": "Hi"}) == ["XMP-dc:Title"]
 
 
 def test_changed_payload_compares_an_ifd0_tag_with_its_exif_read() -> None:
     """A --set IFD0:Copyright reads back as EXIF:Copyright, so an equal value is not rewritten."""
-    from photo_tagger.metadata.codec import _changed_payload  # noqa: PLC0415
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
 
     payload: dict[str, str | list[str]] = {"IFD0:Copyright": "(c) Ada"}
-    assert _changed_payload(payload, {"EXIF:Copyright": "(c) Ada"}, use_sidecar=False) == {}
-    changed = _changed_payload(payload, {"EXIF:Copyright": "(c) Grace"}, use_sidecar=False)
+    assert changed_payload(payload, {"EXIF:Copyright": "(c) Ada"}, use_sidecar=False) == {}
+    changed = changed_payload(payload, {"EXIF:Copyright": "(c) Grace"}, use_sidecar=False)
     assert changed == payload
 
 
@@ -2678,9 +2678,9 @@ def test_recovered_restores_utf8_bytes_undefined_in_cp1252() -> None:
 
 def test_escaped_line_breaks_catches_whitespace_only_newline() -> None:
     """A bare newline tag value is still escaped with -E instead of splitting stdin."""
-    from photo_tagger.metadata.codec import _escaped_line_breaks  # noqa: PLC0415
+    from photo_tagger.metadata.codec import escaped_line_breaks  # noqa: PLC0415
 
-    out = _escaped_line_breaks({"tags": {"XMP-dc:Title": "\n"}, "params": []})
+    out = escaped_line_breaks({"tags": {"XMP-dc:Title": "\n"}, "params": []})
     assert "-E" in out["params"]
     assert out["tags"]["XMP-dc:Title"] == "&#xa;"
 
@@ -2689,9 +2689,9 @@ def test_png_drops_iptc_tags_before_write() -> None:
     """Embedded PNG writes skip IPTC so ExifTool does not fail with a minor error and retry."""
     from pathlib import Path  # noqa: PLC0415
 
-    from photo_tagger.metadata.codec import _writable_in  # noqa: PLC0415
+    from photo_tagger.metadata.codec import writable_in  # noqa: PLC0415
 
-    kept = _writable_in(Path("shot.png"), {"XMP-dc:Title": "Hi", "IPTC:ObjectName": "Hi"})
+    kept = writable_in(Path("shot.png"), {"XMP-dc:Title": "Hi", "IPTC:ObjectName": "Hi"})
     assert kept == {"XMP-dc:Title": "Hi"}
 
 
@@ -2781,7 +2781,7 @@ def test_a_set_tag_replaces_the_generated_one_it_reads_back_as(spelling: str) ->
 
     The generated one is written as XMP-dc:Title-x-default, so a match by raw name missed it too.
     """
-    payload = _build_write_payload(
+    payload = build_write_payload(
         KeywordSet(),
         None,
         "Bar",
@@ -2795,7 +2795,7 @@ def test_a_set_tag_replaces_the_generated_one_it_reads_back_as(spelling: str) ->
 
 def test_a_set_rights_replaces_the_copyright_flag_s_rights() -> None:
     """--copyright and --set XMP-dc:Rights=... both landed in extra, and fought on every run."""
-    payload = _build_write_payload(
+    payload = build_write_payload(
         KeywordSet(),
         None,
         None,
@@ -2809,7 +2809,7 @@ def test_a_set_rights_replaces_the_copyright_flag_s_rights() -> None:
 
 def test_the_default_language_suffix_matches_in_any_case() -> None:
     """ExifTool reads -X-Default like -x-default, so a match must too."""
-    payload = _build_write_payload(
+    payload = build_write_payload(
         KeywordSet(),
         None,
         "Bar",
@@ -2899,11 +2899,11 @@ def test_a_dash_named_photo_maps_to_its_target_once() -> None:
     """The safe spelling of -photo.jpg is the same Path, so the image was listed twice."""
     from pathlib import Path  # noqa: PLC0415
 
-    from photo_tagger.metadata.exiftool_io import _build_target_index  # noqa: PLC0415
+    from photo_tagger.metadata.exiftool_io import build_target_index  # noqa: PLC0415
 
     image = Path("-photo.jpg")
     with patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[str(image)]):
-        _targets, index = _build_target_index([image])
+        _targets, index = build_target_index([image])
     assert index == {image: [image]}
 
 

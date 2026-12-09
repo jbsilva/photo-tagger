@@ -43,7 +43,6 @@ from photo_tagger.metadata import (
     read_field_sources,
     read_fields,
     read_image_context,
-    write_metadata,
     write_photo,
 )
 from photo_tagger.metadata.exiftool_io import check_exiftool_version
@@ -55,6 +54,7 @@ from photo_tagger.metadata.undo import (
     read_journal,
     undo_run,
 )
+from photo_tagger.metadata.write import write_metadata
 from photo_tagger.models import KeywordSet
 
 

@@ -10,24 +10,24 @@ from loguru import logger
 from photo_tagger.atomic import copy_with_metadata
 from photo_tagger.keywords import keep_current_keywords as _keep_current_keywords
 from photo_tagger.metadata.codec import (
-    _accumulate_keyword_blocks,
-    _build_write_payload,
-    _changed_payload,
-    _dedup_keyword_set,
-    _fit_iptc,
-    _iptc_recoding,
-    _read_list,
-    _software_stamp,
-    _writable_in,
+    accumulate_keyword_blocks,
+    build_write_payload,
+    changed_payload,
+    dedup_keyword_set,
+    fit_iptc,
     history_event_param,
+    iptc_recoding,
+    read_list,
+    software_stamp,
+    writable_in,
 )
 from photo_tagger.metadata.exiftool_io import (
-    _EXIFTOOL_ERRORS,
+    EXIFTOOL_ERRORS,
     READ_PARAMS,
-    _safe_exiftool_path,
-    _set_tags,
-    _target_lock,
+    apply_tags,
     managed_helper,
+    safe_exiftool_path,
+    target_lock,
 )
 from photo_tagger.metadata.tags import FOREIGN_KEYWORD_TAGS, WriteResult
 from photo_tagger.metadata.undo import BACKUP_SUFFIX
@@ -53,11 +53,11 @@ def _read_current(
         return None
     try:
         blocks = helper.get_tags(
-            files=[_safe_exiftool_path(target)],
+            files=[safe_exiftool_path(target)],
             tags=tag_list,
             params=list(READ_PARAMS),
         )
-    except _EXIFTOOL_ERRORS as exc:
+    except EXIFTOOL_ERRORS as exc:
         # A failed read only costs the comparison: the write goes ahead as before.
         logger.warning("metadata_compare_read_failed", target=str(target), error=str(exc))
         return None
@@ -74,14 +74,14 @@ def _target_payload(  # noqa: PLR0913 - the fields of one write as write_metadat
     extra: Mapping[str, str] | None,
 ) -> dict[str, str | list[str]]:
     """Build the tags *target_path* gets, cut to what its file type and IPTC can hold."""
-    payload = _build_write_payload(
+    payload = build_write_payload(
         keywords,
         description,
         title,
         use_sidecar=use_sidecar,
         extra=extra,
     )
-    return payload if use_sidecar else _fit_iptc(_writable_in(target_path, payload))
+    return payload if use_sidecar else fit_iptc(writable_in(target_path, payload))
 
 
 def _seed_sidecar_from_raw(helper: ExifToolLike, image_path: Path, sidecar: Path) -> bool:
@@ -104,12 +104,12 @@ def _seed_sidecar_from_raw(helper: ExifToolLike, image_path: Path, sidecar: Path
             # Other programs' copies of the keyword list: this one never updates them, so in the
             # new sidecar they would hold the old keywords beside the set this write puts there.
             *(f"--{tag}" for tag in FOREIGN_KEYWORD_TAGS),
-            _safe_exiftool_path(image_path),
+            safe_exiftool_path(image_path),
             # Bytes, as ExifTool wrote them: no decoding in the platform's code page, and no line
             # endings rewritten on Windows.
             raw_bytes=True,
         )
-    except _EXIFTOOL_ERRORS as exc:
+    except EXIFTOOL_ERRORS as exc:
         logger.warning("raw_xmp_not_copied", file=image_path.name, error=str(exc))
         return False
     if not isinstance(packet, bytes) or b"x:xmpmeta" not in packet:
@@ -186,7 +186,7 @@ def _set_tags_guarded(
     """
     Run the write in *set_kwargs*, and clean up after a failure in the way that keeps a good copy.
 
-    Return what :func:`_set_tags` returns. The backup or the safety copy goes only when the target
+    Return what :func:`apply_tags` returns. The backup or the safety copy goes only when the target
     is still as it was: a failure that changed it leaves the only good copy, and the log names it.
 
     An interrupt (Ctrl-C) cleans up nothing. It stops the wait for ExifTool's answer, not ExifTool,
@@ -196,7 +196,7 @@ def _set_tags_guarded(
     guard = made_backup or (None if seeded else _safety_copy(target_path))
     before = _file_state(target_path)
     try:
-        refused = _set_tags(helper, set_kwargs, target_path)
+        refused = apply_tags(helper, set_kwargs, target_path)
     except Exception:
         if seeded:
             # The sidecar was this write's own start; a failed write leaves no file.
@@ -223,8 +223,8 @@ def _set_tags_guarded(
 def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
     """Return the keywords in *current*, one compare read of a target."""
     found = KeywordSet()
-    _accumulate_keyword_blocks([dict(current)], found)
-    _dedup_keyword_set(found)
+    accumulate_keyword_blocks([dict(current)], found)
+    dedup_keyword_set(found)
     return found
 
 
@@ -291,9 +291,9 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             # ExifTool would create the new sidecar wherever it points.
             msg = f"the sidecar name is a symlink to nothing: {target_path}"
             raise FileExistsError(msg)
-        safe_target = _safe_exiftool_path(target_path)
-        with _target_lock(target_path), managed_helper(et) as helper:
-            current = _read_current(helper, target_path, _read_list(payload))
+        safe_target = safe_exiftool_path(target_path)
+        with target_lock(target_path), managed_helper(et) as helper:
+            current = _read_current(helper, target_path, read_list(payload))
             if keep_current and current is not None and not keywords.is_empty():
                 # Under the lock, so no other writer of this file can land between read and write.
                 keywords = _keep_current_keywords(keywords, _keywords_in(current))
@@ -308,7 +308,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             pending = (
                 payload
                 if current is None
-                else _changed_payload(payload, current, use_sidecar=use_sidecar)
+                else changed_payload(payload, current, use_sidecar=use_sidecar)
             )
             if not pending:
                 logger.info("metadata_unchanged", target=str(target_path))
@@ -327,8 +327,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             )
             params: list[str] = ["-overwrite_original_in_place"]
             params.append(history_event_param(datetime.now().astimezone()))
-            stamp = _writable_in(target_path, _software_stamp(payload, use_sidecar=use_sidecar))
-            recoding = {} if use_sidecar else _iptc_recoding(pending, current)
+            stamp = writable_in(target_path, software_stamp(payload, use_sidecar=use_sidecar))
+            recoding = {} if use_sidecar else iptc_recoding(pending, current)
             set_kwargs: dict[str, Any] = {
                 "tags": pending | stamp | recoding,
                 "files": [safe_target],
@@ -341,7 +341,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 made_backup=made_backup,
                 seeded=seeded,
             )
-    except _EXIFTOOL_ERRORS as e:
+    except EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
         return WriteResult.FAILED
 

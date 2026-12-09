@@ -8,26 +8,26 @@ from loguru import logger
 
 from photo_tagger.metadata.codec import (
     PresenceBatch,
-    _accumulate_keyword_blocks,
-    _block_has_indicator,
-    _dedup_keyword_set,
-    _value_is_present,
+    accumulate_keyword_blocks,
+    block_has_indicator,
+    dedup_keyword_set,
     keyword_blocks,
+    value_is_present,
 )
 from photo_tagger.metadata.exiftool_io import (
-    _EXIFTOOL_ERRORS,
-    _batched_get_tags,
-    _build_target_index,
-    _images_for_block,
+    EXIFTOOL_ERRORS,
+    batched_get_tags,
+    build_target_index,
+    images_for_block,
     managed_helper,
 )
 from photo_tagger.metadata.tags import (
-    _FIELD_PRESENCE_TAGS,
-    _KEYWORD_TAG_TO_FIELD,
-    _TAGGED_INDICATOR_TAGS,
+    FIELD_PRESENCE_TAGS,
+    KEYWORD_TAG_TO_FIELD,
     PRESENCE_BATCH_SIZE,
     TAG_EXIFTOOL_ERROR,
     TAG_EXIFTOOL_WARNING,
+    TAGGED_INDICATOR_TAGS,
     block_damage,
 )
 from photo_tagger.models import KeywordSet
@@ -56,20 +56,20 @@ def find_tagged_images(
     if not paths:
         return set()
 
-    all_targets, target_to_images = _build_target_index(paths)
+    all_targets, target_to_images = build_target_index(paths)
     if not all_targets:
         return set()
 
     tagged: set[Path] = set()
     try:
-        blocks = _batched_get_tags(et, files=all_targets, tags=list(_TAGGED_INDICATOR_TAGS))
-    except _EXIFTOOL_ERRORS as exc:
+        blocks = batched_get_tags(et, files=all_targets, tags=list(TAGGED_INDICATOR_TAGS))
+    except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_open_exiftool_for_tagged_check", error=str(exc))
         return set()
 
     for block in blocks:
-        if _block_has_indicator([block]):
-            tagged.update(_images_for_block(block, target_to_images))
+        if block_has_indicator([block]):
+            tagged.update(images_for_block(block, target_to_images))
 
     if tagged:
         logger.debug("tagged_images_detected", count=len(tagged))
@@ -88,7 +88,7 @@ def _unknown_images(
     answered: set[Path] = set()
     unknown: set[Path] = set()
     for block in blocks:
-        images = _images_for_block(block, target_to_images)
+        images = images_for_block(block, target_to_images)
         if block_damage(block) is not None:
             unknown.update(images)
         elif images:
@@ -114,29 +114,29 @@ def _read_field_presence(
     still answers, with a block that holds only ``SourceFile``.
     """
     presence: dict[Path, set[str]] = {}
-    all_targets, target_to_images = _build_target_index(paths)
+    all_targets, target_to_images = build_target_index(paths)
     if not all_targets:
         return presence
 
     try:
-        blocks = _batched_get_tags(
+        blocks = batched_get_tags(
             et,
             files=all_targets,
             tags=[*tags, TAG_EXIFTOOL_ERROR, TAG_EXIFTOOL_WARNING],
         )
-    except _EXIFTOOL_ERRORS as exc:
+    except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_open_exiftool_for_field_presence", error=str(exc))
         return {}
 
     unknown = _unknown_images(blocks, target_to_images)
     for block in blocks:
-        images = [i for i in _images_for_block(block, target_to_images) if i not in unknown]
+        images = [i for i in images_for_block(block, target_to_images) if i not in unknown]
         if not images:
             continue
         present_fields = {
             field_name
-            for field_name, tags_for_field in _FIELD_PRESENCE_TAGS.items()
-            if any(_value_is_present(block.get(tag)) for tag in tags_for_field)
+            for field_name, tags_for_field in FIELD_PRESENCE_TAGS.items()
+            if any(value_is_present(block.get(tag)) for tag in tags_for_field)
         }
         for image_path in images:
             presence.setdefault(image_path, set()).update(present_fields)
@@ -164,13 +164,13 @@ def iter_field_presence(
     first = next(batches, None)
     if first is None:
         return
-    tags = sorted({tag for tags in _FIELD_PRESENCE_TAGS.values() for tag in tags})
+    tags = sorted({tag for tags in FIELD_PRESENCE_TAGS.values() for tag in tags})
     try:
         with managed_helper(et) as helper:
             for chunk in chain((first,), batches):
                 batch = list(chunk)
                 yield PresenceBatch(len(batch), _read_field_presence(batch, tags=tags, et=helper))
-    except _EXIFTOOL_ERRORS as exc:
+    except EXIFTOOL_ERRORS as exc:
         # Opening the shared helper failed (a missing binary, most likely), so no batch can be
         # read. Yielding nothing leaves every image absent from the results: unknown, not untagged.
         logger.exception("failed_to_open_exiftool_for_field_presence", error=str(exc))
@@ -221,23 +221,23 @@ def read_keyword_sets(
     if not paths:
         return keywords
 
-    all_targets, target_to_images = _build_target_index(paths)
+    all_targets, target_to_images = build_target_index(paths)
     if not all_targets:
         return keywords
 
-    tags = list(dict.fromkeys(tag for tag, _ in _KEYWORD_TAG_TO_FIELD))
+    tags = list(dict.fromkeys(tag for tag, _ in KEYWORD_TAG_TO_FIELD))
     try:
-        blocks = _batched_get_tags(et, files=all_targets, tags=tags)
-    except _EXIFTOOL_ERRORS as exc:
+        blocks = batched_get_tags(et, files=all_targets, tags=tags)
+    except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_open_exiftool_for_keyword_census", error=str(exc))
         return {}
 
     by_image: dict[Path, list[dict[str, Any]]] = {}
     for block in blocks:
-        for image_path in _images_for_block(block, target_to_images):
+        for image_path in images_for_block(block, target_to_images):
             by_image.setdefault(image_path, []).append(block)
     for image_path, image_blocks in by_image.items():
-        _accumulate_keyword_blocks(keyword_blocks(image_blocks), keywords[image_path])
+        accumulate_keyword_blocks(keyword_blocks(image_blocks), keywords[image_path])
     for keyword_set in keywords.values():
-        _dedup_keyword_set(keyword_set)
+        dedup_keyword_set(keyword_set)
     return keywords

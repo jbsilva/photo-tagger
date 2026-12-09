@@ -38,7 +38,7 @@ misspelled key is now a type error instead of a silently empty list.
 
 The read targets both the image file and any adjacent `.xmp` sidecar, so metadata that lives only in
 the sidecar is still picked up. Keywords from both are pooled. For the single-valued title and
-description, the sidecar's answer wins (`_sidecar_first`). The sidecar is the later copy: it is the
+description, the sidecar's answer wins (`sidecar_first`). The sidecar is the later copy: it is the
 one every XMP-aware catalog reads, and the only thing a sidecar-mode run writes. That is why the old
 order, with the image first, was wrong. A camera's placeholder then hid the caption that
 photo-tagger wrote into the sidecar during an earlier run.

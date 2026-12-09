@@ -14,8 +14,8 @@ from exiftool.exceptions import ExifToolException, ExifToolExecuteError, ExifToo
 from loguru import logger
 
 from photo_tagger.config import exiftool_executable
-from photo_tagger.metadata.codec import _escaped_line_breaks
-from photo_tagger.metadata.tags import _IGNORE_MINOR_ERRORS, _MINOR_ERROR_MARKER
+from photo_tagger.metadata.codec import escaped_line_breaks
+from photo_tagger.metadata.tags import IGNORE_MINOR_ERRORS, MINOR_ERROR_MARKER
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
 
@@ -63,7 +63,7 @@ class ExifToolLike(Protocol):
 # Exception types that pyexiftool raises on bad inputs or subprocess failures.
 # Centralized here to avoid a copy at every call site. ExifToolException covers every pyexiftool
 # subclass, and OSError covers missing binaries, permission errors, and broken pipes.
-_EXIFTOOL_ERRORS = (OSError, ValueError, TypeError, ExifToolException)
+EXIFTOOL_ERRORS = (OSError, ValueError, TypeError, ExifToolException)
 
 # The oldest ExifTool photo-tagger runs with. 12.88 made the JSONQ setting quote every value, and
 # 13.00 fixed it inside structures. Without it, JSON turns the keyword "2024.10" into a number.
@@ -86,7 +86,7 @@ _TARGET_LOCKS_GUARD = threading.Lock()
 _TARGET_LOCKS: weakref.WeakValueDictionary[str, _thread.RLock] = weakref.WeakValueDictionary()
 
 
-def _target_lock(path: Path) -> _thread.RLock:
+def target_lock(path: Path) -> _thread.RLock:
     """
     Return the per-path lock serializing writes to *path* across worker threads.
 
@@ -104,7 +104,7 @@ def _target_lock(path: Path) -> _thread.RLock:
         return lock
 
 
-def _safe_exiftool_path(path: str | Path) -> str:
+def safe_exiftool_path(path: str | Path) -> str:
     """
     Validate and normalize a file path before handing it to pyexiftool's ``-stay_open`` stdin pipe.
 
@@ -125,9 +125,9 @@ def _safe_exiftool_path(path: str | Path) -> str:
     return text
 
 
-def _safe_exiftool_paths(paths: Sequence[str | Path]) -> list[str]:
+def safe_exiftool_paths(paths: Sequence[str | Path]) -> list[str]:
     """Validate every path in *paths* for safe ExifTool ``-stay_open`` transport."""
-    return [_safe_exiftool_path(path) for path in paths]
+    return [safe_exiftool_path(path) for path in paths]
 
 
 @contextlib.contextmanager
@@ -203,7 +203,7 @@ def metadata_targets(image_path: Path) -> list[str]:
     return targets
 
 
-def _build_target_index(paths: list[Path]) -> tuple[list[str], dict[Path, list[Path]]]:
+def build_target_index(paths: list[Path]) -> tuple[list[str], dict[Path, list[Path]]]:
     """
     Flatten every image's metadata targets and map each target back to its image(s).
 
@@ -224,7 +224,7 @@ def _build_target_index(paths: list[Path]) -> tuple[list[str], dict[Path, list[P
     for image_path in paths:
         for target in metadata_targets(image_path):
             try:
-                safe = _safe_exiftool_path(target)
+                safe = safe_exiftool_path(target)
             except ValueError as exc:
                 logger.warning("unsafe_exiftool_path_skipped", path=target, error=str(exc))
                 continue
@@ -238,7 +238,7 @@ def _build_target_index(paths: list[Path]) -> tuple[list[str], dict[Path, list[P
     return all_targets, target_to_images
 
 
-def _images_for_block(
+def images_for_block(
     block: dict[str, Any],
     target_to_images: dict[Path, list[Path]],
 ) -> list[Path]:
@@ -249,7 +249,7 @@ def _images_for_block(
     return target_to_images.get(Path(str(source_file)), [])
 
 
-def _salvage_partial_json(
+def salvage_partial_json(
     exc: ExifToolExecuteError,
     *,
     file_count: int,
@@ -269,7 +269,7 @@ def _salvage_partial_json(
     return blocks
 
 
-def _batched_get_tags(
+def batched_get_tags(
     et: ExifToolLike | None,
     *,
     files: list[str],
@@ -286,7 +286,7 @@ def _batched_get_tags(
     warnings across thousands of files from overflowing the OS pipe buffer before pyexiftool reads
     stderr.
     """
-    safe_files = _safe_exiftool_paths(files)
+    safe_files = safe_exiftool_paths(files)
     all_blocks: list[dict[str, Any]] = []
     with managed_helper(et) as helper:
         for chunk in batched(safe_files, _BULK_READ_BATCH_SIZE, strict=False):
@@ -298,7 +298,7 @@ def _batched_get_tags(
                     params=[*READ_PARAMS, *(params or [])],
                 )
             except ExifToolExecuteError as exc:
-                blocks = _salvage_partial_json(exc, file_count=len(chunk_files))
+                blocks = salvage_partial_json(exc, file_count=len(chunk_files))
             all_blocks.extend(blocks)
     return all_blocks
 
@@ -306,10 +306,10 @@ def _batched_get_tags(
 def _is_minor_error(exc: ExifToolExecuteError) -> bool:
     """Report whether exiftool refused the write over something ``-m`` would let through."""
     streams = f"{exc.stderr or ''}\n{exc.stdout or ''}"
-    return _MINOR_ERROR_MARKER in streams.casefold()
+    return MINOR_ERROR_MARKER in streams.casefold()
 
 
-def _set_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) -> list[str]:
+def apply_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) -> list[str]:
     """
     Apply the payload, retrying once with ``-m`` when exiftool refuses over a minor error.
 
@@ -318,7 +318,7 @@ def _set_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) ->
     files. Not passed up front: the check is worth having for every other photo, and each waiver is
     logged.
     """
-    set_kwargs = _escaped_line_breaks(set_kwargs)
+    set_kwargs = escaped_line_breaks(set_kwargs)
     try:
         helper.set_tags(**set_kwargs)
     except ExifToolExecuteError as exc:
@@ -331,7 +331,7 @@ def _set_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) ->
             reason=(exc.stderr or exc.stdout or "").strip(),  # NOSONAR S1110
         )
         retry_kwargs: dict[str, Any] = dict(set_kwargs)
-        retry_kwargs["params"] = [*set_kwargs.get("params", []), _IGNORE_MINOR_ERRORS]
+        retry_kwargs["params"] = [*set_kwargs.get("params", []), IGNORE_MINOR_ERRORS]
         helper.set_tags(**retry_kwargs)
     return _report_refused_values(helper, target)
 
@@ -357,7 +357,7 @@ def _is_refusal(line: str) -> bool:
     """
     text = line.casefold()
     # Casefolded first: ExifTool writes "[Minor]" in some warnings.
-    if not line.startswith("Warning:") or " - " in line or _MINOR_ERROR_MARKER in text:
+    if not line.startswith("Warning:") or " - " in line or MINOR_ERROR_MARKER in text:
         return False
     return any(marker in text for marker in _REFUSALS)
 

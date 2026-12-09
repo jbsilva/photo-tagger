@@ -20,46 +20,46 @@ from photo_tagger.metadata.codec import (
     FieldReading,
     FieldSources,
     ImageContext,
-    _accumulate_keyword_blocks,
-    _block_has_indicator,
-    _dedup_keyword_set,
-    _extract_content_hash,
-    _extract_gps,
-    _extract_named_tags,
-    _first_tag_value,
-    _is_sidecar_block,
-    _parse_exif_datetime,
-    _printable_tags,
-    _readings_for_field,
-    _sidecar_first,
-    _winner_first,
+    accumulate_keyword_blocks,
+    block_has_indicator,
+    dedup_keyword_set,
+    extract_content_hash,
+    extract_gps,
+    extract_named_tags,
     field_values,
+    first_tag_value,
+    is_sidecar_block,
     keyword_blocks,
+    parse_exif_datetime,
+    printable_tags,
+    readings_for_field,
+    sidecar_first,
+    winner_first,
 )
 from photo_tagger.metadata.exiftool_io import (
-    _EXIFTOOL_ERRORS,
+    EXIFTOOL_ERRORS,
     READ_PARAMS,
-    _batched_get_tags,
-    _build_target_index,
-    _images_for_block,
-    _safe_exiftool_path,
-    _safe_exiftool_paths,
-    _salvage_partial_json,
+    batched_get_tags,
+    build_target_index,
+    images_for_block,
     managed_helper,
+    safe_exiftool_path,
+    safe_exiftool_paths,
+    salvage_partial_json,
 )
 from photo_tagger.metadata.tags import (
-    _DESCRIPTION_TAGS,
-    _IMAGE_DATA_HASH_TAG,
-    _IMAGE_HASH_API,
-    _KEYWORD_TAG_TO_FIELD,
-    _TAGGED_INDICATOR_TAGS,
-    _TITLE_TAGS,
+    DESCRIPTION_TAGS,
     FIELD_DESCRIPTION,
     FIELD_TITLE,
+    IMAGE_DATA_HASH_TAG,
+    IMAGE_HASH_API,
+    KEYWORD_TAG_TO_FIELD,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     TAG_EXIFTOOL_ERROR,
     TAG_EXIFTOOL_WARNING,
+    TAGGED_INDICATOR_TAGS,
+    TITLE_TAGS,
     block_damage,
 )
 from photo_tagger.models import KeywordSet
@@ -93,11 +93,11 @@ def read_fields(
 
     tags = list(dict.fromkeys(tag for spec in specs for tag in spec.tags))
     try:
-        blocks = _batched_get_tags(et, files=targets, tags=tags)
-    except _EXIFTOOL_ERRORS as exc:
+        blocks = batched_get_tags(et, files=targets, tags=tags)
+    except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_read_fields", file=str(image_path), error=str(exc))
         return []
-    return [reading for spec in specs for reading in _readings_for_field(spec, blocks)]
+    return [reading for spec in specs for reading in readings_for_field(spec, blocks)]
 
 
 def read_all_tags(
@@ -117,7 +117,7 @@ def read_all_tags(
         return {}
 
     try:
-        safe_targets = _safe_exiftool_paths(targets)
+        safe_targets = safe_exiftool_paths(targets)
         with managed_helper(et) as helper:
             try:
                 blocks: list[dict[str, Any]] = helper.get_metadata(
@@ -125,8 +125,8 @@ def read_all_tags(
                     params=list(READ_PARAMS),
                 )
             except ExifToolExecuteError as exc:
-                blocks = _salvage_partial_json(exc, file_count=len(safe_targets))
-    except _EXIFTOOL_ERRORS as exc:
+                blocks = salvage_partial_json(exc, file_count=len(safe_targets))
+    except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_read_all_tags", file=str(image_path), error=str(exc))
         return {}
 
@@ -134,7 +134,7 @@ def read_all_tags(
     for block in blocks:
         # Path() as every other reader does: ExifTool on Windows reports C:/x, not C:\x.
         source = str(Path(str(block.get("SourceFile", image_path))))
-        by_file[source] = _printable_tags(block)
+        by_file[source] = printable_tags(block)
     return by_file
 
 
@@ -158,23 +158,23 @@ def read_caption_values(
         return fields
 
     try:
-        blocks = _batched_get_tags(et, files=targets, tags=[*_TITLE_TAGS, *_DESCRIPTION_TAGS])
-    except _EXIFTOOL_ERRORS as e:
+        blocks = batched_get_tags(et, files=targets, tags=[*TITLE_TAGS, *DESCRIPTION_TAGS])
+    except EXIFTOOL_ERRORS as e:
         logger.exception("failed_to_read_caption", error=str(e))
         return fields
 
-    ordered = _sidecar_first(blocks)
-    for field_name, tags in ((FIELD_TITLE, _TITLE_TAGS), (FIELD_DESCRIPTION, _DESCRIPTION_TAGS)):
+    ordered = sidecar_first(blocks)
+    for field_name, tags in ((FIELD_TITLE, TITLE_TAGS), (FIELD_DESCRIPTION, DESCRIPTION_TAGS)):
         # One block is one file, so what is left inside it is the tag priority.
         per_file = [
             CaptionValue(
                 value=value,
-                source=SOURCE_SIDECAR if _is_sidecar_block(block) else SOURCE_IMAGE,
+                source=SOURCE_SIDECAR if is_sidecar_block(block) else SOURCE_IMAGE,
             )
             for block in ordered
-            if (value := _first_tag_value([block], tags)) is not None
+            if (value := first_tag_value([block], tags)) is not None
         ]
-        fields[field_name] = _winner_first(per_file, _first_tag_value(ordered, tags))
+        fields[field_name] = winner_first(per_file, first_tag_value(ordered, tags))
     return fields
 
 
@@ -196,16 +196,16 @@ def read_metadata_sources(
         return []
 
     try:
-        blocks = _batched_get_tags(et, files=targets, tags=list(_TAGGED_INDICATOR_TAGS))
-    except _EXIFTOOL_ERRORS as exc:
+        blocks = batched_get_tags(et, files=targets, tags=list(TAGGED_INDICATOR_TAGS))
+    except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_read_metadata_sources", error=str(exc))
         return []
 
     sources: list[str] = []
     for block in blocks:
-        if not _block_has_indicator([block]):
+        if not block_has_indicator([block]):
             continue
-        label = SOURCE_SIDECAR if _is_sidecar_block(block) else SOURCE_IMAGE
+        label = SOURCE_SIDECAR if is_sidecar_block(block) else SOURCE_IMAGE
         if label not in sources:
             sources.append(label)
     return sources
@@ -225,7 +225,7 @@ def _refuse_skipped_targets(paths: list[Path]) -> None:
     for path in paths:
         for target in exiftool_io.metadata_targets(path):
             try:
-                _safe_exiftool_path(target)
+                safe_exiftool_path(target)
             except ValueError as exc:
                 msg = f"Could not read the tags already on {path.name}: {exc}"
                 raise MetadataReadError(msg) from exc
@@ -249,7 +249,7 @@ def _unread_target(targets: Sequence[str], blocks: list[dict[str, Any]]) -> str 
     """
     returned = {Path(str(block.get("SourceFile", ""))) for block in blocks}
     for target in targets:
-        if Path(target) not in returned and Path(_safe_exiftool_path(target)) not in returned:
+        if Path(target) not in returned and Path(safe_exiftool_path(target)) not in returned:
             return f"{Path(target).name}: ExifTool returned nothing for it"
     return None
 
@@ -286,13 +286,13 @@ def read_image_context(
         logger.info("no_metadata_targets_found")
         return ImageContext()
 
-    keyword_tags = [tag for tag, _ in _KEYWORD_TAG_TO_FIELD]
+    keyword_tags = [tag for tag, _ in KEYWORD_TAG_TO_FIELD]
     all_tags = list(
         dict.fromkeys(
             [
                 *keyword_tags,
-                *_TITLE_TAGS,
-                *_DESCRIPTION_TAGS,
+                *TITLE_TAGS,
+                *DESCRIPTION_TAGS,
                 *COPYRIGHT_READ_TAGS,
                 *LOCATION_TAGS,
                 *CAMERA_TAGS,
@@ -307,12 +307,12 @@ def read_image_context(
         all_tags += [_EXIFTOOL_WARNING, _EXIFTOOL_ERROR]
     params: list[str] = []
     if include_content_hash:
-        all_tags.append(_IMAGE_DATA_HASH_TAG)
-        params = _IMAGE_HASH_API
+        all_tags.append(IMAGE_DATA_HASH_TAG)
+        params = IMAGE_HASH_API
 
     try:
-        blocks = _batched_get_tags(et, files=targets, tags=all_tags, params=params)
-    except _EXIFTOOL_ERRORS as exc:
+        blocks = batched_get_tags(et, files=targets, tags=all_tags, params=params)
+    except EXIFTOOL_ERRORS as exc:
         if strict:
             msg = f"Could not read the metadata already on {image_path.name}: {exc}"
             raise MetadataReadError(msg) from exc
@@ -323,14 +323,14 @@ def read_image_context(
         msg = f"Could not read the metadata already on {image_path.name}: {problem}"
         raise MetadataReadError(msg)
 
-    ordered = _sidecar_first(blocks)
+    ordered = sidecar_first(blocks)
     existing_keywords = KeywordSet()
-    _accumulate_keyword_blocks(keyword_blocks(ordered), existing_keywords)
-    _dedup_keyword_set(existing_keywords)
+    accumulate_keyword_blocks(keyword_blocks(ordered), existing_keywords)
+    dedup_keyword_set(existing_keywords)
 
-    location_tags = _extract_named_tags(ordered, LOCATION_TAGS)
-    camera_info = _extract_named_tags(ordered, CAMERA_TAGS)
-    gps_position = _extract_gps(ordered)
+    location_tags = extract_named_tags(ordered, LOCATION_TAGS)
+    camera_info = extract_named_tags(ordered, CAMERA_TAGS)
+    gps_position = extract_gps(ordered)
 
     logger.debug(
         "image_context_read",
@@ -342,13 +342,13 @@ def read_image_context(
     )
     return ImageContext(
         existing_keywords=existing_keywords,
-        existing_title=_first_tag_value(blocks, _TITLE_TAGS),
-        existing_description=_first_tag_value(blocks, _DESCRIPTION_TAGS),
-        existing_copyright=_first_tag_value(blocks, COPYRIGHT_READ_TAGS),
+        existing_title=first_tag_value(blocks, TITLE_TAGS),
+        existing_description=first_tag_value(blocks, DESCRIPTION_TAGS),
+        existing_copyright=first_tag_value(blocks, COPYRIGHT_READ_TAGS),
         location_tags=location_tags,
         gps_position=gps_position,
         camera_info=camera_info,
-        content_hash=_extract_content_hash(blocks) if include_content_hash else None,
+        content_hash=extract_content_hash(blocks) if include_content_hash else None,
         field_sources=field_values(blocks, field_tags),
     )
 
@@ -361,7 +361,7 @@ def _is_safe_path(path: Path) -> bool:
     not cost every other photo its answer.
     """
     try:
-        _safe_exiftool_path(path)
+        safe_exiftool_path(path)
     except ValueError as exc:
         logger.warning("unsafe_exiftool_path_skipped", path=str(path), error=str(exc))
         return False
@@ -399,7 +399,7 @@ def read_capture_times(
     times: dict[Path, datetime] = {}
     for path, sources in read_field_sources(paths, _CAPTURE_TIME_TAGS, et=et).items():
         values = sources.values  # the sidecar's answer first
-        parsed = (_parse_exif_datetime(values.get(tag, "")) for tag in _CAPTURE_TIME_TAGS)
+        parsed = (parse_exif_datetime(values.get(tag, "")) for tag in _CAPTURE_TIME_TAGS)
         if (found := next((time for time in parsed if time is not None), None)) is not None:
             times[path] = found
     logger.debug("capture_times_read", requested=len(paths), found=len(times))
@@ -427,7 +427,7 @@ def read_field_sources(
     answers = {path: FieldSources() for path in paths}
     if not tags:
         return answers
-    targets, target_to_images = _build_target_index(paths)
+    targets, target_to_images = build_target_index(paths)
     if strict and (missing := [path for path in paths if not path.exists()]):
         msg = f"Could not read the tags already on {missing[0].name}: the file is gone"
         raise MetadataReadError(msg)
@@ -438,8 +438,8 @@ def read_field_sources(
     # Strict reads ask for ExifTool's complaints too: a damaged sidecar reads as an empty block.
     read_tags = [*tags, _EXIFTOOL_WARNING, _EXIFTOOL_ERROR] if strict else list(tags)
     try:
-        blocks = _batched_get_tags(et, files=targets, tags=read_tags)
-    except _EXIFTOOL_ERRORS as exc:
+        blocks = batched_get_tags(et, files=targets, tags=read_tags)
+    except EXIFTOOL_ERRORS as exc:
         if strict:
             msg = f"Could not read the tags already on the photos: {exc}"
             raise MetadataReadError(msg) from exc
@@ -450,6 +450,6 @@ def read_field_sources(
         raise MetadataReadError(msg)
     per_photo: dict[Path, list[dict[str, Any]]] = {path: [] for path in paths}
     for block in blocks:
-        for path in _images_for_block(block, target_to_images):
+        for path in images_for_block(block, target_to_images):
             per_photo[path].append(block)
     return {path: field_values(found, tags) for path, found in per_photo.items()}

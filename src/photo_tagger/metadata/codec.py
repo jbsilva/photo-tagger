@@ -13,26 +13,26 @@ from photo_tagger.config import (
     TAG_IPTC_KEYWORDS,
 )
 from photo_tagger.metadata.tags import (
-    _BINARY_MARKER,
-    _EXIF_FAMILY_ONE,
-    _IMAGE_DATA_HASH_KEY,
-    _IPTC_CHARSET_TAG,
-    _IPTC_LIMITS_BY_NAME,
-    _IPTC_STRUCTURAL,
-    _IPTC_UTF8_VALUES,
-    _KEYWORD_TAG_TO_FIELD,
-    _READ_FAMILIES,
-    _READ_GROUPS,
-    _SIDECAR_FAMILIES,
-    _TAGGED_INDICATOR_TAGS,
-    _UNWRITABLE_GROUPS,
+    BINARY_MARKER,
     DESCRIPTION_FIELD,
+    EXIF_FAMILY_ONE,
+    IMAGE_DATA_HASH_KEY,
+    IPTC_CHARSET_TAG,
+    IPTC_LIMITS_BY_NAME,
+    IPTC_STRUCTURAL,
+    IPTC_UTF8_VALUES,
+    KEYWORD_TAG_TO_FIELD,
     KEYWORD_VIEWS,
+    READ_FAMILIES,
+    READ_GROUPS,
+    SIDECAR_FAMILIES,
     SOFTWARE_AGENT,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     TAG_EXIF_PROCESSING_SOFTWARE,
+    TAGGED_INDICATOR_TAGS,
     TITLE_FIELD,
+    UNWRITABLE_GROUPS,
     MetadataField,
 )
 from photo_tagger.models import KeywordSet
@@ -194,14 +194,14 @@ def _dedup_preserving_first_case(values: list[str]) -> list[str]:
     return out
 
 
-def _accumulate_keyword_blocks(
+def accumulate_keyword_blocks(
     blocks: list[dict[str, Any]],
     result: KeywordSet,
 ) -> int:
     """Fill *result* from exiftool *blocks*; returns the count of IPTC entries seen."""
     iptc_count = 0
     for block in blocks:
-        for tag, field_name in _KEYWORD_TAG_TO_FIELD:
+        for tag, field_name in KEYWORD_TAG_TO_FIELD:
             if tag not in block:
                 continue
             values = _coerce_to_list(block[tag])
@@ -211,14 +211,14 @@ def _accumulate_keyword_blocks(
     return iptc_count
 
 
-def _dedup_keyword_set(keywords: KeywordSet) -> None:
+def dedup_keyword_set(keywords: KeywordSet) -> None:
     """Collapse case-insensitive duplicates in every view of *keywords* in place."""
     keywords.subject = _dedup_preserving_first_case(keywords.subject)
     keywords.hierarchical = _dedup_preserving_first_case(keywords.hierarchical)
     keywords.weighted = _dedup_preserving_first_case(keywords.weighted)
 
 
-def _value_is_present(value: Any) -> bool:  # noqa: ANN401
+def value_is_present(value: Any) -> bool:  # noqa: ANN401
     """Return True if an exiftool tag value carries any non-blank content."""
     if value is None:
         return False
@@ -227,21 +227,21 @@ def _value_is_present(value: Any) -> bool:  # noqa: ANN401
     return bool(str(value).strip())
 
 
-def _block_has_indicator(blocks: list[dict[str, Any]]) -> bool:
+def block_has_indicator(blocks: list[dict[str, Any]]) -> bool:
     """Return True if any indicator tag in the exiftool result blocks is populated."""
     for block in blocks:
-        for tag in _TAGGED_INDICATOR_TAGS:
-            if _value_is_present(block.get(tag)):
+        for tag in TAGGED_INDICATOR_TAGS:
+            if value_is_present(block.get(tag)):
                 return True
     return False
 
 
-def _is_sidecar_block(block: dict[str, Any]) -> bool:
+def is_sidecar_block(block: dict[str, Any]) -> bool:
     """Report whether an exiftool result block came from an XMP sidecar rather than the photo."""
     return str(block.get("SourceFile", "")).casefold().endswith(".xmp")
 
 
-def _sidecar_first(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def sidecar_first(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     Order exiftool result blocks so an XMP sidecar's answer wins over the image file's.
 
@@ -249,7 +249,7 @@ def _sidecar_first(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     sidecar-mode run writes. Reading the image first let a stale caption in it shadow the one just
     written beside it. ``sorted`` is stable, so blocks on the same side keep exiftool's order.
     """
-    return sorted(blocks, key=lambda block: not _is_sidecar_block(block))
+    return sorted(blocks, key=lambda block: not is_sidecar_block(block))
 
 
 def keyword_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -264,31 +264,31 @@ def keyword_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     sidecars = [
         block
         for block in blocks
-        if _is_sidecar_block(block) and any(tag in block for tag, _ in _KEYWORD_TAG_TO_FIELD)
+        if is_sidecar_block(block) and any(tag in block for tag, _ in KEYWORD_TAG_TO_FIELD)
     ]
     return sidecars or blocks
 
 
-def _first_tag_value(blocks: list[dict[str, Any]], tags: tuple[str, ...]) -> str | None:
+def first_tag_value(blocks: list[dict[str, Any]], tags: tuple[str, ...]) -> str | None:
     """
     Return the first non-blank value across *blocks* for the first matching *tags* entry.
 
-    Sidecar blocks are consulted before the image's own (see :func:`_sidecar_first`).
+    Sidecar blocks are consulted before the image's own (see :func:`sidecar_first`).
 
-    Emptiness is judged by :func:`_value_is_present`, not by comparing against ``""``: an empty
+    Emptiness is judged by :func:`value_is_present`, not by comparing against ``""``: an empty
     ``rdf:Bag`` comes back from exiftool as ``[]`` and a blank one as ``[" "]``, and either would
     otherwise count as content and shadow the fall-back tag that holds the real value.
     """
-    ordered = _sidecar_first(blocks)
+    ordered = sidecar_first(blocks)
     for tag in tags:
         for block in ordered:
             value = block.get(tag)
-            if _value_is_present(value):
+            if value_is_present(value):
                 return format_metadata_value(value)
     return None
 
 
-def _readings_for_field(spec: FieldSpec, blocks: list[dict[str, Any]]) -> list[FieldReading]:
+def readings_for_field(spec: FieldSpec, blocks: list[dict[str, Any]]) -> list[FieldReading]:
     """
     Collect one field's distinct values across the photo and its sidecar, best first.
 
@@ -299,9 +299,9 @@ def _readings_for_field(spec: FieldSpec, blocks: list[dict[str, Any]]) -> list[F
     readings: list[FieldReading] = []
     seen: set[str] = set()
     for tag in spec.tags:
-        for block in _sidecar_first(blocks):
+        for block in sidecar_first(blocks):
             value = block.get(tag)
-            if not _value_is_present(value):
+            if not value_is_present(value):
                 continue
             text = format_metadata_value(value)
             if text in seen:
@@ -312,27 +312,27 @@ def _readings_for_field(spec: FieldSpec, blocks: list[dict[str, Any]]) -> list[F
                     label=spec.label,
                     value=text,
                     tag=tag,
-                    source=SOURCE_SIDECAR if _is_sidecar_block(block) else SOURCE_IMAGE,
+                    source=SOURCE_SIDECAR if is_sidecar_block(block) else SOURCE_IMAGE,
                 ),
             )
     return readings
 
 
-def _printable_tags(block: dict[str, Any]) -> dict[str, str]:
+def printable_tags(block: dict[str, Any]) -> dict[str, str]:
     """Flatten one exiftool result block to text, dropping its own key and any binary payload."""
     printable: dict[str, str] = {}
     for tag, value in block.items():
         if tag == "SourceFile":
             continue
         text = format_metadata_value(value)
-        if not text.startswith(_BINARY_MARKER):
+        if not text.startswith(BINARY_MARKER):
             printable[tag] = text
     return printable
 
 
-def _winner_first(values: list[CaptionValue], winner: str | None) -> list[CaptionValue]:
+def winner_first(values: list[CaptionValue], winner: str | None) -> list[CaptionValue]:
     """
-    Put the value :func:`_first_tag_value` picked at the head of the per-file list.
+    Put the value :func:`first_tag_value` picked at the head of the per-file list.
 
     Which file answers is decided per tag, not per file: a photo's XMP-dc:Title outranks a sidecar
     carrying only IPTC:ObjectName, and ordering by file alone would invert that.
@@ -347,16 +347,16 @@ def first_caption(values: list[CaptionValue]) -> str | None:
     return values[0].value if values else None
 
 
-def _extract_gps(blocks: list[dict[str, Any]]) -> str | None:
+def extract_gps(blocks: list[dict[str, Any]]) -> str | None:
     """Return the first non-empty GPS position string from *blocks*, else None."""
     for block in blocks:
         value = block.get(TAG_GPS_POSITION)
-        if _value_is_present(value):
+        if value_is_present(value):
             return format_metadata_value(value)
     return None
 
 
-def _extract_named_tags(
+def extract_named_tags(
     blocks: list[dict[str, Any]],
     tags: tuple[str, ...],
 ) -> dict[str, str]:
@@ -371,12 +371,12 @@ def _extract_named_tags(
     for block in blocks:
         for tag in tags:
             value = block.get(tag)
-            if _value_is_present(value) and tag not in collected:
+            if value_is_present(value) and tag not in collected:
                 collected[tag] = format_metadata_value(value)
     return collected
 
 
-def _extract_content_hash(blocks: list[dict[str, Any]]) -> str | None:
+def extract_content_hash(blocks: list[dict[str, Any]]) -> str | None:
     """
     Return the image-data SHA256 from whichever block carries it, else None.
 
@@ -384,13 +384,13 @@ def _extract_content_hash(blocks: list[dict[str, Any]]) -> str | None:
     scan across the blocks safely picks the image's hash.
     """
     for block in blocks:
-        value = block.get(_IMAGE_DATA_HASH_KEY)
+        value = block.get(IMAGE_DATA_HASH_KEY)
         if value:
             return str(value)
     return None
 
 
-def _parse_exif_datetime(raw: str) -> datetime | None:
+def parse_exif_datetime(raw: str) -> datetime | None:
     """
     Parse EXIF's ``YYYY:MM:DD HH:MM:SS`` into a naive datetime, or None when it is unusable.
 
@@ -412,7 +412,7 @@ def _tag_family(tag: str) -> str:
     """
     group, _sep, _name = tag.rpartition(":")
     first = group.split(":", 1)[0].split("-", 1)[0].upper()
-    return "EXIF" if first in _EXIF_FAMILY_ONE else first
+    return "EXIF" if first in EXIF_FAMILY_ONE else first
 
 
 def _lookup(lowered: Mapping[str, Any], tag: str) -> Any:  # noqa: ANN401 - a JSON value.
@@ -425,14 +425,14 @@ def _lookup(lowered: Mapping[str, Any], tag: str) -> Any:  # noqa: ANN401 - a JS
     """
     group, _sep, name = tag.rpartition(":")
     family = _tag_family(tag).lower()
-    if group and family in _READ_FAMILIES:
+    if group and family in READ_FAMILIES:
         return lowered.get(f"{family}:{name.lower()}")
     suffix = f":{name.lower()}"
     return next(
         (
             value
             for key, value in lowered.items()
-            if key.endswith(suffix) and _value_is_present(value)
+            if key.endswith(suffix) and value_is_present(value)
         ),
         None,
     )
@@ -444,7 +444,7 @@ def _block_values(block: dict[str, Any], tags: Sequence[str]) -> dict[str, str]:
     return {
         tag: format_metadata_value(value)
         for tag in tags
-        if _value_is_present(value := _lookup(lowered, tag))
+        if value_is_present(value := _lookup(lowered, tag))
     }
 
 
@@ -458,14 +458,14 @@ def field_values(blocks: list[dict[str, Any]], tags: Sequence[str]) -> FieldSour
     sidecar: dict[str, str] = {}
     for block in blocks:
         found = _block_values(block, tags)
-        target = sidecar if _is_sidecar_block(block) else image
+        target = sidecar if is_sidecar_block(block) else image
         target |= {tag: value for tag, value in found.items() if tag not in target}
     return FieldSources(image=image, sidecar=sidecar)
 
 
 def _sidecar_writable[V](tags: Mapping[str, V]) -> dict[str, V]:
     """Keep the extra tags an XMP sidecar can actually carry."""
-    return {tag: value for tag, value in tags.items() if _tag_family(tag) in _SIDECAR_FAMILIES}
+    return {tag: value for tag, value in tags.items() if _tag_family(tag) in SIDECAR_FAMILIES}
 
 
 def sidecar_can_hold(tags: Mapping[str, str]) -> bool:
@@ -485,7 +485,7 @@ def _set_field(
         payload[tag] = value
 
 
-def _build_write_payload(
+def build_write_payload(
     keywords: KeywordSet,
     description: str | None,
     title: str | None,
@@ -551,9 +551,9 @@ def _without_lang_default(tag: str) -> str:
     return tag
 
 
-def _writable_in(target: Path, tags: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
+def writable_in(target: Path, tags: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
     """Keep the tags *target*'s file type can hold."""
-    unwritable = _UNWRITABLE_GROUPS.get(target.suffix.lower(), frozenset())
+    unwritable = UNWRITABLE_GROUPS.get(target.suffix.lower(), frozenset())
     return {tag: value for tag, value in tags.items() if _tag_family(tag) not in unwritable}
 
 
@@ -562,7 +562,7 @@ def _fit_bytes(text: str, limit: int) -> str:
     return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
 
 
-def _fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
+def fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
     """Cut every IPTC value in *payload* to its dataset's limit."""
     fitted: dict[str, str | list[str]] = {}
     for tag, value in payload.items():
@@ -570,7 +570,7 @@ def _fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[st
             fitted[tag] = value  # a number carried over from the file, never too long
             continue
         name = tag.rpartition(":")[2].casefold()
-        limit = _IPTC_LIMITS_BY_NAME.get(name) if _tag_family(tag) == "IPTC" else None
+        limit = IPTC_LIMITS_BY_NAME.get(name) if _tag_family(tag) == "IPTC" else None
         if limit is None:
             fitted[tag] = value
         elif isinstance(value, list):
@@ -620,7 +620,7 @@ def _recovered(value: Any) -> Any:  # noqa: ANN401 - an exiftool value of any JS
         return value
 
 
-def _iptc_recoding(
+def iptc_recoding(
     pending: Mapping[str, str | list[str]],
     current: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
@@ -633,7 +633,7 @@ def _iptc_recoding(
     when a new IPTC value is not plain ASCII and the block is not UTF-8 yet. Nothing is re-encoded
     when the block could not be read, since the marker alone would garble what is there.
     """
-    if current is None or current.get(_IPTC_CHARSET_TAG) in _IPTC_UTF8_VALUES:
+    if current is None or current.get(IPTC_CHARSET_TAG) in IPTC_UTF8_VALUES:
         return {}
     iptc_values = [
         item
@@ -654,8 +654,8 @@ def _iptc_recoding(
     if unknown := sorted(
         tag
         for tag, value in candidates.items()
-        if tag.partition(":")[2].casefold() not in _IPTC_LIMITS_BY_NAME
-        and tag.partition(":")[2] not in _IPTC_STRUCTURAL
+        if tag.partition(":")[2].casefold() not in IPTC_LIMITS_BY_NAME
+        and tag.partition(":")[2] not in IPTC_STRUCTURAL
         # Each item of a list: str() of a list escapes a non-ASCII character into ASCII.
         and not all(str(item).isascii() for item in (value if isinstance(value, list) else [value]))
     ):
@@ -667,20 +667,20 @@ def _iptc_recoding(
         tag: _recovered(value)
         for tag, value in current.items()
         if tag.startswith("IPTC:")
-        and tag.partition(":")[2] not in _IPTC_STRUCTURAL
+        and tag.partition(":")[2] not in IPTC_STRUCTURAL
         and tag.casefold() not in written
         and not _is_binary_placeholder(value)
     }
-    fitted = _fit_iptc(kept)
+    fitted = fit_iptc(kept)
     if fitted != kept:
         logger.warning(
             "iptc_values_cut_to_fit_utf8",
             tags=sorted(t for t in kept if fitted[t] != kept[t]),
         )
-    return {_IPTC_CHARSET_TAG: "UTF8", **fitted}
+    return {IPTC_CHARSET_TAG: "UTF8", **fitted}
 
 
-def _software_stamp(
+def software_stamp(
     payload: Mapping[str, str | list[str]],
     *,
     use_sidecar: bool,
@@ -725,7 +725,7 @@ def _read_key(tag: str) -> str | None:
     ``XMP:Title``.
     """
     _group, _sep, name = _without_lang_default(tag).rpartition(":")
-    family = _READ_GROUPS.get(_tag_family(tag))
+    family = READ_GROUPS.get(_tag_family(tag))
     return f"{family}:{name}" if family and name else None
 
 
@@ -742,7 +742,7 @@ def _as_values(value: Any) -> list[str]:  # noqa: ANN401 - an exiftool value of 
     return _coerce_to_list(value)
 
 
-def _changed_payload(
+def changed_payload(
     payload: dict[str, str | list[str]],
     current: Mapping[str, Any],
     *,
@@ -772,7 +772,7 @@ def _changed_payload(
     }
 
 
-def _read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
+def read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     """
     Name what to read before a write: the payload's comparable tags, plus IPTC:all if writing IPTC.
 
@@ -800,7 +800,7 @@ def _has_line_break(value: object) -> bool:
     return "\n" in text or "\r" in text
 
 
-def _escaped_line_breaks(set_kwargs: dict[str, Any]) -> dict[str, Any]:
+def escaped_line_breaks(set_kwargs: dict[str, Any]) -> dict[str, Any]:
     """
     Return *set_kwargs* safe to send when a value holds a line break.
 

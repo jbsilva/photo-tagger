@@ -28,9 +28,9 @@ if TYPE_CHECKING:
 
 # Tag and api option that make exiftool hash the image data only, skipping metadata. The result
 # comes back under the "File:" group, hence the separate key constant.
-_IMAGE_DATA_HASH_TAG = "ImageDataHash"
-_IMAGE_DATA_HASH_KEY = "File:ImageDataHash"
-_IMAGE_HASH_API = ["-api", "ImageHashType=SHA256"]
+IMAGE_DATA_HASH_TAG = "ImageDataHash"
+IMAGE_DATA_HASH_KEY = "File:ImageDataHash"
+IMAGE_HASH_API = ["-api", "ImageHashType=SHA256"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,24 +115,24 @@ FOREIGN_KEYWORD_TAGS: tuple[str, ...] = (
 
 # Existing title/description tags, in read priority order (first non-empty wins). The GUI
 # surfaces these so a user can see and edit what is already on the photo before saving.
-_TITLE_TAGS: tuple[str, ...] = TITLE_FIELD.read_tags
-_DESCRIPTION_TAGS: tuple[str, ...] = DESCRIPTION_FIELD.read_tags
+TITLE_TAGS: tuple[str, ...] = TITLE_FIELD.read_tags
+DESCRIPTION_TAGS: tuple[str, ...] = DESCRIPTION_FIELD.read_tags
 
 # Tags read from a photo when collecting "existing" keywords, paired with the KeywordSet field they
 # feed. Every view's own XMP tag comes first, so XMP entries arrive before the IPTC fall-back.
-_KEYWORD_TAG_TO_FIELD: tuple[tuple[str, str], ...] = (
+KEYWORD_TAG_TO_FIELD: tuple[tuple[str, str], ...] = (
     *((view.read_tags[0], view.name) for view in KEYWORD_VIEWS),
     *((tag, view.name) for view in KEYWORD_VIEWS for tag in view.read_tags[1:]),
 )
-_KEYWORD_READ_TAGS: tuple[str, ...] = tuple(tag for tag, _ in _KEYWORD_TAG_TO_FIELD)
+_KEYWORD_READ_TAGS: tuple[str, ...] = tuple(tag for tag, _ in KEYWORD_TAG_TO_FIELD)
 
 # Any of these tags being non-empty marks an image as already tagged. Covers the cases
 # where another tool (Lightroom, exiftool by hand, a previous photo-tagger run) wrote
 # keywords, a description, or a title to either the image or its XMP sidecar.
-_TAGGED_INDICATOR_TAGS: tuple[str, ...] = (
+TAGGED_INDICATOR_TAGS: tuple[str, ...] = (
     *_KEYWORD_READ_TAGS,
-    *_DESCRIPTION_TAGS,
-    *_TITLE_TAGS,
+    *DESCRIPTION_TAGS,
+    *TITLE_TAGS,
 )
 
 # Names of the metadata fields a caller can ask about individually (vs the coarse "any
@@ -148,9 +148,9 @@ TAGGED_FIELDS = frozenset({FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS})
 
 # The exiftool tags that mark each field as populated. A field counts as present when any of
 # its tags carries content, on either the image or its XMP sidecar.
-_FIELD_PRESENCE_TAGS: dict[str, tuple[str, ...]] = {
-    FIELD_TITLE: _TITLE_TAGS,
-    FIELD_DESCRIPTION: _DESCRIPTION_TAGS,
+FIELD_PRESENCE_TAGS: dict[str, tuple[str, ...]] = {
+    FIELD_TITLE: TITLE_TAGS,
+    FIELD_DESCRIPTION: DESCRIPTION_TAGS,
     FIELD_KEYWORDS: _KEYWORD_READ_TAGS,
     FIELD_COPYRIGHT: COPYRIGHT_READ_TAGS,
 }
@@ -167,12 +167,12 @@ SOURCE_IMAGE = "image file"
 SOURCE_SIDECAR = "XMP sidecar"
 
 # How exiftool renders a value it will not print: a thumbnail, an ICC profile, a maker note blob.
-_BINARY_MARKER = "(Binary data"
+BINARY_MARKER = "(Binary data"
 
 # The family 0 groups a read reports. A tag named with any other group (IFD0, Canon, Keys, System)
 # is looked up by its name alone, since the read reports it under a family 0 group of its own.
 # cspell:disable - ExifTool group names in lower case, not words.
-_READ_FAMILIES = frozenset(
+READ_FAMILIES = frozenset(
     {
         "composite",
         "exif",
@@ -194,13 +194,13 @@ _READ_FAMILIES = frozenset(
 # itself. It drops any other group without complaint, but a payload left with nothing in it fails
 # the write outright ("Nothing to write"), which is what a --set of EXIF tags under the default
 # sidecar mode would otherwise do to every photo in the run.
-_SIDECAR_FAMILIES = frozenset({"XMP", ""})
+SIDECAR_FAMILIES = frozenset({"XMP", ""})
 
 # Tag groups a file type cannot hold, by suffix. ExifTool drops such a tag without complaint, so it
 # never reads back, the unchanged check sees it as missing on every run, and the file is rewritten
 # (and its history grows) each time. WebP was measured; the others follow ExifTool's list of the
 # groups each format can write (HEIF and AVIF, CR3, and JPEG XL hold EXIF and XMP; GIF holds XMP).
-_UNWRITABLE_GROUPS: dict[str, frozenset[str]] = {
+UNWRITABLE_GROUPS: dict[str, frozenset[str]] = {
     ".png": frozenset({"IPTC"}),
     ".webp": frozenset({"IPTC"}),
     ".heic": frozenset({"IPTC"}),
@@ -212,7 +212,7 @@ _UNWRITABLE_GROUPS: dict[str, frozenset[str]] = {
 }
 
 # EXIF's family-1 group names, which a --set may use instead of EXIF itself.
-_EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
+EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
 
 # IPTC's byte limit per text dataset of the application record (IIM 4.2), by ExifTool's name.
 # ExifTool cuts a longer value itself, but not on a character boundary, so what it writes never
@@ -283,14 +283,14 @@ def block_damage(block: Mapping[str, Any]) -> str | None:
     return None
 
 
-_IPTC_CHARSET_TAG = "IPTC:CodedCharacterSet"
+IPTC_CHARSET_TAG = "IPTC:CodedCharacterSet"
 # The escape sequence that marks IPTC text as UTF-8, as a read under -n returns it, and its name.
-_IPTC_UTF8_VALUES = frozenset({"\x1b%G", "UTF8"})
+IPTC_UTF8_VALUES = frozenset({"\x1b%G", "UTF8"})
 # Datasets that describe the IPTC block itself and are not copied when it is re-encoded.
-_IPTC_STRUCTURAL = frozenset(
+IPTC_STRUCTURAL = frozenset(
     {"CodedCharacterSet", "EnvelopeRecordVersion", "ApplicationRecordVersion"},
 )
-_IPTC_LIMITS_BY_NAME = {name.casefold(): limit for name, limit in _IPTC_MAX_BYTES.items()}
+IPTC_LIMITS_BY_NAME = {name.casefold(): limit for name, limit in _IPTC_MAX_BYTES.items()}
 
 # The name every save stamps into the files it changes, as digiKam and Lightroom do.
 SOFTWARE_AGENT = f"photo-tagger {__version__}"
@@ -302,14 +302,14 @@ TAG_EXIF_PROCESSING_SOFTWARE = "EXIF:ProcessingSoftware"
 
 # What exiftool puts in front of an error it would downgrade to a warning under -m. Matched
 # case-insensitively: exiftool spells it "[minor]" in errors and "[Minor]" in some warnings.
-_MINOR_ERROR_MARKER = "[minor]"
+MINOR_ERROR_MARKER = "[minor]"
 # exiftool's "ignore minor errors and warnings" flag.
-_IGNORE_MINOR_ERRORS = "-m"
+IGNORE_MINOR_ERRORS = "-m"
 
 # The family-0 group ExifTool reports a written group under (its default -G read spelling).
 # Groups not listed here cannot be matched to what a read returns, so their tags always count as
 # changed and are written.
-_READ_GROUPS = {"EXIF": "EXIF", "IPTC": "IPTC", "XMP": "XMP"}
+READ_GROUPS = {"EXIF": "EXIF", "IPTC": "IPTC", "XMP": "XMP"}
 
 
 class WriteResult(IntEnum):

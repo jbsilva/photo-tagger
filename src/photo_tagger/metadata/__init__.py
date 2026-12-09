@@ -54,7 +54,6 @@ if TYPE_CHECKING:
         iter_field_presence,
         read_keyword_sets,
     )
-    from photo_tagger.metadata.write import write_metadata
 
 
 # I/O re-exports are loaded lazily so importing pure submodules (metadata.codec,
@@ -85,25 +84,7 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
     ),
 }
 _LAZY_EXPORTS: dict[str, str] = {
-    "managed_helper": "photo_tagger.metadata.exiftool_io",
-    "metadata_targets": "photo_tagger.metadata.exiftool_io",
-    "read_all_tags": "photo_tagger.metadata.read",
-    "read_caption_values": "photo_tagger.metadata.read",
-    "read_capture_times": "photo_tagger.metadata.read",
-    "read_field_sources": "photo_tagger.metadata.read",
-    "read_fields": "photo_tagger.metadata.read",
-    "read_image_context": "photo_tagger.metadata.read",
-    "read_metadata_sources": "photo_tagger.metadata.read",
-    "find_field_presence": "photo_tagger.metadata.scan",
-    "find_tagged_images": "photo_tagger.metadata.scan",
-    "iter_field_presence": "photo_tagger.metadata.scan",
-    "read_keyword_sets": "photo_tagger.metadata.scan",
-    "write_metadata": "photo_tagger.metadata.write",
-    "PhotoChanges": "photo_tagger.metadata.photo_write",
-    "PhotoWrite": "photo_tagger.metadata.photo_write",
-    "WritePolicy": "photo_tagger.metadata.photo_write",
-    "plan_photo_write": "photo_tagger.metadata.photo_write",
-    "write_photo": "photo_tagger.metadata.photo_write",
+    name: module for module, names in _LAZY_MODULES.items() for name in names
 }
 
 
@@ -156,6 +137,5 @@ __all__ = [
     "read_keyword_sets",
     "read_metadata_sources",
     "sidecar_can_hold",
-    "write_metadata",
     "write_photo",
 ]
