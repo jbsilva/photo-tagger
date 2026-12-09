@@ -4,8 +4,14 @@ output "d1_database_id" {
 }
 
 output "deploy_token" {
-  description = "The value for CI's CLOUDFLARE_API_TOKEN secret."
+  description = "CI's CLOUDFLARE_API_TOKEN secret in the production environment (telemetry)."
   value       = cloudflare_account_token.deploy.value
+  sensitive   = true
+}
+
+output "docs_deploy_token" {
+  description = "CI's CLOUDFLARE_API_TOKEN secret in the docs-production environment (no D1)."
+  value       = cloudflare_account_token.docs_deploy.value
   sensitive   = true
 }
 

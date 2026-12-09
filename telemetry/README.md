@@ -66,7 +66,11 @@ Two tools manage the Cloudflare side, and both read files in this directory.
 change rarely:
 
 - the `photo-tagger-telemetry` D1 database,
-- a deploy token for CI, which can deploy the Worker and change the schema of the database,
+- a deploy token for CI (`production` environment), which can deploy the telemetry Worker and change
+  the schema of the database,
+- a docs deploy token for CI (`docs-production` environment), which deploys the static docs Worker
+  and its custom domain. It holds no D1 permission, but it can replace any Worker of the account,
+  the collector too (see `main.tf`),
 - a read-only token for the dashboard and the backfill.
 
 Wrangler deploys the Worker from [`wrangler.toml`](wrangler.toml), with its bindings and the
@@ -98,7 +102,7 @@ uv run poe infra-apply   # Make the changes, after you type "yes"
 ```
 
 OpenTofu keeps its state in `infra/terraform.tfstate`, and git ignores that file. The state holds
-the values of the two tokens, so OpenTofu encrypts it with a key made from the passphrase. It
+the values of the three tokens, so OpenTofu encrypts it with a key made from the passphrase. It
 refuses to write the state or a saved plan in plain text. Keep the passphrase with your tokens.
 Without the passphrase, the state cannot be read. If you lose the state or the passphrase, import
 the database and apply again:
@@ -110,25 +114,45 @@ tofu -chdir=telemetry/infra import cloudflare_d1_database.telemetry \
 uv run poe infra-apply
 ```
 
-That apply makes two new tokens. Delete the old ones on the API tokens page of the Cloudflare
+That apply makes three new tokens. Delete the old ones on the API tokens page of the Cloudflare
 dashboard.
 
 After an apply that makes a new token, put its value where it is used:
 
 ```bash
-# The deploy token is the CLOUDFLARE_API_TOKEN secret of the CI workflow's production environment.
-tofu -chdir=telemetry/infra output -raw deploy_token | gh secret set CLOUDFLARE_API_TOKEN --env production
+# The deploy token is the CLOUDFLARE_API_TOKEN secret of the production environment (telemetry).
+tofu -chdir=telemetry/infra output -raw deploy_token \
+  | gh secret set CLOUDFLARE_API_TOKEN --env production
+# The docs deploy token is the CLOUDFLARE_API_TOKEN secret of the docs-production environment.
+tofu -chdir=telemetry/infra output -raw docs_deploy_token \
+  | gh secret set CLOUDFLARE_API_TOKEN --env docs-production
 # The read-only token is the CLOUDFLARE_TELEMETRY_READ_TOKEN of the dashboard and the backfill.
 tofu -chdir=telemetry/infra output -raw dashboard_token
 # The database id goes in wrangler.toml and in CLOUDFLARE_D1_DATABASE_ID. It is not a secret.
 tofu -chdir=telemetry/infra output -raw d1_database_id
 ```
 
-The production environment protects the secret only after two more steps. In the repository
-settings, under Environments > production > Deployment branches, allow only `main`. Then delete the
-repository-level `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
-(`gh secret delete CLOUDFLARE_API_TOKEN`), and set the account id on the environment too. Until
-then, every workflow can read the old repository-level secret.
+The `docs.yml` workflow deploys from the `docs-production` environment. Create that environment
+before you push a commit that starts `docs.yml`. If it does not exist, GitHub makes an empty one
+with no branch limit, and the job falls back to the repository-level token (or fails without it).
+Give the environment both secrets: `CLOUDFLARE_API_TOKEN` (the docs deploy token, as above) and
+`CLOUDFLARE_ACCOUNT_ID`.
+
+The two environments protect the secrets only after two more steps:
+
+1. In the repository settings, under Environments > (name) > Deployment branches, allow only `main`.
+   Do this for `production` and for `docs-production`.
+2. Set `CLOUDFLARE_ACCOUNT_ID` on both environments. Then delete the repository-level
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+```bash
+gh secret set CLOUDFLARE_ACCOUNT_ID --env production --body "$CLOUDFLARE_ACCOUNT_ID"
+gh secret set CLOUDFLARE_ACCOUNT_ID --env docs-production --body "$CLOUDFLARE_ACCOUNT_ID"
+gh secret delete CLOUDFLARE_API_TOKEN
+gh secret delete CLOUDFLARE_ACCOUNT_ID
+```
+
+Until then, every workflow can read the old repository-level secrets.
 
 ### Deploy from your machine
 

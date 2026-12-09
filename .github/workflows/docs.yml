@@ -33,9 +33,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    # The environment that holds the Cloudflare secrets, as in deploy-telemetry.yml.
+    # Dedicated environment holding the Workers-only docs token (no D1 write permission).
     environment:
-      name: production
+      name: docs-production
       url: https://docs.tagger.photo
     steps:
       - name: Checkout

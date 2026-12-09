@@ -1,5 +1,5 @@
 # The account-level parts of the telemetry collector: the D1 database that keeps every event, and
-# two narrow API tokens. The Worker, its route, and its bindings live in ../wrangler.toml, and the
+# three narrow API tokens. The Worker, its route, and its bindings live in ../wrangler.toml, and the
 # table schema in ../migrations. CI deploys both on every push, so this changes rarely.
 
 # The provider reads CLOUDFLARE_API_TOKEN. That token needs D1 Write, Account API Tokens Write, and
@@ -68,6 +68,29 @@ resource "cloudflare_account_token" "deploy" {
         for name in ["Workers Scripts Write", "D1 Write"] : { id = local.account_permission[name] }
       ]
       resources = local.account_resources
+    },
+    {
+      effect            = "allow"
+      permission_groups = [{ id = local.zone_permission["Workers Routes Write"] }]
+      resources         = local.zone_resources
+    },
+  ]
+}
+
+# CI's CLOUDFLARE_API_TOKEN secret for the docs-production environment: it deploys the static docs
+# Worker and its custom domain. It holds no D1 permission, but its reach is wider than the docs:
+# Cloudflare scopes Workers Scripts Write to an account, not to one script, so this token can also
+# replace the telemetry collector, which holds the D1 binding. Keep it only in the docs-production
+# environment, and limit that environment's deployment branches to main in the repository
+# settings. Moving the docs to an account of their own would remove the risk.
+resource "cloudflare_account_token" "docs_deploy" {
+  account_id = var.account_id
+  name       = "photo-tagger-docs-deploy"
+  policies = [
+    {
+      effect            = "allow"
+      permission_groups = [{ id = local.account_permission["Workers Scripts Write"] }]
+      resources         = local.account_resources
     },
     {
       effect            = "allow"
