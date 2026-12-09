@@ -92,7 +92,9 @@ _FORMATS = {
 _RATIONALS = frozenset({5, 10})
 # A tag value larger than this comes from a damaged count, not from a camera.
 _MAX_VALUE_BYTES = 1 << 24
-_MAX_PIXELS = 1 << 30
+# 250 megapixels (~500 MB uint16 raw mosaic): well above 150 MP medium-format sensors while
+# preventing a corrupted header from allocating multi-gigabyte arrays.
+_MAX_PIXELS = 250_000_000
 # A camera writes a few SubIFDs (previews and the raw image); more than this is a damaged file.
 _MAX_SUB_IFDS = 64
 _CFA = 32803

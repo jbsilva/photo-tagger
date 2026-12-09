@@ -25,6 +25,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- The Deflate DNG decoder refuses an image over 250 MP before it allocates the pixels.
 - A folder scan skips a file it cannot inspect, and logs a folder it cannot list. Before, such a
   file ended the scan, and an unreadable subfolder was left out without a word.
 - With `--workers`, a photo whose ExifTool could not start now fails with its reason in the reports,

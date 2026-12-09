@@ -530,6 +530,19 @@ def test_a_dng_it_cannot_decode_raises(tmp_path: Path, dng: _Dng, message: str) 
 
 
 @pytest.mark.parametrize(
+    ("height", "message"),
+    [(12_500, "offsets and"), (12_501, "an image of 20000x12501")],
+    ids=["at-the-limit", "one-row-over"],
+)
+def test_the_pixel_limit_is_250_megapixels(tmp_path: Path, height: int, message: str) -> None:
+    """A header past 250 MP is refused before the array exists; one at the limit gets that far."""
+    dng = _Dng(_mosaic(), raw_tags={256: (_LONG, (20_000,)), 257: (_LONG, (height,))})
+
+    with pytest.raises(DngDecodeError, match=message):
+        _decode(dng, tmp_path)
+
+
+@pytest.mark.parametrize(
     ("data", "message"),
     [
         (b"\x89PNG\r\n\x1a\n" + bytes(16), "not a TIFF"),
