@@ -1041,6 +1041,8 @@ def _(chart_card, counts, empty, exploded, hbar, heatmap, mo, pair, pd, runs, v3
     _week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     _cells = (
         v3_runs.dropna(subset=["local_hour", "local_weekday"])
+        # Rows stored before the Worker range-checked the clock may hold any number.
+        .loc[lambda f: f["local_hour"].between(0, 23) & f["local_weekday"].between(0, 6)]
         .assign(
             day=lambda f: f["local_weekday"].astype(int).map(dict(enumerate(_week))),
             hour=lambda f: f["local_hour"].astype(int),

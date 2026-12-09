@@ -123,7 +123,7 @@ test("sanitizing drops unknown keys, sample_weight, lists, deep nesting; clamps 
   const { env, ctx, points } = fakeEnv();
   await worker.fetch(
     beacon({
-      schema_version: 3,
+      ...RUN,
       "Bad Key": 1,
       sample_weight: 999999,
       unknown_top: "should be dropped",
@@ -177,6 +177,30 @@ test("bad schemas, enums, v3 install ids, paths, media types, methods are refuse
   assert.equal((await worker.fetch(huge, env, ctx)).status, 413);
   const get = new Request("https://telemetry.tagger.photo/", { method: "GET" });
   assert.equal((await worker.fetch(get, env, ctx)).status, 405);
+});
+
+test("a v3 body without the envelope, with a bad group, or a bad clock is refused", async () => {
+  const { env, ctx, points } = fakeEnv();
+  const refused = [];
+  for (const key of ["event", "interface", "install_id", "session_id", "app_version"]) {
+    const { [key]: _dropped, ...rest } = RUN;
+    refused.push(rest, { ...RUN, [key]: "" });
+  }
+  refused.push(
+    { ...RUN, settings: "raw" },
+    { ...RUN, features: [1, 2] },
+    { ...RUN, local_hour: 24 },
+    { ...RUN, local_weekday: -1 },
+    { ...RUN, local_hour: 1.5 },
+    { ...RUN, local_weekday: "3" },
+  );
+  for (const body of refused) {
+    const response = await worker.fetch(beacon(body), env, ctx);
+    assert.equal(response.status, 400, JSON.stringify(body));
+  }
+  assert.equal(points.length, 0);
+  const fine = await worker.fetch(beacon({ ...RUN, local_hour: 23, local_weekday: 0 }), env, ctx);
+  assert.equal(fine.status, 204);
 });
 
 test("a big body without a Content-Length is refused while it is read", async () => {

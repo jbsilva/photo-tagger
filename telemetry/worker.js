@@ -297,17 +297,42 @@ function isJsonContentType(request) {
   return mediaType === "application/json";
 }
 
-function isValidBeacon(body) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
-  if (!KNOWN_SCHEMAS.has(body.schema_version)) return false;
-  if (body.event !== undefined && body.event !== "") {
-    if (typeof body.event !== "string" || !ALLOWED_EVENTS.has(body.event)) return false;
-  }
-  if (body.interface !== undefined && body.interface !== "") {
-    if (typeof body.interface !== "string" || !ALLOWED_INTERFACES.has(body.interface)) {
-      return false;
+// Every v3 client sends these, never empty (an install that cannot save its id still sends a fresh
+// one), so a v3 body without them did not come from photo-tagger.
+const V3_ENVELOPE = ["event", "interface", "install_id", "session_id", "app_version"];
+// The client's local clock, which the dashboard plots on a weekday-by-hour grid.
+const INTEGER_RANGES = Object.freeze({ local_hour: [0, 23], local_weekday: [0, 6] });
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function hasValidShape(body) {
+  if (body.schema_version === 3) {
+    for (const key of V3_ENVELOPE) {
+      if (typeof body[key] !== "string" || body[key] === "") return false;
     }
   }
+  // A group the client sends as an object, sent as anything else, is no beacon of ours.
+  for (const key of ALLOWED_NESTED_KEYS) {
+    const value = body[key];
+    if (value !== undefined && value !== null && !isPlainObject(value)) return false;
+  }
+  for (const [key, [low, high]] of Object.entries(INTEGER_RANGES)) {
+    const value = body[key];
+    if (value === undefined || value === null) continue;
+    if (!Number.isInteger(value) || value < low || value > high) return false;
+  }
+  return true;
+}
+
+// A field the client may leave out or empty; when it is set, it must be a string that passes.
+const isAbsentOrString = (value, accepts) =>
+  value === undefined || value === "" || (typeof value === "string" && accepts(value));
+
+function isValidBeacon(body) {
+  if (!isPlainObject(body)) return false;
+  if (!KNOWN_SCHEMAS.has(body.schema_version)) return false;
+  if (!hasValidShape(body)) return false;
   // Every client since the first has sent a random UUID, so any other id is not ours.
   if (body.install_id !== undefined && body.install_id !== "") {
     if (typeof body.install_id !== "string" || !UUID_PATTERN.test(body.install_id)) return false;
