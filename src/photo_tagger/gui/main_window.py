@@ -150,6 +150,7 @@ from photo_tagger.gui_state import (
     parse_keyword_lines,
     paths_under,
     photo_item_to_report_row,
+    photo_root,
     photos_to_save,
     recheck_foreign_terms,
     release_working,
@@ -1995,7 +1996,11 @@ class MainWindow(QMainWindow):
         if folder == location.path:  # already at the filesystem root
             return None
         if self._flat_list():
-            return folder
+            # The photos on this one's drive: two drives share no folder at all, which left Up
+            # nowhere to go from any photo.
+            anchor = location.path.anchor
+            root = photo_root(path for path in self._item_paths() if path.anchor == anchor)
+            return folder if root is not None and folder.is_relative_to(root) else None
         while True:
             if self._tree.has_folder_row(folder):
                 return folder

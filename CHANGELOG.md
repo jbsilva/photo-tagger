@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: in the flat list, Up stops at the folder that holds all the photos. Before, it climbed to the
+  drive's root, through grids that showed nothing.
 - GUI: a folder grid filtered by status (such as Saved or Failed) follows a run as it goes. Before,
   a photo whose status changed kept its place until the filter was picked again.
 - GUI: a thumbnail opens its photo even when the search hides that photo's row in the list. Before,

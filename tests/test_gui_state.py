@@ -139,6 +139,7 @@ from photo_tagger.gui_state import (
     paths_under,
     photo_item_to_report_row,
     photo_matches_filter,
+    photo_root,
     photo_sort_key,
     photos_for_pass,
     photos_to_save,
@@ -1531,6 +1532,15 @@ def test_search_summary_counts_what_is_hidden() -> None:
     """A filtered list says so, since the counts beside it are of the whole list."""
     assert search_summary(2, 4) == "Showing 2 of 4 photos"
     assert search_summary(0, 1) == "Showing 0 of 1 photo"
+
+
+def test_photo_root_is_the_deepest_folder_every_photo_shares() -> None:
+    """The flat list's top: Up stops there instead of at the drive's root."""
+    assert photo_root([Path("/p/a/1.jpg"), Path("/p/b/2.jpg")]) == Path("/p")
+    assert photo_root([Path("/p/a/1.jpg")]) == Path("/p/a")
+    assert photo_root([]) is None
+    # Two Windows drives share no folder, so each drive's photos have a root of their own.
+    assert photo_root([PureWindowsPath(r"C:\p\a.jpg"), PureWindowsPath(r"D:\p\b.jpg")]) is None
 
 
 def test_flat_labels_keep_plain_names_inside_one_folder() -> None:

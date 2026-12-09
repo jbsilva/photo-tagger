@@ -1326,6 +1326,24 @@ def test_flat_list_still_opens_the_enclosing_folder(window: gui.MainWindow, tmp_
     assert window._right.currentIndex() == main_window._PAGE_GRID  # noqa: SLF001
 
 
+def test_flat_list_up_stops_at_the_folder_the_photos_share(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Up climbed past every photo to the drive's root, through grids that showed nothing."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window._view_actions[main_window.VIEW_LIST].setChecked(True)  # noqa: SLF001
+    _select(window, window._tree.leaf_for(first))  # noqa: SLF001
+    window._go_up()  # noqa: SLF001 - the shoot's folder
+    window._go_up()  # noqa: SLF001 - the folder both shoots share
+    shared = window._folder_grid.folder  # noqa: SLF001
+
+    window._go_up()  # noqa: SLF001
+
+    assert window._folder_grid.folder == shared  # noqa: SLF001 - stayed put
+    assert first.is_relative_to(shared)
+
+
 def test_history_survives_the_switch_to_the_flat_list(
     window: gui.MainWindow,
     tmp_path: Path,

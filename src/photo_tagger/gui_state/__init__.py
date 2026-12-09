@@ -104,6 +104,7 @@ from photo_tagger.gui_state.navigation import (
     location_crumb,
     navigation_shortcuts,
     paths_under,
+    photo_root,
 )
 from photo_tagger.gui_state.pacing import (
     pacing_status_text,
@@ -358,6 +359,7 @@ __all__ = [
     "paths_under",
     "photo_item_to_report_row",
     "photo_matches_filter",
+    "photo_root",
     "photo_sort_key",
     "photos_for_pass",
     "photos_to_save",

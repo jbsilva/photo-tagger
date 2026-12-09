@@ -2,12 +2,12 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
 
 @dataclass(slots=True)
@@ -98,6 +98,23 @@ def flat_labels(paths: Iterable[Path]) -> dict[Path, str]:
     except ValueError:
         return {path: str(path) for path in paths}
     return {path: str(path.relative_to(root)) for path in paths}
+
+
+def photo_root[P: PurePath](paths: Iterable[P]) -> P | None:
+    """
+    Return the deepest folder that holds every one of *paths*, or None when there is none.
+
+    The top of the flat list: it draws no folder rows, so Up there climbed past every photo to the
+    drive's root, into grids that showed nothing. None for no paths, or for paths on two drives.
+    """
+    parents = [path.parent for path in paths]
+    if not parents or len({parent.anchor for parent in parents}) > 1:
+        return None
+    root = parents[0]
+    for parent in parents[1:]:
+        while not parent.is_relative_to(root):
+            root = root.parent
+    return root
 
 
 def paths_under(paths: Iterable[Path], folder: Path) -> list[Path]:
