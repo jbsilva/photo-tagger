@@ -48,6 +48,13 @@ def test_the_qt_contract_covers_every_module_but_the_gui_package() -> None:
     assert _listed(contract) == _modules() - {"gui"}
 
 
+def test_the_gui_state_contract_covers_every_module_but_the_gui() -> None:
+    """A new module joins the list, or it could import gui_state and the contract not see it."""
+    contract = _contracts()["Only the GUI uses gui_state"]
+
+    assert _listed(contract) == _modules() - {"gui", "gui_state"}
+
+
 def test_the_architecture_page_lists_every_module() -> None:
     """The module table is the map a contributor reads first, so a new module needs a row."""
     page = (ROOT / "docs" / "architecture" / "index.md").read_text(encoding="utf-8")
