@@ -8,6 +8,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- A configuration file that is not valid TOML, or cannot be read, stops the CLI with exit 2 and
+  names the problem. So does a `PHOTO_TAGGER_CONFIG` that names no file. Before, the run went on
+  with all defaults. `doctor` still runs and reports it.
 - photo-tagger needs ExifTool 13.00 or later. An older one stops the run with a clear message, and
   `doctor` shows the version it found.
 - The CLI writes its logs to `~/.local/state/photo-tagger/logs` instead of `./logs` in the current

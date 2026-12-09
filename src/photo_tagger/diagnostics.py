@@ -15,6 +15,7 @@ from rich.markup import escape as escape_markup
 
 from photo_tagger import __version__
 from photo_tagger.config import exiftool_executable
+from photo_tagger.config_file import config_file_problem, find_config_file
 from photo_tagger.errors import ProviderError
 from photo_tagger.metadata.exiftool_io import (
     MINIMUM_EXIFTOOL_VERSION,
@@ -139,6 +140,22 @@ def check_provider(
     return CheckResult(label, ok=True, detail=f"available at {safe_url}")
 
 
+PROBLEM_INVALID_CONFIG = "invalid-config"
+
+
+def check_config() -> CheckResult:
+    """Check that the config file, if there is one, is valid TOML; the CLI refuses to run if not."""
+    if (problem := config_file_problem()) is not None:
+        return CheckResult(
+            "Configuration",
+            ok=False,
+            detail=problem,
+            problem=PROBLEM_INVALID_CONFIG,
+        )
+    path = find_config_file()
+    return CheckResult("Configuration", ok=True, detail=str(path) if path else "none (defaults)")
+
+
 def run_checks(
     provider_name: ProviderName,
     model_name: str,
@@ -148,6 +165,7 @@ def run_checks(
 ) -> list[CheckResult]:
     """Run every diagnostic and return the results in display order."""
     return [
+        check_config(),
         check_exiftool(),
         check_provider(
             provider_name,

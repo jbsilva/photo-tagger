@@ -285,3 +285,40 @@ def test_export_exiftool_path_skips_reading_config_when_env_already_set(
 
     monkeypatch.setattr("photo_tagger.config_file.load_config", boom)
     export_exiftool_path()
+
+
+def test_config_file_problem_names_a_file_that_cannot_be_read(tmp_path: Path) -> None:
+    """An unreadable file reads as empty, which would mean telemetry on: it is a problem instead."""
+    from photo_tagger.config_file import config_file_problem  # noqa: PLC0415
+
+    folder = tmp_path / "config.toml"
+    folder.mkdir()  # opening a folder raises an OSError on every platform, unlike chmod as root
+    problem = config_file_problem(folder)
+    assert problem is not None
+    assert "cannot be read" in problem
+
+
+def test_config_file_problem_names_a_file_that_is_not_utf8(tmp_path: Path) -> None:
+    """Bytes that are not UTF-8 are no TOML, and must not escape as a traceback."""
+    from photo_tagger.config_file import config_file_problem  # noqa: PLC0415
+
+    cfg = tmp_path / "config.toml"
+    cfg.write_bytes(b'model = "\xff"\n')
+    problem = config_file_problem(cfg)
+    assert problem is not None
+    assert "not valid TOML" in problem
+
+
+def test_a_named_config_file_that_is_missing_is_a_problem(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typo in PHOTO_TAGGER_CONFIG ran on the defaults, with telemetry on, and doctor said OK."""
+    from photo_tagger.config_file import config_file_problem  # noqa: PLC0415
+
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(tmp_path / "typo.toml"))
+
+    problem = config_file_problem()
+
+    assert problem is not None
+    assert "typo.toml" in problem

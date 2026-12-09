@@ -35,7 +35,12 @@ from photo_tagger.config import (
     SidecarMode,
     env_config_overrides,
 )
-from photo_tagger.config_file import apply_overrides, load_config, telemetry_allowed
+from photo_tagger.config_file import (
+    apply_overrides,
+    config_file_problem,
+    load_config,
+    telemetry_allowed,
+)
 from photo_tagger.fields import ExtraFields, build_extra_fields
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 from photo_tagger.pacing import SECONDS_PER_MINUTE, PacingPlan
@@ -450,7 +455,10 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
         display=apply_overrides(DisplaySettings(), table_entries(merged, "display")),
         artifacts=apply_overrides(ArtifactSettings(), table_entries(merged, "artifacts")),
         filter=apply_overrides(FilterSettings(), table_entries(merged, "filter")),
-        telemetry=TelemetrySettings(enabled=telemetry_allowed(merged)),
+        # A file that is not TOML reads as empty, which would mean "on": it might hold the opt-out.
+        telemetry=TelemetrySettings(
+            enabled=telemetry_allowed(merged) and config_file_problem() is None,
+        ),
         pacing=apply_overrides(PacingSettings(), table_entries(merged, "pacing")),
         extensions=merged.get("extensions", DEFAULT_EXTENSIONS),
         workers=merged.get("workers", DEFAULT_WORKERS),

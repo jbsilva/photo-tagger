@@ -212,3 +212,17 @@ def test_a_top_level_telemetry_false_counts_as_an_opt_out() -> None:
     assert telemetry_allowed({"telemetry": False}) is False
     assert telemetry_allowed({"telemetry": "off"}) is False
     assert telemetry_allowed({"telemetry": 7}) is False
+
+
+def test_the_window_reads_a_broken_config_as_telemetry_off(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file that is not TOML might hide an opt-out, so the window must not send either."""
+    from photo_tagger.config_file import load_config  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    broken = tmp_path / "config.toml"
+    broken.write_text("[telemetry\nenabled = false\n", encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(broken))
+    assert load_defaults(load_config()).telemetry.enabled is False

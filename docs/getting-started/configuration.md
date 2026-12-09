@@ -93,9 +93,10 @@ looks for one in this order and uses the **first match**:
 photo-tagger never auto-loads a configuration file from the current working directory. To use a
 project-specific file, pass it explicitly with `PHOTO_TAGGER_CONFIG=/path/to/config.toml`.
 
-If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, photo-tagger logs a warning and reads no
-configuration file at all. It does not fall back to the user configuration file. If neither file
-exists, photo-tagger runs with the environment variables and the built-in defaults only.
+If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, the CLI stops with exit status 2. It
+does not fall back to the user configuration file. `photo-tagger doctor` still runs and reports the
+problem. If neither file exists, photo-tagger runs with the environment variables and the built-in
+defaults only.
 
 The sections below mirror the internal option groups. The example shows every section. Most keys
 show their default value. A key in a comment has no fixed default, or shows an example value.

@@ -4,6 +4,7 @@ import io
 import shutil
 import subprocess
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -174,13 +175,28 @@ def test_check_provider_flags_missing_api_key(monkeypatch: pytest.MonkeyPatch) -
 # ---------------------------------------------------------------------------
 
 
-def test_run_checks_returns_exiftool_then_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    """run_checks runs both diagnostics in display order."""
+def test_run_checks_returns_config_then_exiftool_then_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run_checks runs every diagnostic in display order."""
     monkeypatch.setattr(shutil, "which", lambda _name, **_kwargs: "/usr/bin/exiftool")
     _patch_listing(monkeypatch, {"data": [{"id": "m"}]})
     results = run_checks("lmstudio", "m", api_base_url=None, api_key=None)
-    assert results[0].name == "ExifTool"
-    assert len(results) == 2  # noqa: PLR2004 - exiftool + provider
+    assert [result.name for result in results][:2] == ["Configuration", "ExifTool"]
+    assert len(results) == 3  # noqa: PLR2004 - config + exiftool + provider
+
+
+def test_doctor_fails_a_config_file_that_is_not_toml(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broken config made every other command stop, so doctor names it as a failed check."""
+    broken = tmp_path / "config.toml"
+    broken.write_text("[telemetry\nenabled = false\n", encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(broken))
+    result = diagnostics.check_config()
+    assert result.ok is False
+    assert result.problem == diagnostics.PROBLEM_INVALID_CONFIG
 
 
 def test_render_report_returns_true_when_all_pass() -> None:

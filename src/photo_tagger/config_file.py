@@ -99,11 +99,38 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     try:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         logger.warning("config_file_load_failed", path=str(path), error=str(exc))
         return {}
     logger.debug("config_file_loaded", path=str(path))
     return data
+
+
+def config_file_problem(path: Path | None = None) -> str | None:
+    """
+    Name what is wrong with the config file when it is not valid TOML or cannot be read, else None.
+
+    :func:`load_config` reads such a file as empty, which runs everything on built-in defaults,
+    telemetry on and copyright off included. The CLI stops on this instead, and telemetry counts
+    as off: the file might hold the opt-out.
+    """
+    if path is None:
+        path = find_config_file()
+        named = os.getenv("PHOTO_TAGGER_CONFIG")
+        if path is None and named:
+            # Asked for by name, so its absence is a mistake (a typo, a volume not mounted), not
+            # "no config": the defaults would run, telemetry on and the copyright off included.
+            return f"PHOTO_TAGGER_CONFIG names {named}, which is not a file"
+    if path is None:
+        return None
+    try:
+        with path.open("rb") as fh:
+            tomllib.load(fh)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        return f"the configuration file {path} is not valid TOML: {exc}"
+    except OSError as exc:
+        return f"the configuration file {path} cannot be read: {exc.strerror or exc}"
+    return None
 
 
 _TRUE_WORDS = frozenset({"true", "1", "yes", "on"})

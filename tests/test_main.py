@@ -3966,6 +3966,23 @@ def test_tag_says_why_it_stops_on_a_template_it_cannot_parse(tmp_path: Path) -> 
     assert any("never closed" in error for error in errors)
 
 
+def test_a_broken_config_file_stops_the_cli_with_exit_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """
+    A file that is not TOML used to read as empty, so the run went on with built-in defaults.
+
+    That ignored every setting in it, its telemetry opt-out included.
+    """
+    _point_config_at(tmp_path, monkeypatch, "[telemetry\nenabled = false\n")
+    with pytest.raises(SystemExit) as stopped:
+        main_module.main(["--input", str(tmp_path)])
+    assert stopped.value.code == 2  # noqa: PLR2004 - a usage error
+    assert "not valid TOML" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -3973,6 +3990,7 @@ def test_tag_says_why_it_stops_on_a_template_it_cannot_parse(tmp_path: Path) -> 
         ('[telemetry]\nenabled = "nope"\n', False),  # anything unclear counts as off
         ("[telemetry]\nenabled = 0\n", False),
         ('[telemetry]\nenabled = "yes"\n', True),
+        ("[telemetry\nenabled = false\n", False),  # broken TOML might hide an opt-out
     ],
 )
 def test_the_telemetry_opt_out_in_the_config_fails_closed(
@@ -3985,6 +4003,19 @@ def test_the_telemetry_opt_out_in_the_config_fails_closed(
     """A quoted or unclear value in [telemetry] never switches telemetry on."""
     _point_config_at(tmp_path, monkeypatch, text)
     assert cli_telemetry.telemetry_enabled_for(["show"]) is expected
+
+
+@pytest.mark.parametrize("argv", [["--help"], ["-h"], ["--version"], ["tag", "--help"]])
+def test_help_and_version_work_with_a_broken_config_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+) -> None:
+    """Help and the version read no setting, so a config that is not TOML must not block them."""
+    _point_config_at(tmp_path, monkeypatch, "[telemetry\n")
+    with pytest.raises(SystemExit) as stopped:
+        main_module.main(argv)
+    assert stopped.value.code in {0, None}
 
 
 @pytest.mark.parametrize(("interrupted", "code"), [(True, 130), (False, 1)])

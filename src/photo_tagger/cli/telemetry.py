@@ -21,7 +21,12 @@ from photo_tagger.cli.options import (
     known_config_keys,
     to_telemetry_settings,
 )
-from photo_tagger.config_file import config_file_kind, load_config, telemetry_allowed
+from photo_tagger.config_file import (
+    config_file_kind,
+    config_file_problem,
+    load_config,
+    telemetry_allowed,
+)
 from photo_tagger.settings import load_defaults, merge_env_overrides
 from photo_tagger.telemetry.facts import (
     changed_settings,
@@ -360,6 +365,9 @@ def telemetry_enabled_for(tokens: list[str], *, parsed: bool = True) -> bool:
     # opt-out in the config file. It can still opt out: that is the safe way to read it.
     if decision is not None and (parsed or decision is False):
         return decision
+    # A file that is not TOML might hold an opt-out we cannot read, so it counts as one.
+    if config_file_problem() is not None:
+        return False
     return telemetry_allowed(load_config())
 
 

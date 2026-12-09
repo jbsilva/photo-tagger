@@ -36,13 +36,14 @@ from photo_tagger.cli.options import (
 from photo_tagger.cli.tag import tag
 from photo_tagger.cli.telemetry import (
     INTERRUPTED_EXIT,
+    USAGE_EXIT,
     CommandReporter,
     exit_status,
 )
 from photo_tagger.cli.undo import undo
 from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
-from photo_tagger.config_file import export_exiftool_path
+from photo_tagger.config_file import config_file_problem, export_exiftool_path
 from photo_tagger.diagnostics import render_report, run_checks
 from photo_tagger.logging_setup import configure_default_console_logging
 
@@ -181,6 +182,15 @@ def main(argv: list[str] | None = None) -> None:
     configure_default_console_logging()
     CONFIG_SOURCE.reset()
     tokens = sys.argv[1:] if argv is None else argv
+    # Before parsing, and before any beacon: running on built-in defaults would ignore every
+    # setting in the file, its telemetry opt-out included. doctor still runs, to report it.
+    # Help and the version read no setting, so a broken file must not hide them either.
+    reads_no_setting = tokens[:1] == ["doctor"] or bool(
+        {"--help", "-h", "--version"}.intersection(tokens),
+    )
+    if not reads_no_setting and (problem := config_file_problem()) is not None:
+        sys.stderr.write(f"photo-tagger: {problem}\n")
+        raise SystemExit(USAGE_EXIT)
     reporter = CommandReporter(
         tokens,
         commands=frozenset(name for name in app if not name.startswith("-")),

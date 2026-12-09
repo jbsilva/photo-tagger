@@ -134,8 +134,8 @@ location.
 For the CLI, flags override environment variables, environment variables override configuration file
 values, and the configuration file overrides built-in defaults. The desktop app reads its settings
 from the configuration file only; see the configuration docs for the variables it still reads. If
-`$PHOTO_TAGGER_CONFIG` names a file that does not exist, photo-tagger logs a warning and reads no
-configuration file at all.
+`$PHOTO_TAGGER_CONFIG` names a file that does not exist, the CLI stops with exit status 2.
+`photo-tagger doctor` still runs and reports the problem.
 
 Example `config.toml`:
 
