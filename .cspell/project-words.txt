@@ -75,6 +75,7 @@ exiftool
 Exiftool
 filelock
 filterwarnings
+flatmap
 fontawesome
 Fotografia
 frameless
