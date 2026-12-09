@@ -259,7 +259,7 @@ class Settings:
 class Setup:
     """How the settings were given: the config file, the command line, the environment."""
 
-    config_file: str = "none"  # none | env | cwd | user: which config file, never its path
+    config_file: str = "none"  # none | env | user: which config file, never its path
     config_keys: str = ""  # the known "table.key" names the file sets, comma-joined
     unknown_config_keys: int = 0  # keys photo-tagger ignores: counted, never named
     cli_flags: str = ""  # the options typed on the command line, never their values

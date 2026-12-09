@@ -1344,11 +1344,12 @@ def validate_pacing(_type: type, config: PacingConfig) -> None:
         raise ValueError(msg)
 
 
-# Any TOML config is layered onto flags the user does not pass by the ConfigFileSource hook at
-# parse time, giving per-field precedence (CLI flag > config file > built-in). The hook re-reads
-# the file per invocation, so nothing config-dependent is captured at import. It also records the
-# command and the options typed on it, which telemetry reports. One instance serves the whole CLI:
-# main builds the app around it, and the commands read what it recorded.
+# The user's TOML config (never one in the current folder) is layered onto flags the user does
+# not pass by the ConfigFileSource hook at parse time, giving per-field precedence (CLI flag >
+# config file > built-in). The hook re-reads the file per invocation, so nothing config-dependent
+# is captured at import. It also records the command and the options
+# typed on it, which telemetry reports. One instance serves the whole CLI: cli/app.py builds the
+# app around it, and the commands read what it recorded.
 CONFIG_SOURCE = ConfigFileSource()
 
 # Built-in default option groups, hoisted to module scope so the function-default expressions of

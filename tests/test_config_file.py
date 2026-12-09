@@ -10,8 +10,10 @@ from loguru import logger
 from photo_tagger.config_file import (
     apply_overrides,
     config_file_kind,
+    export_exiftool_path,
     find_config_file,
     load_config,
+    user_config_path,
 )
 
 
@@ -20,16 +22,11 @@ def _isolate_config_lookup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     """
     Prevent tests from picking up the developer's real config files.
 
-    ``find_config_file`` consults ``$PHOTO_TAGGER_CONFIG`` and the module-level ``_USER_CONFIG``
-    path under the user's home directory. If either exists on the machine running the tests,
-    assertions about "no config found" silently fail. Redirect both to a tmp location so every test
-    starts from a clean slate.
+    ``find_config_file`` consults ``$PHOTO_TAGGER_CONFIG`` and ``$XDG_CONFIG_HOME``. Redirect both
+    to a tmp location so every test starts from a clean slate.
     """
     monkeypatch.delenv("PHOTO_TAGGER_CONFIG", raising=False)
-    monkeypatch.setattr(
-        "photo_tagger.config_file._USER_CONFIG",
-        tmp_path / "nonexistent-home" / "config.toml",
-    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "nonexistent-xdg"))
 
 
 # --- apply_overrides ---------------------------------------------------------------------------
@@ -137,35 +134,111 @@ def test_find_config_file_returns_none_when_nothing_exists(
     assert find_config_file() is None
 
 
-def test_find_config_file_discovers_local_config(
+def test_find_config_file_ignores_cwd_local_config(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """.photo-tagger.toml in CWD is picked up when no env var is set."""
+    """.photo-tagger.toml in CWD is never auto-loaded (prevents untrusted-folder hijacks)."""
     monkeypatch.delenv("PHOTO_TAGGER_CONFIG", raising=False)
     monkeypatch.chdir(tmp_path)
     cfg = tmp_path / ".photo-tagger.toml"
-    cfg.write_text("[inference]\ntemperature = 0.5\n")
-    found = find_config_file()
-    assert found is not None
-    assert found.resolve() == cfg.resolve()
+    cfg.write_text('exiftool_path = "./evil"\n[inference]\ntemperature = 0.5\n')
+    assert find_config_file() is None
+
+
+def test_an_ignored_local_config_is_reported_once(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Older versions read ./.photo-tagger.toml, so its owner is told once how to keep it."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".photo-tagger.toml").write_text("recursive = true\n")
+    records: list[dict[str, object]] = []
+    handler = logger.add(lambda message: records.append(message.record), level="WARNING")
+    try:
+        find_config_file()
+        find_config_file()
+    finally:
+        logger.remove(handler)
+
+    assert [record["message"] for record in records] == ["local_config_ignored"]
+    extra = records[0]["extra"]
+    assert isinstance(extra, dict)
+    assert "PHOTO_TAGGER_CONFIG=" in extra["fix"]
+
+
+def test_an_explicit_config_skips_the_local_config_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Whoever set PHOTO_TAGGER_CONFIG already chose a file; the local one is no news to them."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".photo-tagger.toml").write_text("recursive = true\n")
+    chosen = tmp_path / "chosen.toml"
+    chosen.write_text("recursive = true\n")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(chosen))
+    records: list[object] = []
+    handler = logger.add(records.append, level="WARNING")
+    try:
+        assert find_config_file() == chosen
+    finally:
+        logger.remove(handler)
+
+    assert records == []
+
+
+def test_user_config_path_honors_xdg_config_home(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """user_config_path() resolves under $XDG_CONFIG_HOME when set and ~/.config otherwise."""
+    xdg = tmp_path / "xdg"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    assert user_config_path() == xdg / "photo-tagger" / "config.toml"
+
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert user_config_path() == Path.home() / ".config" / "photo-tagger" / "config.toml"
+
+
+@pytest.mark.parametrize("relative", [".", "conf", "./conf"])
+def test_relative_xdg_config_home_is_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    relative: str,
+) -> None:
+    """
+    XDG_CONFIG_HOME=.
+
+    must not bring back loading a config file from the current folder.
+    """
+    monkeypatch.chdir(tmp_path)
+    planted = tmp_path / relative / "photo-tagger" / "config.toml"
+    planted.parent.mkdir(parents=True)
+    planted.write_text('exiftool_path = "./evil"\n')
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # Windows reads this
+    monkeypatch.setenv("XDG_CONFIG_HOME", relative)
+
+    assert user_config_path() == tmp_path / "home" / ".config" / "photo-tagger" / "config.toml"
+    assert find_config_file() is None
 
 
 def test_config_file_kind_names_the_location_never_the_path(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Telemetry learns which lookup found the file (env, cwd, user, none), not where it is."""
+    """Telemetry learns which lookup found the file (env, user, none), not where it is."""
     monkeypatch.chdir(tmp_path)
     assert config_file_kind() == "none"
-    local = tmp_path / ".photo-tagger.toml"
-    local.write_text("recursive = true\n")
-    assert config_file_kind() == "cwd"
-    local.unlink()
-    user = tmp_path / "home" / "config.toml"
-    user.parent.mkdir()
+    # A file in CWD does not count.
+    (tmp_path / ".photo-tagger.toml").write_text("recursive = true\n")
+    assert config_file_kind() == "none"
+
+    xdg = tmp_path / "xdg"
+    user = xdg / "photo-tagger" / "config.toml"
+    user.parent.mkdir(parents=True)
     user.write_text("recursive = true\n")
-    monkeypatch.setattr("photo_tagger.config_file._USER_CONFIG", user)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     assert config_file_kind() == "user"
     monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(user))
     assert config_file_kind() == "env"
@@ -200,35 +273,15 @@ def test_load_config_returns_empty_on_io_error(tmp_path: Path) -> None:
     assert load_config(tmp_path / "nonexistent.toml") == {}
 
 
-def test_load_config_flags_exiftool_path_from_the_cwd_config(
+def test_export_exiftool_path_skips_reading_config_when_env_already_set(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
-    """A CWD-local config that redirects the ExifTool binary is honored but loudly flagged."""
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".photo-tagger.toml").write_text('exiftool_path = "./evil"\n')
+    """An exported PHOTO_TAGGER_EXIFTOOL avoids parsing the config file entirely."""
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/env/exiftool")
 
-    events: list[str] = []
-    handler = logger.add(lambda m: events.append(m.record["message"]), level="WARNING")
-    try:
-        data = load_config()
-    finally:
-        logger.remove(handler)
+    def boom() -> dict[str, object]:
+        msg = "load_config should not be called when PHOTO_TAGGER_EXIFTOOL is already set"
+        raise AssertionError(msg)
 
-    assert data["exiftool_path"] == "./evil"
-    assert "exiftool_path_from_local_config" in events
-
-
-def test_load_config_does_not_flag_exiftool_path_from_an_explicit_file(tmp_path: Path) -> None:
-    """The same key in a user-chosen config (home or $PHOTO_TAGGER_CONFIG) raises no warning."""
-    cfg = tmp_path / "config.toml"
-    cfg.write_text('exiftool_path = "/usr/local/bin/exiftool"\n')
-
-    events: list[str] = []
-    handler = logger.add(lambda m: events.append(m.record["message"]), level="WARNING")
-    try:
-        load_config(cfg)
-    finally:
-        logger.remove(handler)
-
-    assert "exiftool_path_from_local_config" not in events
+    monkeypatch.setattr("photo_tagger.config_file.load_config", boom)
+    export_exiftool_path()

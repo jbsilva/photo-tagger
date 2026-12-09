@@ -11,6 +11,12 @@ This file lists all notable changes to this project. The format follows the
 - With `--preserve-copyright`, a sidecar write also keeps a notice embedded in the photo, so the
   sidecar cannot hide it. `--no-preserve-copyright-from-photo` checks only the sidecar.
 
+### Removed
+
+- photo-tagger no longer reads `.photo-tagger.toml` from the current folder, because an untrusted
+  folder could change `exiftool_path`, provider URLs, or prompts. A warning names the ignored file;
+  set `PHOTO_TAGGER_CONFIG` to it or move it to `~/.config/photo-tagger/config.toml`.
+
 ### Fixed
 
 - CSV reports also neutralize a cell that starts with `|`, or with `=` behind a zero-width space. A

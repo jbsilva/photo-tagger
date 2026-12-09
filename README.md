@@ -122,14 +122,19 @@ Any CLI flag takes precedence over the environment.
 You can persist CLI defaults in a TOML file so they apply automatically. Search order:
 
 1. `$PHOTO_TAGGER_CONFIG` environment variable (explicit path)
-2. `.photo-tagger.toml` in the current working directory (project-local)
-3. `~/.config/photo-tagger/config.toml` (user-wide)
+2. `$XDG_CONFIG_HOME/photo-tagger/config.toml`, or `~/.config/photo-tagger/config.toml` when
+   `XDG_CONFIG_HOME` is not set (user-wide)
+
+photo-tagger does not read a `.photo-tagger.toml` in the current folder: a folder you did not create
+(an unpacked archive, a cloned repository) must not change where the tool writes or what it runs. If
+you used one, it logs a warning; set `PHOTO_TAGGER_CONFIG` to its path, or move it to the user-wide
+location.
 
 CLI flags override configuration file values, and the configuration file overrides built-in
 defaults. If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, photo-tagger logs a warning
 and reads no configuration file at all.
 
-Example `.photo-tagger.toml`:
+Example `config.toml`:
 
 ```toml
 extensions = "cr3,jpg,dng"

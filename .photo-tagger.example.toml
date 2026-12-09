@@ -2,9 +2,9 @@
 #
 # Copy this file to one of the locations below and uncomment the keys you want.
 # Search order (first match wins):
-#   1. $PHOTO_TAGGER_CONFIG
-#   2. ./.photo-tagger.toml                 (project-local)
-#   3. ~/.config/photo-tagger/config.toml   (user-wide)
+#   1. $PHOTO_TAGGER_CONFIG                 (explicit path)
+#   2. ~/.config/photo-tagger/config.toml   (user-wide; honors $XDG_CONFIG_HOME)
+# A .photo-tagger.toml in the current folder is not read.
 #
 # CLI flags always win over values set here.
 #

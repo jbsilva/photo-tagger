@@ -202,7 +202,7 @@ network), `tailnet`, `public`, or the name of a known service, such as `api.open
 
 | Field                 | What it is                                                                                                             |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `config_file`         | `none`, `env`, `cwd`, or `user`: which configuration file was used, never its path.                                    |
+| `config_file`         | `none`, `env`, or `user`: which configuration file was used, never its path.                                           |
 | `config_keys`         | The `table.key` names that the configuration file sets.                                                                |
 | `unknown_config_keys` | The number of keys photo-tagger does not read. Their names are not sent.                                               |
 | `cli_flags`           | The options typed on the command line, never their values.                                                             |

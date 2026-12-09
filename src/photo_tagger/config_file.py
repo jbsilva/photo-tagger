@@ -8,10 +8,15 @@ not pass pick up config values, while the GUI folds it into concrete defaults vi
 
 Search order (first match wins):
 1. ``$PHOTO_TAGGER_CONFIG`` environment variable (explicit path)
-2. ``.photo-tagger.toml`` in the current working directory (project-local)
-3. ``~/.config/photo-tagger/config.toml`` (XDG-style user default)
+2. ``$XDG_CONFIG_HOME/photo-tagger/config.toml`` (or ``~/.config/photo-tagger/config.toml``)
+
+Project-local files in the current working directory are deliberately not auto-loaded: running
+inside an untrusted folder (an unpacked archive, a cloned repo) must never silently redirect
+``exiftool_path``, provider URLs, or prompts.
 """
 
+import contextlib
+import functools
 import os
 import tomllib
 import types
@@ -23,13 +28,38 @@ from typing import Annotated, Any, get_args, get_origin
 from loguru import logger
 
 
-_USER_CONFIG = Path.home() / ".config" / "photo-tagger" / "config.toml"
-_LOCAL_CONFIG = Path(".photo-tagger.toml")
-
-
 def user_config_path() -> Path:
-    """Return the XDG-style user config path; the GUI writes its saved defaults here."""
-    return _USER_CONFIG
+    """
+    Return the XDG-style user config path, honoring ``XDG_CONFIG_HOME``.
+
+    A relative ``XDG_CONFIG_HOME`` is ignored, as the XDG spec says: it would resolve against the
+    current folder, and ``XDG_CONFIG_HOME=.`` would bring back the project-local loading that this
+    module refuses on purpose.
+    """
+    base = os.getenv("XDG_CONFIG_HOME")
+    root = Path(base) if base and Path(base).is_absolute() else Path.home() / ".config"
+    return root / "photo-tagger" / "config.toml"
+
+
+# The project-local file that older versions read from the current folder.
+LOCAL_CONFIG_NAME = ".photo-tagger.toml"
+
+
+@functools.cache
+def _warn_local_config_ignored(folder: Path) -> None:
+    """
+    Say once per folder that its ``.photo-tagger.toml`` is no longer read.
+
+    Older versions loaded it, so without this a user upgrading would see their settings vanish with
+    no word as to why.
+    """
+    local = folder / LOCAL_CONFIG_NAME
+    if local.is_file():
+        logger.warning(
+            "local_config_ignored",
+            path=str(local),
+            fix=f"set PHOTO_TAGGER_CONFIG={local}, or move it to {user_config_path()}",
+        )
 
 
 def find_config_file() -> Path | None:
@@ -41,20 +71,19 @@ def find_config_file() -> Path | None:
         logger.warning("config_file_env_not_found", path=str(candidate))
         return None
 
-    for candidate in (_LOCAL_CONFIG, _USER_CONFIG):
-        if candidate.is_file():
-            return candidate
-    return None
+    # The current folder can be gone (deleted under a running shell); then there is no file in it.
+    with contextlib.suppress(OSError):
+        _warn_local_config_ignored(Path.cwd())
+    candidate = user_config_path()
+    return candidate if candidate.is_file() else None
 
 
 def config_file_kind() -> str:
-    """Name where the config came from, never its path: ``env``, ``cwd``, ``user``, or ``none``."""
+    """Name where the config came from, never its path: ``env``, ``user``, or ``none``."""
     path = find_config_file()
     if path is None:
         return "none"
-    if os.getenv("PHOTO_TAGGER_CONFIG"):
-        return "env"
-    return "cwd" if path == _LOCAL_CONFIG else "user"
+    return "env" if os.getenv("PHOTO_TAGGER_CONFIG") else "user"
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
@@ -73,15 +102,6 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     except (OSError, tomllib.TOMLDecodeError) as exc:
         logger.warning("config_file_load_failed", path=str(path), error=str(exc))
         return {}
-    if path == _LOCAL_CONFIG and data.get("exiftool_path"):
-        # A CWD-local config names the "ExifTool" binary this run will execute. Running inside a
-        # directory someone else prepared (an unpacked archive, a cloned repo) would silently run
-        # whatever that file points at, so make the redirect visible.
-        logger.warning(
-            "exiftool_path_from_local_config",
-            exiftool_path=str(data["exiftool_path"]),
-            config=str(path.resolve()),
-        )
     logger.debug("config_file_loaded", path=str(path))
     return data
 
@@ -94,6 +114,8 @@ def configured_exiftool_path() -> str | None:
 
 def export_exiftool_path() -> None:
     """Bridge a config ``exiftool_path`` into ``PHOTO_TAGGER_EXIFTOOL`` (an exported var wins)."""
+    if os.getenv("PHOTO_TAGGER_EXIFTOOL"):
+        return
     if path := configured_exiftool_path():
         os.environ.setdefault("PHOTO_TAGGER_EXIFTOOL", path)
 

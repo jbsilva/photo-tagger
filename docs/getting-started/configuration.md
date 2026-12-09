@@ -64,6 +64,7 @@ These variables set defaults. Any matching CLI flag still overrides them. See
 | `PHOTO_TAGGER_TELEMETRY`    | none                        | `0` turns telemetry off. `1` sends even when `DO_NOT_TRACK` is set.                |
 | `PHOTO_TAGGER_NO_TELEMETRY` | none                        | `1` turns telemetry off (the older switch).                                        |
 | `DO_NOT_TRACK`              | none                        | `1` turns telemetry off, unless `PHOTO_TAGGER_TELEMETRY=1`.                        |
+| `XDG_CONFIG_HOME`           | `~/.config`                 | Parent folder of the user configuration file (`photo-tagger/config.toml`).         |
 | `XDG_STATE_HOME`            | `~/.local/state`            | Parent folder of the state of photo-tagger: the install id and the undo journals.  |
 
 A value that is not a number is ignored with a warning, and the built-in default applies. The five
@@ -86,12 +87,14 @@ A TOML configuration file is the best place for values that you reuse across run
 looks for one in this order and uses the **first match**:
 
 1. The path in `$PHOTO_TAGGER_CONFIG`
-2. `.photo-tagger.toml` in the current directory
-3. `~/.config/photo-tagger/config.toml`
+2. `$XDG_CONFIG_HOME/photo-tagger/config.toml` (defaults to `~/.config/photo-tagger/config.toml`)
+
+photo-tagger never auto-loads a configuration file from the current working directory. To use a
+project-specific file, pass it explicitly with `PHOTO_TAGGER_CONFIG=/path/to/config.toml`.
 
 If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, photo-tagger logs a warning and reads no
-configuration file at all. It does not try the other two places. If none of these files exist,
-photo-tagger runs with the environment variables and the built-in defaults only.
+configuration file at all. It does not fall back to the user configuration file. If neither file
+exists, photo-tagger runs with the environment variables and the built-in defaults only.
 
 The sections below mirror the internal option groups. The example shows every section. Most keys
 show their default value. A key in a comment has no fixed default, or shows an example value.
