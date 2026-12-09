@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:45+0100\n"
+"POT-Creation-Date: 2026-12-06 20:48+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -1541,6 +1541,16 @@ msgstr "Salvas"
 #, python-brace-format
 msgid "Saved defaults to {target}."
 msgstr "Padrões salvos em {target}."
+
+#, python-brace-format
+msgid ""
+"Saved {name}, but the image file still holds what you cleared, and a "
+"sidecar cannot hide it. To remove it, save with Save Options > Write To >"
+" into the image file."
+msgstr ""
+"{name} salvo, mas o arquivo de imagem ainda guarda o que você limpou, e "
+"um sidecar não consegue escondê-lo. Para removê-lo, grave com Opções de "
+"Gravação > Gravar em > no arquivo de imagem."
 
 #, python-brace-format
 msgid "Saved {name}."

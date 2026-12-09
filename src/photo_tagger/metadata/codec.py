@@ -486,7 +486,8 @@ def _build_write_payload(
         payload["XMP-lr:HierarchicalSubject"] = hierarchical
     if (weighted := keywords.weighted or clear) is not None:
         payload[TAG_XMP_WEIGHTED_FLAT_SUBJECT] = weighted
-    if description:
+    # "" clears the field, as ExifTool deletes a tag set to ""; None leaves it alone.
+    if description is not None:
         payload[f"XMP-dc:Description{LANG_DEFAULT}"] = description
         # ImageDescription lives in the XMP *tiff* namespace (exiftool rejects XMP-exif for it,
         # silently: a warning plus exit 0). exiftool maps it back to IFD0 ImageDescription when a
@@ -499,7 +500,7 @@ def _build_write_payload(
             # And the IPTC caption, as the title goes to IPTC:ObjectName: a photo whose old caption
             # lived only here kept it beside the new one, and IPTC readers showed the old one.
             payload[TAG_IPTC_CAPTION] = description
-    if title:
+    if title is not None:
         payload[f"XMP-dc:Title{LANG_DEFAULT}"] = title
         if not use_sidecar:
             payload[TAG_IPTC_OBJECT_NAME] = title

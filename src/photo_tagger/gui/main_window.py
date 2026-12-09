@@ -126,6 +126,7 @@ from photo_tagger.gui_state import (
     apply_write_result,
     build_save_job,
     capture_year,
+    clear_left_in_photo,
     config_toml_text,
     deselect_paths,
     expand_inputs,
@@ -2354,9 +2355,12 @@ class MainWindow(QMainWindow):
             read_field_sources([item.path], fields.source_tags, strict=True),
         )
 
-    def _write_item(self, item: PhotoItem) -> bool:
+    def _write_item(self, item: PhotoItem) -> tuple[bool, bool]:
         """
-        Write the item's checked fields to disk; return success.
+        Write the item's checked fields to disk; return success, and whether a clear stays behind.
+
+        The second is true when the photo itself still holds a field the write cleared: a sidecar
+        cannot hide it, so the status line says so.
 
         Unchecked fields stay as is. This is the inline path for saving one photo; a whole batch
         goes through :class:`SaveWorker` instead.
@@ -2382,8 +2386,11 @@ class MainWindow(QMainWindow):
             stamp_only=not reports_status(item, job),
             kept=kept,
         )
-        self._apply_write_result(item, with_targets_written(job, targets), ok=ok)
-        return ok
+        written = with_targets_written(job, targets)
+        # Asked before the write is folded in: it compares the clear with where the fields were.
+        left_in_photo = ok and clear_left_in_photo(item, written)
+        self._apply_write_result(item, written, ok=ok)
+        return ok, left_in_photo
 
     def _apply_write_result(self, item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         """Fold one finished write into its item: the status word, Type, Tagged, and open pane."""
@@ -2414,16 +2421,25 @@ class MainWindow(QMainWindow):
             )
             return
         self._commit_current()
-        ok = self._write_item(self._current)
+        ok, left_in_photo = self._write_item(self._current)
         name = self._current.path.name
         self._tree.resort()
         self._update_status()
         # Set after _update_status() so the per-photo result stays visible in the status bar.
-        self._status.setText(
-            _("Saved {name}.").format(name=name)
-            if ok
-            else _("Failed to save {name}.").format(name=name),
-        )
+        if left_in_photo:
+            self._status.setText(
+                _(
+                    "Saved {name}, but the image file still holds what you cleared, and a sidecar "
+                    "cannot hide it. To remove it, save with Save Options > Write To > into the "
+                    "image file.",
+                ).format(name=name),
+            )
+        else:
+            self._status.setText(
+                _("Saved {name}.").format(name=name)
+                if ok
+                else _("Failed to save {name}.").format(name=name),
+            )
 
     def _save_selected(self) -> None:
         self._count("save")

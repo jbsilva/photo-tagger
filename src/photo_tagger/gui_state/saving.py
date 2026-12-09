@@ -157,18 +157,24 @@ def _caption_to_save(
     *,
     write: bool,
     overwrite: bool,
+    cleared: bool = False,
 ) -> str | None:
     """
     Resolve one text field's saved value, None meaning "leave what the photo has".
 
     A field switched off is left alone, and so is one the photo already fills when its Overwrite
     toggle is off; only then does the edited text go on. Mirrors the CLI's own rule.
+
+    *cleared* says the person emptied the field by hand: then "" goes on, which deletes what the
+    file holds. Read as "leave it", an empty field could never take an old caption away.
     """
     if not write:
         return None
     if not overwrite and existing:
         return None
-    return edited or None
+    if edited:
+        return edited
+    return "" if cleared and existing else None
 
 
 def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
@@ -198,12 +204,14 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
             item.existing_title,
             write=options.write_title,
             overwrite=options.overwrite_title,
+            cleared=FIELD_TITLE in item.edited_fields,
         ),
         description=_caption_to_save(
             item.description,
             item.existing_description,
             write=options.write_description,
             overwrite=options.overwrite_description,
+            cleared=FIELD_DESCRIPTION in item.edited_fields,
         ),
         copyright=options.writes_notice,
     )
@@ -275,9 +283,11 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
 
 def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     """Update the Existing column and the Tagged fields after *job* wrote, without a reread."""
-    if job.title is not None:
+    if job.title is not None and (job.title or _clear_reached_every_holder(item, job, FIELD_TITLE)):
         item.existing_title = job.title
-    if job.description is not None:
+    if job.description is not None and (
+        job.description or _clear_reached_every_holder(item, job, FIELD_DESCRIPTION)
+    ):
         item.existing_description = job.description
     clears_everywhere = _cleared_every_keyword_source(item, job)
     if job.keywords.writes_something() and (not job.keywords.is_empty() or clears_everywhere):
@@ -296,6 +306,42 @@ def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     item.caption_sources_read = False
     item.field_sources_read = False
     item.sources_read = False
+
+
+def _clear_reached_every_holder(item: PhotoItem, job: SaveJob, field: str) -> bool:
+    """
+    Say whether clearing caption *field* reached every file that held it.
+
+    XMP has no mark for "deleted": a sidecar without the title lets the photo's own title show
+    through, to photo-tagger's reads and to Lightroom alike. So a clear written only to the sidecar
+    leaves the photo titled, and the Existing column must not say otherwise.
+    """
+    cleared = {SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written}
+    if not item.caption_sources_read:
+        # Sources never read are no sources: the photo may hold a caption the clear did not reach.
+        return cleared >= {SOURCE_IMAGE, SOURCE_SIDECAR}
+    found = item.existing_caption_sources.get(field, [])
+    holders = {value.source for value in found if value.value}
+    return cleared >= holders
+
+
+def clear_left_in_photo(item: PhotoItem, job: SaveJob) -> bool:
+    """
+    Say whether *job* clears a field that the photo itself still holds once it is written.
+
+    Read before the write lands (see :func:`apply_write_result`). Only a write to the photo removes
+    what it carries, so the window says so rather than let the field reappear on the next read.
+    """
+    captions = (
+        (FIELD_TITLE, job.title),
+        (FIELD_DESCRIPTION, job.description),
+    )
+    left = any(
+        value == "" and not _clear_reached_every_holder(item, job, field)
+        for field, value in captions
+    )
+    clears_keywords = job.keywords.replace and job.keywords.is_empty() and job.written
+    return left or bool(clears_keywords and not _cleared_every_keyword_source(item, job))
 
 
 def _cleared_every_keyword_source(item: PhotoItem, job: SaveJob) -> bool:

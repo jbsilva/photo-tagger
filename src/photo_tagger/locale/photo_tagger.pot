@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:45+0100\n"
+"POT-Creation-Date: 2026-12-06 20:48+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1321,6 +1321,13 @@ msgstr ""
 
 #, python-brace-format
 msgid "Saved defaults to {target}."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"Saved {name}, but the image file still holds what you cleared, and a "
+"sidecar cannot hide it. To remove it, save with Save Options > Write To >"
+" into the image file."
 msgstr ""
 
 #, python-brace-format

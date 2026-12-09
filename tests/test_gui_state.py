@@ -85,6 +85,7 @@ from photo_tagger.gui_state import (
     chain_to_display,
     check_results_html,
     clamp_zoom,
+    clear_left_in_photo,
     config_text_with_language,
     config_text_with_output_language,
     config_toml_text,
@@ -2674,6 +2675,22 @@ def test_a_photo_edited_by_hand_is_saved_with_its_edits() -> None:
     assert build_save_job(edited, narrowed).title == "Mine"
 
 
+def test_a_field_emptied_by_hand_clears_what_the_file_holds() -> None:
+    """An empty field read as "leave it", so an old wrong caption could never be taken away."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        has_proposal=True,
+        existing_title="IMG_0001",
+        edited_fields={FIELD_TITLE},
+    )
+    assert build_save_job(item, SaveOptions(overwrite_title=True)).title == ""
+    # An empty field nobody touched, or one whose file holds nothing, still writes nothing.
+    untouched = PhotoItem(path=Path("/a.jpg"), has_proposal=True, existing_title="IMG_0001")
+    assert build_save_job(untouched, SaveOptions(overwrite_title=True)).title is None
+    blank = PhotoItem(path=Path("/a.jpg"), has_proposal=True, edited_fields={FIELD_TITLE})
+    assert build_save_job(blank, SaveOptions(overwrite_title=True)).title is None
+
+
 def test_resolve_extra_tags_dates_the_notice_by_the_photo() -> None:
     """The year comes from the batch read, so one photo's notice is not another's."""
     old, new = Path("/photos/old.jpg"), Path("/photos/new.jpg")
@@ -3660,3 +3677,41 @@ def test_a_proposal_ends_the_comparison_an_undo_asked_for() -> None:
     )
 
     assert not item.compare_on_load
+
+
+def _titled_in_photo() -> PhotoItem:
+    """Return a photo whose title lives in the image file, read and on show, with it cleared."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        existing_title="Camera title",
+        caption_sources_read=True,
+        existing_caption_sources={FIELD_TITLE: [CaptionValue("Camera title", SOURCE_IMAGE)]},
+        title="",
+        has_proposal=True,
+    )
+    item.edited_fields.add(FIELD_TITLE)
+    return item
+
+
+def test_a_title_cleared_in_the_sidecar_alone_still_shows_the_photo_s_own() -> None:
+    """
+    A sidecar without the title lets the photo's own show through: the save must not say it is gone.
+
+    The Existing column read "" until the photo was opened again, and then the title was back.
+    """
+    item = _titled_in_photo()
+    job = with_targets_written(build_save_job(item, SaveOptions()), _SIDECAR)
+
+    assert clear_left_in_photo(item, job)
+    apply_write_result(item, job, ok=True)
+    assert item.existing_title == "Camera title"
+
+
+def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
+    """Written into the image file, the clear reaches the one file that held the title."""
+    item = _titled_in_photo()
+    job = with_targets_written(build_save_job(item, SaveOptions()), _EMBEDDED)
+
+    assert not clear_left_in_photo(item, job)
+    apply_write_result(item, job, ok=True)
+    assert item.existing_title == ""

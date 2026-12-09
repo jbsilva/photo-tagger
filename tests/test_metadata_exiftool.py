@@ -1079,6 +1079,21 @@ def test_a_refused_value_fails_the_photo_but_journals_the_write(tmp_path: Path) 
     assert read_journal(journal.path)
 
 
+def test_an_empty_title_clears_the_one_on_the_file(tmp_path: Path) -> None:
+    """The GUI's way to take an old title away; written once, the file is then unchanged."""
+    img = _write_jpeg(tmp_path / "a.jpg")
+    assert write_metadata(img, KeywordSet(), title="IMG_0001", backup=False, use_sidecar=False)
+
+    assert write_metadata(img, KeywordSet(), title="", backup=False, use_sidecar=False)
+
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(img)], ["XMP:Title", "IPTC:ObjectName"])
+    assert "XMP:Title" not in tags
+    assert "IPTC:ObjectName" not in tags
+    again = write_metadata(img, KeywordSet(), title="", backup=False, use_sidecar=False)
+    assert again == WriteResult.UNCHANGED
+
+
 def test_a_minor_warning_is_no_refusal_in_any_case() -> None:
     """ExifTool writes "[Minor]" in some warnings, and the check only knew "[minor]"."""
     from photo_tagger.metadata.exiftool_io import _is_refusal  # noqa: PLC0415 - private helper

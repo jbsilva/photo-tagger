@@ -1041,7 +1041,8 @@ def _caption_to_write(
         return None
     if preserve and existing:
         return None
-    return generated
+    # An empty answer writes nothing: "" would clear the field the file already fills.
+    return generated or None
 
 
 def _write_pending(

@@ -66,6 +66,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: emptying a title or description by hand and saving clears it in the file. Before, an empty
+  field left the old text in place. When only the XMP sidecar is written and the image file still
+  holds the text, the status line says so: save into the image file to remove it.
 - GUI: **Save Selected** saves photos edited by hand that were never generated, and a copyright
   stamp keeps their edits. Before, they were skipped, or only the notice was written.
 - `PHOTO_TAGGER_EXIFTOOL` and `exiftool_path` expand a leading `~`. Before, `~` was read as a folder
