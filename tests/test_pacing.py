@@ -404,11 +404,12 @@ def test_pacer_gives_up_on_a_battery_that_never_recovers() -> None:
         clock,
         BatteryState(12, on_ac=True),
     )
-    pacer.wait_before_next()
+    pacer.wait_before_next()  # starting low, this rests up to the cap too
+    first = pacer.rested_seconds
     clock.work(600)
     pacer.wait_before_next()
 
-    assert pacer.rested_seconds == pytest.approx(120, abs=1)
+    assert pacer.rested_seconds - first == pytest.approx(120, abs=1)
 
 
 def test_pacer_ignores_a_low_battery_with_no_charger() -> None:
@@ -594,3 +595,17 @@ def test_pacer_checks_the_battery_when_a_window_starts_after_a_pause() -> None:
     pacer.wait_before_next()
 
     assert pacer.rests_taken == 1
+
+
+def test_a_run_started_on_a_low_battery_rests_before_its_first_photo() -> None:
+    """The battery was checked only when a paused run resumed, so a full window ran first."""
+    clock = _FakeClock()
+    readings = iter([BatteryState(12, on_ac=True), BatteryState(_FULL_CHARGE, on_ac=True)])
+    pacer = Pacer(
+        PacingPlan(battery_floor=_FLOOR, work_seconds=600),
+        battery_reader=lambda: next(readings, BatteryState(_FULL_CHARGE, on_ac=True)),
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert pacer.wait_before_next() is True
+    assert pacer.rested_seconds > 0

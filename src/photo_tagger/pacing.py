@@ -370,11 +370,11 @@ class Pacer:
                 return False
             now = self._monotonic()
             if self._window_started is None:
-                resumed = self._paused_at is not None
                 self._window_started = now - self._carried_over(now)
-                if resumed and self._battery_is_low():
-                    # A watch's batches can each be shorter than a window, so the battery is also
-                    # checked when one starts again; otherwise a low charge would go unnoticed.
+                if self._battery_is_low():
+                    # Checked whenever a window starts, the first one included: a run started on a
+                    # low battery worked a full window before it noticed, and a watch's batches
+                    # can each be shorter than a window, so a low charge could go unnoticed.
                     self._rest(0.0)
                     self._window_started = self._monotonic()
                 return not self._cancelled.is_set()
