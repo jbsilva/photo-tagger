@@ -444,6 +444,51 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+# gui_state is the window's Qt-free logic. A core or CLI module that needs one of its helpers is a
+# sign the helper belongs in the core.
+name = "Only the GUI uses gui_state"
+type = "forbidden"
+source_modules = [
+    "photo_tagger.ai",
+    "photo_tagger.atomic",
+    "photo_tagger.cache",
+    "photo_tagger.config",
+    "photo_tagger.config_file",
+    "photo_tagger.csv_report",
+    "photo_tagger.deflate_dng",
+    "photo_tagger.diagnostics",
+    "photo_tagger.discovery",
+    "photo_tagger.errors",
+    "photo_tagger.failures",
+    "photo_tagger.fields",
+    "photo_tagger.i18n",
+    "photo_tagger.image_io",
+    "photo_tagger.keywords",
+    "photo_tagger.language_repair",
+    "photo_tagger.locking",
+    "photo_tagger.logging_setup",
+    "photo_tagger.metadata",
+    "photo_tagger.models",
+    "photo_tagger.notify",
+    "photo_tagger.observability",
+    "photo_tagger.pacing",
+    "photo_tagger.pipeline",
+    "photo_tagger.programs",
+    "photo_tagger.prompt_context",
+    "photo_tagger.progress",
+    "photo_tagger.providers",
+    "photo_tagger.script_guard",
+    "photo_tagger.settings",
+    "photo_tagger.telemetry",
+    "photo_tagger.templates",
+    "photo_tagger.vocabulary",
+    "photo_tagger.watch",
+    "photo_tagger.cli",
+    "photo_tagger.main",
+]
+forbidden_modules = ["photo_tagger.gui_state"]
+
+[[tool.importlinter.contracts]]
 # cli.app imports the gui package by name (importlib), so the `gui` command stays lazy and Qt-free.
 name = "The CLI does not import the GUI"
 type = "forbidden"
