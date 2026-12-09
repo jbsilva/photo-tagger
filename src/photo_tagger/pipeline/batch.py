@@ -33,7 +33,7 @@ from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.providers import redact_urls_in, scrubbed_traceback, sent_api_key
 from photo_tagger.vocabulary import record_dropped_terms
-from photo_tagger.vocabulary.sessions import build_session_vocabulary
+from photo_tagger.vocabulary.sessions import harmonize_shoot
 
 
 if TYPE_CHECKING:
@@ -47,7 +47,6 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.pacing import Pacer
-    from photo_tagger.vocabulary import Vocabulary
     from photo_tagger.vocabulary.sessions import SessionPlan
 
     OnSuccess = Callable[[Path], None]
@@ -1037,12 +1036,15 @@ def _flush_session(
     if not collected:
         return [], [], False
 
-    # Iterate in capture order (files) rather than dict insertion order (worker finish order) so
-    # session harmonization is strictly deterministic under --workers > 1.
-    vocabulary = build_session_vocabulary(
-        (collected[path].keywords for path in files if path in collected),
+    # In capture order (files), not in the order the workers finished, so session harmonization is
+    # strictly deterministic under --workers > 1.
+    vocabulary, snapped = harmonize_shoot(
+        {path: pending.keywords for path, pending in collected.items()},
+        files,
         output_language=ctx.options.output_language,
     )
+    for path, keywords in snapped.items():
+        collected[path].keywords = keywords
     if ctx.session_plan is not None:
         ctx.session_plan.remember(index, vocabulary)
     logger.info(
@@ -1055,7 +1057,7 @@ def _flush_session(
     written: list[Path] = []
     failures: list[Path] = []
     try:
-        _write_session(files, ctx, collected, vocabulary, done=(written, failures), et=et)
+        _write_session(files, ctx, collected, done=(written, failures), et=et)
     except KeyboardInterrupt:
         # Report what was written so far, and let the caller end the run as interrupted: escaping
         # from here skipped the batch summary and on_complete.
@@ -1064,11 +1066,10 @@ def _flush_session(
     return written, failures, False
 
 
-def _write_session(  # noqa: PLR0913 - the flush's state, passed through to one loop.
+def _write_session(
     files: list[Path],
     ctx: _BatchContext,
     collected: dict[Path, _PendingWrite],
-    vocabulary: Vocabulary,
     *,
     done: tuple[list[Path], list[Path]],
     et: ExifToolHelper | None,
@@ -1086,7 +1087,6 @@ def _write_session(  # noqa: PLR0913 - the flush's state, passed through to one 
             pending = collected.get(image_file)
             if pending is None:
                 continue  # Analysis failed; already counted and queued for the retry pass.
-            pending.keywords = vocabulary.snap(pending.keywords).keywords
             ok = _write_pending(image_file, pending, ctx, et=helper)
             if not ok:
                 pending.record.error = "metadata write failed"

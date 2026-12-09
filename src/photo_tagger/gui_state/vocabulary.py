@@ -12,7 +12,7 @@ from photo_tagger.vocabulary import (
     VocabularyError,
     load_vocabulary,
 )
-from photo_tagger.vocabulary.sessions import build_session_vocabulary, plan_sessions
+from photo_tagger.vocabulary.sessions import harmonize_shoot, plan_sessions
 
 
 if TYPE_CHECKING:
@@ -122,16 +122,14 @@ def harmonize_sessions(
         return HarmonizeResult()
     changed: dict[str, list[str]] = {}
     for session in plan.sessions:
-        vocabulary = build_session_vocabulary(
-            (keywords_by_path[path] for path in session),
+        _vocabulary, snapped = harmonize_shoot(
+            keywords_by_path,
+            session,
             output_language=output_language,
         )
-        if not vocabulary:
-            continue
-        for path in session:
-            snapped = vocabulary.snap(keywords_by_path[path]).keywords
-            if snapped != keywords_by_path[path]:
-                changed[str(path)] = snapped
+        changed.update(
+            (str(path), words) for path, words in snapped.items() if words != keywords_by_path[path]
+        )
     return HarmonizeResult(keywords=changed, sessions=len(plan.sessions))
 
 

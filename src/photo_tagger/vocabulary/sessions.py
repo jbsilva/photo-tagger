@@ -30,7 +30,7 @@ from photo_tagger.vocabulary.matcher import _Entry
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
@@ -288,3 +288,26 @@ def build_session_vocabulary(
         variants = [spelling for spelling in spellings[concept] if spelling != chain[-1]]
         entries.append(_Entry(chain=chain, synonyms=variants))
     return Vocabulary.from_entries(entries, fold_plurals=fold_plurals)
+
+
+def harmonize_shoot(
+    keywords: Mapping[Path, list[str]],
+    shoot: Iterable[Path],
+    *,
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+) -> tuple[Vocabulary, dict[Path, list[str]]]:
+    """
+    Make one shoot's keywords agree with themselves: its vocabulary, and each photo snapped onto it.
+
+    *shoot* lists the photos in capture order, which the vocabulary is built in; a photo missing
+    from *keywords* (its analysis failed) is left out. The CLI runs this as it writes a session and
+    the GUI over the finished proposals, so both land on the same keywords for the same photos.
+    """
+    members = [path for path in shoot if path in keywords]
+    vocabulary = build_session_vocabulary(
+        (keywords[path] for path in members),
+        output_language=output_language,
+    )
+    if not vocabulary:
+        return vocabulary, {path: keywords[path] for path in members}
+    return vocabulary, {path: vocabulary.snap(keywords[path]).keywords for path in members}

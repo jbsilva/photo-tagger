@@ -12,6 +12,7 @@ from photo_tagger.vocabulary.sessions import (
     SessionPlan,
     _most_common_chain,
     build_session_vocabulary,
+    harmonize_shoot,
     plan_sessions,
 )
 
@@ -317,3 +318,20 @@ def test_a_shoot_chain_that_repeats_its_leaf_still_ends_on_it() -> None:
     vocabulary = build_session_vocabulary([["Osprey<Bird<Osprey"], ["Osprey<Bird<Osprey"]])
 
     assert vocabulary.chain_for("Osprey") == ["Bird", "Osprey"]
+
+
+def test_a_shoot_snaps_onto_its_majority_and_leaves_out_a_failed_photo() -> None:
+    """The CLI's writes and the GUI's Harmonize both run this, so they agree photo for photo."""
+    first, second, third, failed = (Path(f"/shoot/{name}.jpg") for name in "abcd")
+    keywords = {
+        first: ["Seagull", "Beach"],
+        second: ["seagull", "Beach"],
+        third: ["Seagull", "Sand"],
+    }
+
+    vocabulary, snapped = harmonize_shoot(keywords, [first, second, third, failed])
+
+    assert vocabulary
+    assert set(snapped) == {first, second, third}
+    assert snapped[second] == ["Seagull", "Beach"]
+    assert snapped[third] == ["Seagull", "Sand"]
