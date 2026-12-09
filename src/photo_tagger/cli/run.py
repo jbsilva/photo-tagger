@@ -15,14 +15,14 @@ from loguru import logger
 
 from photo_tagger.ai import create_agent
 from photo_tagger.cache import build_cache_namespace, open_cache
-from photo_tagger.cli_options import (
+from photo_tagger.cli.options import (
     LogConfig,
     RunOptions,
     resolve_notify,
     to_pacing_plan,
     to_processing_options,
 )
-from photo_tagger.cli_reports import (
+from photo_tagger.cli.reports import (
     CsvImageResultSink,
     NDJSONEmitter,
     alert_message,
@@ -30,7 +30,7 @@ from photo_tagger.cli_reports import (
     open_csv_report,
     write_summary_file,
 )
-from photo_tagger.cli_telemetry import (
+from photo_tagger.cli.telemetry import (
     Beacons,
     PhotoStats,
     run_from_totals,

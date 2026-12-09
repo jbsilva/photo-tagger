@@ -19,20 +19,18 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from photo_tagger import (
-    cli_fields,
-    cli_options,
-    cli_reports,
-    cli_run,
-    cli_telemetry,
-    cli_vocabulary,
-    cli_watch,
-    config_file,
-    diagnostics,
-    main as main_module,
-    telemetry,
+from photo_tagger import config_file, diagnostics, telemetry
+from photo_tagger.cli import (
+    app as main_module,
+    fields as cli_fields,
+    options as cli_options,
+    reports as cli_reports,
+    run as cli_run,
+    telemetry as cli_telemetry,
+    vocabulary as cli_vocabulary,
+    watch as cli_watch,
 )
-from photo_tagger.cli_options import (
+from photo_tagger.cli.options import (
     ConfigFileSource,
     Defaults,
     RunOptions,
@@ -962,7 +960,7 @@ def test_gui_reports_missing_pyside6(capsys: pytest.CaptureFixture[str]) -> None
         raise ImportError(msg, name="PySide6")
 
     with (
-        patch("photo_tagger.main.importlib.import_module", raise_import_error),
+        patch("photo_tagger.cli.app.importlib.import_module", raise_import_error),
         pytest.raises(SystemExit) as exc_info,
     ):
         main_module.gui()
@@ -983,7 +981,7 @@ def test_gui_propagates_non_qt_import_errors(capsys: pytest.CaptureFixture[str])
         raise ImportError(msg, name="somewhere.else")
 
     with (
-        patch("photo_tagger.main.importlib.import_module", raise_import_error),
+        patch("photo_tagger.cli.app.importlib.import_module", raise_import_error),
         pytest.raises(ImportError, match=r"somewhere\.else"),
     ):
         main_module.gui()
@@ -994,7 +992,7 @@ def test_gui_launches_when_available() -> None:
     """When PySide6 is present, the command delegates to gui.launch() and exits with its code."""
     fake_gui = type("FakeGui", (), {"launch": staticmethod(lambda: 0)})
     with (
-        patch("photo_tagger.main.importlib.import_module", return_value=fake_gui),
+        patch("photo_tagger.cli.app.importlib.import_module", return_value=fake_gui),
         pytest.raises(SystemExit) as exc_info,
     ):
         main_module.gui()
@@ -1308,7 +1306,7 @@ def test_cli_flag_overrides_config_file_for_the_same_field(
 
 def test_cli_config_overrides_translates_field_names_to_option_names() -> None:
     """Renamed fields map to their CLI spelling; unknown keys and tables are dropped."""
-    from photo_tagger.cli_options import cli_config_overrides  # noqa: PLC0415
+    from photo_tagger.cli.options import cli_config_overrides  # noqa: PLC0415
 
     flat = cli_config_overrides(
         {
@@ -1356,7 +1354,7 @@ def test_resolve_sidecar_mode_precedence(
     use_sidecar: bool | None,
 ) -> None:
     """--sidecar-mode wins; --write-sidecar/--embed-in-photo stay the two-state shorthand."""
-    from photo_tagger.cli_options import OutputConfig, resolve_sidecar_mode  # noqa: PLC0415
+    from photo_tagger.cli.options import OutputConfig, resolve_sidecar_mode  # noqa: PLC0415
 
     output = OutputConfig(sidecar_mode=sidecar_mode, use_sidecar=use_sidecar)  # type: ignore[arg-type]
 
@@ -1383,7 +1381,7 @@ def test_resolve_notify_precedence(
     sound_flag: bool,
 ) -> None:
     """The two alert flags fold into (raise an alert, make it audible)."""
-    from photo_tagger.cli_options import DisplayConfig, resolve_notify  # noqa: PLC0415
+    from photo_tagger.cli.options import DisplayConfig, resolve_notify  # noqa: PLC0415
 
     display = DisplayConfig(notify=notify_flag, notify_sound=sound_flag)
 
@@ -1392,7 +1390,7 @@ def test_resolve_notify_precedence(
 
 def test_sidecar_mode_reaches_the_pipeline_options() -> None:
     """A config file's [output] sidecar_mode lands on the options the pipeline writes with."""
-    from photo_tagger.cli_options import load_defaults, to_processing_options  # noqa: PLC0415
+    from photo_tagger.cli.options import load_defaults, to_processing_options  # noqa: PLC0415
 
     defaults = load_defaults({"output": {"sidecar_mode": "raw"}})
 
@@ -1403,7 +1401,7 @@ def test_sidecar_mode_reaches_the_pipeline_options() -> None:
 
 def test_sidecar_overrides_reach_the_pipeline_options() -> None:
     """A config file's [output] sidecar_overrides lands on the options, parsed per extension."""
-    from photo_tagger.cli_options import load_defaults, to_processing_options  # noqa: PLC0415
+    from photo_tagger.cli.options import load_defaults, to_processing_options  # noqa: PLC0415
 
     defaults = load_defaults({"output": {"sidecar_overrides": ["DNG=photo"]}})
 
@@ -1445,7 +1443,7 @@ def test_sidecar_override_typo_fails_before_any_photo(tmp_path: Path) -> None:
 
 def test_preserve_flags_reach_the_pipeline_per_field() -> None:
     """Each field's keep-or-replace answer travels on its own, keywords included."""
-    from photo_tagger.cli_options import load_defaults, to_processing_options  # noqa: PLC0415
+    from photo_tagger.cli.options import load_defaults, to_processing_options  # noqa: PLC0415
 
     defaults = load_defaults(
         {"output": {"preserve_description": True, "preserve_keywords": False}},
@@ -1921,7 +1919,7 @@ def test_undo_reports_an_unreadable_journal(
     journal.write_text("{}", encoding="utf-8")
 
     with (
-        patch("photo_tagger.cli_undo.read_journal", side_effect=UndoError("boom")),
+        patch("photo_tagger.cli.undo.read_journal", side_effect=UndoError("boom")),
         pytest.raises(SystemExit) as exit_info,
     ):
         main_module.app(["undo", "--run", str(journal)])

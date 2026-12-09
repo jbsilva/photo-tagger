@@ -24,7 +24,7 @@ command line (the GUI).
 import typing
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, get_args
+from typing import Annotated, Any, get_args
 
 from cyclopts import App, ArgumentCollection, Parameter, validators
 from cyclopts.argument import update_argument_collection
@@ -45,41 +45,99 @@ from photo_tagger.config import (
     DEFAULT_OUTPUT_LANGUAGE,
     DEFAULT_RETRIES,
     DEFAULT_SETTLE_SECONDS,
-    DEFAULT_SIDECAR_MODE,
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_WORK_MINUTES,
-    FileTypeTarget,
     LogLevel,
     SidecarMode,
 )
-from photo_tagger.config_file import apply_overrides, find_config_file, load_config
-from photo_tagger.fields import ExtraFields, build_extra_fields
+from photo_tagger.config_file import find_config_file, load_config
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
-from photo_tagger.pacing import MAX_BATTERY_FLOOR, SECONDS_PER_MINUTE, PacingPlan
-from photo_tagger.pipeline import ProcessingOptions
+from photo_tagger.pacing import MAX_BATTERY_FLOOR
 
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
 # below to validate the --provider choices, so the name must exist at class-definition time.
 from photo_tagger.providers import ProviderName, get_backend
+from photo_tagger.settings import (
+    DEFAULT_EXTENSIONS,
+    DEFAULT_RECURSIVE,
+    DEFAULT_WORKERS,
+    TOP_LEVEL_KEYS,
+    ArtifactSettings,
+    CopyrightSettings,
+    Defaults,
+    DisplaySettings,
+    FilterSettings,
+    InferenceSettings,
+    LogSettings,
+    OutputSettings,
+    PacingSettings,
+    ProviderSettings,
+    TelemetrySettings,
+    VocabularyBuildSettings,
+    WatchSettingsConfig,
+    known_config_keys,
+    load_defaults,
+    resolve_notify,
+    resolve_sidecar_mode,
+    resolve_sidecar_overrides,
+    to_extra_fields,
+    to_pacing_plan,
+    to_processing_options,
+    to_trim_rules,
+)
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label
-from photo_tagger.vocabulary import folds_plurals
-from photo_tagger.vocabulary.build import TrimRules
 
 
-if TYPE_CHECKING:
-    from photo_tagger.vocabulary import Vocabulary
+__all__ = [
+    "CONFIG_SOURCE",
+    "DEFAULT_ARTIFACTS_OPTIONS",
+    "DEFAULT_COPYRIGHT_OPTIONS",
+    "DEFAULT_DISPLAY_OPTIONS",
+    "DEFAULT_EXTENSIONS",
+    "DEFAULT_FILTER_OPTIONS",
+    "DEFAULT_INFERENCE_OPTIONS",
+    "DEFAULT_LOG_OPTIONS",
+    "DEFAULT_OUTPUT_OPTIONS",
+    "DEFAULT_PACING_OPTIONS",
+    "DEFAULT_PROVIDER_OPTIONS",
+    "DEFAULT_RECURSIVE",
+    "DEFAULT_TELEMETRY_OPTIONS",
+    "DEFAULT_WATCH_OPTIONS",
+    "DEFAULT_WORKERS",
+    "ArtifactConfig",
+    "ConfigFileSource",
+    "CopyrightConfig",
+    "Defaults",
+    "DisplayConfig",
+    "FilterConfig",
+    "InferenceConfig",
+    "Invocation",
+    "LogConfig",
+    "OutputConfig",
+    "PacingConfig",
+    "ProviderConfig",
+    "RunOptions",
+    "TelemetryConfig",
+    "VocabularyBuildConfig",
+    "WatchConfig",
+    "cli_config_overrides",
+    "known_config_keys",
+    "load_defaults",
+    "resolve_notify",
+    "resolve_sidecar_mode",
+    "resolve_sidecar_overrides",
+    "to_extra_fields",
+    "to_pacing_plan",
+    "to_processing_options",
+    "to_telemetry_settings",
+    "to_trim_rules",
+    "validate_pacing",
+]
 
 
-# Built-in defaults for the top-level (non-grouped) flags, shared by `main` and `load_defaults`.
-# They sit above the option groups because `WatchConfig` uses `DEFAULT_WORKERS` as a field default.
-DEFAULT_EXTENSIONS = "cr3,jpg"
-DEFAULT_WORKERS = 1
-DEFAULT_RECURSIVE = False
-
-
-@dataclass
-class ProviderConfig:
+@dataclass(frozen=True)
+class ProviderConfig(ProviderSettings):
     """Backend provider, model id, and credential overrides."""
 
     model_name: Annotated[
@@ -117,8 +175,8 @@ class ProviderConfig:
     ] = DEFAULT_RETRIES
 
 
-@dataclass
-class InferenceConfig:
+@dataclass(frozen=True)
+class InferenceConfig(InferenceSettings):
     """Sampling, prompt (language, hint), and image-encoding knobs sent to the model."""
 
     output_language: Annotated[
@@ -196,8 +254,8 @@ class InferenceConfig:
     ] = DEFAULT_JPEG_QUALITY
 
 
-@dataclass
-class CopyrightConfig:
+@dataclass(frozen=True)
+class CopyrightConfig(CopyrightSettings):
     """
     Authorship and rights fields, plus the raw escape hatch for any other tag.
 
@@ -278,8 +336,8 @@ def validate_sidecar_overrides(_type: type, entries: list[str] | None) -> None:
     parse_sidecar_overrides(entries)
 
 
-@dataclass
-class OutputConfig(CopyrightConfig):
+@dataclass(frozen=True)
+class OutputConfig(OutputSettings, CopyrightConfig):
     """
     How metadata is merged with existing tags and where it is written.
 
@@ -462,8 +520,8 @@ class OutputConfig(CopyrightConfig):
     ] = 0.0
 
 
-@dataclass
-class LogConfig:
+@dataclass(frozen=True)
+class LogConfig(LogSettings):
     """
     Where a run's diagnostics go: the loguru sinks, and optional OpenTelemetry tracing.
 
@@ -531,8 +589,8 @@ class LogConfig:
     ] = False
 
 
-@dataclass
-class FilterConfig:
+@dataclass(frozen=True)
+class FilterConfig(FilterSettings):
     """Filters applied to the resolved file list before the pipeline runs."""
 
     skip_tagged: Annotated[
@@ -568,8 +626,8 @@ class FilterConfig:
     ] = None
 
 
-@dataclass
-class DisplayConfig:
+@dataclass(frozen=True)
+class DisplayConfig(DisplaySettings):
     """
     How a run makes itself visible: the progress bar, per-image NDJSON, the alert when it ends.
 
@@ -628,8 +686,8 @@ class DisplayConfig:
     ] = False
 
 
-@dataclass
-class ArtifactConfig:
+@dataclass(frozen=True)
+class ArtifactConfig(ArtifactSettings):
     """Optional sidecar files the run reads (prompt, skip list) or writes (summary, cache)."""
 
     skip_from: Annotated[
@@ -732,8 +790,8 @@ class ArtifactConfig:
     ] = None
 
 
-@dataclass
-class WatchConfig:
+@dataclass(frozen=True)
+class WatchConfig(WatchSettingsConfig):
     """
     How the ``watch`` command scans for photos, waits for each one, and works through a batch.
 
@@ -772,8 +830,8 @@ class WatchConfig:
     ] = DEFAULT_WORKERS
 
 
-@dataclass
-class VocabularyBuildConfig:
+@dataclass(frozen=True)
+class VocabularyBuildConfig(VocabularyBuildSettings):
     """Filters the ``vocabulary`` command applies when turning a keyword census into a file."""
 
     min_uses: Annotated[
@@ -863,8 +921,8 @@ class VocabularyBuildConfig:
     ] = 1
 
 
-@dataclass
-class TelemetryConfig:
+@dataclass(frozen=True)
+class TelemetryConfig(TelemetrySettings):
     """Anonymous, opt-out usage telemetry toggle."""
 
     enabled: Annotated[
@@ -886,8 +944,8 @@ class TelemetryConfig:
     ] = True
 
 
-@dataclass
-class PacingConfig:
+@dataclass(frozen=True)
+class PacingConfig(PacingSettings):
     """
     How hard a run is allowed to push the machine (see :mod:`photo_tagger.pacing`).
 
@@ -978,18 +1036,6 @@ _CONFIG_TABLES: dict[str, type] = {
     "pacing": PacingConfig,
 }
 
-# Top-level config keys that are plain flags on `tag` (their config key equals the CLI name).
-# `exiftool_path` is deliberately absent: it has no flag and is bridged into the environment.
-_TOP_LEVEL_KEYS = ("extensions", "workers", "recursive")
-
-
-def known_config_keys() -> dict[str, frozenset[str]]:
-    """Map each config table to the keys photo-tagger reads, with "" for the top level."""
-    known = {table: frozenset(typing.get_type_hints(cls)) for table, cls in _CONFIG_TABLES.items()}
-    known[""] = frozenset((*_TOP_LEVEL_KEYS, "exiftool_path", "language"))
-    known["gui"] = frozenset({"save_after_generating"})
-    return known
-
 
 def _cli_option_names(cls: type) -> dict[str, str]:
     """Map each of *cls*'s field names to its primary long CLI option, without the dashes."""
@@ -1022,7 +1068,7 @@ def cli_config_overrides(file_config: dict[str, Any]) -> dict[str, Any]:
         for key, value in entries.items():
             if (option := names.get(key)) is not None:
                 flat[option] = value
-    for key in _TOP_LEVEL_KEYS:
+    for key in TOP_LEVEL_KEYS:
         if key in file_config:
             flat[key] = file_config[key]
     return flat
@@ -1162,120 +1208,6 @@ class ConfigFileSource:
         _apply_shadowed_keys(shadowed, arguments, source=source_name)
 
 
-def resolve_sidecar_mode(output: OutputConfig) -> SidecarMode:
-    """
-    Fold the two ways of asking for a write target into the one the pipeline uses.
-
-    ``--sidecar-mode`` is the real option; ``--write-sidecar`` / ``--embed-in-photo`` stay as the
-    two-state shorthand they have always been. Both default to None (nothing asked), so an explicit
-    mode can win over the boolean without having to guess which of the two the user typed.
-    """
-    if output.sidecar_mode is not None:
-        return output.sidecar_mode
-    if output.use_sidecar is None:
-        return DEFAULT_SIDECAR_MODE
-    return "all" if output.use_sidecar else "none"
-
-
-def resolve_sidecar_overrides(output: OutputConfig) -> dict[str, FileTypeTarget]:
-    """
-    Parse ``--sidecar-override`` into the per-extension answers the writer uses.
-
-    The CLI has already refused a malformed entry at parse time. The GUI reads the config file
-    without that step, so it catches the :class:`ValueError` this raises in that case.
-    """
-    return parse_sidecar_overrides(output.sidecar_overrides)
-
-
-def resolve_notify(display: DisplayConfig) -> tuple[bool, bool]:
-    """
-    Fold the two notification flags into (raise an alert, make it audible).
-
-    ``--notify-sound`` on its own is read as asking for both: the sound is how the notification
-    announces itself, so nobody means it to play without one. A ``--no-notify`` (or
-    ``notify = false``) wins, and silences the sound with it.
-    """
-    enabled = display.notify_sound if display.notify is None else display.notify
-    return (enabled, enabled and display.notify_sound)
-
-
-def to_extra_fields(config: CopyrightConfig) -> ExtraFields:
-    """
-    Translate the CLI's copyright group into the writer's own value object.
-
-    Mirrors :func:`to_trim_rules`: the schema module owns the flags, :mod:`photo_tagger.fields` owns
-    the behavior. Raises :class:`~photo_tagger.errors.FieldError` on a malformed ``--set`` or an
-    placeholder it cannot fill, so the run stops before it stamps the first photo.
-    """
-    return build_extra_fields(
-        artist=config.artist,
-        notice=config.copyright_notice,
-        rights=config.rights,
-        marked=config.marked,
-        assignments=config.set_tags,
-        preserve=config.preserve_copyright,
-    )
-
-
-def to_processing_options(
-    output: OutputConfig,
-    inference: InferenceConfig,
-    *,
-    vocabulary: Vocabulary | None = None,
-    retries: int = DEFAULT_RETRIES,
-) -> ProcessingOptions:
-    """
-    Combine the CLI's output + inference groups into the pipeline's options dataclass.
-
-    *vocabulary* is passed in already loaded rather than read from ``output.vocabulary`` here:
-    parsing the file is IO that can fail, and this module is pure schema.
-    """
-    return ProcessingOptions(
-        preserve_existing_kw=output.preserve_keywords,
-        preserve_existing_title=output.preserve_title,
-        preserve_existing_description=output.preserve_description,
-        write_description=output.write_description,
-        write_title=output.write_title,
-        write_keywords=output.write_keywords,
-        backup_xmp=output.backup_xmp,
-        sidecar_mode=resolve_sidecar_mode(output),
-        sidecar_overrides=resolve_sidecar_overrides(output),
-        dry_run=output.dry_run,
-        temperature=inference.temperature,
-        max_tokens=inference.max_tokens,
-        timeout_seconds=inference.timeout_seconds,
-        retries=retries,
-        frequency_penalty=inference.frequency_penalty,
-        jpeg_dimensions=inference.jpeg_dimensions,
-        jpeg_quality=inference.jpeg_quality,
-        max_new_keywords=output.max_keywords,
-        vocabulary=vocabulary,
-        vocabulary_strict=output.vocabulary_strict,
-        output_language=inference.output_language,
-        repair_language=inference.repair_language,
-        # OutputConfig is a CopyrightConfig (see its docstring), so the authorship flags arrive
-        # with the rest of the output group. --no-write-copyright switches the whole block off
-        # without anyone having to empty the fields that hold it.
-        extra_fields=to_extra_fields(output) if output.write_copyright else ExtraFields(),
-    )
-
-
-def to_pacing_plan(config: PacingConfig) -> PacingPlan:
-    """
-    Translate the CLI's pacing group into the plan the pacer reads.
-
-    The flags are in minutes because that is how a person thinks about resting a laptop; the plan is
-    in seconds because that is how the code measures one.
-    """
-    return PacingPlan(
-        duty_percent=config.duty,
-        battery_floor=config.battery_floor,
-        battery_resume=config.battery_resume,
-        work_seconds=config.work_minutes * SECONDS_PER_MINUTE,
-        max_pause_seconds=config.max_pause_minutes * SECONDS_PER_MINUTE,
-    )
-
-
 @dataclass(slots=True, frozen=True)
 class RunOptions:
     """
@@ -1285,20 +1217,20 @@ class RunOptions:
     its settings off the same value.
     """
 
-    provider: ProviderConfig
-    inference: InferenceConfig
-    output: OutputConfig
-    artifacts: ArtifactConfig
-    display: DisplayConfig
-    filter_: FilterConfig
-    log: LogConfig
-    pacing: PacingConfig
+    provider: ProviderSettings
+    inference: InferenceSettings
+    output: OutputSettings
+    artifacts: ArtifactSettings
+    display: DisplaySettings
+    filter_: FilterSettings
+    log: LogSettings
+    pacing: PacingSettings
     telemetry_enabled: bool
     workers: int
     extensions: str
     recursive: bool
     inputs: list[Path] | None = None
-    watch: WatchConfig | None = None
+    watch: WatchSettingsConfig | None = None
 
 
 def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
@@ -1380,75 +1312,6 @@ def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
         file_log_level=log.file_log_level,
         watch_interval=watching.interval,
         watch_settle=watching.settle,
-    )
-
-
-def to_trim_rules(config: VocabularyBuildConfig) -> TrimRules:
-    """
-    Translate the CLI's vocabulary-build group into the builder's own rules.
-
-    Mirrors :func:`to_processing_options`: the schema module owns the flags, the builder owns the
-    behavior, and neither imports the other's vocabulary. ``--max-terms 0`` reads as "no cap",
-    because a cyclopts flag cannot take ``None`` on the command line.
-    """
-    return TrimRules(
-        min_uses=config.min_uses,
-        max_terms=config.max_terms or None,
-        allow_digits=config.allow_digits,
-        # Folding plurals is English morphology, and _collapse_variants drops the loser of every
-        # collision. Left on for a German catalog it keys "Alles" as "alle" and deletes one of two
-        # real keywords. load_vocabulary and the session builder already gate on the language;
-        # this is the third caller and was the only one that did not.
-        fold_plurals=folds_plurals(config.output_language),
-    )
-
-
-@dataclass(slots=True, frozen=True)
-class Defaults:
-    """The fully-resolved default option groups, after folding in the TOML config."""
-
-    provider: ProviderConfig
-    output: OutputConfig
-    inference: InferenceConfig
-    log: LogConfig
-    display: DisplayConfig
-    artifacts: ArtifactConfig
-    filter: FilterConfig
-    telemetry: TelemetryConfig
-    pacing: PacingConfig
-    extensions: str
-    workers: int
-    recursive: bool
-    exiftool_path: str | None
-
-
-def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
-    """
-    Build the default option groups, layering any TOML config over the built-ins.
-
-    The CLI resolves its config through :class:`ConfigFileSource` at parse time instead; this is for
-    callers that never parse a command line, such as the GUI.
-    """
-    file_config = load_config() if config is None else config
-    return Defaults(
-        provider=apply_overrides(ProviderConfig(), file_config.get("provider", {})),
-        # The authorship fields are part of OutputConfig but keep their own [copyright] table, so
-        # both feed the same instance here. [copyright] wins, as the later one (see _CONFIG_TABLES).
-        output=apply_overrides(
-            OutputConfig(),
-            {**file_config.get("output", {}), **file_config.get("copyright", {})},
-        ),
-        inference=apply_overrides(InferenceConfig(), file_config.get("inference", {})),
-        log=apply_overrides(LogConfig(), file_config.get("log", {})),
-        display=apply_overrides(DisplayConfig(), file_config.get("display", {})),
-        artifacts=apply_overrides(ArtifactConfig(), file_config.get("artifacts", {})),
-        filter=apply_overrides(FilterConfig(), file_config.get("filter", {})),
-        telemetry=apply_overrides(TelemetryConfig(), file_config.get("telemetry", {})),
-        pacing=apply_overrides(PacingConfig(), file_config.get("pacing", {})),
-        extensions=file_config.get("extensions", DEFAULT_EXTENSIONS),
-        workers=file_config.get("workers", DEFAULT_WORKERS),
-        recursive=file_config.get("recursive", DEFAULT_RECURSIVE),
-        exiftool_path=file_config.get("exiftool_path"),
     )
 
 

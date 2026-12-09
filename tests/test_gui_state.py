@@ -914,7 +914,7 @@ def test_config_toml_text_round_trips_through_load_defaults() -> None:
     """The GUI-written TOML parses and lands on the right Defaults fields."""
     import tomllib  # noqa: PLC0415 - test-local parser.
 
-    from photo_tagger.cli_options import load_defaults  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
 
     text = config_toml_text(
         _config_values(
@@ -941,7 +941,7 @@ def test_config_writers_persist_the_end_of_run_alert_choices() -> None:
     """A fresh file and a merged one both carry the notification and its sound."""
     import tomllib  # noqa: PLC0415 - test-local parser.
 
-    from photo_tagger.cli_options import load_defaults  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
 
     values = _config_values(notify=True, notify_sound=True)
     for text in (config_toml_text(values), merged_config_text("[display]\n", values)):
@@ -954,7 +954,7 @@ def test_config_writers_persist_the_pacing_plan() -> None:
     """A fresh file and a merged one both carry [pacing], which the CLI reads too."""
     import tomllib  # noqa: PLC0415 - test-local parser.
 
-    from photo_tagger.cli_options import load_defaults, to_pacing_plan  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults, to_pacing_plan  # noqa: PLC0415
 
     values = _config_values(duty=70, battery_floor=30, work_minutes=5.0)
     for text in (config_toml_text(values), merged_config_text("[pacing]\n", values)):
@@ -977,7 +977,7 @@ def test_config_writers_persist_the_repair_choice() -> None:
     """A fresh file and a merged one both carry it, into the [inference] table the CLI reads."""
     import tomllib  # noqa: PLC0415 - test-local parser.
 
-    from photo_tagger.cli_options import load_defaults  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
 
     values = _config_values(repair_language=True)
     for text in (config_toml_text(values), merged_config_text("[inference]\n", values)):
@@ -2269,7 +2269,7 @@ def test_config_toml_text_carries_the_keyword_rules(tmp_path: Path) -> None:
     """The vocabulary, the session gap, and undo logging are run settings, so they persist."""
     import tomllib  # noqa: PLC0415 - test-local parser.
 
-    from photo_tagger.cli_options import load_defaults  # noqa: PLC0415
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
 
     listing = tmp_path / "keywords.txt"
     text = config_toml_text(

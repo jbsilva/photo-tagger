@@ -37,8 +37,8 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable
 
-    from photo_tagger.cli_options import OutputConfig
     from photo_tagger.fields import ExtraFields
+    from photo_tagger.settings import OutputSettings
 
 
 # How much room the preview gets. The floor holds the "nothing is written" line plus one more; the
@@ -90,7 +90,7 @@ class CopyrightDialog(QDialog):
     def __init__(
         self,
         parent: QWidget,
-        output: OutputConfig,
+        output: OutputSettings,
         *,
         preview_year: Callable[[], int],
     ) -> None:
@@ -162,7 +162,7 @@ class CopyrightDialog(QDialog):
             "preserve_copyright": self._preserve_copyright_box.isChecked(),
         }
 
-    def _build_form(self, output: OutputConfig) -> QFormLayout:
+    def _build_form(self, output: OutputSettings) -> QFormLayout:
         """
         Build the five rows the dialog edits.
 

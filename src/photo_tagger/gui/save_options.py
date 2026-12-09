@@ -9,20 +9,20 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QWidget
 
-from photo_tagger.cli_options import resolve_sidecar_mode
 from photo_tagger.config import DEFAULT_SIDECAR_MODE, SidecarMode
 from photo_tagger.gui_state import SaveOptions, sidecar_overrides_summary, tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
+from photo_tagger.settings import resolve_sidecar_mode
 
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable
 
-    from photo_tagger.cli_options import OutputConfig
     from photo_tagger.config import SidecarOverrides
     from photo_tagger.fields import ExtraFields
+    from photo_tagger.settings import OutputSettings
 
 
 # The Write To submenu, mirroring the CLI's --sidecar-mode. Each entry is (mode, menu label,
@@ -103,7 +103,7 @@ class SaveOptionsMenu(QMenu):
     def __init__(
         self,
         parent: QWidget,
-        output: OutputConfig,
+        output: OutputSettings,
         *,
         sidecar_overrides: SidecarOverrides,
     ) -> None:
@@ -176,7 +176,7 @@ class SaveOptionsMenu(QMenu):
         ):
             action.toggled.connect(lambda _on: self.changed.emit())
 
-    def _build_overwrite_menu(self, output: OutputConfig) -> QMenu:
+    def _build_overwrite_menu(self, output: OutputSettings) -> QMenu:
         """Build the Overwrite Existing submenu, each entry pre-picked from the config file."""
         checked = {
             FIELD_TITLE: not output.preserve_title,

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from photo_tagger import cli_reports
+from photo_tagger.cli import reports as cli_reports
 from photo_tagger.pipeline import BatchTotals, ImageOutcome
 
 
@@ -219,7 +219,7 @@ def test_atomic_write_text_cleans_up_on_write_failure(tmp_path: Path) -> None:
 
     # Patch os.fdopen to raise after mkstemp creates the temp file.
     with (
-        patch("photo_tagger.cli_reports.os.fdopen", side_effect=OSError("disk full")),
+        patch("photo_tagger.cli.reports.os.fdopen", side_effect=OSError("disk full")),
         pytest.raises(OSError, match="disk full"),
     ):
         cli_reports.atomic_write_text(target, "content")
@@ -240,7 +240,7 @@ def test_atomic_write_text_cleans_up_when_rename_fails(tmp_path: Path) -> None:
     target = tmp_path / "output.json"
 
     with (
-        patch("photo_tagger.cli_reports.Path.replace", side_effect=OSError("read-only filesystem")),
+        patch("photo_tagger.cli.reports.Path.replace", side_effect=OSError("read-only filesystem")),
         pytest.raises(OSError, match="read-only"),
     ):
         cli_reports.atomic_write_text(target, "content")

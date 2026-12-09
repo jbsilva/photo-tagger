@@ -20,7 +20,7 @@ from rich.table import Table
 from rich.text import Text
 
 from photo_tagger import telemetry
-from photo_tagger.cli_options import (
+from photo_tagger.cli.options import (
     DEFAULT_COPYRIGHT_OPTIONS,
     DEFAULT_EXTENSIONS,
     DEFAULT_RECURSIVE,

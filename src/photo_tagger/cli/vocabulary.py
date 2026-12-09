@@ -8,7 +8,7 @@ from loguru import logger
 from rich.console import Console
 
 from photo_tagger import telemetry
-from photo_tagger.cli_options import (
+from photo_tagger.cli.options import (
     DEFAULT_EXTENSIONS,
     DEFAULT_PROVIDER_OPTIONS,
     DEFAULT_RECURSIVE,

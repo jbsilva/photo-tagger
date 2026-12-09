@@ -1,5 +1,6 @@
 """Keep the import-linter contracts in step with the modules they guard."""
 
+import ast
 import re
 import subprocess
 import sys
@@ -10,19 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "photo_tagger"
 # The frontends: the core may not import them, so they are left out of its contract on purpose.
-FRONTENDS = {
-    "cli_fields",
-    "cli_options",
-    "cli_reports",
-    "cli_run",
-    "cli_tag",
-    "cli_telemetry",
-    "cli_undo",
-    "cli_vocabulary",
-    "cli_watch",
-    "gui",
-    "main",
-}
+# `main` is the old CLI entry point, a shim over `cli`.
+FRONTENDS = {"cli", "gui", "main"}
 
 
 def _contracts() -> dict[str, dict[str, object]]:
@@ -75,8 +65,23 @@ def test_the_frontend_contracts_cover_every_cli_module() -> None:
     assert _listed(to_gui) == cli
     forbidden = from_gui["forbidden_modules"]
     assert isinstance(forbidden, list)
-    # The GUI reads its defaults from the option schema, so that one module is shared.
-    assert {str(name).removeprefix("photo_tagger.") for name in forbidden} == cli - {"cli_options"}
+    assert {str(name).removeprefix("photo_tagger.") for name in forbidden} == cli
+
+
+def test_settings_module_does_not_import_cyclopts() -> None:
+    """Shared settings.py stays cyclopts-free so the GUI never pulls in CLI parsing."""
+    tree = ast.parse((PACKAGE / "settings.py").read_text(encoding="utf-8"))
+    imported = {
+        alias.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    } | {
+        (node.module or "").split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+    }
+    assert "cyclopts" not in imported
 
 
 def test_pure_modules_do_not_import_io_at_runtime() -> None:

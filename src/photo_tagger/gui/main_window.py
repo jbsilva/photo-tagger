@@ -54,11 +54,6 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import __version__, i18n, telemetry
-from photo_tagger.cli_options import (
-    known_config_keys,
-    load_defaults,
-    to_pacing_plan,
-)
 from photo_tagger.config_file import (
     config_file_kind,
     load_config,
@@ -195,6 +190,11 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.pacing import SECONDS_PER_MINUTE
 from photo_tagger.providers import get_backend
+from photo_tagger.settings import (
+    known_config_keys,
+    load_defaults,
+    to_pacing_plan,
+)
 from photo_tagger.telemetry.facts import changed_settings, config_key_names, env_var_names
 from photo_tagger.vocabulary import record_dropped_terms
 

@@ -93,7 +93,7 @@ Issues = "https://github.com/jbsilva/photo-tagger/issues"
 [project.scripts]
 # main() wraps the cyclopts app so an unhandled crash fires an anonymous crash beacon (when
 # telemetry is enabled) before the traceback surfaces.
-photo-tagger = "photo_tagger.main:main"
+photo-tagger = "photo_tagger.cli:main"
 
 [project.gui-scripts]
 # A windowed entry point for the desktop app: on Windows it launches without a console window,
@@ -374,19 +374,12 @@ source_modules = [
     "photo_tagger.progress",
     "photo_tagger.providers",
     "photo_tagger.script_guard",
+    "photo_tagger.settings",
     "photo_tagger.telemetry",
     "photo_tagger.templates",
     "photo_tagger.vocabulary",
     "photo_tagger.watch",
-    "photo_tagger.cli_fields",
-    "photo_tagger.cli_options",
-    "photo_tagger.cli_reports",
-    "photo_tagger.cli_run",
-    "photo_tagger.cli_tag",
-    "photo_tagger.cli_telemetry",
-    "photo_tagger.cli_undo",
-    "photo_tagger.cli_vocabulary",
-    "photo_tagger.cli_watch",
+    "photo_tagger.cli",
     "photo_tagger.main",
 ]
 forbidden_modules = ["PySide6"]
@@ -424,59 +417,29 @@ source_modules = [
     "photo_tagger.progress",
     "photo_tagger.providers",
     "photo_tagger.script_guard",
+    "photo_tagger.settings",
     "photo_tagger.telemetry",
     "photo_tagger.templates",
     "photo_tagger.vocabulary",
     "photo_tagger.watch",
 ]
 forbidden_modules = [
-    "photo_tagger.cli_fields",
-    "photo_tagger.cli_options",
-    "photo_tagger.cli_reports",
-    "photo_tagger.cli_run",
-    "photo_tagger.cli_tag",
-    "photo_tagger.cli_telemetry",
-    "photo_tagger.cli_undo",
-    "photo_tagger.cli_vocabulary",
-    "photo_tagger.cli_watch",
+    "photo_tagger.cli",
     "photo_tagger.gui",
-    "photo_tagger.main",
 ]
 
 [[tool.importlinter.contracts]]
-# main imports the gui package by name (importlib), so the `gui` command stays lazy and Qt-free.
+# cli.app imports the gui package by name (importlib), so the `gui` command stays lazy and Qt-free.
 name = "The CLI does not import the GUI"
 type = "forbidden"
-source_modules = [
-    "photo_tagger.cli_fields",
-    "photo_tagger.cli_options",
-    "photo_tagger.cli_reports",
-    "photo_tagger.cli_run",
-    "photo_tagger.cli_tag",
-    "photo_tagger.cli_telemetry",
-    "photo_tagger.cli_undo",
-    "photo_tagger.cli_vocabulary",
-    "photo_tagger.cli_watch",
-    "photo_tagger.main",
-]
+source_modules = ["photo_tagger.cli", "photo_tagger.main"]
 forbidden_modules = ["photo_tagger.gui"]
 
 [[tool.importlinter.contracts]]
-# cli_options is left out: it is the option schema, and the GUI reads its defaults from it too.
 name = "The GUI does not import the CLI"
 type = "forbidden"
 source_modules = ["photo_tagger.gui"]
-forbidden_modules = [
-    "photo_tagger.cli_fields",
-    "photo_tagger.cli_reports",
-    "photo_tagger.cli_run",
-    "photo_tagger.cli_tag",
-    "photo_tagger.cli_telemetry",
-    "photo_tagger.cli_undo",
-    "photo_tagger.cli_vocabulary",
-    "photo_tagger.cli_watch",
-    "photo_tagger.main",
-]
+forbidden_modules = ["photo_tagger.cli", "photo_tagger.main"]
 
 [[tool.importlinter.contracts]]
 name = "The pure modules do no I/O"

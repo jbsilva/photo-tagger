@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from photo_tagger.main import app
+from photo_tagger.cli.app import app
 
 
 if TYPE_CHECKING:

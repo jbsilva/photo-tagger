@@ -28,7 +28,7 @@ from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES, ProviderName
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from photo_tagger.cli_options import ProviderConfig
+    from photo_tagger.settings import ProviderSettings
 
 
 class ConnectionBar(QWidget):
@@ -44,7 +44,7 @@ class ConnectionBar(QWidget):
     status = Signal(str)
     used = Signal(str)
 
-    def __init__(self, parent: QWidget, provider: ProviderConfig) -> None:
+    def __init__(self, parent: QWidget, provider: ProviderSettings) -> None:
         """Build the row and its dialog, pre-filled from the config file's provider settings."""
         super().__init__(parent)
         self._provider = QComboBox()
@@ -84,7 +84,7 @@ class ConnectionBar(QWidget):
         row.addWidget(refresh)
         row.addWidget(connection)
 
-    def _build_dialog(self, provider: ProviderConfig) -> QDialog:
+    def _build_dialog(self, provider: ProviderSettings) -> QDialog:
         """URL, API key, and the connection test: set-once settings, out of the main window."""
         dialog = QDialog(self)
         dialog.setWindowTitle(_("Connection settings"))

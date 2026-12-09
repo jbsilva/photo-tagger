@@ -2,9 +2,9 @@
 TOML-based configuration file loader.
 
 Searches for a config file in standard locations and returns its contents as a nested dict. The CLI
-feeds it through cyclopts' config layer (``cli_options.ConfigFileSource``) so flags the user does
+feeds it through cyclopts' config layer (``cli.options.ConfigFileSource``) so flags the user does
 not pass pick up config values, while the GUI folds it into concrete defaults via
-``cli_options.load_defaults``.
+``settings.load_defaults``.
 
 Search order (first match wins):
 1. ``$PHOTO_TAGGER_CONFIG`` environment variable (explicit path)

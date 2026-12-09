@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from photo_tagger import i18n, telemetry
-from photo_tagger.cli_options import (
+from photo_tagger.cli.options import (
     known_config_keys,
     to_telemetry_settings,
 )
@@ -32,7 +32,7 @@ from photo_tagger.telemetry.facts import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from photo_tagger.cli_options import ConfigFileSource, Invocation, RunOptions
+    from photo_tagger.cli.options import ConfigFileSource, Invocation, RunOptions
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
     from photo_tagger.vocabulary.sessions import SessionPlan
 

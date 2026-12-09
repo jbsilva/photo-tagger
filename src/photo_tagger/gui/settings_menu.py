@@ -10,7 +10,6 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QInputDialog, QMenu, QMessageBox, QWidget
 
 from photo_tagger import i18n, telemetry
-from photo_tagger.cli_options import resolve_notify
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.gui.common import CONFIG_SAVE_ERROR_TITLE, config_target
@@ -24,6 +23,7 @@ from photo_tagger.gui_state import (
 )
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.notify import APP_NAME, notify
+from photo_tagger.settings import resolve_notify
 
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from PySide6.QtCore import SignalInstance
 
-    from photo_tagger.cli_options import Defaults
+    from photo_tagger.settings import Defaults
 
 
 class SettingsMenu(QMenu):

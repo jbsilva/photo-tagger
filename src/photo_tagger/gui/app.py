@@ -16,7 +16,6 @@ from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from photo_tagger import i18n, telemetry
-from photo_tagger.cli_options import load_defaults
 from photo_tagger.config_file import load_config
 from photo_tagger.errors import ObservabilityError
 from photo_tagger.gui.common import LOG_FOLDER
@@ -25,6 +24,7 @@ from photo_tagger.gui.style import app_icon, stylesheet
 from photo_tagger.gui_state import ensure_path_dirs, login_shell_path
 from photo_tagger.logging_setup import setup_logging
 from photo_tagger.observability import configure_tracing
+from photo_tagger.settings import load_defaults
 
 
 def launch(argv: list[str] | None = None) -> int:

@@ -8,19 +8,19 @@ This file gives guidance to Claude Code (claude.ai/code) for work in this reposi
 existing metadata → build a prompt → call a vision model → merge keywords → write XMP/IPTC. Each
 module owns one part of that pipeline:
 
-- `main.py`: the cyclopts entry point. It builds the app, registers the commands, and holds the two
-  small ones (`doctor`, `gui`) and `main()`. Keep it thin. Each other command has a module of its
-  own: `cli_tag.py` (the default `tag`), `cli_watch.py`, `cli_fields.py` (`show` and `set`),
-  `cli_vocabulary.py`, and `cli_undo.py`. Each translates domain errors into exit codes.
-  `cli_run.py` holds what `tag` and `watch` share: `RunSetup` (what a run builds once: agent, cache,
-  report writers, undo journal) and `process_batch`, which runs one batch against it. Both pass
-  their flags around as one `RunOptions`. `cli_telemetry.py` holds the telemetry of a CLI run (the
-  beacons of a `tag` or `watch`, and the `CommandReporter` of every invocation), so the commands
-  only say when to send. `cli_reports.py` holds the report sinks of a run: `--json`, `--csv-file`,
-  and `--summary-file`.
-- `cli_options.py`: the CLI _schema_. It holds the twelve `@dataclass` option groups, their defaults
-  from the configuration file (`load_defaults`), and the `ProcessingOptions` mapping. New flags go
-  here, not in a command module.
+- `cli/`: the cyclopts CLI frontend. `cli/app.py` builds the app, registers the commands, and holds
+  `doctor`, `gui`, and `main()`. Keep it thin. Each other command has a module of its own:
+  `cli/tag.py` (the default `tag`), `cli/watch.py`, `cli/fields.py` (`show` and `set`),
+  `cli/vocabulary.py`, and `cli/undo.py`. Each translates domain errors into exit codes.
+  `cli/run.py` holds what `tag` and `watch` share (`RunSetup` and `process_batch`),
+  `cli/telemetry.py` holds CLI beacons and `CommandReporter`, and `cli/reports.py` holds `--json`,
+  `--csv-file`, and `--summary-file`. `cli/options.py` layers cyclopts `Parameter` annotations and
+  `ConfigFileSource` over `settings.py`. A new flag needs two parts: a field with its built-in
+  default in `settings.py`, and the same field with its cyclopts annotation in `cli/options.py`.
+  Never add a flag in a command module. `photo_tagger/main.py` is a shim for the old entry point
+  `photo_tagger.main:main`, which the conda-forge recipe still runs.
+- `settings.py`: the cyclopts-free settings schema shared by the CLI and the GUI (the option
+  dataclasses, `load_defaults`, and mappers into pipeline, pacing, copyright, and vocabulary types).
 - `providers.py`: the backend registry. A `ProviderBackend` (Strategy) bundles the parts that differ
   per backend: the listing URL, the listing parser, and the provider factory. The shared HTTP code
   exists once. To add a backend, add one entry to `_BACKENDS` (with the label users see), its
@@ -30,13 +30,13 @@ module owns one part of that pipeline:
 - `pipeline.py`: the batch runner (serial and thread-pool passes, the retry pass, usage accounting).
   `failures.py` names why a photo failed (a coarse bucket and the exception), for the CLI, the GUI,
   and telemetry alike.
-- `metadata.py`: all ExifTool reads and writes. `write_plan.py` decides which files a save writes
-  (the photo, its sidecar, or both) and records what undo needs about each. `prompt_context.py`
-  turns what a photo already carries into the prompt's metadata section. `keywords.py`: the merge
-  logic for hierarchical keywords.
-- `vocabulary.py`: the controlled vocabulary (`--vocabulary`). It parses a keyword list and snaps
-  generated keywords onto it. `sessions.py` groups a batch into shoots (`--session-gap`) and builds
-  the vocabulary of each shoot from the output of that shoot. Both go through the same matcher.
+- `metadata/`: all ExifTool reads and writes, split into `tags.py`, `codec.py` (pure payload/IPTC
+  and diff logic), `exiftool_io.py`, `scan.py`, `read.py`, `write.py`, `write_plan.py`, and
+  `undo.py`. `prompt_context.py` turns what a photo already carries into the prompt's metadata
+  section. `keywords.py`: the merge logic for hierarchical keywords.
+- `vocabulary/`: controlled vocabulary matching (`matcher.py`), library census/trimming
+  (`build.py`), optional model organization (`organize.py`), and shoot harmonization
+  (`sessions.py`).
 - `script_guard.py`: flags generated text that mixes writing systems (a CJK word in English output).
   It is pure and knows no languages. It reads the dominant script from the text itself and does not
   map `--output-language` to a script. Thus callers run it again on cache replays, and the cache
@@ -48,16 +48,13 @@ module owns one part of that pipeline:
 - `fields.py`: the copyright and credit fields a run writes (`ExtraFields`), and `--set`.
   `templates.py` parses and fills their notice templates: chains of tags with quoted fallbacks. It
   is pure: the tag values arrive as a mapping, read before the write.
-- `undo.py`: the write journal of each run and the restore logic of the `undo` command. `watch.py`:
-  the folder watcher (it polls) behind the `watch` command.
+- `watch.py`: the folder watcher (it polls) behind the `watch` command and GUI watch mode.
 - `models.py`: shared data types. `GeneratedMetadata` is the schema of the model, next to
   `InferenceResult` and `KeywordSet` (the typed value object that replaced the old
   `dict[str, list[str]]`).
-- `telemetry.py`: the anonymous usage beacons. It builds the payload and sends it, and re-exports
-  the rest, so callers use `telemetry.X`. `telemetry_events.py` holds the event dataclasses (the
-  closed list of what is sent), `telemetry_consent.py` the consent logic, and `telemetry_state.py`
-  the install id and the notice markers. `telemetry_facts.py` reduces URLs, install paths, stack
-  frames, and the environment to coarse categories for it. A new field needs a line in
+- `telemetry/` (inside `src/photo_tagger/`): the anonymous usage beacons (`__init__.py`), pure event
+  dataclasses (`events.py`), consent logic (`consent.py`), install state (`state.py`), privacy
+  reducers (`facts.py`), and cached hardware probing (`hardware.py`). A new field needs a line in
   `docs/telemetry.md`.
 - `deflate_dng.py`: decodes the DNG files that LibRaw rejects (integer samples under Deflate, as the
   Insta360 X6 writes them). If rawpy fails on a DNG, `image_io.py` calls it. It is a workaround. If
@@ -70,11 +67,10 @@ module owns one part of that pipeline:
 - `gui/`: the optional PySide6 desktop frontend (the `photo-tagger gui` command). It reviews before
   it writes, and runs `create_agent` and `analyze_image_with_ai` on threads of its own, not
   `run_batch`. `gui/main_window.py` holds the window, `gui/workers.py` holds the background jobs,
-  and `gui/app.py` holds `launch`. Each part of the window has a module of its own: a dialog, a
-  menu, or a pane such as `detail_pane.py` or `folder_grid.py`. `gui_state/` holds its Qt-free
-  logic, with unit tests. `gui_usage.py` holds its Qt-free usage tracking for telemetry (runs,
-  sessions, busy and idle time, edits before a save). The GUI only adds to the pipeline: no pipeline
-  code knows about Qt. PySide6 is in the `[gui]` extra, and the code imports it lazily.
+  `gui/app.py` holds `launch`. Each part of the window has a module of its own: a dialog, a menu, or
+  a pane such as `detail_pane.py` or `folder_grid.py`. `gui_state/` holds its Qt-free logic
+  (including `usage.py` for telemetry tracking), with unit tests. The GUI only adds to the pipeline:
+  no pipeline code knows about Qt. PySide6 is in the `[gui]` extra, and the code imports it lazily.
 - `telemetry/` (outside the package): the collector. It holds the Cloudflare Worker, its D1
   migrations, the marimo dashboard, and the OpenTofu configuration for the Cloudflare resources in
   `telemetry/infra/`. See `telemetry/README.md`.

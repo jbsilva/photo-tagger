@@ -166,8 +166,8 @@ reports `source`, `keywords_read`, `keywords_kept`, and `keywords_dropped`. `doc
 | `exception_module` | `builtins`                                                   | The module that defines that class.                                           |
 | `exception_chain`  | `FieldError<KeyError`                                        | The error and the errors that caused it, the outermost first.                 |
 | `crash_location`   | `pipeline:run_batch:714`                                     | The deepest photo-tagger code location.                                       |
-| `crash_frames`     | `main:tag:1400>...`                                          | The last few photo-tagger code locations.                                     |
-| `crash_stack`      | `photo_tagger.cli_tag:tag:190>...>pydantic_ai.agent:run:512` | The stack trace: each frame as module, function, and line, at most 40 frames. |
+| `crash_frames`     | `cli.tag:tag:190>...`                                        | The last few photo-tagger code locations.                                     |
+| `crash_stack`      | `photo_tagger.cli.tag:tag:190>...>pydantic_ai.agent:run:512` | The stack trace: each frame as module, function, and line, at most 40 frames. |
 | `libraries`        | `openai=2.1.0,pydantic=2.13.5`                               | The versions of the libraries that crashes most often come from.              |
 
 The stack trace names library frames too, but only by module name. A frame outside the installed

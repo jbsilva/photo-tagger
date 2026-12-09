@@ -7,8 +7,9 @@ from typing import Annotated
 from cyclopts import Parameter, validators
 from loguru import logger
 
-from photo_tagger import cli_run, telemetry
-from photo_tagger.cli_options import (
+from photo_tagger import telemetry
+from photo_tagger.cli import run as cli_run
+from photo_tagger.cli.options import (
     CONFIG_SOURCE,
     DEFAULT_ARTIFACTS_OPTIONS,
     DEFAULT_DISPLAY_OPTIONS,
@@ -34,7 +35,7 @@ from photo_tagger.cli_options import (
     TelemetryConfig,
     validate_pacing,
 )
-from photo_tagger.cli_telemetry import (
+from photo_tagger.cli.telemetry import (
     Beacons,
     show_notice_if_due,
 )

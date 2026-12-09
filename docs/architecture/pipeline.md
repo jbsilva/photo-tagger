@@ -164,7 +164,7 @@ stay on stderr, so stdout pipes cleanly into `jq`. The CSV writer
 ([`csv_report.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/csv_report.py))
 streams the same per-photo `ImageOutcome` into a spreadsheet-friendly row. It adds the read EXIF and
 the keywords already on the file. Each row is flushed right away, so an interrupted run still leaves
-a valid file. When both `--json` and `--csv-file` are set, `main` fans the single `on_image_result`
+a valid file. When both `--json` and `--csv-file` are set, the CLI fans the single `on_image_result`
 hook out to both. The skip-list appender is built by `make_skip_list_appender()` and appends each
 success to the skip file. It deduplicates under a lock, so concurrent workers never produce
 interleaved or duplicate lines. The summary writer serializes the run totals (success and failure
