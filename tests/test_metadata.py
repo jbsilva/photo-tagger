@@ -46,8 +46,10 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.codec import (
     _coerce_to_list,
     _dedup_preserving_first_case,
+    _read_key,
     block_has_indicator,
     build_write_payload,
+    unkept_tags,
     value_is_present,
 )
 from photo_tagger.metadata.exiftool_io import (
@@ -94,12 +96,24 @@ def read_caption(path: Path) -> tuple[str | None, str | None]:
 
 
 def _fake_helper(get_tags_result: object = None) -> MagicMock:
-    """Build a MagicMock standing in for an open ExifToolHelper context manager."""
+    """
+    Build a MagicMock standing in for an open ExifToolHelper context manager.
+
+    It holds what a read returns, and a write updates that, as a file would: the write reads its
+    tags back to see that the file kept them.
+    """
     helper = MagicMock()
     helper.__enter__.return_value = helper
     helper.__exit__.return_value = False
-    if get_tags_result is not None:
-        helper.get_tags.return_value = get_tags_result
+    blocks = [{}] if get_tags_result is None else get_tags_result
+    helper.get_tags.return_value = blocks
+
+    def _set_tags(*, tags: dict[str, object], **_kwargs: object) -> None:
+        if isinstance(blocks, list) and blocks and isinstance(blocks[0], dict):
+            for tag, value in tags.items():
+                blocks[0][_read_key(tag) or tag] = value
+
+    helper.set_tags.side_effect = _set_tags
     return helper
 
 
@@ -2928,3 +2942,100 @@ def test_block_damage_counts_only_the_warnings_of_unparsable_xmp(
 ) -> None:
     """A wide match failed strict reads, and so every save, of photos that read fine."""
     assert (block_damage({"ExifTool:Warning": warning}) == warning) is damaged
+
+
+def test_a_tag_the_file_did_not_keep_makes_the_write_refused(tmp_path: Path) -> None:
+    """ExifTool drops some values without a warning; the read-back catches what it dropped."""
+    img = _jpeg_file(tmp_path / "a.jpg")
+    helper = _fake_helper([{}])
+    helper.set_tags.side_effect = None  # The file keeps nothing.
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(
+            img,
+            KeywordSet(),
+            extra={"XMP-dc:Rights": "© Ada"},
+            use_sidecar=False,
+        )
+
+    assert result == WriteResult.REFUSED
+
+
+def test_a_value_read_back_normalized_leaves_the_write_written(tmp_path: Path) -> None:
+    """ExifTool reads "true" back as True: a changed spelling is no lost tag."""
+    img = _jpeg_file(tmp_path / "a.jpg")
+    helper = _fake_helper([{}])
+    helper.get_tags.side_effect = [[{}], [{"XMP:Marked": True}]]
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(
+            img,
+            KeywordSet(),
+            extra={"XMP-xmpRights:Marked": "true"},
+            use_sidecar=False,
+        )
+
+    assert result == WriteResult.WRITTEN
+
+
+def test_a_failed_read_back_leaves_the_write_written(tmp_path: Path) -> None:
+    """The write went through; a read that fails afterwards is no evidence that a tag was lost."""
+    img = _jpeg_file(tmp_path / "a.jpg")
+    helper = _fake_helper([{}])
+    reads: list[object] = [[{}], ExifToolExecuteError(1, ["exiftool"], "", "boom")]
+    helper.get_tags.side_effect = reads
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(
+            img,
+            KeywordSet(),
+            extra={"XMP-dc:Rights": "© Ada"},
+            use_sidecar=False,
+        )
+
+    assert result == WriteResult.WRITTEN
+
+
+def test_unkept_tags_counts_only_the_tags_a_read_can_compare() -> None:
+    """A tag a read cannot tell apart from another is no evidence that the file lost it."""
+    payload: dict[str, str | list[str]] = {
+        "XMP-dc:Rights": "X",
+        "XMP-other:Rights": "X",
+        "Photoshop:Urgency": "1",
+        "XMP-dc:Title": "T",
+    }
+
+    assert unkept_tags(payload, {}, use_sidecar=False) == (["XMP-dc:Title"], [])
+    assert unkept_tags(payload, {"XMP:Title": "T"}, use_sidecar=False) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("tag", "written", "read_back"),
+    [
+        ("XMP-xmpRights:Marked", "true", True),
+        ("XMP-xmp:Rating", "5.0", 5),
+        ("EXIF:Orientation", "Horizontal (normal)", 1),
+        ("EXIF:DateTimeOriginal", "2025-01-02 03:04:05", "2025:01:02 03:04:05"),
+        ("IPTC:ObjectName", "Title ", "Title"),
+        ("IPTC:Keywords", ["a" * 70, "a" * 65], "a" * 64),
+    ],
+)
+def test_a_value_exiftool_normalizes_on_read_is_altered_not_lost(
+    tag: str,
+    written: str | list[str],
+    read_back: object,
+) -> None:
+    """A REFUSED write fails the photo for good, so only a value that is gone may cause one."""
+    payload: dict[str, str | list[str]] = {tag: written}
+    key = _read_key(tag)
+    assert key is not None
+
+    assert unkept_tags(payload, {key: read_back}, use_sidecar=False) == ([], [tag])
+
+
+def test_a_cleared_field_that_still_reads_back_is_not_lost() -> None:
+    """Clearing x-default leaves a French title, which a read reports under the same key."""
+    payload: dict[str, str | list[str]] = {"XMP-dc:Title-x-default": ""}
+
+    lost, _altered = unkept_tags(payload, {"XMP:Title": "Titre"}, use_sidecar=False)
+    assert lost == []

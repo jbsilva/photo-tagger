@@ -19,6 +19,7 @@ from photo_tagger.metadata.codec import (
     iptc_recoding,
     read_list,
     software_stamp,
+    unkept_tags,
     writable_in,
 )
 from photo_tagger.metadata.exiftool_io import (
@@ -220,6 +221,30 @@ def _set_tags_guarded(
     return refused
 
 
+def _unkept_after_write(
+    helper: ExifToolLike,
+    target_path: Path,
+    pending: dict[str, str | list[str]],
+    *,
+    use_sidecar: bool,
+) -> list[str]:
+    """
+    Read back what the write set, and name each tag the file does not hold.
+
+    The same read as the one before the write, so it costs one ExifTool call. A failed read names
+    nothing: the write itself went through.
+    """
+    after = _read_current(helper, target_path, read_list(pending))
+    if after is None:
+        return []
+    unkept, altered = unkept_tags(pending, after, use_sidecar=use_sidecar)
+    if altered:
+        logger.warning("tags_read_back_different", target=str(target_path), tags=altered)
+    if unkept:
+        logger.warning("tags_not_kept_after_write", target=str(target_path), tags=unkept)
+    return unkept
+
+
 def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
     """Return the keywords in *current*, one compare read of a target."""
     found = KeywordSet()
@@ -340,7 +365,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 target_path,
                 made_backup=made_backup,
                 seeded=seeded,
-            )
+            ) or _unkept_after_write(helper, target_path, pending, use_sidecar=use_sidecar)
     except EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
         return WriteResult.FAILED

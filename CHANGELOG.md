@@ -30,6 +30,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- After each write, photo-tagger reads the written tags back. A tag that ExifTool dropped without a
+  warning (an EXIF tag in a PNG) now fails the photo, as a refused value does, so the run reports it
+  instead of writing it again on every run.
 - `vocabulary` prints its errors to stderr, as `show` and `set` do.
 - `--frequency-penalty 0` leaves the parameter out of the request, so reasoning models and gateways
   that refuse it work.

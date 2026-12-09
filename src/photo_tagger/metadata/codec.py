@@ -751,25 +751,67 @@ def changed_payload(
     """
     Keep the entries of *payload* that differ from *current*, the target's own values.
 
-    Two tags that read back under one key (two XMP namespaces with the same tag name) cannot be told
-    apart, so both stay in the payload. A sidecar drops the IPTC mirrors of the keywords and the
-    title (it holds XMP only), so they never read back and cannot change it.
+    A tag the read cannot compare (see :func:`_comparable_keys`) stays in the payload. A sidecar
+    drops the IPTC mirrors of the keywords and the title (it holds XMP only), so they never read
+    back and cannot change it.
     """
     if use_sidecar:
         payload = dict(_sidecar_writable(payload))
-    # Tag names are case-insensitive to ExifTool, so ``xmp-dc:rights`` reads back as XMP:Rights.
-    keys = {tag: key.casefold() if (key := _read_key(tag)) else None for tag in payload}
+    keys = _comparable_keys(payload)
     known = {key.casefold(): value for key, value in current.items()}
-    counts: dict[str | None, int] = {}
-    for key in keys.values():
-        counts[key] = counts.get(key, 0) + 1
     return {
         tag: value
         for tag, value in payload.items()
-        if (key := keys[tag]) is None
-        or counts[key] > 1
-        or _as_values(known.get(key)) != _as_values(value)
+        if (key := keys[tag]) is None or _as_values(known.get(key)) != _as_values(value)
     }
+
+
+def unkept_tags(
+    payload: dict[str, str | list[str]],
+    current: Mapping[str, Any],
+    *,
+    use_sidecar: bool,
+) -> tuple[list[str], list[str]]:
+    """
+    Compare *payload* with *current*, read back after the write: the tags lost, then the altered.
+
+    ExifTool drops some values without a warning (an EXIF tag in a PNG, say), and the next run then
+    writes them again, forever. A lost tag is one with a value that reads back empty. A value that
+    reads back different is no loss: ExifTool normalizes on read ("true" is "True", a date's dashes
+    turn to colons), strips trailing blanks, and cuts IPTC keywords to 64 bytes. Only a tag the
+    read can tell apart counts: a tag that :func:`changed_payload` keeps because it cannot compare
+    it is no evidence either way.
+    """
+    if use_sidecar:
+        payload = dict(_sidecar_writable(payload))
+    keys = _comparable_keys(payload)
+    known = {key.casefold(): value for key, value in current.items()}
+    lost: list[str] = []
+    altered: list[str] = []
+    for tag, value in sorted(payload.items()):
+        if (key := keys[tag]) is None:
+            continue
+        wanted, found = _as_values(value), _as_values(known.get(key))
+        if wanted and not found:
+            lost.append(tag)
+        elif found != wanted:
+            altered.append(tag)
+    return lost, altered
+
+
+def _comparable_keys(payload: Mapping[str, str | list[str]]) -> dict[str, str | None]:
+    """
+    Map each tag of *payload* to the key it reads back under, or None when a read cannot tell.
+
+    Tag names are case-insensitive to ExifTool, so ``xmp-dc:rights`` reads back as XMP:Rights. Two
+    tags that read back under one key (two XMP namespaces with the same tag name) cannot be told
+    apart, so neither gets a key.
+    """
+    keys = {tag: key.casefold() if (key := _read_key(tag)) else None for tag in payload}
+    counts: dict[str | None, int] = {}
+    for key in keys.values():
+        counts[key] = counts.get(key, 0) + 1
+    return {tag: key if key is not None and counts[key] == 1 else None for tag, key in keys.items()}
 
 
 def read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
