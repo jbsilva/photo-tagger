@@ -1948,7 +1948,10 @@ def test_undo_puts_back_the_last_run(tmp_path: Path) -> None:
     assert journal.with_name(journal.name + ".undone").exists()
 
 
-def test_undo_dry_run_leaves_the_files_alone(tmp_path: Path) -> None:
+def test_undo_dry_run_leaves_the_files_alone(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """--dry-run reports the same plan without carrying it out, and keeps the journal."""
     sidecar = tmp_path / "a.xmp"
     sidecar.write_text("generated", encoding="utf-8")
@@ -1959,6 +1962,7 @@ def test_undo_dry_run_leaves_the_files_alone(tmp_path: Path) -> None:
 
     assert sidecar.exists()
     assert journal.exists()
+    assert "would be put back" in capsys.readouterr().out
 
 
 def test_undo_exits_1_when_an_entry_is_left_alone(tmp_path: Path) -> None:

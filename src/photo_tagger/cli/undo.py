@@ -58,6 +58,8 @@ def _render_undo_results(results: list[UndoResult], console: Console, *, dry_run
     skipped = [result for result in results if result.action not in _UNDO_OK_ACTIONS]
     if skipped:
         console.print(f"\n[yellow]{len(skipped)} entry/entries left alone.[/yellow]")
+    elif dry_run:
+        console.print("\n[green]Every recorded write would be put back.[/green]")
     else:
         console.print("\n[green]Every recorded write was put back.[/green]")
     return not skipped
