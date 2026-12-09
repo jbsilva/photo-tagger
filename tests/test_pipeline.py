@@ -3095,6 +3095,42 @@ def test_a_failed_write_is_retried_without_asking_the_model_again(
     assert totals.retry_successes == 1
 
 
+def test_a_ctrl_c_while_a_session_is_written_ends_the_run_as_interrupted(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    A Ctrl-C during the session's writes escaped run_batch.
+
+    The batch summary and on_complete never ran. Now the writes made so far count, and the run ends
+    interrupted.
+    """
+    first, second = tmp_path / "a.cr3", tmp_path / "b.cr3"
+    for path in (first, second):
+        path.write_text("x")
+    patched_pipeline["write"].side_effect = [True, KeyboardInterrupt]
+    completed: list[BatchTotals] = []
+    options = ProcessingOptions()
+    plan = _session_plan([first, second])
+    with pytest.raises(BatchError) as stopped:
+        run_batch(
+            [first, second],
+            agent=_FAKE_AGENT,
+            options=options,
+            session_plan=plan,
+            on_complete=completed.append,
+        )
+    totals = stopped.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert totals.interrupted
+    assert totals.success == 1
+    # The photo whose write never finished is unfinished work, not silently dropped.
+    assert totals.total_files == 2  # noqa: PLR2004 - both photos of the batch
+    assert len(totals.failed_files) == 1
+    assert totals.failed_files[0].endswith("b.cr3")
+    assert completed
+
+
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

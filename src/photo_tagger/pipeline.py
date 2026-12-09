@@ -1541,18 +1541,19 @@ def _flush_session(
     *,
     index: int,
     et: ExifToolHelper | None,
-) -> tuple[list[Path], list[Path]]:
+) -> tuple[list[Path], list[Path], bool]:
     """
     Harmonize one session's keywords, then write every photo in it.
 
-    Returns ``(written, write_failures)``. The written list is what the caller settles the pass's
-    bookkeeping against: a photo the pass reported as unfinished (a Ctrl-C caught between its
-    analysis and the end of the pass) is on disk all the same and must not also be queued for a
-    retry. The session's vocabulary is kept on the plan so the retry pass can apply it to any photo
-    that reaches the write later.
+    Returns ``(written, write_failures, interrupted)``. The written list is what the caller settles
+    the pass's bookkeeping against: a photo the pass reported as unfinished (a Ctrl-C caught between
+    its analysis and the end of the pass) is on disk all the same and must not also be queued for a
+    retry. A Ctrl-C during the writes returns what was written by then, interrupted. The session's
+    vocabulary is kept on the plan so the retry pass can apply it to any photo that reaches the
+    write later.
     """
     if not collected:
-        return [], []
+        return [], [], False
 
     # Iterate in capture order (files) rather than dict insertion order (worker finish order) so
     # session harmonization is strictly deterministic under --workers > 1.
@@ -1571,6 +1572,27 @@ def _flush_session(
 
     written: list[Path] = []
     failures: list[Path] = []
+    try:
+        _write_session(files, ctx, collected, vocabulary, done=(written, failures), et=et)
+    except KeyboardInterrupt:
+        # Report what was written so far, and let the caller end the run as interrupted: escaping
+        # from here skipped the batch summary and on_complete.
+        logger.warning("session_write_interrupted", written=len(written))
+        return written, failures, True
+    return written, failures, False
+
+
+def _write_session(  # noqa: PLR0913 - the flush's state, passed through to one loop.
+    files: list[Path],
+    ctx: _BatchContext,
+    collected: dict[Path, _PendingWrite],
+    vocabulary: Vocabulary,
+    *,
+    done: tuple[list[Path], list[Path]],
+    et: ExifToolHelper | None,
+) -> None:
+    """Write one harmonized session, adding each photo to written or failed (*done*) as it goes."""
+    written, failures = done
     # Reuse one ExifTool helper across the entire flush even when workers > 1 passed et=None.
     with managed_helper(et) as helper:
         for image_file in files:
@@ -1593,7 +1615,6 @@ def _flush_session(
                 logger.error("session_write_failed", file=image_file.name)
                 ctx.usage.add_failure(FAILURE_METADATA_WRITE)
                 failures.append(image_file)
-    return written, failures
 
 
 def _run_session_passes(
@@ -1634,7 +1655,14 @@ def _run_session_passes(
         )
         collected = ctx.pending
         ctx.pending = None
-        written, write_failures = _flush_session(files, ctx, collected, index=index, et=et)
+        written, write_failures, flush_interrupted = _flush_session(
+            files,
+            ctx,
+            collected,
+            index=index,
+            et=et,
+        )
+        interrupted = interrupted or flush_interrupted
         successes += len(written)
         final_failures.extend(write_failures)
         # A photo the pass called unfinished but the flush wrote anyway (Ctrl-C between the two)
@@ -1642,6 +1670,11 @@ def _run_session_passes(
         settled = set(written) | set(write_failures)
         retryable.extend(path for path in failed if path not in settled)
         if interrupted:
+            # The flush stopped part way: photos it analyzed but never wrote are unfinished too.
+            unfinished = set(failed)
+            retryable.extend(
+                path for path in files if path not in settled and path not in unfinished
+            )
             done = {path for session_files in plan.sessions[: index + 1] for path in session_files}
             retryable.extend(path for path in image_files if path not in done)
             return _SessionOutcome(successes, retryable, final_failures, interrupted=True)
