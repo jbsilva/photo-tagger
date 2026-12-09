@@ -44,6 +44,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Sidecars named the digiKam and darktable way (`IMG.CR3.xmp`) are read and written. Before, their
+  keywords went unread and a save made a second sidecar.
 - A `--set` tag written in another spelling (`xmp-dc:title`) replaces the generated value. Before,
   both stayed and every run rewrote the file.
 - A quoted or unclear `[telemetry] enabled` value (such as `"false"`) counts as off. Before, it

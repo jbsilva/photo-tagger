@@ -50,6 +50,7 @@ from photo_tagger.gui_state import (
     tooltip,
 )
 from photo_tagger.i18n import _, ngettext
+from photo_tagger.metadata.write_plan import existing_sidecar
 
 
 if TYPE_CHECKING:
@@ -305,7 +306,7 @@ class FolderGrid(QWidget):
                 base = self._thumbs[key]
             else:
                 base = self._placeholder
-            badges = thumb_badges(item, has_sidecar=item.path.with_suffix(".xmp").exists())
+            badges = thumb_badges(item, has_sidecar=existing_sidecar(item.path) is not None)
             cell.setIcon(QIcon(_badged_pixmap(base, badges)))
             cell.setToolTip(safe_tooltip(thumb_tooltip(item, badges)))
         finally:

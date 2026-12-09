@@ -1003,3 +1003,33 @@ def test_a_symlinked_photo_is_backed_up_and_undone_through_its_real_file(tmp_pat
     assert [result.action for result in results] == [RESTORED]
     assert link.is_symlink()
     assert read_image_context(real).existing_keywords.subject == []
+
+
+def test_a_darktable_style_sidecar_is_read_and_written(tmp_path: Path) -> None:
+    """
+    DigiKam and darktable name the sidecar IMG.jpg.xmp.
+
+    It was never looked for: its keywords went unread, and a save made a second sidecar.
+    """
+    img = _write_jpeg(tmp_path / "IMG_1.jpg")
+    theirs = tmp_path / "IMG_1.jpg.xmp"
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute("-o", str(theirs), "-XMP-dc:Subject=Heron", str(img))
+    assert read_image_context(img).existing_keywords.subject == ["Heron"]
+    assert write_metadata(img, KeywordSet(subject=["Heron", "Lake"]), backup=False)
+    assert not (tmp_path / "IMG_1.xmp").exists()
+    assert sorted(read_image_context(img).existing_keywords.subject) == ["Heron", "Lake"]
+
+
+def test_a_raw_keeps_its_own_sidecar_beside_a_shared_one(tmp_path: Path) -> None:
+    """In a RAW+JPEG pair, the JPEG's IMG.xmp must not hide the RAW's own IMG.NEF.xmp."""
+    from photo_tagger.metadata.write_plan import existing_sidecar  # noqa: PLC0415
+
+    raw = tmp_path / "IMG_1.NEF"
+    raw.write_bytes(b"raw")
+    shared = tmp_path / "IMG_1.xmp"
+    shared.write_text("jpeg's")
+    assert existing_sidecar(raw) == shared
+    own = tmp_path / "IMG_1.NEF.xmp"
+    own.write_text("darktable's")
+    assert existing_sidecar(raw) == own

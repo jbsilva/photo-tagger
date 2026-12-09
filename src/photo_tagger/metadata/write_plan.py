@@ -52,14 +52,23 @@ def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:
 
 
 def existing_sidecar(image_path: Path) -> Path | None:
-    """Return an existing ``.xmp`` or ``.XMP`` sidecar for *image_path*, or None."""
+    """
+    Return an existing XMP sidecar for *image_path*, or None.
+
+    Lightroom and Capture One name it ``IMG.xmp``; digiKam and darktable ``IMG.CR3.xmp``. The second
+    name was never looked for, so their keywords went unread and a save made a second sidecar beside
+    theirs. The full name wins when both exist: it belongs to this file alone, where ``IMG.xmp`` is
+    shared by a RAW+JPEG pair, and the JPEG's write would otherwise hide the RAW's own sidecar.
+    """
     if image_path.suffix.casefold() == ".xmp":
         return None
-    for suffix in (".xmp", ".XMP"):
-        candidate = image_path.with_suffix(suffix)
-        if candidate.exists():
-            return candidate
-    return None
+    candidates = (
+        image_path.with_name(image_path.name + ".xmp"),
+        image_path.with_name(image_path.name + ".XMP"),
+        image_path.with_suffix(".xmp"),
+        image_path.with_suffix(".XMP"),
+    )
+    return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
 def write_target(image_path: Path, *, use_sidecar: bool) -> Path:

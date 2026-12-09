@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from photo_tagger.discovery import parse_extensions, resolve_image_files
 from photo_tagger.i18n import _
+from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
 
 
@@ -90,7 +91,7 @@ def file_type_label(path: Path) -> str:
     add time (no exiftool involved).
     """
     suffix = _extension(path)
-    return f"{suffix}+xmp" if path.with_suffix(".xmp").exists() else suffix
+    return f"{suffix}+xmp" if existing_sidecar(path) is not None else suffix
 
 
 # Image formats the picker always offers as hints, regardless of the user's configured file types.
