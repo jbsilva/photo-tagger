@@ -599,6 +599,13 @@ def test_an_interrupted_category_pick_still_closes_the_client() -> None:
     close.assert_called_once_with("client")
 
 
+def test_a_category_of_punctuation_alone_is_no_category() -> None:
+    """A name of dashes alone has no key, yet it was kept as a category."""
+    reply = CategoryList(categories=["---", "Animal"])
+    with patch("photo_tagger.vocabulary.organize._request", return_value=reply):
+        assert choose_categories(_stub_model(), ["Bird"]) == ["Animal"]
+
+
 def test_a_category_spelled_like_the_root_in_another_case_is_not_added_again() -> None:
     """Compared by exact case, it filed Bird as animal|Animal|Bird."""
     chain = _build_chain("Bird", {"Bird": "Animal"}, {"Animal": "animal"}, {})

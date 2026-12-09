@@ -299,7 +299,8 @@ def choose_categories(
         # one with a newline in it would add lines of its own. Every run of whitespace is a space.
         name = " ".join(_CATEGORY_CLEAN_RE.sub("", raw).split())
         key = loose_key(name, fold_plurals=fold_plurals)
-        if name and key not in seen:
+        # A name that is all punctuation ("---") has no key, and is no category.
+        if name and key and key not in seen:
             seen[key] = name
 
     if len(seen) > _MAX_CATEGORIES * _DEGENERATE_FACTOR:
