@@ -76,7 +76,7 @@ class ConnectionBar(QWidget):
                 "Model identifier. Type it, or press Refresh to list what the provider serves.",
             ),
         )
-        refresh = QPushButton(_("Refresh"))
+        refresh = self._refresh_button = QPushButton(_("Refresh"))
         refresh.setToolTip(tooltip("Query the provider for the models it currently serves."))
         refresh.clicked.connect(self.refresh_models)
 
@@ -159,8 +159,9 @@ class ConnectionBar(QWidget):
         )
 
     def set_testable(self, *, enabled: bool) -> None:
-        """Offer the connection test, or hold it back while a run is using the connection."""
+        """Offer the connection test and the model list, or hold them back while a run uses them."""
         self._test_button.setEnabled(enabled)
+        self._refresh_button.setEnabled(enabled)
 
     def refresh_models(self) -> None:
         """Ask the provider for the models it serves and list the likely vision models first."""

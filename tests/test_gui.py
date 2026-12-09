@@ -8934,3 +8934,15 @@ def test_typing_in_the_open_photo_survives_its_proposal(
     assert window._detail._title.text() == "Mine"  # noqa: SLF001
     assert item.title == "Mine"
     assert item.description == "A beach."
+
+
+def test_a_run_holds_back_the_connection_test_and_the_model_list(window: gui.MainWindow) -> None:
+    """A second model request beside the run's competes for a local server."""
+    window._set_running(running=True)  # noqa: SLF001
+    assert not window._test_action.isEnabled()  # noqa: SLF001
+    assert not window._connection_bar._refresh_button.isEnabled()  # noqa: SLF001
+    window._set_running(running=False)  # noqa: SLF001
+    assert window._test_action.isEnabled()  # noqa: SLF001
+    assert window._connection_bar._refresh_button.isEnabled()  # noqa: SLF001
+    window._hold_for_chain()  # noqa: SLF001 - the pause before an extra pass
+    assert not window._test_action.isEnabled()  # noqa: SLF001

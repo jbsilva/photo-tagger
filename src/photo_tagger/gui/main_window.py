@@ -577,7 +577,12 @@ class MainWindow(QMainWindow):
             lambda: (self._count("docs"), QDesktopServices.openUrl(QUrl(DOCS_URL))),
         )
         help_menu.addSeparator()
-        help_menu.addAction(_("Test Connection"), self._connection_bar.test_connection)
+        # Held back during a run, with the Test button: a second model request beside the run's
+        # competes for a local server, and its modal answer covers the window mid-run.
+        self._test_action = help_menu.addAction(
+            _("Test Connection"),
+            self._connection_bar.test_connection,
+        )
         help_menu.addAction(_("Open Logs"), self._open_logs)
         help_menu.addSeparator()
         about_action = help_menu.addAction(_("About Photo Tagger"), self._show_about)
@@ -2737,6 +2742,7 @@ class MainWindow(QMainWindow):
         ):
             button.setEnabled(False)
         self._connection_bar.set_testable(enabled=False)
+        self._test_action.setEnabled(False)
         self._harmonize_action.setEnabled(False)
         self._run_bar.cancel_button.setEnabled(True)
 
@@ -2876,6 +2882,7 @@ class MainWindow(QMainWindow):
         self._run_bar.save_button.setEnabled(not running)
         self._run_bar.retry_button.setEnabled(not running and self._has_failures())
         self._connection_bar.set_testable(enabled=not running)
+        self._test_action.setEnabled(not running)
         self._run_bar.cancel_button.setEnabled(running)
         # Harmonizing rewrites the proposals a run is still producing, so it waits its turn.
         self._harmonize_action.setEnabled(not running)
