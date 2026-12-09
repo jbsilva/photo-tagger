@@ -120,3 +120,18 @@ def test_keyword_set_is_empty_checks_every_view(
 ) -> None:
     """is_empty is False when ANY of the three views holds a keyword, not just subject."""
     assert keyword_set.is_empty() is empty
+
+
+@pytest.mark.parametrize("blank", ["   ", "\n\t", ""])
+@pytest.mark.parametrize("field", ["title", "description"])
+def test_a_blank_title_or_description_fails_validation(field: str, blank: str) -> None:
+    """A blank title passed and replaced the photo's real one: the model must answer again."""
+    answer = {"title": "T", "description": "D", field: blank}
+    with pytest.raises(ValidationError):
+        GeneratedMetadata.model_validate(answer)
+
+
+def test_surrounding_whitespace_is_stripped_from_title_and_description() -> None:
+    """The text written to the photo has no stray spaces or line breaks around it."""
+    answer = GeneratedMetadata.model_validate({"title": "  Red fox ", "description": "A fox.\n"})
+    assert (answer.title, answer.description) == ("Red fox", "A fox.")

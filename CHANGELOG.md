@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A title or description of only spaces from the model is refused and asked for again, instead of
+  being written over the photo's real one.
 - GUI: a save never writes photos of an earlier batch that you left unchecked, and a manual Generate
   during a watch that saves no longer saves without review.
 - `--overwrite-keywords` (and Overwrite in the window) now replaces every keyword list, including

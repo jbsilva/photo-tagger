@@ -68,6 +68,17 @@ class GeneratedMetadata(BaseModel):
     # hierarchy is lost.
     hierarchies: list[_Hierarchy] = Field(default_factory=list, max_length=_MAX_HIERARCHIES)
 
+    @field_validator("title", "description", mode="before")
+    @classmethod
+    def _strip_text(cls, v: object) -> object:
+        """
+        Strip surrounding whitespace, so an answer of only spaces fails the length check.
+
+        A title of "   " passed, and the write put it over the photo's real title. Failing here
+        sends the model the validation error to answer again, like any other bad field.
+        """
+        return v.strip() if isinstance(v, str) else v
+
     @field_validator("keywords", mode="before")
     @classmethod
     def _clean_keywords(cls, v: object) -> object:
