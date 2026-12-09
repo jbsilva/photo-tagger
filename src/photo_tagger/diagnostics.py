@@ -6,6 +6,7 @@ each result. The checks are plain functions that return structured :class:`Check
 instead of printing, so they are easy to unit-test; only :func:`render_report` touches the terminal.
 """
 
+import subprocess  # nosec B404 - only used to ask ExifTool for its version
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,10 @@ from rich.markup import escape as escape_markup
 from photo_tagger import __version__
 from photo_tagger.config import exiftool_executable
 from photo_tagger.errors import ProviderError
+from photo_tagger.metadata.exiftool_io import (
+    MINIMUM_EXIFTOOL_VERSION,
+    parse_exiftool_version,
+)
 from photo_tagger.programs import find_program
 from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
 
@@ -28,6 +33,10 @@ PROBLEM_NOT_FOUND = "not-found"
 PROBLEM_NO_API_KEY = "no-api-key"
 PROBLEM_UNREACHABLE = "unreachable"
 PROBLEM_MODEL_MISSING = "model-missing"
+PROBLEM_TOO_OLD = "too-old"
+
+# `exiftool -ver` answers at once; this only bounds a broken install.
+_VERSION_TIMEOUT_SECONDS = 15.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +67,31 @@ def check_exiftool() -> CheckResult:
             "PHOTO_TAGGER_EXIFTOOL",
             problem=PROBLEM_NOT_FOUND,
         )
-    return CheckResult("ExifTool", ok=True, detail=path)
+    try:
+        completed = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv: the binary and -ver
+            [path, "-ver"],
+            capture_output=True,
+            text=True,
+            timeout=_VERSION_TIMEOUT_SECONDS,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return CheckResult(
+            "ExifTool",
+            ok=False,
+            detail=f"{path} did not run: {exc}",
+            problem=PROBLEM_NOT_FOUND,
+        )
+    version = completed.stdout.strip()
+    if parse_exiftool_version(version) < parse_exiftool_version(MINIMUM_EXIFTOOL_VERSION):
+        return CheckResult(
+            "ExifTool",
+            ok=False,
+            detail=f"{path} is version {version}; photo-tagger needs {MINIMUM_EXIFTOOL_VERSION} "
+            "or later (https://exiftool.org)",
+            problem=PROBLEM_TOO_OLD,
+        )
+    return CheckResult("ExifTool", ok=True, detail=f"{path} (version {version})")
 
 
 def check_provider(

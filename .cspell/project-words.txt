@@ -132,6 +132,7 @@ itemsize
 jbsilva
 jfif
 José
+JSONQ
 keepdims
 kwarg
 LANCZOS

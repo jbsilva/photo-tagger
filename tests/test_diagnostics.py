@@ -2,6 +2,7 @@
 
 import io
 import shutil
+import subprocess
 from http import HTTPStatus
 from typing import Any
 
@@ -45,12 +46,51 @@ def _patch_listing(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) -> 
 # ---------------------------------------------------------------------------
 
 
+def _exiftool_answers(monkeypatch: pytest.MonkeyPatch, version: str) -> list[list[str]]:
+    """Make ``exiftool -ver`` print *version*; return the argv lists it was run with."""
+    calls: list[list[str]] = []
+
+    def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=f"{version}\n", stderr="")
+
+    monkeypatch.setattr("photo_tagger.diagnostics.subprocess.run", fake_run)
+    return calls
+
+
 def test_check_exiftool_reports_path_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A binary on PATH yields ok=True and the resolved path as detail."""
+    """A binary on PATH yields ok=True, with the resolved path and its version as detail."""
     monkeypatch.setattr(shutil, "which", lambda _name, **_kwargs: "/usr/bin/exiftool")
+    calls = _exiftool_answers(monkeypatch, "13.64")
     result = check_exiftool()
     assert result.ok is True
-    assert result.detail == "/usr/bin/exiftool"
+    assert result.detail == "/usr/bin/exiftool (version 13.64)"
+    assert calls == [["/usr/bin/exiftool", "-ver"]]
+
+
+def test_check_exiftool_fails_an_exiftool_older_than_the_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ExifTool before 13.00 returns number-like keywords as numbers, so doctor flags it."""
+    monkeypatch.setattr(shutil, "which", lambda _name, **_kwargs: "/usr/bin/exiftool")
+    _exiftool_answers(monkeypatch, "12.76")
+    result = check_exiftool()
+    assert result.ok is False
+    assert "version 12.76" in result.detail
+    assert result.problem == diagnostics.PROBLEM_TOO_OLD
+
+
+def test_check_exiftool_fails_a_binary_that_does_not_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file that cannot be started counts as no ExifTool at all."""
+    monkeypatch.setattr(shutil, "which", lambda _name, **_kwargs: "/usr/bin/exiftool")
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise OSError(8, "Exec format error")
+
+    monkeypatch.setattr("photo_tagger.diagnostics.subprocess.run", broken)
+    result = check_exiftool()
+    assert result.ok is False
+    assert result.problem == diagnostics.PROBLEM_NOT_FOUND
 
 
 def test_check_exiftool_reports_failure_when_absent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,9 +111,10 @@ def test_check_exiftool_honors_configured_executable(monkeypatch: pytest.MonkeyP
         "which",
         lambda name, **_kwargs: name if name == "/opt/et/exiftool" else None,
     )
+    _exiftool_answers(monkeypatch, "13.00")
     result = check_exiftool()
     assert result.ok is True
-    assert result.detail == "/opt/et/exiftool"
+    assert result.detail == "/opt/et/exiftool (version 13.00)"
 
 
 # ---------------------------------------------------------------------------

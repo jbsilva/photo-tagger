@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- photo-tagger needs ExifTool 13.00 or later. An older one stops the run with a clear message, and
+  `doctor` shows the version it found.
 - The CLI writes its logs to `~/.local/state/photo-tagger/logs` instead of `./logs` in the current
   folder, and deletes log files older than 10 days. Before, old logs were never deleted.
 - The inference cache key now hashes your prompt, hint, and vocabulary terms, not the prompt text
@@ -35,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Keywords and titles that look like numbers keep their text: `2024.10` no longer turns into
+  `2024.1`, and `1e3` no longer into `1000.0`, when a photo is read and written again.
 - A relative `XDG_STATE_HOME` is ignored, so undo journals no longer land in the current folder.
 - GUI: **Save** and **Generate** stay off for the open photo while a run is in flight.
 - With `--workers`, a RAW and a JPEG that share one sidecar no longer drop each other's keywords.

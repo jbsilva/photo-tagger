@@ -124,9 +124,11 @@ checks to run before committing.
 photo-tagger needs Python 3.14 or newer plus two external libraries that are not Python packages.
 
 [ExifTool](https://exiftool.org/) does the actual metadata reading and writing. photo-tagger drives
-the `exiftool` binary through pyexiftool. The conda-forge packages (conda, pixi) already pull it in
-as a dependency, so this step is only needed for the PyPI installs (uv, pipx). Install it with your
-system package manager:
+the `exiftool` binary through pyexiftool, and needs ExifTool 13.00 or later. The conda-forge
+packages (conda, pixi) already pull it in as a dependency, so this step is only needed for the PyPI
+installs (uv, pipx). Install it with your system package manager. Some distributions ship an older
+version: run `photo-tagger doctor` to check, and if it is too old, install the current release from
+the ExifTool website.
 
 === "Debian / Ubuntu"
 

@@ -109,6 +109,20 @@ def _exiftool_found_without_the_binary(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _faked_helpers_pass_the_version_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Skip the ExifTool version check for helpers the tests replace with a mock.
+
+    A ``MagicMock`` helper has no real version, so every faked helper would fail the check. A real
+    helper is checked where it matters: the tests call the check directly, with real version text.
+    """
+    monkeypatch.setattr(
+        "photo_tagger.metadata.exiftool_io.check_exiftool_version",
+        lambda _version: None,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_stray_http_get(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Fail fast when a test reaches the network without patching it first.

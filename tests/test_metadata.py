@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
-from exiftool.exceptions import ExifToolExecuteError
+from exiftool.exceptions import ExifToolExecuteError, ExifToolVersionError
 
 from photo_tagger.config import TAG_EXIF_IMAGE_DESCRIPTION
 from photo_tagger.errors import MetadataReadError
@@ -47,6 +47,12 @@ from photo_tagger.metadata.codec import (
     _coerce_to_list,
     _dedup_preserving_first_case,
     _value_is_present,
+)
+from photo_tagger.metadata.exiftool_io import (
+    EXIFTOOL_COMMON_ARGS,
+    READ_PARAMS,
+    check_exiftool_version,
+    parse_exiftool_version,
 )
 from photo_tagger.metadata.write_plan import (
     parse_sidecar_overrides,
@@ -97,7 +103,11 @@ def test_managed_helper_uses_configured_executable(monkeypatch: pytest.MonkeyPat
         managed_helper(None) as opened,
     ):
         assert opened is helper
-    ctor.assert_called_once_with(executable="/opt/et/exiftool", encoding="utf-8")
+    ctor.assert_called_once_with(
+        executable="/opt/et/exiftool",
+        encoding="utf-8",
+        common_args=list(EXIFTOOL_COMMON_ARGS),
+    )
 
 
 def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,7 +124,11 @@ def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.M
         managed_helper(None),
     ):
         pass
-    ctor.assert_called_once_with(executable="/usr/bin/exiftool", encoding="utf-8")
+    ctor.assert_called_once_with(
+        executable="/usr/bin/exiftool",
+        encoding="utf-8",
+        common_args=list(EXIFTOOL_COMMON_ARGS),
+    )
 
 
 def test_managed_helper_refuses_an_exiftool_found_nowhere_on_path(
@@ -1147,7 +1161,7 @@ def test_read_image_context_includes_content_hash_when_requested(tmp_path: Path)
     # The hash tag and api option ride along on the single batched call.
     kwargs = fake_helper.get_tags.call_args.kwargs
     assert "ImageDataHash" in kwargs["tags"]
-    assert kwargs["params"] == ["-api", "ImageHashType=SHA256"]
+    assert kwargs["params"] == [*READ_PARAMS, "-api", "ImageHashType=SHA256"]
 
 
 def test_read_image_context_omits_content_hash_by_default(tmp_path: Path) -> None:
@@ -1169,7 +1183,7 @@ def test_read_image_context_omits_content_hash_by_default(tmp_path: Path) -> Non
     assert context.content_hash is None
     kwargs = fake_helper.get_tags.call_args.kwargs
     assert "ImageDataHash" not in kwargs["tags"]
-    assert kwargs["params"] == []
+    assert kwargs["params"] == list(READ_PARAMS)
 
 
 def test_read_image_context_content_hash_none_when_unsupported(tmp_path: Path) -> None:
@@ -2198,7 +2212,11 @@ def test_managed_helper_searches_path_for_a_configured_bare_name(
     ):
         pass
     found.assert_called_once_with("exiftool")
-    ctor.assert_called_once_with(executable="/usr/bin/exiftool", encoding="utf-8")
+    ctor.assert_called_once_with(
+        executable="/usr/bin/exiftool",
+        encoding="utf-8",
+        common_args=list(EXIFTOOL_COMMON_ARGS),
+    )
 
 
 def test_sidecar_can_hold_knows_the_exif_family_one_groups() -> None:
@@ -2452,6 +2470,29 @@ def test_build_contextual_prompt_cleans_before_deduplicating_and_caps_each_place
     )
     assert "- Existing Keywords: Beach\n" in out
     assert f"- Location: {'C' * 200}, Spain" in out
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed"),
+    [
+        ("13.64", (13, 64)),
+        ("13.00", (13, 0)),
+        ("12.76\n", (12, 76)),
+        ("13.1", (13, 1)),
+        ("x", (0, 0)),
+    ],
+)
+def test_parse_exiftool_version_reads_major_and_minor(text: str, parsed: tuple[int, int]) -> None:
+    """ExifTool prints ``major.minor``; anything else reads as too old rather than crashing."""
+    assert parse_exiftool_version(text) == parsed
+
+
+def test_check_exiftool_version_refuses_an_exiftool_older_than_13() -> None:
+    """Before 13.00, JSON output turned a keyword like 2024.10 into a number, and writes kept it."""
+    check_exiftool_version("13.00")
+    check_exiftool_version("13.64")
+    with pytest.raises(ExifToolVersionError, match=r"12\.76 is too old"):
+        check_exiftool_version("12.76")
 
 
 def test_a_dash_named_photo_maps_to_its_target_once() -> None:

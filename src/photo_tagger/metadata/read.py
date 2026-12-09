@@ -37,6 +37,7 @@ from photo_tagger.metadata.codec import (
 )
 from photo_tagger.metadata.exiftool_io import (
     _EXIFTOOL_ERRORS,
+    READ_PARAMS,
     _batched_get_tags,
     _build_target_index,
     _images_for_block,
@@ -116,7 +117,10 @@ def read_all_tags(
         safe_targets = _safe_exiftool_paths(targets)
         with managed_helper(et) as helper:
             try:
-                blocks: list[dict[str, Any]] = helper.get_metadata(files=safe_targets)
+                blocks: list[dict[str, Any]] = helper.get_metadata(
+                    files=safe_targets,
+                    params=list(READ_PARAMS),
+                )
             except ExifToolExecuteError as exc:
                 blocks = _salvage_partial_json(exc, file_count=len(safe_targets))
     except _EXIFTOOL_ERRORS as exc:
@@ -125,7 +129,8 @@ def read_all_tags(
 
     by_file: dict[str, dict[str, str]] = {}
     for block in blocks:
-        source = str(block.get("SourceFile", image_path))
+        # Path() as every other reader does: ExifTool on Windows reports C:/x, not C:\x.
+        source = str(Path(str(block.get("SourceFile", image_path))))
         by_file[source] = _printable_tags(block)
     return by_file
 

@@ -20,6 +20,7 @@ from photo_tagger.metadata.codec import (
 )
 from photo_tagger.metadata.exiftool_io import (
     _EXIFTOOL_ERRORS,
+    READ_PARAMS,
     _safe_exiftool_path,
     _set_tags,
     _target_lock,
@@ -107,7 +108,11 @@ def _read_current(
     if not tag_list or not target.exists():
         return None
     try:
-        blocks = helper.get_tags(files=[_safe_exiftool_path(target)], tags=tag_list)
+        blocks = helper.get_tags(
+            files=[_safe_exiftool_path(target)],
+            tags=tag_list,
+            params=list(READ_PARAMS),
+        )
     except _EXIFTOOL_ERRORS as exc:
         # A failed read only costs the comparison: the write goes ahead as before.
         logger.warning("metadata_compare_read_failed", target=str(target), error=str(exc))

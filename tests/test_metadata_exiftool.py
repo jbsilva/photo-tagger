@@ -17,6 +17,7 @@ from PIL import Image
 
 from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
 from photo_tagger.fields import SHOWN_FIELDS
+from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
     FIELD_DESCRIPTION,
     FIELD_KEYWORDS,
@@ -36,6 +37,7 @@ from photo_tagger.metadata import (
     write_metadata,
     write_metadata_everywhere,
 )
+from photo_tagger.metadata.exiftool_io import check_exiftool_version
 from photo_tagger.models import KeywordSet
 
 
@@ -728,3 +730,37 @@ def test_the_utf8_switch_keeps_numbers_binary_and_marker_less_utf8_intact(tmp_pa
     assert isinstance(keywords, list)
     assert [str(k) for k in keywords] == ["2020", "café"]
     assert iptc["IPTC:ObjectName"] == "Łódź"
+
+
+def test_number_like_keywords_and_titles_survive_a_read_and_a_write(tmp_path: Path) -> None:
+    """
+    ExifTool's JSON writes number-like text as bare numbers unless reads ask for JSONQ.
+
+    Without it, the keyword ``2024.10`` read back as the float ``2024.1``, ``1e3`` as ``1000.0``,
+    and the next write stored the damaged text over the user's own.
+    """
+    img = _write_jpeg(tmp_path / "numbers.jpg")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            files=[str(img)],
+            tags={"XMP-dc:Subject": ["2024.10", "1e3", "Beach"], "XMP-dc:Title": "3.10"},
+            params=["-overwrite_original"],
+        )
+    context = read_image_context(img)
+    assert context.existing_keywords.subject == ["2024.10", "1e3", "Beach"]
+    merged = merge_keywords(context.existing_keywords, ["Ocean"])
+    assert write_metadata(img, merged, backup=False, use_sidecar=False) == WriteResult.WRITTEN
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        block = et.get_tags(
+            files=[str(img)],
+            tags=["XMP:Subject", "XMP:Title"],
+            params=["-api", "StructFormat=JSONQ"],
+        )[0]
+    assert block["XMP:Subject"] == ["2024.10", "1e3", "Beach", "Ocean"]
+    assert block["XMP:Title"] == "3.10"
+
+
+def test_the_installed_exiftool_meets_the_minimum_version() -> None:
+    """The real binary passes the check that every helper runs when it starts."""
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        check_exiftool_version(et.version)

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-from exiftool.exceptions import ExifToolException, ExifToolExecuteError
+from exiftool.exceptions import ExifToolException, ExifToolExecuteError, ExifToolVersionError
 from loguru import logger
 
 from photo_tagger.config import exiftool_executable
@@ -28,6 +28,17 @@ if TYPE_CHECKING:
 # Centralized here to avoid a copy at every call site. ExifToolException covers every pyexiftool
 # subclass, and OSError covers missing binaries, permission errors, and broken pipes.
 _EXIFTOOL_ERRORS = (OSError, ValueError, TypeError, ExifToolException)
+
+# The oldest ExifTool photo-tagger runs with. 12.88 made the JSONQ setting quote every value, and
+# 13.00 fixed it inside structures. Without it, JSON turns the keyword "2024.10" into a number.
+MINIMUM_EXIFTOOL_VERSION = "13.00"
+# Arguments every ExifTool call gets. -G -n are pyexiftool's own defaults (family-0 group names,
+# raw values). filename=utf8 makes the Windows build read the file names pyexiftool sends as UTF-8.
+EXIFTOOL_COMMON_ARGS = ("-G", "-n", "-charset", "filename=utf8")
+# Arguments every read gets. JSONQ returns each value as a JSON string, so text that looks like a
+# number ("2024.10", "1e3", a title "3.10") comes back exactly as written instead of as a float.
+# Reads only: the same option makes a write parse structure values ({Action=saved}) as JSON.
+READ_PARAMS = ("-api", "StructFormat=JSONQ")
 
 # Bulk reads are chunked to keep pyexiftool's stdout/stderr pipe from deadlocking when thousands
 # of files emit warnings into stderr before pyexiftool drains stdout.
@@ -104,8 +115,34 @@ def managed_helper(et: ExifToolHelper | None) -> Generator[ExifToolHelper]:
     with ExifToolHelper(  # type: ignore[no-untyped-call]
         executable=executable,
         encoding="utf-8",
+        common_args=list(EXIFTOOL_COMMON_ARGS),
     ) as own:
+        check_exiftool_version(own.version)
         yield own
+
+
+def parse_exiftool_version(text: str) -> tuple[int, int]:
+    """Read ``major.minor`` from ExifTool's version string; ``(0, 0)`` if it cannot be read."""
+    major, _, minor = text.strip().partition(".")
+    try:
+        return int(major), int(minor[:2] or 0)
+    except ValueError:
+        return (0, 0)
+
+
+def check_exiftool_version(text: str) -> None:
+    """
+    Refuse an ExifTool older than :data:`MINIMUM_EXIFTOOL_VERSION`.
+
+    An older one returns number-like text as JSON numbers, and a write would store the damaged
+    value back: ``2024.10`` would become ``2024.1``.
+    """
+    if parse_exiftool_version(text) < parse_exiftool_version(MINIMUM_EXIFTOOL_VERSION):
+        msg = (
+            f"ExifTool {text.strip()} is too old: photo-tagger needs {MINIMUM_EXIFTOOL_VERSION} "
+            "or later (https://exiftool.org)"
+        )
+        raise ExifToolVersionError(msg)
 
 
 def metadata_targets(image_path: Path) -> list[str]:
@@ -216,7 +253,7 @@ def _batched_get_tags(
                 blocks: list[dict[str, Any]] = helper.get_tags(
                     files=chunk_files,
                     tags=tags,
-                    params=params,
+                    params=[*READ_PARAMS, *(params or [])],
                 )
             except ExifToolExecuteError as exc:
                 blocks = _salvage_partial_json(exc, file_count=len(chunk_files))
