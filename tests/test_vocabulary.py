@@ -771,6 +771,15 @@ def test_a_repeated_level_keeps_the_line_s_own_leaf() -> None:
     assert vocabulary.chain_for("Ospreys") == ["Bird", "Ospreys"]
 
 
+def test_a_one_line_path_files_its_parents_under_their_own_chain() -> None:
+    """Bird in Animal|Bird|Osprey is Animal|Bird, as it is on an indented line."""
+    vocabulary = Vocabulary.from_entries(parse_keyword_lines("Animal|Bird|Osprey"))
+
+    assert vocabulary.snap(["Bird"]).keywords == ["Bird<Animal"]
+    # The parents add nothing to the cache key or the prompt: a longer chain already holds them.
+    assert vocabulary.cache_fingerprint() == "Animal|Bird|Osprey"
+
+
 def test_a_decomposed_accent_matches_the_composed_letter() -> None:
     """A keyword typed with a combining accent (e then U+0301) is the same word as one with é."""
     composed = unicodedata.normalize("NFC", "Café")

@@ -564,6 +564,10 @@ class Vocabulary:
             current = chains.get(leaf_key)
             if current is None or len(canonical_chain) > len(current):
                 chains[leaf_key] = canonical_chain
+            # A one-line path names its parents too: Bird in Animal|Bird|Osprey is Animal|Bird, as
+            # it would be on an indented line. Only where the parent has no chain of its own.
+            for depth in range(2, len(canonical_chain)):
+                chains.setdefault(canonical_chain[depth - 1].casefold(), canonical_chain[:depth])
             if parsed.synonyms:
                 deferred_synonyms.append((parsed.synonyms, canonical_chain[-1]))
 
