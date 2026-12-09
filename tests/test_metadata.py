@@ -2145,8 +2145,12 @@ def test_write_metadata_reports_a_missing_exiftool_binary(tmp_path: Path) -> Non
     assert written == WriteResult.FAILED
 
 
-def test_read_keyword_sets_merges_image_and_sidecar_keywords(tmp_path: Path) -> None:
-    """Every keyword view of a photo comes back in one batched read, sidecar included."""
+def test_read_keyword_sets_takes_a_sidecar_s_keywords_over_the_photo_s(tmp_path: Path) -> None:
+    """
+    Every keyword view of a photo comes back in one batched read, from its sidecar when it has one.
+
+    Merged with the photo's, a set saved to the sidecar to replace them came back with them.
+    """
     image = tmp_path / "a.cr3"
     sidecar = tmp_path / "a.xmp"
     bare = tmp_path / "b.cr3"
@@ -2173,7 +2177,7 @@ def test_read_keyword_sets_merges_image_and_sidecar_keywords(tmp_path: Path) -> 
     ):
         keywords = read_keyword_sets([image, bare])
 
-    assert keywords[image].subject == ["Beach", "Sunset"]
+    assert keywords[image].subject == ["beach", "Sunset"]
     assert keywords[image].hierarchical == ["Nature|Sunset"]
     assert keywords[bare].is_empty()
 

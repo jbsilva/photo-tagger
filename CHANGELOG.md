@@ -66,6 +66,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A photo whose XMP sidecar holds keywords is read with the sidecar's keywords only, as Lightroom
+  reads a RAW. Before, the photo's own keywords were added back, so a set saved to the sidecar to
+  replace them returned on the next run.
 - GUI: emptying a title or description by hand and saving clears it in the file. Before, an empty
   field left the old text in place. When only the XMP sidecar is written and the image file still
   holds the text, the status line says so: save into the image file to remove it.

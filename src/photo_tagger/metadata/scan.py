@@ -12,6 +12,7 @@ from photo_tagger.metadata.codec import (
     _block_has_indicator,
     _dedup_keyword_set,
     _value_is_present,
+    keyword_blocks,
 )
 from photo_tagger.metadata.exiftool_io import (
     _EXIFTOOL_ERRORS,
@@ -231,9 +232,12 @@ def read_keyword_sets(
         logger.exception("failed_to_open_exiftool_for_keyword_census", error=str(exc))
         return {}
 
+    by_image: dict[Path, list[dict[str, Any]]] = {}
     for block in blocks:
         for image_path in _images_for_block(block, target_to_images):
-            _accumulate_keyword_blocks([block], keywords[image_path])
+            by_image.setdefault(image_path, []).append(block)
+    for image_path, image_blocks in by_image.items():
+        _accumulate_keyword_blocks(keyword_blocks(image_blocks), keywords[image_path])
     for keyword_set in keywords.values():
         _dedup_keyword_set(keyword_set)
     return keywords

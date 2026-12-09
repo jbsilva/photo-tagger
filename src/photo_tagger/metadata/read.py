@@ -34,6 +34,7 @@ from photo_tagger.metadata.codec import (
     _sidecar_first,
     _winner_first,
     field_values,
+    keyword_blocks,
 )
 from photo_tagger.metadata.exiftool_io import (
     _EXIFTOOL_ERRORS,
@@ -325,7 +326,7 @@ def read_image_context(
 
     ordered = _sidecar_first(blocks)
     existing_keywords = KeywordSet()
-    _accumulate_keyword_blocks(ordered, existing_keywords)
+    _accumulate_keyword_blocks(keyword_blocks(ordered), existing_keywords)
     _dedup_keyword_set(existing_keywords)
 
     location_tags = _extract_named_tags(ordered, LOCATION_TAGS)

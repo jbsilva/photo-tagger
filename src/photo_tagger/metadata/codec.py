@@ -252,6 +252,23 @@ def _sidecar_first(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(blocks, key=lambda block: not _is_sidecar_block(block))
 
 
+def keyword_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Pick the blocks one photo's keywords come from: its sidecar's alone, when it holds any.
+
+    As Lightroom reads a RAW: the sidecar's keywords are the photo's. Taken from both, a set saved
+    to the sidecar to replace the photo's own came back with them on the next read. A sidecar with
+    no keyword tag at all is not trusted to say "none": a damaged one reads just the same, and must
+    not hide what the photo carries.
+    """
+    sidecars = [
+        block
+        for block in blocks
+        if _is_sidecar_block(block) and any(tag in block for tag, _ in _KEYWORD_TAG_TO_FIELD)
+    ]
+    return sidecars or blocks
+
+
 def _first_tag_value(blocks: list[dict[str, Any]], tags: tuple[str, ...]) -> str | None:
     """
     Return the first non-blank value across *blocks* for the first matching *tags* entry.

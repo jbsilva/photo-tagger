@@ -1258,6 +1258,20 @@ def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path
     assert tags["XMP:Subject"] == "New"
 
 
+def test_a_replaced_set_in_the_sidecar_stays_replaced_on_the_next_read(tmp_path: Path) -> None:
+    """The photo's own keywords came back beside the set saved to its sidecar to replace them."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})
+    ok, _ = write_metadata_everywhere(
+        raw,
+        KeywordSet(subject=["New"], replace=True),
+        backup=False,
+        sidecar_mode="all",
+    )
+    assert ok
+
+    assert read_image_context(raw).existing_keywords.subject == ["New"]
+
+
 def test_a_seeded_sidecar_leaves_other_programs_keyword_lists_behind(tmp_path: Path) -> None:
     """Copied over, digiKam's list kept the old keywords beside the set the write put there."""
     raw = _raw_with_xmp(
