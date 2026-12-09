@@ -24,10 +24,10 @@ if TYPE_CHECKING:
     from pathlib import Path
     from types import TracebackType
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
     from pydantic_ai import Agent
 
     from photo_tagger.cache import InferenceCache
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.pipeline.types import AnalysisCallbacks, AnalysisConfig, PhotoAnalysis
 
@@ -100,7 +100,7 @@ class Analyzer:
         image_path: Path,
         *,
         config: AnalysisConfig | None = None,
-        et: ExifToolHelper | None = None,
+        et: ExifToolLike | None = None,
         callbacks: AnalysisCallbacks | None = None,
     ) -> PhotoAnalysis:
         """

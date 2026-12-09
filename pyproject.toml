@@ -255,7 +255,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/{test_*.py,conftest.py}" = [
+"**/tests/{test_*.py,conftest.py,fakes.py}" = [
     "S101",   # Allow assert in tests
     "S105",   # Allow hardcoded password in strings in tests
     "S106",   # Allow hardcoded password in function calls in tests
@@ -614,6 +614,8 @@ skips = ['tests/test_*.py']
 [tool.pytest.ini_options]
 # Not mutants/, the copy of the code and the tests that mutmut leaves behind.
 testpaths = ["tests"]
+# The shared fakes (tests/fakes.py) are imported by name; the importlib mode adds no test folder.
+pythonpath = ["tests"]
 addopts = [
     "-ra",
     "--durations=10",

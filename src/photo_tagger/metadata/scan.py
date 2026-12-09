@@ -36,13 +36,13 @@ from photo_tagger.models import KeywordSet
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def find_tagged_images(
     image_paths: Iterable[Path],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> set[Path]:
     """
     Return the subset of *image_paths* that already carry meaningful metadata.
@@ -103,7 +103,7 @@ def _read_field_presence(
     paths: list[Path],
     *,
     tags: list[str],
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
 ) -> dict[Path, set[str]]:
     """
     Read one batch of images; an empty result means exiftool could not be run for it.
@@ -147,7 +147,7 @@ def iter_field_presence(
     image_paths: Iterable[Path],
     *,
     batch_size: int = PRESENCE_BATCH_SIZE,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> Generator[PresenceBatch]:
     """
     Yield :func:`find_field_presence` results one batch of images at a time.
@@ -179,7 +179,7 @@ def iter_field_presence(
 def find_field_presence(
     image_paths: Iterable[Path],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> dict[Path, set[str]]:
     """
     Report which of title/description/keywords/copyright each image already carries.
@@ -205,7 +205,7 @@ def find_field_presence(
 def read_keyword_sets(
     image_paths: Iterable[Path],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> dict[Path, KeywordSet]:
     """
     Read the keywords already on each of *image_paths*, image and XMP sidecar merged.

@@ -52,8 +52,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import KeywordSet
     from photo_tagger.providers import ProviderName
 
@@ -97,7 +96,7 @@ def _chains_of(keywords: KeywordSet) -> list[list[str]]:
 def census_from_photos(
     image_paths: Iterable[Path],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> KeywordCensus:
     """
     Count the keywords already written on *image_paths*, one vote per photo.

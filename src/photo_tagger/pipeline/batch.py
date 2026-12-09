@@ -15,10 +15,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
     from pydantic_ai import Agent
 
     from photo_tagger.cache import InferenceCache
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.pacing import Pacer
@@ -43,7 +43,7 @@ def _run_retry_phase(
     pending: list[Path],
     ctx: _BatchContext,
     *,
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
     crew: _Crew | None,
 ) -> tuple[int, list[Path], bool]:
     """
@@ -155,7 +155,7 @@ def _run_all_passes(image_files: list[Path], ctx: _BatchContext, *, workers: int
     """
     Run the first pass (by session, when there is a plan) and then the retry pass.
 
-    On one worker, one ExifToolHelper serves the whole batch. With more, one :class:`_Crew` of
+    On one worker, one ExifTool helper serves the whole batch. With more, one :class:`_Crew` of
     threads serves every pass of the batch, each thread with a helper of its own (see
     :class:`_WorkerHelperPool`), since pyexiftool's -stay_open pipe is not safe to share across
     threads. The calling thread takes one from the same pool for a one-photo pass and the writes.
@@ -176,7 +176,7 @@ def _run_passes_with(
     image_files: list[Path],
     ctx: _BatchContext,
     *,
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
     crew: _Crew | None,
 ) -> _PassResults:
     """Run the first pass (or the sessions) and then the retry pass, with *et* and *crew*."""
@@ -257,7 +257,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     each worker thread then gets an agent with its own HTTP connections. Without it every thread
     shares *agent*, and its connection pool fails across their event loops.
 
-    A single ExifToolHelper serves everything the calling thread does, for the whole batch, so its
+    A single ExifTool helper serves everything the calling thread does, for the whole batch, so its
     metadata reads and writes reuse one long-running exiftool subprocess. When workers > 1 the
     tasks run on one ThreadPoolExecutor that every pass of the batch shares, and each worker thread
     reuses one helper of its own (pyexiftool's -stay_open pipe is not safe to share across threads).

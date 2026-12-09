@@ -29,9 +29,9 @@ from photo_tagger.vocabulary import prompt_with_vocabulary
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
     from pydantic_ai import Agent, BinaryContent
 
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import GeneratedMetadata, InferenceResult
 
 
@@ -399,7 +399,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
     cache: InferenceCache | None = None,
     inflight: tuple[dict[str, threading.Event], threading.Lock] | None = None,
     callbacks: AnalysisCallbacks | None = None,

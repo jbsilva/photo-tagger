@@ -14,7 +14,7 @@ from photo_tagger.vocabulary.sessions import harmonize_shoot
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 from photo_tagger.pipeline.context import (
@@ -44,7 +44,7 @@ class _SessionOutcome:
     interrupted: bool = False
 
 
-def _flush_helper(et: ExifToolHelper | None, crew: _Crew | None) -> ExifToolHelper | None:
+def _flush_helper(et: ExifToolLike | None, crew: _Crew | None) -> ExifToolLike | None:
     """
     Return the helper that writes a session: *et*, or the calling thread's helper from the crew.
 
@@ -67,7 +67,7 @@ def _flush_session(
     collected: dict[Path, _PendingWrite],
     *,
     index: int,
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
 ) -> tuple[list[Path], list[Path], bool]:
     """
     Harmonize one session's keywords, then write every photo in it.
@@ -119,7 +119,7 @@ def _write_session(
     collected: dict[Path, _PendingWrite],
     *,
     done: tuple[list[Path], list[Path]],
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
 ) -> None:
     """Write one harmonized session, adding each photo to written or failed (*done*) as it goes."""
     written, failures = done
@@ -155,7 +155,7 @@ def _run_session_passes(
     image_files: list[Path],
     ctx: _BatchContext,
     *,
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
     crew: _Crew | None,
 ) -> _SessionOutcome:
     """

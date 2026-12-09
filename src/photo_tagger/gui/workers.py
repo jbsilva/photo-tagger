@@ -66,9 +66,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-
     from photo_tagger.metadata import FieldSources
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.metadata.undo import UndoJournal, WriteRecord
     from photo_tagger.providers import ProviderName
     from photo_tagger.vocabulary import Vocabulary
@@ -361,7 +360,7 @@ class GenerateWorker(QObject):
         analyzer: Analyzer,
         path: Path,
         *,
-        et: ExifToolHelper | None = None,
+        et: ExifToolLike | None = None,
     ) -> Proposal:
         """Analyze *path* through the shared core pipeline and wrap the result as a Proposal."""
         hint = self._hints.get(str(path), "").strip()
@@ -456,7 +455,7 @@ class SaveWorker(QObject):
 
     def _field_sources(
         self,
-        helper: ExifToolHelper,
+        helper: ExifToolLike,
     ) -> tuple[dict[Path, FieldSources], set[Path]]:
         """
         Read the tags the copyright templates need for the whole batch, in one call.
@@ -485,7 +484,7 @@ class SaveWorker(QObject):
                 unreadable.add(path)
         return sources, unreadable
 
-    def _write_all(self, helper: ExifToolHelper) -> None:
+    def _write_all(self, helper: ExifToolLike) -> None:
         """Write each job in turn, one photo's failure never stopping the rest."""
         sources, unreadable = self._field_sources(helper)
         for job in self._jobs:
@@ -612,7 +611,7 @@ class OpenReadWorker(QObject):
         self.done.emit(str(self._path), self._epoch, self._reads)
         self.finished.emit()
 
-    def _read(self, et: ExifToolHelper | None) -> None:
+    def _read(self, et: ExifToolLike | None) -> None:
         """Read the parts in turn into ``_reads``, so a failure keeps the ones read before it."""
         needs, path = self._needs, self._path
         if needs.load:

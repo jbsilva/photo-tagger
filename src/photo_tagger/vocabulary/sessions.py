@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 # Sorts before every real capture time, so photos with no readable timestamp land in one group of
@@ -66,7 +66,7 @@ class SessionPlan:
         return None if index is None else self.vocabularies.get(index)
 
 
-def _timestamps(paths: list[Path], *, et: ExifToolHelper | None) -> dict[Path, datetime]:
+def _timestamps(paths: list[Path], *, et: ExifToolLike | None) -> dict[Path, datetime]:
     """
     Return a capture time for every path, falling back to file mtime.
 
@@ -93,7 +93,7 @@ def plan_sessions(
     image_files: list[Path],
     *,
     gap_minutes: float,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> SessionPlan | None:
     """
     Split *image_files* into shoots separated by more than *gap_minutes* of idle time.

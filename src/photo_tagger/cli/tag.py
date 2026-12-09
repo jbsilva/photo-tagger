@@ -105,7 +105,7 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
 
     Performance:
     - --workers N: process N photos concurrently using a thread pool. Each worker opens
-        its own ExifToolHelper. The model server is the dominant bottleneck.
+        its own ExifTool helper. The model server is the dominant bottleneck.
     - --max-keywords N: cap the number of AI-generated keywords kept before merging.
 
     Pacing (for long runs on a laptop):

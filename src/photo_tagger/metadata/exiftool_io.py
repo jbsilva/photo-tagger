@@ -7,7 +7,7 @@ import threading
 import weakref
 from itertools import batched
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 from exiftool.exceptions import ExifToolException, ExifToolExecuteError, ExifToolVersionError
@@ -23,6 +23,41 @@ from photo_tagger.programs import find_program
 if TYPE_CHECKING:
     import _thread
     from collections.abc import Generator, Sequence
+
+
+class ExifToolLike(Protocol):
+    """
+    The part of pyexiftool's ExifToolHelper photo-tagger uses: the seam for a fake ExifTool.
+
+    Every reader and writer takes one, so a test can pass one that replays what the real tool
+    answered (``tests/fakes.py``) instead of starting it.
+    """
+
+    def get_tags(
+        self,
+        files: list[str],
+        tags: list[str] | None,
+        params: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read *tags* of *files*, one block of tag values per file."""
+        ...
+
+    def get_metadata(self, files: list[str], params: list[str] | None = None) -> list[Any]:
+        """Read every tag of *files*."""
+        ...
+
+    def set_tags(
+        self,
+        files: list[str],
+        tags: dict[str, Any],
+        params: list[str] | None = None,
+    ) -> Any:  # noqa: ANN401 - pyexiftool returns the tool's raw output.
+        """Write *tags* to *files*."""
+        ...
+
+    def execute(self, *params: str | bytes, raw_bytes: bool = False) -> Any:  # noqa: ANN401
+        """Run ExifTool with *params*, and return what it printed."""
+        ...
 
 
 # Exception types that pyexiftool raises on bad inputs or subprocess failures.
@@ -96,7 +131,7 @@ def _safe_exiftool_paths(paths: Sequence[str | Path]) -> list[str]:
 
 
 @contextlib.contextmanager
-def managed_helper(et: ExifToolHelper | None) -> Generator[ExifToolHelper]:
+def managed_helper(et: ExifToolLike | None) -> Generator[ExifToolLike]:
     """
     Yield *et* if supplied, otherwise spin up and tear down a one-shot helper.
 
@@ -235,7 +270,7 @@ def _salvage_partial_json(
 
 
 def _batched_get_tags(
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
     *,
     files: list[str],
     tags: list[str],
@@ -274,7 +309,7 @@ def _is_minor_error(exc: ExifToolExecuteError) -> bool:
     return _MINOR_ERROR_MARKER in streams.casefold()
 
 
-def _set_tags(helper: ExifToolHelper, set_kwargs: dict[str, Any], target: Path) -> list[str]:
+def _set_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) -> list[str]:
     """
     Apply the payload, retrying once with ``-m`` when exiftool refuses over a minor error.
 
@@ -327,7 +362,7 @@ def _is_refusal(line: str) -> bool:
     return any(marker in text for marker in _REFUSALS)
 
 
-def _report_refused_values(helper: ExifToolHelper, target: Path) -> list[str]:
+def _report_refused_values(helper: ExifToolLike, target: Path) -> list[str]:
     """
     Log, and return, each value ExifTool refused while it wrote the rest.
 

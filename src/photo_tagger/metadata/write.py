@@ -39,11 +39,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def _read_current(
-    helper: ExifToolHelper,
+    helper: ExifToolLike,
     target: Path,
     tags: Iterable[str],
 ) -> dict[str, Any] | None:
@@ -84,7 +84,7 @@ def _target_payload(  # noqa: PLR0913 - the fields of one write as write_metadat
     return payload if use_sidecar else _fit_iptc(_writable_in(target_path, payload))
 
 
-def _seed_sidecar_from_raw(helper: ExifToolHelper, image_path: Path, sidecar: Path) -> bool:
+def _seed_sidecar_from_raw(helper: ExifToolLike, image_path: Path, sidecar: Path) -> bool:
     """
     Start a new sidecar with the XMP the RAW itself carries; report whether it was made.
 
@@ -176,7 +176,7 @@ def _file_state(path: Path) -> tuple[int, int] | None:
 
 
 def _set_tags_guarded(
-    helper: ExifToolHelper,
+    helper: ExifToolLike,
     set_kwargs: dict[str, Any],
     target_path: Path,
     *,
@@ -237,7 +237,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
     extra: Mapping[str, str] | None = None,
     backup: bool = True,
     use_sidecar: bool = True,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
     keep_current: bool = False,
 ) -> WriteResult:
     """
@@ -258,7 +258,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             creator, raw `--set` assignments). See :mod:`photo_tagger.fields`.
         backup: If True, let ExifTool create a backup (`_original` suffix where applicable).
         use_sidecar: If True, write to a sidecar; otherwise embed in the source file.
-        et: Optional already-open ExifToolHelper to reuse across a batch.
+        et: Optional already-open ExifTool helper to reuse across a batch.
         keep_current: If True, also keep the keywords the target holds at the time of the write.
             The pipeline sets it when it preserves keywords: another photo sharing the sidecar
             may have added some since this photo's read (see :func:`keep_current_keywords`).

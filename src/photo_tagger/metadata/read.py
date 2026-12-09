@@ -69,16 +69,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from datetime import datetime
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-
     from photo_tagger.fields import FieldSpec
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def read_fields(
     image_path: Path,
     specs: Sequence[FieldSpec],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> list[FieldReading]:
     """
     Read the fields in *specs* off a photo and its XMP sidecar, in one exiftool call.
@@ -104,7 +103,7 @@ def read_fields(
 def read_all_tags(
     image_path: Path,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> dict[str, dict[str, str]]:
     """
     Read every tag exiftool reports, keyed by the file it came from.
@@ -142,7 +141,7 @@ def read_all_tags(
 def read_caption_values(
     image_path: Path,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> dict[str, list[CaptionValue]]:
     """
     Read every title and description on a photo, the one photo-tagger uses first.
@@ -182,7 +181,7 @@ def read_caption_values(
 def read_metadata_sources(
     image_path: Path,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> list[str]:
     """
     Report where existing metadata lives: the image file, an XMP sidecar, or both.
@@ -258,7 +257,7 @@ def _unread_target(targets: Sequence[str], blocks: list[dict[str, Any]]) -> str 
 def read_image_context(
     image_path: Path,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
     include_content_hash: bool = False,
     field_tags: Sequence[str] = (),
     strict: bool = False,
@@ -372,7 +371,7 @@ def _is_safe_path(path: Path) -> bool:
 def read_capture_times(
     image_paths: Iterable[Path],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> dict[Path, datetime]:
     """
     Read ``EXIF:DateTimeOriginal`` for every path in a single exiftool call.
@@ -414,7 +413,7 @@ def read_field_sources(
     image_paths: Iterable[Path],
     tags: Sequence[str],
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
     strict: bool = False,
 ) -> dict[Path, FieldSources]:
     """

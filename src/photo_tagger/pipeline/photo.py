@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 from photo_tagger.pipeline.context import _BatchContext, _emit_outcome, _PendingWrite, _PhotoRecord
@@ -79,7 +79,7 @@ def _process_photo(
     image_path: Path,
     ctx: _BatchContext,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
     record: _PhotoRecord | None = None,
 ) -> bool:
     """
@@ -88,7 +88,7 @@ def _process_photo(
     Args:
         image_path: Image to process.
         ctx: Shared batch context (analyzer, options, usage).
-        et: Optional pre-opened ExifToolHelper. Reused for every read/write in this call
+        et: Optional pre-opened ExifTool helper. Reused for every read/write in this call
             when supplied, otherwise one helper is opened for the duration of this photo.
             Concurrent callers must NOT share a helper across threads (the underlying
             -stay_open subprocess uses a single stdin/stdout pipe); a concurrent pass hands
@@ -169,7 +169,7 @@ def _retry_write(
     ctx: _BatchContext,
     *,
     record: _PhotoRecord,
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
 ) -> bool:
     """
     Write an answer from an earlier pass whose write failed, without a second model call.
@@ -210,7 +210,7 @@ def _write_pending(
     pending: _PendingWrite,
     ctx: _BatchContext,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> bool:
     """
     Merge one analyzed photo's keywords with what is already on it and write the result.
@@ -344,8 +344,8 @@ def _execute_process(  # noqa: PLR0913 - photo context plus retry and helper hoo
     *,
     index: str,
     retry: bool = False,
-    et: ExifToolHelper | None = None,
-    et_factory: Callable[[], ExifToolHelper | None] | None = None,
+    et: ExifToolLike | None = None,
+    et_factory: Callable[[], ExifToolLike | None] | None = None,
 ) -> bool:
     """
     Run _process_photo once with consistent logging and error handling.

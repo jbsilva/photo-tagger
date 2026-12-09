@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def parse_extensions(image_extensions: str) -> set[str]:
@@ -415,14 +415,14 @@ def apply_skip_tagged(
     image_files: list[Path],
     *,
     skip_tagged: bool,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> list[Path]:
     """
     Drop images that already have keywords, a description, or a title.
 
     Useful when a folder mixes new shots with photos that were already processed (by this tool, by
     Lightroom, or by hand) and the user does not want to redo the work. Pass *et* to reuse an
-    already-open ExifToolHelper across the batch.
+    already-open ExifTool helper across the batch.
     """
     if not skip_tagged or not image_files:
         return image_files

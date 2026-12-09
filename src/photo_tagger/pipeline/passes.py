@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 from photo_tagger.pipeline.context import _BatchContext, _notify_success
@@ -56,8 +56,8 @@ def _run_pass_serial(
     ctx: _BatchContext,
     *,
     retry: bool,
-    et: ExifToolHelper | None,
-    et_factory: Callable[[], ExifToolHelper | None] | None = None,
+    et: ExifToolLike | None,
+    et_factory: Callable[[], ExifToolLike | None] | None = None,
 ) -> tuple[int, list[Path], bool]:
     """
     Run *image_files* one after another in the calling thread.
@@ -88,7 +88,7 @@ def _run_pass_serial(
 
 class _WorkerHelperPool:
     """
-    Lazy thread-local pool of ExifToolHelper instances for concurrent batch passes.
+    Lazy thread-local pool of ExifTool helpers for concurrent batch passes.
 
     Each worker thread opens at most one ExifTool subprocess (via :func:`managed_helper`) and reuses
     it across all photos assigned to that thread. Calling :meth:`close` after the thread pool shuts
@@ -102,8 +102,8 @@ class _WorkerHelperPool:
         self._lock = threading.Lock()
         self._stacks: list[contextlib.ExitStack] = []
 
-    def get(self) -> ExifToolHelper:
-        """Return this worker thread's ExifToolHelper, opening one on first use."""
+    def get(self) -> ExifToolLike:
+        """Return this worker thread's ExifTool helper, opening one on first use."""
         if not hasattr(self._local, "helper"):
             stack = contextlib.ExitStack()
             helper = stack.enter_context(managed_helper(None))
@@ -113,7 +113,7 @@ class _WorkerHelperPool:
         return self._local.helper  # type: ignore[no-any-return]
 
     def close(self) -> None:
-        """Close every thread-local ExifToolHelper opened during the pass."""
+        """Close every thread-local ExifTool helper opened during the pass."""
         with self._lock:
             stacks = list(self._stacks)
             self._stacks.clear()
@@ -152,7 +152,7 @@ def _run_pass_concurrent(
     crew: _Crew,
 ) -> tuple[int, list[Path], bool]:
     """
-    Run *image_files* across a thread pool, giving each worker thread one reusable ExifToolHelper.
+    Run *image_files* across a thread pool, giving each worker thread one reusable ExifTool helper.
 
     pyexiftool's -stay_open subprocess uses one stdin/stdout pipe per helper, so a helper cannot be
     shared across threads safely. A thread-local helper pool gives each worker its own persistent
@@ -271,7 +271,7 @@ def _run_pass(
     ctx: _BatchContext,
     *,
     retry: bool,
-    et: ExifToolHelper | None,
+    et: ExifToolLike | None,
     crew: _Crew | None,
 ) -> tuple[int, list[Path], bool]:
     """

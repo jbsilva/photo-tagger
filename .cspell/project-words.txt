@@ -261,6 +261,7 @@ pypi
 pyproject
 pyside
 pytest
+pythonpath
 pytestmark
 pythonw
 pyupgrade

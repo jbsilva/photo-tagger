@@ -74,10 +74,9 @@ from photo_tagger.metadata.write_plan import plan_writes
 
 
 if TYPE_CHECKING:
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-
     from photo_tagger.fields import ExtraFields
     from photo_tagger.metadata import FieldReading
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.metadata.undo import UndoJournal
 
 
@@ -169,7 +168,7 @@ def _show_one(
     *,
     all_tags: bool,
     as_json: bool,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
 ) -> None:
     """Report a single photo, as a table or as one JSON line."""
     if all_tags:
@@ -319,7 +318,7 @@ def _write_extra(
     *,
     output: OutputConfig,
     journal: UndoJournal | None,
-    et: ExifToolHelper,
+    et: ExifToolLike,
 ) -> bool:
     """Write one photo's resolved fields and journal the files it touched."""
     policy = WritePolicy(

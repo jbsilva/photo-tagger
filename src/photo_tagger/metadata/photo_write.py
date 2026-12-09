@@ -23,9 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
-
     from photo_tagger.config import SidecarMode, SidecarOverrides
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.metadata.undo import UndoJournal
 
 
@@ -109,7 +108,7 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     changes: PhotoChanges,
     policy: WritePolicy,
     *,
-    et: ExifToolHelper | None = None,
+    et: ExifToolLike | None = None,
     journal: UndoJournal | None = None,
     on_refused: Callable[[Path], None] | None = None,
 ) -> PhotoWrite:
