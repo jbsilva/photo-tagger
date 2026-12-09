@@ -186,6 +186,28 @@ def test_fetch_listing_redacts_api_key_from_error_body(monkeypatch: pytest.Monke
     assert "sk-super-secret" not in str(exc_info.value)
 
 
+def test_fetch_listing_redacts_a_url_echoed_in_an_error_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A gateway that quotes the request URL must not leak its password or its query key."""
+
+    class Echo(_DummyResponse):
+        @property
+        def text(self) -> str:
+            return "No route for GET http://user:pw@gateway/v1/models?api-key=sk-query-key"
+
+    monkeypatch.setattr(httpx2, "get", lambda *_a, **_kw: Echo(HTTPStatus.NOT_FOUND, {}))
+    with pytest.raises(ProviderError) as exc_info:
+        providers._fetch_listing(  # noqa: SLF001
+            "http://user:pw@gateway/v1/models?api-key=sk-query-key",
+            None,
+            event_prefix="x",
+        )
+    message = str(exc_info.value)
+    assert "pw@" not in message
+    assert "sk-query-key" not in message
+
+
 def test_fetch_listing_redacts_a_url_the_client_rewrote(monkeypatch: pytest.MonkeyPatch) -> None:
     """Httpx2 drops a default port, so the URL in its error no longer matches the one we sent."""
 

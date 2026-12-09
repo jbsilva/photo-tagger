@@ -190,9 +190,11 @@ def _fetch_listing(
         raise ProviderError(safe_error) from None
 
     if response.status_code != HTTPStatus.OK:
-        # A misbehaving or malicious server can echo the request back, Authorization header
-        # included; redact the key we sent before it lands in a log or exception message.
-        body = _truncate_for_log(_redact_secret(response.text, api_key))
+        # A misbehaving or malicious server can echo the request back, Authorization header and
+        # URL included; hide the key and the URL's secrets before they reach a log or a message.
+        body = _truncate_for_log(
+            redact_urls_in(response.text.replace(url, safe_url), api_key=api_key),
+        )
         logger.error(f"{event_prefix}_failed", status=response.status_code, url=safe_url, body=body)
         msg = f"HTTP {response.status_code} from {safe_url}: {body}"
         raise ProviderError(msg, status=response.status_code)
