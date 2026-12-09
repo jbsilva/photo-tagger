@@ -11,6 +11,8 @@ on:
   # Allows manual trigger from Actions tab
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   build:
     name: Build distribution
@@ -39,12 +41,19 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
 
+      - name: Install dependencies
+        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test
+
+      - name: Verify version sync and tag parity
+        # The script reads GITHUB_REF and GITHUB_REF_NAME, which the runner always sets.
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger
+          python scripts/check_version_sync.py --check-tag
+
       - name: Run tests
         # A tag push or a manually-dispatched release never triggers tests.yml, so without this
         # gate a broken commit could be built and published without a single test running on it.
-        run: |
-          uv sync --locked --no-build --no-binary-package photo-tagger --group test
-          uv run --locked --no-build --no-binary-package photo-tagger pytest
+        run: uv run --locked --no-build --no-binary-package photo-tagger pytest
 
       - name: Build package
         run: uv build
@@ -87,7 +96,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Runs for tag pushes AND for the release event, where it gates publish-to-pypi: a release
-    # re-upload of an already-staged version is a no-op thanks to skip-existing below.
+    # re-upload of an already-staged version is a no-op thanks to skip-existing below. Manual
+    # workflow_dispatch runs on a branch only exercise the build/test gate without publishing.
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
 
     environment:
       name: testpypi

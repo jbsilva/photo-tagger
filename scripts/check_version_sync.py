@@ -10,6 +10,7 @@ Check that the project version is consistent across all source-of-truth files.
 Exits 0 when every file agrees with pyproject.toml, 1 on any mismatch.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -69,8 +70,28 @@ def _collect_versions() -> dict[str, str | None]:
     }
 
 
-def main() -> int:
+def check_git_tag(canonical: str, *, ref: str, ref_name: str) -> bool:
+    """
+    Return False when *ref* is a release tag whose name disagrees with *canonical*.
+
+    A tag without the ``v`` prefix fails too: it used to pass unchecked, so a release cut from
+    ``1.2.3`` published whatever version pyproject.toml held.
+    """
+    if not ref.startswith("refs/tags/"):
+        return True
+    expected = f"v{canonical}"
+    if ref_name != expected:
+        print(
+            f"MISMATCH: git tag {ref_name!r} does not match {_CANONICAL} version {expected!r}",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
     """Compare versions across all source-of-truth files and report mismatches."""
+    args = sys.argv[1:] if argv is None else argv
     versions = _collect_versions()
     canonical = versions[_CANONICAL]
     if canonical is None:
@@ -88,6 +109,13 @@ def main() -> int:
                 file=sys.stderr,
             )
             ok = False
+
+    if "--check-tag" in args and not check_git_tag(
+        canonical,
+        ref=os.environ.get("GITHUB_REF", ""),
+        ref_name=os.environ.get("GITHUB_REF_NAME", ""),
+    ):
+        ok = False
 
     if ok:
         print(f"All versions match: {canonical}")

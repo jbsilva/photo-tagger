@@ -78,8 +78,8 @@ Wrangler deploys the Worker from [`wrangler.toml`](wrangler.toml), with its bind
 [`migrations/`](migrations/) to the D1 table. The
 [`deploy-telemetry.yml`](../.github/workflows/deploy-telemetry.yml) workflow does both steps after
 the Worker tests pass. It runs on each push to `main` that changes the Worker, its tests,
-`wrangler.toml`, a migration, or the workflow itself. You can also start it by hand from the Actions
-tab.
+[`schema.json`](schema.json), `wrangler.toml`, a migration, or the workflow itself. You can also
+start it by hand from the Actions tab.
 
 Analytics Engine needs no setup. The `photo_tagger_telemetry` dataset starts to exist with the first
 write.

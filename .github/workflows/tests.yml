@@ -5,10 +5,11 @@ on:
     branches: ["**"]
   pull_request:
 
-# A PR branch runs under both triggers; cancel the superseded run instead of paying for it twice.
+# Cancel superseded runs on PR and feature branches, but never on main, so that every main commit
+# reaches Codecov and SonarCloud.
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -149,12 +150,27 @@ jobs:
           uv run --locked --no-build --no-binary-package photo-tagger
           python scripts/check_version_sync.py
 
+      - name: Check docs match the CLI
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger
+          python scripts/check_docs_sync.py
+
+      - name: Check compiled translations
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger
+          python scripts/compile_translations.py --check
+
+      - name: Test telemetry Worker
+        run: node --experimental-detect-module --test telemetry/worker.test.mjs
+
   sonarcloud:
     # Reuse the coverage report from unit-tests instead of running the suite twice.
     needs: unit-tests
-    # Skip the heavy scan on Renovate's automated dependency PRs (they touch lockfile/constraints,
-    # not source). The lint + unit-tests jobs still gate those PRs.
-    if: github.actor != 'renovate[bot]'
+    # Skip on Renovate's automated dependency PRs and on fork PRs (which lack SONAR_TOKEN).
+    # The lint + unit-tests jobs still gate those PRs.
+    if: >-
+      github.actor != 'renovate[bot]' &&
+      github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

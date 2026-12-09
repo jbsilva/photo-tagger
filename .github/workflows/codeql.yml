@@ -26,16 +26,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Keep `paths` off the actions entry: a positive `paths` there would hide all workflow
+          # YAML from it. Scope the other languages on their own entries.
           - language: actions
             build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+            config: |
+              paths:
+                - telemetry
           - language: python
             build-mode: none
-            # Scope Python to the package; tests are covered by SonarQube/bandit and not shipped.
-            # Must stay on the python entry only: a positive `paths` on the actions entry would hide
-            # all workflow YAML from it.
+            # Cover package code, helper scripts, telemetry tools, and packaging; tests are
+            # covered by SonarQube/bandit and not shipped.
             config: |
               paths:
                 - src
+                - scripts
+                - telemetry
+                - packaging
               paths-ignore:
                 - tests
 
