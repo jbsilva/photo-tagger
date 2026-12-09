@@ -115,6 +115,8 @@ def apply_selection(
     items: Iterable[PhotoItem],
     matches: Callable[[PhotoItem], bool],
     verb: str,
+    *,
+    undecided: Callable[[PhotoItem], bool] | None = None,
 ) -> SelectionChange:
     """
     Check or uncheck the photos *matches* picks out, and report what happened.
@@ -122,7 +124,8 @@ def apply_selection(
     The two counts answer different questions the status bar needs to tell apart: nothing matched
     (the criterion found no photos) reads differently from nothing changed (they were all already
     checked). Photos the criterion missed are left alone, except under :data:`SELECT_ONLY`, which
-    unchecks them.
+    unchecks them. A photo *undecided* picks out (one the scan could not read, for a criterion
+    that needs the scan) is left alone even then: it is not known to miss.
     """
     matched = 0
     changed = 0
@@ -131,7 +134,7 @@ def apply_selection(
         matched += int(hit)
         if hit:
             wanted = verb != SELECT_UNCHECK
-        elif verb == SELECT_ONLY:
+        elif verb == SELECT_ONLY and not (undecided is not None and undecided(item)):
             wanted = False
         else:
             continue

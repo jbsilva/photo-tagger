@@ -144,6 +144,19 @@ class ScanController(QObject):
         self._thread = start_in_thread(self, self._worker)
         self._show_timer.start()
 
+    def readable_unread(self) -> int:
+        """
+        Count the photos still unknown that a scan could read.
+
+        One it already tried and could not read stays unknown for good, so it never counts: waiting
+        on it would wait forever.
+        """
+        return sum(
+            1
+            for key, item in self._photos()
+            if item.known_fields is None and key not in self._tried
+        )
+
     def wait_for(self, criterion: TaggedCriterion) -> None:
         """
         Park *criterion* until the scan has covered every photo, then ask for it to be applied.

@@ -8994,6 +8994,19 @@ def test_a_new_copyright_template_rereads_the_tags_it_needs(
     assert item.field_sources_read is False
 
 
+def test_check_only_untagged_waits_for_the_scan(window: gui.MainWindow, tmp_path: Path) -> None:
+    """A photo the scan had not read matched neither way, and Check Only unchecked it."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].known_fields = set()  # noqa: SLF001 - scanned, untagged
+    window._items[str(b)].known_fields = None  # noqa: SLF001 - not scanned yet
+
+    window._select_scanned(lambda _item: False, verb="only", phrase="Untagged")  # noqa: SLF001
+
+    assert window._items[str(b)].selected  # noqa: SLF001 - left as it was
+    assert "has not read 1 photo" in window._status.text()  # noqa: SLF001
+
+
 def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -9022,3 +9035,20 @@ def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
     window._field_tags_read = ()  # noqa: SLF001 - nothing read yet, so the template is new
     window._on_copyright_changed()  # noqa: SLF001
     assert reads == [item]
+
+
+def test_a_photo_the_scan_could_not_read_does_not_block_the_selection(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """One unreadable photo kept Untagged waiting forever for a scan that had already ended."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].known_fields = set()  # noqa: SLF001
+    window._items[str(b)].known_fields = None  # noqa: SLF001
+    window._scan._tried.add(str(b))  # noqa: SLF001 - tried, and could not be read
+
+    window._select_scanned(lambda item: item.path == a, verb="only", phrase="Untagged")  # noqa: SLF001
+
+    assert "has not read" not in window._status.text()  # noqa: SLF001
+    assert window._items[str(a)].selected  # noqa: SLF001

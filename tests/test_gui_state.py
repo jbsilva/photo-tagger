@@ -1435,6 +1435,24 @@ def test_apply_selection_only_unchecks_everything_it_missed() -> None:
     assert [item.selected for item in items] == [False, True, False, True]
 
 
+def test_check_only_leaves_a_photo_the_scan_could_not_read_alone() -> None:
+    """An unreadable photo is not known to be tagged; Check Only Untagged unchecked it anyway."""
+    items = _mixed_folder()
+    items[0].known_fields = set()  # read: no keywords, title, or description
+    items[1].known_fields = {"keywords"}  # read: tagged
+    # items[2] and items[3] stay unread (None): the scan failed on them.
+
+    result = apply_selection(
+        items,
+        lambda item: photo_matches_filter(item, FILTER_UNTAGGED),
+        SELECT_ONLY,
+        undecided=lambda item: item.known_fields is None,
+    )
+
+    assert result == SelectionChange(matched=1, changed=1)
+    assert [item.selected for item in items] == [True, False, True, True]
+
+
 def test_apply_selection_reports_a_criterion_that_matched_nothing() -> None:
     """Nothing matched and nothing changed are different answers the status line tells apart."""
     items = _mixed_folder()

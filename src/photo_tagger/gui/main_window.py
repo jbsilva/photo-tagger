@@ -1004,6 +1004,9 @@ class MainWindow(QMainWindow):
         menu.matching_requested.connect(
             lambda matches, verb, phrase: self._select_matching(matches, verb=verb, phrase=phrase),
         )
+        menu.scanned_matching_requested.connect(
+            lambda matches, verb, phrase: self._select_scanned(matches, verb=verb, phrase=phrase),
+        )
         menu.pattern_requested.connect(self._select_by_pattern)
         menu.tagged_requested.connect(self._deselect_tagged)
         menu.skip_list_requested.connect(self._deselect_from_file)
@@ -1048,16 +1051,53 @@ class MainWindow(QMainWindow):
         *,
         verb: str,
         phrase: str,
+        undecided: Callable[[PhotoItem], bool] | None = None,
     ) -> None:
         """Apply one bulk selection action and report what it did; *phrase* names the criterion."""
         self._count("select")
         if self._warn_if_no_photos():
             return
-        result = apply_selection(self._items.values(), matches, verb)
+        result = apply_selection(self._items.values(), matches, verb, undecided=undecided)
         if result.changed:
             self._rebuild_tree()
         self._update_status()
         self._status.setText(self._selection_message(result, phrase))
+
+    def _select_scanned(
+        self,
+        matches: Callable[[PhotoItem], bool],
+        *,
+        verb: str,
+        phrase: str,
+    ) -> None:
+        """
+        Apply a selection that reads what the files hold, once the scan has read every photo.
+
+        A photo the scan has not reached matches no such criterion, so Check Only unchecked it as if
+        it were known not to match. Until the scan ends, nothing changes and the status says how
+        many photos are still unread.
+        """
+        if unread := self._scan.readable_unread():
+            self._count("select")
+            # A scan the user stopped never ends by itself, so it starts again here.
+            self._scan.start()
+            self._scan.show_row()
+            self._status.setText(
+                ngettext(
+                    "The scan has not read {n} photo yet; try {phrase} again when it is done.",
+                    "The scan has not read {n} photos yet; try {phrase} again when it is done.",
+                    unread,
+                ).format(n=unread, phrase=phrase),
+            )
+            return
+        # A photo the scan could not read is neither tagged nor untagged: Check Only unchecked it,
+        # hiding a broken file from the batch meant to look at it.
+        self._select_matching(
+            matches,
+            verb=verb,
+            phrase=phrase,
+            undecided=lambda item: item.known_fields is None,
+        )
 
     def _selection_message(self, result: SelectionChange, phrase: str) -> str:
         """Word the status line for a bulk selection: nothing matched, nothing moved, or a tally."""

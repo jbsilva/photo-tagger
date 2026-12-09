@@ -118,6 +118,11 @@ _SELECT_STATUSES: tuple[tuple[str, str], ...] = (
 )
 
 
+# The statuses only the background scan can answer: a photo it has not read yet matches neither
+# way, so acting on it before the scan ends would treat it as untagged or as tagged by guess.
+_SCANNED_STATUSES = frozenset({FILTER_UNTAGGED, FILTER_NO_COPYRIGHT})
+
+
 class SelectMenu(QMenu):
     """
     Offer the bulk check and uncheck actions, including the CLI's --skip-tagged and --skip-from.
@@ -133,6 +138,8 @@ class SelectMenu(QMenu):
     # Which photos match (a PhotoItem -> bool), the verb to apply to them, and the phrase that
     # names the criterion in the status line.
     matching_requested = Signal(object, str, str)
+    # The same, for a criterion only the background scan can answer (what a file already holds).
+    scanned_matching_requested = Signal(object, str, str)
     pattern_requested = Signal(str)  # the verb; the window asks for the pattern itself
     tagged_requested = Signal(object)  # the TaggedCriterion to uncheck by
     skip_list_requested = Signal()
@@ -185,9 +192,14 @@ class SelectMenu(QMenu):
         status = menu.addMenu(_("Status"))
         status.setToolTip(tooltip("Where each photo is in the generate-and-save cycle."))
         for criterion, label in _SELECT_STATUSES:
+            signal = (
+                self.scanned_matching_requested
+                if criterion in _SCANNED_STATUSES
+                else self.matching_requested
+            )
             status.addAction(
                 _(label),
-                lambda crit=criterion, text=label: self.matching_requested.emit(
+                lambda crit=criterion, text=label, emit=signal.emit: emit(
                     lambda item: photo_matches_filter(item, crit),
                     verb,
                     _(text),

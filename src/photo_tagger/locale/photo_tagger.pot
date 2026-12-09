@@ -1587,6 +1587,12 @@ msgstr ""
 msgid "The photos in the list"
 msgstr ""
 
+#, python-brace-format
+msgid "The scan has not read {n} photo yet; try {phrase} again when it is done."
+msgid_plural "The scan has not read {n} photos yet; try {phrase} again when it is done."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "The title to write. Edit freely before saving."
 msgstr ""
 
