@@ -55,6 +55,9 @@ class KeywordCensus:
     uses: Counter[str] = field(default_factory=Counter)
     chains: dict[str, Counter[tuple[str, ...]]] = field(default_factory=dict)
     photos: int = 0
+    # The {synonyms} a keyword export lists for a term. They stay with their term rather than count
+    # as keywords: counted, each became a keyword of its own in the built file.
+    synonyms: dict[str, list[str]] = field(default_factory=dict)
 
     def add(self, chain: Sequence[str], *, weight: int = 1, credit_ancestors: bool = True) -> None:
         """
@@ -110,7 +113,14 @@ class KeywordCensus:
             self.uses[term] += count
         for term, chains in other.chains.items():
             self.chains.setdefault(term, Counter()).update(chains)
+        for term, aliases in other.synonyms.items():
+            self.add_synonyms(term, aliases)
         self.photos += other.photos
+
+    def add_synonyms(self, term: str, aliases: Sequence[str]) -> None:
+        """Record *aliases* as synonyms of *term*, each once, in the order first seen."""
+        known = self.synonyms.setdefault(term, [])
+        known.extend(alias for alias in dict.fromkeys(aliases) if alias not in known)
 
 
 @dataclass(slots=True, frozen=True)

@@ -73,6 +73,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- `photo-tagger vocabulary --from-export` keeps each `{synonym}` of the export on its keyword in the
+  file it writes. Before, every synonym became a keyword of its own.
 - `--vocabulary` and `--session-gap` match `Lens` to `Lenses` and `Gas` to `Gases`. Before, the
   plural rules read `Lens` as a plural of `Len`.
 - `--vocabulary` files the parents of a one-line path under their own chain: `Bird` in

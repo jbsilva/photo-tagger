@@ -151,8 +151,8 @@ def census_from_export(text: str) -> KeywordCensus:
     census = KeywordCensus()
     for entry in parse_keyword_lines(text):
         census.add(entry.chain, credit_ancestors=False)
-        for synonym in entry.synonyms:
-            census.add([synonym])
+        if entry.synonyms and entry.chain:
+            census.add_synonyms(entry.chain[-1], entry.synonyms)
     logger.info("keyword_census_done", source="export", terms=len(census.uses))
     return census
 
@@ -178,6 +178,29 @@ def _resolve_chain(
     return chain
 
 
+def _aliases_by_term(
+    result: TrimResult,
+    kept: set[str],
+    winner_by_key: dict[str, str],
+) -> dict[str, list[str]]:
+    """
+    Gather each kept term's synonyms: the organize pass's, then the export's.
+
+    An export's synonym follows its term onto the spelling that won the trim, and one that is a
+    kept keyword itself is left out: a word cannot be both a term and another term's synonym.
+    """
+    aliases: dict[str, list[str]] = {term: list(found) for term, found in result.synonyms.items()}
+    for term, found in result.census.synonyms.items():
+        key = loose_key(term, fold_plurals=result.fold_plurals)
+        winner = winner_by_key.get(key, "") if key else ""
+        target = term if term in kept else winner
+        if not target:
+            continue
+        known = aliases.setdefault(target, [])
+        known.extend(alias for alias in found if alias not in known and alias not in kept)
+    return aliases
+
+
 def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = False) -> str:
     """
     Render the kept terms as a vocabulary file, hierarchies included where they are known.
@@ -188,8 +211,9 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     cannot re-enter through one of its children. Terms are sorted alphabetically, because the file
     is meant to be read and edited by hand.
 
-    Synonyms worked out by the organize pass are written as ``{braces}`` on the keyword that kept
-    them, so a photo tagged with a folded spelling still matches.
+    Synonyms, worked out by the organize pass or listed in a keyword export, are written as
+    ``{braces}`` on the keyword that kept them, so a photo tagged with a folded spelling still
+    matches.
 
     Pass *flat* to drop the hierarchies and write bare terms. Worth doing when the source hierarchy
     is not trustworthy: an export from a catalog a tool has been writing to can file "Beach" under
@@ -206,12 +230,12 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     # a kept keyword; a parent from the census is only allowed if it (or its variant winner)
     # survived the trim.
     organized = {segment for chain in result.chains.values() for segment in chain}
+    aliases_of = _aliases_by_term(result, kept, winner_by_key)
     lines = []
     for term in kept:
         chain = [] if flat else _resolve_chain(term, result, kept, organized, winner_by_key)
         line = "|".join(chain) if len(chain) > 1 else term
-        if aliases := result.synonyms.get(term):
-            line += "".join(f" {{{alias}}}" for alias in aliases)
+        line += "".join(f" {{{alias}}}" for alias in aliases_of.get(term, ()))
         lines.append(line)
     # Sorted by the rendered line, not by the term, so a path files under its root and the tree
     # reads top-down.

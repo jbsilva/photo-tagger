@@ -130,7 +130,19 @@ def test_census_from_photos_reports_a_failed_read_instead_of_zero(
 def test_census_from_export_counts_tree_occurrences() -> None:
     """An export has no usage, so a term filed in several places scores several."""
     census = census_from_export("Animal\n\tBird\nWildlife\n\tBird\n\t\tOsprey {Sea Hawk}\n")
-    assert dict(census.uses) == {"Animal": 1, "Wildlife": 1, "Bird": 2, "Osprey": 1, "Sea Hawk": 1}
+    assert dict(census.uses) == {"Animal": 1, "Wildlife": 1, "Bird": 2, "Osprey": 1}
+    # A synonym stays with its term: counted, it became a keyword of its own in the built file.
+    assert census.synonyms == {"Osprey": ["Sea Hawk"]}
+
+
+def test_an_export_synonym_is_written_on_the_term_that_won_the_trim() -> None:
+    """The built file keeps {Sea Hawk} on Osprey, even when Ospreys was the spelling kept."""
+    census = census_from_export("Ospreys\nAnimal\n\tOspreys\nOsprey {Sea Hawk}\n")
+
+    rendered = render_vocabulary(trim(census, TrimRules(min_uses=1)))
+
+    assert "Animal|Ospreys {Sea Hawk}" in rendered.splitlines()
+    assert "Sea Hawk" not in rendered.replace("{Sea Hawk}", "")
 
 
 def test_trim_drops_rare_terms_and_keeps_the_rest() -> None:
