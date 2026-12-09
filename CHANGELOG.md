@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- GUI: opening a photo no longer freezes the window while ExifTool reads its metadata. The fields
+  stay off until the read lands, so nothing typed races the values it fills in.
 - GUI: **Save This Photo** writes in the background, so the window no longer freezes while ExifTool
   writes the photo (seconds on a network share).
 - GUI: opening a photo no longer freezes the window while its preview decodes, which takes seconds

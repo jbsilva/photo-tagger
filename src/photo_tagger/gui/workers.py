@@ -13,6 +13,7 @@ another.
 from itertools import islice
 from typing import TYPE_CHECKING
 
+from exiftool.exceptions import ExifToolException
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
@@ -24,6 +25,8 @@ from photo_tagger.failures import classify_failure, failure_type, is_permanent_f
 from photo_tagger.gui_state import (
     GenerateOptions,
     HarmonizeResult,
+    OpenNeeds,
+    OpenReads,
     Proposal,
     SaveJob,
     SaveOptions,
@@ -42,7 +45,10 @@ from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.metadata import (
     iter_field_presence,
     managed_helper,
+    read_caption_values,
     read_field_sources,
+    read_image_context,
+    read_metadata_sources,
 )
 from photo_tagger.metadata.undo import undo_run
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
@@ -561,6 +567,78 @@ class ThumbnailWorker(QObject):
                 continue
             self.ready.emit(str(path), bytes(content.data))
         self.finished.emit()
+
+
+class OpenReadWorker(QObject):
+    """
+    Reads what opening one photo needs from its file, off the UI thread.
+
+    One ExifTool serves every read the photo needs. They used to run in the click handler, and on a
+    network share or under Windows each click froze the window for a second or more. The result goes
+    back by signal as an :class:`OpenReads`, which the window folds into the photo.
+    """
+
+    done = Signal(str, int, object)  # path, the photo's reads epoch at the start, OpenReads
+    finished = Signal()
+
+    def __init__(
+        self,
+        path: Path,
+        needs: OpenNeeds,
+        *,
+        field_tags: tuple[str, ...],
+        epoch: int,
+    ) -> None:
+        """Store what to read; nothing runs until :meth:`run`."""
+        super().__init__()
+        self._path = path
+        self._needs = needs
+        self._field_tags = field_tags
+        self._epoch = epoch
+
+    def run(self) -> None:
+        """Read every part the photo needs, then report what was found."""
+        found: dict[str, object] = {}
+        try:
+            with managed_helper(None) as et:
+                self._read(et, found)
+        except (OSError, ExifToolException) as exc:
+            # ExifTool missing, too old, or not starting: the photo still opens, with saving
+            # held back, as for a photo whose metadata could not be read.
+            logger.warning("gui_metadata_read_failed", file=self._path.name, error=str(exc))
+            found["failure"] = str(exc)
+        except Exception as exc:  # noqa: BLE001 - anything else must still end the read below.
+            # Without done, the photo stayed in its reading state for good, its fields off, and no
+            # other photo's read started either.
+            logger.exception("gui_metadata_read_crashed", file=self._path.name, error=str(exc))
+            found["failure"] = str(exc)
+        self.done.emit(str(self._path), self._epoch, OpenReads(**found))
+        self.finished.emit()
+
+    def _read(self, et: ExifToolHelper | None, found: dict[str, object]) -> None:
+        """Read the parts in turn into *found*, so a failure keeps the ones read before it."""
+        needs, path = self._needs, self._path
+        if needs.load:
+            try:
+                # Strict: a photo whose metadata cannot be read must not seed an empty working
+                # copy, or a save would replace the keywords it already has.
+                found["context"] = read_image_context(
+                    path,
+                    et=et,
+                    field_tags=self._field_tags,
+                    strict=True,
+                )
+            except MetadataReadError as exc:
+                logger.warning("gui_metadata_read_failed", file=path.name, error=str(exc))
+                found["unreadable"] = str(exc)
+            else:
+                found["captions"] = read_caption_values(path, et=et)
+        if needs.captions and "captions" not in found:
+            found["captions"] = read_caption_values(path, et=et)
+        if needs.fields and "context" not in found:
+            found["field_sources"] = read_field_sources([path], self._field_tags, et=et)[path]
+        if needs.sources:
+            found["sources"] = read_metadata_sources(path, et=et)
 
 
 class MetadataScanWorker(QObject):

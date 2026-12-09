@@ -20,6 +20,7 @@ from photo_tagger.gui_state.items import (
     FAILED,
     SAVED,
     PhotoItem,
+    mark_for_reread,
 )
 from photo_tagger.gui_state.keyword_view import (
     keywords_to_save,
@@ -302,10 +303,7 @@ def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
             item.known_fields = item.known_fields - {FIELD_KEYWORDS}
     # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
     # re-read them the next time this photo is opened.
-    item.loaded = False
-    item.caption_sources_read = False
-    item.field_sources_read = False
-    item.sources_read = False
+    mark_for_reread(item)
 
 
 def _clear_reached_every_holder(item: PhotoItem, job: SaveJob, field: str) -> bool:

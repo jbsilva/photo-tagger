@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from exiftool.exceptions import ExifToolException
 from loguru import logger
 from PySide6.QtCore import QPoint, QSize, Qt, QThread, QTimer, QUrl
 
@@ -59,7 +58,7 @@ from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.config_file import load_config
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
-from photo_tagger.errors import ConfigFileError, DiscoveryError, MetadataReadError
+from photo_tagger.errors import ConfigFileError, DiscoveryError
 from photo_tagger.failures import FAILURE_OTHER
 from photo_tagger.gui.common import (
     CONFIG_SAVE_ERROR_TITLE,
@@ -93,10 +92,11 @@ from photo_tagger.gui.threads import join_thread, release_thread, start_in_threa
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
-from photo_tagger.gui.widgets import InputWatcher, blurb, busy_cursor, hint_label, safe_tooltip
+from photo_tagger.gui.widgets import InputWatcher, blurb, hint_label, safe_tooltip
 from photo_tagger.gui.workers import (
     GenerateWorker,
     HarmonizeWorker,
+    OpenReadWorker,
     SaveWorker,
 )
 from photo_tagger.gui_state import (
@@ -115,6 +115,7 @@ from photo_tagger.gui_state import (
     HarmonizeResult,
     Location,
     NavigationHistory,
+    OpenReads,
     PhotoItem,
     Proposal,
     SaveJob,
@@ -122,6 +123,7 @@ from photo_tagger.gui_state import (
     SelectionChange,
     TaggedCriterion,
     apply_harmonized,
+    apply_open_reads,
     apply_proposal,
     apply_selection,
     apply_write_result,
@@ -135,21 +137,19 @@ from photo_tagger.gui_state import (
     failed_generations,
     field_tags_to_read,
     file_dialog_name_filters,
+    forget_field_sources,
     harmonize_summary,
     hold_edits_after_undo,
     keys_by_check,
-    keyword_lines,
-    keywords_to_text,
     load_sidecar_overrides,
     location_crumb,
+    mark_for_reread,
     mark_working,
     matches_name_pattern,
     merged_config_text,
     navigation_shortcuts,
     new_paths,
-    normalized_text,
-    note_edits_against_file,
-    parse_keyword_lines,
+    open_needs,
     paths_under,
     photo_item_to_report_row,
     photo_root,
@@ -179,15 +179,8 @@ from photo_tagger.gui_state.usage import (
 )
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.metadata import (
-    FIELD_DESCRIPTION,
     FIELD_KEYWORDS,
-    FIELD_TITLE,
-    first_caption,
-    managed_helper,
-    read_caption_values,
     read_field_sources,
-    read_image_context,
-    read_metadata_sources,
 )
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.pacing import SECONDS_PER_MINUTE
@@ -262,6 +255,8 @@ _HARMONIZE_STOP_TIMEOUT_MS = 3000
 # call can take minutes, and nothing is written in it. A save has no such limit: the process exits
 # soon after a detach, and an exit in the middle of a write leaves a half-written photo and journal.
 _GENERATE_CLOSE_TIMEOUT_MS = 5000
+# How long a closing window waits for the read of the photo just opened before it lets it go.
+_OPEN_READ_STOP_TIMEOUT_MS = 250
 
 
 class MainWindow(QMainWindow):
@@ -448,6 +443,10 @@ class MainWindow(QMainWindow):
         self._cancelling = False
         self._save_thread: QThread | None = None
         self._save_worker: SaveWorker | None = None
+        # The reads opening a photo needs, one photo at a time, off the UI thread.
+        self._open_thread: QThread | None = None
+        self._open_worker: OpenReadWorker | None = None
+        self._open_job: tuple[str, int] | None = None
         # Save This Photo: one photo, written on a thread of its own so the click returns at once.
         self._single_save_thread: QThread | None = None
         self._single_save_worker: SaveWorker | None = None
@@ -1828,93 +1827,86 @@ class MainWindow(QMainWindow):
             self._show_location(Location(path=Path(key), is_dir=False))
 
     def _show_item(self, item: PhotoItem) -> None:
-        """Read what *item* carries, if that is not done yet, and show it in the detail pane."""
-        with busy_cursor():
-            reads = (
-                item.loaded,
-                item.caption_sources_read,
-                item.field_sources_read,
-                item.sources_read,
-            )
-            if all(reads):
-                self._detail.render_preview(item)
-            else:
-                # One ExifTool for every read a click needs: each one used to start its own.
-                try:
-                    with managed_helper(None) as et:
-                        self._ensure_loaded(item, et=et)
-                        self._ensure_caption_sources(item, et=et)
-                        self._ensure_field_sources(item, et=et)
-                        self._ensure_sources(item, et=et)
-                except (OSError, ExifToolException) as exc:
-                    # ExifTool missing, too old, or not starting: the photo still opens, with
-                    # saving held back, as for a photo whose metadata could not be read.
-                    logger.warning("gui_metadata_read_failed", file=item.path.name, error=str(exc))
-                    if not item.loaded:
-                        item.metadata_unreadable = True
-                        item.error = str(exc)
-                self._detail.render_preview(item)
-        self._detail.show_photo(item)
+        """
+        Show *item* in the detail pane, reading what it carries first if that is not done yet.
 
-    def _ensure_loaded(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
-        if item.loaded:
+        The reads run in the background: ExifTool takes a second or more per photo on a network
+        share or under Windows, and the click handler froze the window for it. Until they land, the
+        pane shows the photo with its fields off, so nothing typed can race the values they seed.
+        """
+        self._detail.render_preview(item)
+        if not open_needs(item).any:
+            self._detail.show_photo(item)
             return
-        try:
-            # Strict: a photo whose metadata cannot be read must not seed an empty working copy,
-            # or a save would replace the keywords it already has.
-            context = read_image_context(
-                item.path,
-                et=et,
-                field_tags=field_tags_to_read(self._copyright_dialog.fields),
-                strict=True,
-            )
-        except MetadataReadError as exc:
-            logger.warning("gui_metadata_read_failed", file=item.path.name, error=str(exc))
-            item.metadata_unreadable = True
-            item.error = str(exc)
-            return  # not loaded, so the next open tries again
-        item.metadata_unreadable = False
-        # Every caption value, not just the winning one: the pane names what a sidecar shadows.
-        found = read_caption_values(item.path, et=et)
-        item.existing_caption_sources = found
-        item.caption_sources_read = True
-        title = first_caption(found[FIELD_TITLE])
-        description = first_caption(found[FIELD_DESCRIPTION])
-        item.existing_title = title
-        item.existing_description = description
-        item.existing_keywords = context.existing_keywords
-        item.existing_copyright = context.existing_copyright
-        item.field_sources = context.field_sources
-        item.field_sources_read = True
-        item.loaded = True
-        file_keywords = parse_keyword_lines(
-            keywords_to_text(keyword_lines(context.existing_keywords)),
+        self._detail.show_reading(item)
+        if self._open_worker is None:
+            self._start_open_reads(item)
+        # Else the read in flight hands over to the photo on show when it ends.
+
+    def _start_open_reads(self, item: PhotoItem) -> None:
+        """Read what *item* still needs on a background thread, one photo at a time."""
+        self._open_worker = OpenReadWorker(
+            item.path,
+            open_needs(item),
+            field_tags=self._template_tags(),
+            epoch=item.reads_epoch,
         )
-        if item.compare_on_load:
-            note_edits_against_file(
-                item,
-                title=title or "",
-                description=description or "",
-                keywords=file_keywords,
-            )
-        if not item.has_proposal and not item.working_seeded and not item.edited:
-            # Seed the editable copy from the existing values so a file can be edited and saved
-            # without generating first. Same rendering as the Existing column, so the two match.
-            # Once only: a save marks the photo for a reread, and that reread must not put the
-            # file's values over edits made since.
-            item.working_seeded = True
-            # Normalized as the pane's commit normalizes, or merely viewing a photo whose camera
-            # padded its caption with spaces would count as an edit.
-            item.title = normalized_text(title)
-            item.description = normalized_text(description)
-            item.keywords = file_keywords
+        # What the job reads, so its end can tell whether the photo on show still needs a read.
+        self._open_job = (str(item.path), item.reads_epoch)
+        self._open_worker.done.connect(self._on_open_reads_done)
+        self._open_worker.finished.connect(self._on_open_reads_finished)
+        self._open_thread = start_in_thread(self, self._open_worker, quit_when_done=True)
 
-    def _ensure_caption_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
-        """Read per-file caption provenance for a photo generated before it was opened."""
-        if item.caption_sources_read:
-            return
-        item.existing_caption_sources = read_caption_values(item.path, et=et)
-        item.caption_sources_read = True
+    def _on_open_reads_done(self, key: str, epoch: int, reads: OpenReads) -> None:
+        """Fold what the read found into its photo, and show it if it is still the one open."""
+        item = self._items.get(key)
+        if item is None or item.reads_epoch != epoch:
+            return  # removed since, or its file changed after the read began: read it again
+        apply_open_reads(item, reads)
+        if self._current is item:
+            self._detail.show_photo(item)
+
+    def _template_tags(self) -> tuple[str, ...]:
+        """
+        Name the tags to read for the copyright templates: every one this session has used.
+
+        Only the current template's tags left a photo opened meanwhile without one an earlier
+        template read. Typed again, that tag counted as read already, so the photo's preview went
+        without it.
+        """
+        current = field_tags_to_read(self._copyright_dialog.fields)
+        return tuple(sorted({*current, *(self._field_tags_read or ())}))
+
+    def _on_open_reads_finished(self) -> None:
+        """Free the finished read, and start the one the photo now on show still needs."""
+        if self._closing:
+            return  # closeEvent lets the thread go itself
+        job, self._open_job = self._open_job, None
+        self._release_open_reads()
+        current = self._current
+        # Not the photo just read, unless its file changed since: one whose metadata cannot be
+        # read stays unloaded, and is read again when it is next opened, not in a loop.
+        if (
+            current is not None
+            and open_needs(current).any
+            and job != (str(current.path), current.reads_epoch)
+        ):
+            self._start_open_reads(current)
+
+    def _release_open_reads(self) -> None:
+        """Let go of the read job, waiting only briefly: an ExifTool call cannot be stopped."""
+        if self._open_worker is not None:
+            self._open_worker.disconnect(self)
+            self._open_worker.deleteLater()
+            self._open_worker = None
+        if self._open_thread is not None:
+            release_thread(
+                self._open_thread,
+                timeout_ms=_OPEN_READ_STOP_TIMEOUT_MS,
+                detached_event="gui_open_read_stop_detached",
+                level="DEBUG",
+            )
+            self._open_thread = None
 
     def _ensure_field_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
         """Read the tags the Copyright row needs, for a photo generated before it opened."""
@@ -1923,12 +1915,6 @@ class MainWindow(QMainWindow):
         tags = field_tags_to_read(self._copyright_dialog.fields)
         item.field_sources = read_field_sources([item.path], tags, et=et)[item.path]
         item.field_sources_read = True
-
-    def _ensure_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
-        if item.sources_read:
-            return
-        item.existing_sources = read_metadata_sources(item.path, et=et)
-        item.sources_read = True
 
     def _show_empty(self) -> None:
         """Show the idle placeholder page instead of an empty detail form, and clear selection."""
@@ -2238,7 +2224,7 @@ class MainWindow(QMainWindow):
         if fields is not None and not tags <= known:
             self._field_tags_read = tuple(sorted(tags | known))
             for item in self._items.values():
-                item.field_sources_read = False
+                forget_field_sources(item)
             current = self._current
             # Not "loaded": a save marks the open photo for a reread, and it is still on screen.
             if current is not None and not current.metadata_unreadable:
@@ -2295,11 +2281,8 @@ class MainWindow(QMainWindow):
             item.error = ""
             item.known_fields = None
             self._scan.reread(key)  # the file changed, so read it again
-            item.loaded = False
+            mark_for_reread(item)
             item.metadata_unreadable = False
-            item.caption_sources_read = False
-            item.field_sources_read = False
-            item.sources_read = False
             self._refresh_status_cell(item)
             touched = True
         if not touched:
@@ -3101,8 +3084,12 @@ class MainWindow(QMainWindow):
     def _set_running(self, *, running: bool, total: int = 0) -> None:
         """Switch the window between idle and busy: buttons, progress bar, and the clock."""
         self._run_bar.generate_button.setEnabled(not running)
-        self._detail.generate_button.setEnabled(not running)
-        self._detail.save_button.setEnabled(not running)
+        if running:
+            self._detail.generate_button.setEnabled(False)
+            self._detail.save_button.setEnabled(False)
+        else:
+            # Through the pane, which keeps them off for a photo still being read or unreadable.
+            self._detail.refresh_buttons()
         self._run_bar.save_button.setEnabled(not running)
         self._run_bar.retry_button.setEnabled(not running and self._has_failures())
         self._connection_bar.set_testable(enabled=not running)
@@ -3297,6 +3284,7 @@ class MainWindow(QMainWindow):
         self._watch.stop_worker()
         self._folder_grid.stop_thumbs(blocking=True)
         self._detail.stop_preview()
+        self._release_open_reads()
         self._scan.stop()
         self._teardown_thread(closing=True)
         self._teardown_save_thread(closing=True)

@@ -105,6 +105,9 @@ class PhotoItem:
     existing_caption_sources: dict[str, list[CaptionValue]] = field(default_factory=dict)
     caption_sources_read: bool = False
     sources_read: bool = False
+    # Counts the times what was read of the file stopped being current (a save, an undo, new
+    # template tags). A read still in flight from before then must not land on the photo.
+    reads_epoch: int = 0
     has_proposal: bool = False
     from_cache: bool = False
     title: str = ""
@@ -343,6 +346,21 @@ def apply_harmonized(item: PhotoItem, keywords: list[str]) -> bool:
 def normalized_text(text: str | None) -> str:
     """Return *text* as the detail pane holds it: one kind of line break, outer space stripped."""
     return (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def mark_for_reread(item: PhotoItem) -> None:
+    """Have the next opening of *item* read its file again: the file changed since the last read."""
+    item.loaded = False
+    item.caption_sources_read = False
+    item.field_sources_read = False
+    item.sources_read = False
+    item.reads_epoch += 1
+
+
+def forget_field_sources(item: PhotoItem) -> None:
+    """Have the next opening of *item* read its template tags again: a template needs new ones."""
+    item.field_sources_read = False
+    item.reads_epoch += 1
 
 
 def note_edits_against_file(

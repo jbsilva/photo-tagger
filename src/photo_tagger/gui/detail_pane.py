@@ -124,6 +124,8 @@ class DetailPane(QScrollArea):
         self._save_options = save_options
         self._busy = busy
         self._item: PhotoItem | None = None
+        # The photo on show is waiting for its metadata read (show_reading), so it stays off.
+        self._reading = False
         # Bounded LRU cache keyed by path: keeps recent previews instant without unbounded RAM.
         self._preview_cache: OrderedDict[str, QPixmap] = OrderedDict()
         # One entry only: at _VIEWER_MAX a pixmap is tens of megabytes, and the last one is enough
@@ -397,8 +399,21 @@ class DetailPane(QScrollArea):
         background.
         """
         self._item = item
+        self._reading = False
         self._fill(item)
         self._set_enabled(enabled=True)
+
+    def show_reading(self, item: PhotoItem) -> None:
+        """
+        Show *item* with its fields off, while the window reads its metadata in the background.
+
+        Typing is held back until :meth:`show_photo`: the read seeds the fields, and would otherwise
+        race what was typed.
+        """
+        self._item = item
+        self._reading = True
+        self._fill(item)
+        self._set_enabled(enabled=False)
 
     def refresh_proposal(self, item: PhotoItem) -> None:
         """
@@ -437,13 +452,16 @@ class DetailPane(QScrollArea):
     def close_photo(self) -> None:
         """Stop showing a photo: gray the fields out and put the error banner away."""
         self._item = None
+        self._reading = False
         # A preview still decoding is cached when it lands, but nothing draws it any more.
         self._preview_key = None
         self._set_enabled(enabled=False)
 
     def refresh_buttons(self) -> None:
         """Turn the photo's buttons on again after something that held them (an undo) ended."""
-        if self._item is not None:
+        # Not while the photo's metadata is still being read: what was typed would be lost to the
+        # read, and a save would go out against what the file held before an undo.
+        if self._item is not None and not self._reading:
             self._set_enabled(enabled=True)
 
     def _set_enabled(self, *, enabled: bool) -> None:
@@ -461,7 +479,9 @@ class DetailPane(QScrollArea):
     def commit(self) -> None:
         """Copy the visible editable fields back onto the photo on show."""
         item = self._item
-        if item is None:
+        # While its metadata is read the fields are off, so nothing was typed there. They show the
+        # photo as it was when it opened, and must not overwrite what it got since.
+        if item is None or self._reading:
             return
         commit_edits(
             item,

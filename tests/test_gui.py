@@ -86,6 +86,7 @@ from photo_tagger.gui_state import (
     GenerateOptions,
     HarmonizeResult,
     Location,
+    OpenReads,
     PhotoItem,
     Proposal,
     SaveJob,
@@ -255,9 +256,18 @@ def _add_dir(window: gui.MainWindow, files: dict[str, Path]) -> None:
 
 
 def _select(window: gui.MainWindow, item: QTreeWidgetItem | None) -> None:
-    """Select a tree item, asserting it was actually found first."""
+    """Select a tree item, asserting it was actually found first, and wait for its reads."""
     assert item is not None
     window._tree.setCurrentItem(item)  # noqa: SLF001
+    _drain_open(window)
+
+
+def _drain_open(window: gui.MainWindow, timeout: float = 10.0) -> None:
+    """Pump the event loop until the reads of the photo just opened have landed."""
+    deadline = time.monotonic() + timeout
+    while window._open_thread is not None:  # noqa: SLF001
+        assert time.monotonic() < deadline, "the open reads never finished"
+        QApplication.processEvents()
 
 
 def _check_state(window: gui.MainWindow, path: Path) -> Qt.CheckState:
@@ -1633,6 +1643,10 @@ def test_selecting_a_photo_loads_and_populates(
     assert leaf is not None
     window._tree.setCurrentItem(leaf)  # noqa: SLF001 - triggers _on_current_changed
 
+    # The reads run in the background, and nothing can be typed until they land.
+    assert not window._detail._title.isEnabled()  # noqa: SLF001
+    _drain_open(window)
+    assert window._detail._title.isEnabled()  # noqa: SLF001
     assert window._detail._existing_title.text() == "Old Title"  # noqa: SLF001
     assert "Beach" in window._detail._existing_keywords.toPlainText()  # noqa: SLF001
     assert window._detail._title.text() == "Old Title"  # noqa: SLF001
@@ -3717,6 +3731,51 @@ def test_a_proposal_for_the_open_photo_leaves_its_buttons_off_during_the_run(
     assert not window._detail.generate_button.isEnabled()  # noqa: SLF001
 
 
+def test_a_read_from_before_the_file_changed_does_not_land(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save or an undo while the read ran makes it stale: the photo is read again."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    monkeypatch.setattr(window, "_start_open_reads", lambda _item: None)
+    window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+    stale = OpenReads(context=ImageContext(), captions={})
+
+    window._on_open_reads_done(str(img), item.reads_epoch - 1, stale)  # noqa: SLF001
+
+    assert not item.loaded
+    assert not window._detail._title.isEnabled()  # noqa: SLF001 - still waiting for its read
+
+
+def test_an_unreadable_photo_is_read_once_per_opening(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It stays unloaded, but the window does not read it again and again while it is open."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    reads: list[Path] = []
+
+    def unreadable(path: Path, **_kwargs: object) -> ImageContext:
+        reads.append(path)
+        msg = "bad file"
+        raise MetadataReadError(msg)
+
+    _patch_gui(monkeypatch, "read_image_context", unreadable)
+    _add_dir(window, {"a": img})
+
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    assert reads == [img]
+    assert window._items[str(img)].metadata_unreadable  # noqa: SLF001
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+
+
 def test_opening_a_photo_during_a_run_leaves_its_buttons_off(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -3728,6 +3787,7 @@ def test_opening_a_photo_during_a_run_leaves_its_buttons_off(
     monkeypatch.setattr(window, "_busy", lambda: True)
 
     window._open_location(Location(path=img, is_dir=False))  # noqa: SLF001
+    _drain_open(window)
 
     assert window._detail._title.isEnabled()  # noqa: SLF001
     assert not window._detail.save_button.isEnabled()  # noqa: SLF001
@@ -6102,9 +6162,31 @@ def test_after_an_undo_the_photo_buttons_and_a_queued_watch_batch_come_back(
 
     _run_undo(window, dry_run=False)
 
+    # The undo rewrote the open photo, which is read again: its fields and buttons wait for that
+    # read, or what was typed meanwhile would be lost to it (REV5-03).
+    if window._open_reads_job.running:  # noqa: SLF001
+        assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+    _drain_open(window)
     assert window._detail.save_button.isEnabled()  # noqa: SLF001
     assert window._detail.generate_button.isEnabled()  # noqa: SLF001
     assert taken == [True]
+
+
+def test_the_end_of_a_run_keeps_save_off_for_an_unreadable_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run's end turned Save This Photo on for a photo whose metadata could not be read."""
+    a, _b = _save_two_photos(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    window._items[str(a)].metadata_unreadable = True  # noqa: SLF001
+
+    window._set_running(running=True)  # noqa: SLF001
+    window._set_running(running=False)  # noqa: SLF001
+
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
+    assert window._detail.generate_button.isEnabled()  # noqa: SLF001
 
 
 def test_an_undo_preview_holds_no_run_back(
@@ -9647,6 +9729,20 @@ def test_a_grid_refilter_keeps_the_status_line(
     assert window._status.text() == "Saved 1 photo."  # noqa: SLF001
 
 
+def test_a_photo_is_read_for_every_template_tag_the_session_has_used(
+    window: gui.MainWindow,
+) -> None:
+    """
+    A tag typed, dropped, and typed again still finds its source on a photo opened in between.
+
+    Read for the current template only, that photo went without the tag, and the tag, already
+    counted as read, was not read for it again: its copyright preview lacked the city.
+    """
+    window._field_tags_read = ("XMP-photoshop:City",)  # noqa: SLF001 - an earlier template's
+
+    assert "XMP-photoshop:City" in window._template_tags()  # noqa: SLF001
+
+
 def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -9668,3 +9764,25 @@ def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
     window._on_grid_context_menu(QPoint(0, 0), str(img), [str(img)])  # noqa: SLF001
 
     assert asked == [str(img)]
+
+
+def test_a_read_that_crashes_still_ends_the_reading_state(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only ExifTool's own errors were caught: any other one left the photo reading for good."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+
+    def crash(_path: Path, **_kwargs: object) -> ImageContext:
+        msg = "a bug"
+        raise RuntimeError(msg)
+
+    _patch_gui(monkeypatch, "read_image_context", crash)
+    _add_dir(window, {"a": img})
+
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+
+    assert not window._detail.reading  # noqa: SLF001
+    assert not window._detail.save_button.isEnabled()  # noqa: SLF001
