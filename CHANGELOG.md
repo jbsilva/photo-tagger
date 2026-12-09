@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- The CLI writes its logs to `~/.local/state/photo-tagger/logs` instead of `./logs` in the current
+  folder, and deletes log files older than 10 days. Before, old logs were never deleted.
 - The inference cache key now hashes your prompt, hint, and vocabulary terms, not the prompt text
   built from them. Cached results from runs with `--hint` or `--vocabulary` are not reused once.
 - GUI: generation uses the `[inference]`, `[provider] retries`, `max_keywords`, and `prompt_file`

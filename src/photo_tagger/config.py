@@ -313,6 +313,16 @@ def state_dir() -> Path:
     return root / "photo-tagger"
 
 
+def default_log_folder() -> Path:
+    """
+    Return where the CLI writes its logs when ``--log-folder`` is not given.
+
+    Under the state folder, not the current one: a run started from a photo folder must not leave a
+    ``logs/`` folder in the photo library.
+    """
+    return state_dir() / "logs"
+
+
 def exiftool_executable() -> str | None:
     """
     Return an explicit ExifTool binary path, or None to find ``exiftool`` on PATH.

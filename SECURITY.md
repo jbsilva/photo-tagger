@@ -167,10 +167,11 @@ you safe:
 - Mind your GPS and location tags: the prompt surfaces GPS position and City/Country as context. If
   you do not want coordinates leaving your machine, process locally, or strip those tags with
   ExifTool before running against a remote endpoint.
-- Protect the on-disk artifacts: log files (`./logs` by default), the SQLite cache (`--cache-file`),
-  the summary JSON (`--summary-file`), and skip lists can contain file paths, generated descriptions
-  and keywords, and read location data. Keep them in a directory only you can read. If you do not
-  need an audit trail, turn off file logging with `--file-log-level OFF`.
+- Protect the on-disk artifacts: log files (`~/.local/state/photo-tagger/logs` for the CLI,
+  `~/.photo-tagger/logs/` for the GUI), the SQLite cache (`--cache-file`), the summary JSON
+  (`--summary-file`), and skip lists can contain file paths, generated descriptions and keywords,
+  and read location data. Keep them in a directory only you can read. If you do not need an audit
+  trail, turn off file logging with `--file-log-level OFF`.
 - Keep ExifTool, libraw, and the Python dependencies current: patching those upstream tools is how
   you stay ahead of image-parsing and metadata CVEs. Reinstall or upgrade photo-tagger to pick up
   bumped pins.

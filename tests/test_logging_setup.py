@@ -1,12 +1,15 @@
 """Tests for setup_logging."""
 
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from loguru import logger
 
-from photo_tagger.logging_setup import setup_logging
+from photo_tagger.config import default_log_folder
+from photo_tagger.logging_setup import prune_logs, setup_logging
 
 
 def test_setup_logging_creates_log_folder(tmp_path: Path) -> None:
@@ -158,3 +161,47 @@ def test_quiet_console_leaves_other_sinks_alone() -> None:
         logger.remove(logging_setup._CONSOLE_SINK.pop("id"))  # noqa: SLF001 - test cleanup.
 
     assert seen == ["still-recorded"]
+
+
+def _aged_log(folder: Path, name: str, days: float) -> Path:
+    """Create a log file whose modification time is *days* in the past."""
+    path = folder / name
+    path.write_text("{}")
+    old = time.time() - days * 86400
+    os.utime(path, (old, old))
+    return path
+
+
+def test_setup_logging_deletes_the_logs_of_old_runs(tmp_path: Path) -> None:
+    """
+    Each run stamps a new file name, which loguru's retention never matches.
+
+    So the logs of earlier runs are pruned at startup, or they pile up forever.
+    """
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    old = _aged_log(folder, "20260101000000_0-1-photo_tagger.log", days=30)
+    old_zip = _aged_log(folder, "20260101000000_0-2-photo_tagger.log.zip", days=30)
+    recent = _aged_log(folder, "20261120000000_0-3-photo_tagger.log", days=2)
+    unrelated = _aged_log(folder, "notes.txt", days=30)
+    setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=folder)
+    assert not old.exists()
+    assert not old_zip.exists()
+    assert recent.exists()
+    assert unrelated.exists()
+
+
+def test_prune_logs_reports_how_many_went(tmp_path: Path) -> None:
+    """The count says what happened, so a caller can log it."""
+    _aged_log(tmp_path, "a-photo_tagger.log", days=11)
+    _aged_log(tmp_path, "b-photo_tagger.log", days=1)
+    assert prune_logs(tmp_path) == 1
+
+
+def test_the_cli_logs_to_the_state_folder_by_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run started in a photo folder must not leave a logs/ folder in the library."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    assert default_log_folder() == tmp_path / "state" / "photo-tagger" / "logs"

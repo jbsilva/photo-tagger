@@ -77,6 +77,29 @@ def quiet_console_logging() -> None:
     _CONSOLE_SINK["id"] = logger.add(sys.stderr, level="WARNING", format=_format_quiet_record)
 
 
+# Log files older than this are deleted when a run starts.
+_KEEP_LOG_DAYS = 10
+_LOG_SUFFIX = "-photo_tagger.log"
+
+
+def prune_logs(log_folder: Path, *, keep_days: int = _KEEP_LOG_DAYS) -> int:
+    """
+    Delete this app's log files older than *keep_days* in *log_folder*; return how many went.
+
+    loguru's own ``retention`` only ever looks at files named like the current one, and each run
+    stamps a new name, so without this the logs of earlier runs would pile up forever. Best-effort:
+    a file that cannot be read or deleted is left alone.
+    """
+    cutoff = datetime.now(tz=UTC).timestamp() - keep_days * 86400
+    removed = 0
+    for path in log_folder.glob(f"*{_LOG_SUFFIX}*"):
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                removed += 1
+    return removed
+
+
 def setup_logging(
     file_log_level: LogLevel = "DEBUG",
     console_log_level: LogLevel = "INFO",
@@ -97,15 +120,15 @@ def setup_logging(
     logger.remove()
     if file_log_level != "OFF":
         log_folder.mkdir(parents=True, exist_ok=True)
+        prune_logs(log_folder)
         stamp = datetime.now(tz=UTC).strftime("%Y%m%d%H%M%S_%f")
-        log_file = log_folder / f"{stamp}-{os.getpid()}-photo_tagger.log"
+        log_file = log_folder / f"{stamp}-{os.getpid()}{_LOG_SUFFIX}"
         logger.add(
             log_file,
             level=file_log_level,
             format=_FILE_FORMAT,
             serialize=True,
             rotation="500 MB",
-            retention="10 days",
             compression="zip",
         )
         # DEBUG-level records carry the `extra` context (file paths, provider URLs); restrict to

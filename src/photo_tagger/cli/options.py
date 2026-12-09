@@ -23,8 +23,8 @@ command line (the GUI).
 
 import functools
 import typing
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path  # noqa: TC003 - cyclopts reads the annotations at runtime.
 from typing import Annotated, Any, get_args
 
 from cyclopts import App, ArgumentCollection, Parameter, validators
@@ -584,13 +584,16 @@ class LogConfig(LogSettings):
         ),
     ] = "INFO"
     log_folder: Annotated[
-        Path,
+        Path | None,
         Parameter(
             name=("--log-folder",),
             validator=validators.Path(file_okay=False, dir_okay=True),
-            help="Folder where log files are stored",
+            help=(
+                "Folder where log files are stored. Default: 'logs' in the state folder "
+                "(~/.local/state/photo-tagger/logs)"
+            ),
         ),
-    ] = field(default_factory=lambda: Path("logs"))
+    ] = None
     otel: Annotated[
         bool,
         Parameter(

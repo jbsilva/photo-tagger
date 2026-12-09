@@ -408,11 +408,11 @@ Filters narrow the resolved batch before any model call. Timestamps use ISO 8601
 photo-tagger writes a timestamped log file and mirrors messages to stderr, so stdout stays clean for
 [`--json`](#display) output.
 
-| Flag                        | Default | Env var | Description                                                        |
-| --------------------------- | ------- | ------- | ------------------------------------------------------------------ |
-| `--console-log-level` LEVEL | `INFO`  | `-`     | `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`/`OFF`. `OFF` disables. |
-| `--file-log-level` LEVEL    | `DEBUG` | `-`     | Same levels. `OFF` disables the file log.                          |
-| `--log-folder` PATH         | `logs`  | `-`     | Folder for timestamped log files.                                  |
+| Flag                        | Default | Env var | Description                                                                                              |
+| --------------------------- | ------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `--console-log-level` LEVEL | `INFO`  | `-`     | `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`/`OFF`. `OFF` disables.                                       |
+| `--file-log-level` LEVEL    | `DEBUG` | `-`     | Same levels. `OFF` disables the file log.                                                                |
+| `--log-folder` PATH         | state   | `-`     | Folder for log files. Default: `~/.local/state/photo-tagger/logs`. Files older than 10 days are deleted. |
 
 ### Tracing model calls
 

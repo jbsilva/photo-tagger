@@ -159,7 +159,7 @@ dry_run = false           # Run the model and log results, but write nothing.
 [log]
 file_log_level = "DEBUG"     # DEBUG/INFO/WARNING/ERROR/CRITICAL/OFF.
 console_log_level = "INFO"   # Same levels; OFF disables.
-log_folder = "logs"          # Folder for timestamped log files.
+# log_folder = "logs"        # Folder for log files. Default: ~/.local/state/photo-tagger/logs.
 otel = false                 # Export an OpenTelemetry trace of every model call.
 # otel_endpoint = "http://localhost:4318/v1/traces"  # Where to send them.
 # otel needs otel_endpoint, or an OTEL_EXPORTER_OTLP_* variable from the list above.

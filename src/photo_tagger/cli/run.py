@@ -35,7 +35,7 @@ from photo_tagger.cli.telemetry import (
     PhotoStats,
     run_from_totals,
 )
-from photo_tagger.config import DEFAULT_USER_PROMPT
+from photo_tagger.config import DEFAULT_USER_PROMPT, default_log_folder
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -151,17 +151,18 @@ def _maybe_str(value: Path | None) -> str | None:
 
 def start_run(log: LogConfig) -> None:
     """Set up the log sinks, tracing, and the ExifTool path a tag or watch run needs."""
+    log_folder = log.log_folder or default_log_folder()
     try:
         setup_logging(
             file_log_level=log.file_log_level,
             console_log_level=log.console_log_level,
-            log_folder=log.log_folder,
+            log_folder=log_folder,
         )
     except OSError as exc:
         # No sink is guaranteed to be active yet (setup_logging removes the default one before it
         # can fail), so this cannot rely on the logger; write directly to stderr like the gui
         # command's own pre-logging error path does.
-        sys.stderr.write(f"Could not set up logging at {log.log_folder}: {exc}\n")
+        sys.stderr.write(f"Could not set up logging at {log_folder}: {exc}\n")
         raise SystemExit(1) from exc
     enable_tracing(log)
     export_exiftool_path()
@@ -410,7 +411,7 @@ def log_startup(setup: RunSetup) -> None:
         output_language=inference.output_language,
         hint=inference.hint,
         retries=provider.retries,
-        log_folder=str(run.log.log_folder),
+        log_folder=str(run.log.log_folder or default_log_folder()),
     )
 
 

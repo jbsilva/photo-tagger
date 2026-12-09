@@ -8,8 +8,8 @@ layer.
 """
 
 import typing
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
 from typing import TYPE_CHECKING, Any
 
 from photo_tagger.config import (
@@ -129,7 +129,8 @@ class LogSettings:
 
     file_log_level: LogLevel = "DEBUG"
     console_log_level: LogLevel = "INFO"
-    log_folder: Path = field(default_factory=lambda: Path("logs"))
+    # None means the default under the state folder (see config.default_log_folder).
+    log_folder: Path | None = None
     otel: bool = False
     otel_endpoint: str | None = None
     otel_content: bool = False
