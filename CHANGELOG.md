@@ -68,6 +68,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- An `undo` stopped with Ctrl-C drops the files it already put back from the journal. Before, the
+  next `undo` found them changed and refused them.
 - A notice template drops control characters from the tags it reads (such as a camera's NUL
   padding). A tag over 256 characters (a caption pasted into a name field) counts as missing, so the
   template's fallback is written.

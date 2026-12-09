@@ -543,18 +543,26 @@ def undo_run(
     *,
     force: bool = False,
     dry_run: bool = False,
+    results: list[UndoResult] | None = None,
 ) -> list[UndoResult]:
-    """Undo every recorded write, newest first, collapsing duplicate writes per target."""
+    """
+    Undo every recorded write, newest first, collapsing duplicate writes per target.
+
+    Each result goes into *results* (a new list by default) as soon as its file is done, so a caller
+    stopped halfway (Ctrl-C) can still settle the journal with what was put back. Without that, the
+    next undo found those files changed and refused them.
+    """
     steps = _collapse_records(records)
-    results = [
-        _undo_one(
-            step.record,
-            force=force,
-            dry_run=dry_run,
-            remove_run_backup=step.remove_run_backup,
+    results = [] if results is None else results
+    for step in steps:
+        results.append(
+            _undo_one(
+                step.record,
+                force=force,
+                dry_run=dry_run,
+                remove_run_backup=step.remove_run_backup,
+            ),
         )
-        for step in steps
-    ]
     counts: dict[str, int] = {}
     for result in results:
         counts[result.action] = counts.get(result.action, 0) + 1

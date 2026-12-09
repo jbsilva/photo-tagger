@@ -132,10 +132,15 @@ def undo(
 
     verb = "Would undo" if dry_run else "Undoing"
     console.print(f"{verb} run {escape_markup(journal_path.name)}")
-    results = undo_run(records, force=force, dry_run=dry_run)
+    results: list[UndoResult] = []
+    try:
+        undo_run(records, force=force, dry_run=dry_run, results=results)
+    finally:
+        # Also on Ctrl-C: the files already put back leave the journal, or the next undo
+        # would find them changed and refuse them.
+        if not dry_run:
+            settle_journal(journal_path, records, results)
     put_back = sum(result.action in _UNDO_OK_ACTIONS for result in results)
     telemetry.note(entries=len(results), put_back=put_back, left_alone=len(results) - put_back)
-    if not dry_run:
-        settle_journal(journal_path, records, results)
     if not _render_undo_results(results, console, dry_run=dry_run):
         raise SystemExit(1)

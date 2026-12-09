@@ -15,6 +15,7 @@ import os
 import sys
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 from unittest.mock import MagicMock, patch
 
@@ -46,7 +47,11 @@ from photo_tagger.cli.options import (
     to_telemetry_settings,
 )
 from photo_tagger.errors import BatchError, DiscoveryError, MetadataReadError, ProviderError
-from photo_tagger.metadata import SOURCE_SIDECAR, FieldReading, FieldSources
+from photo_tagger.metadata import (
+    SOURCE_SIDECAR,
+    FieldReading,
+    FieldSources,
+)
 from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal
 from photo_tagger.metadata.write_plan import WriteTarget
 from photo_tagger.pacing import SECONDS_PER_MINUTE
@@ -57,7 +62,6 @@ from photo_tagger.vocabulary.organize import OrganizeStats
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -2054,6 +2058,42 @@ def test_undo_force_finishes_a_run_that_a_first_undo_left_half_done(tmp_path: Pa
     assert journal.with_name(journal.name + ".undone").exists()
 
 
+def test_undo_stopped_halfway_keeps_only_what_is_left_in_the_journal(tmp_path: Path) -> None:
+    """After Ctrl-C, the next undo finds only the file not yet put back, and finishes the run."""
+    first, second = tmp_path / "a.xmp", tmp_path / "b.xmp"
+    first.write_text("generated", encoding="utf-8")
+    second.write_text("generated", encoding="utf-8")
+    journal = _journal_with(tmp_path, first, created=True)
+    other = _journal_with(tmp_path / "other", second, created=True)
+    journal.write_text(
+        journal.read_text(encoding="utf-8") + other.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    real_unlink = Path.unlink
+    calls: list[Path] = []
+
+    def interrupted(self: Path, *, missing_ok: bool = False) -> None:
+        calls.append(self)
+        if len(calls) > 1:
+            raise KeyboardInterrupt
+        real_unlink(self, missing_ok=missing_ok)
+
+    with (
+        patch.object(Path, "unlink", interrupted),
+        pytest.raises(SystemExit),  # Ctrl-C ends the CLI with exit 130
+    ):
+        main_module.app(["undo", "--run", str(journal)])
+
+    assert not second.exists()  # newest first
+    assert [json.loads(line)["target"] for line in journal.read_text().splitlines()] == [
+        str(first),
+    ]
+    with contextlib.suppress(SystemExit):
+        main_module.app(["undo", "--run", str(journal)])
+    assert not first.exists()
+    assert journal.with_name(journal.name + ".undone").exists()
+
+
 def test_undo_list_reports_recorded_runs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4009,7 +4049,9 @@ def test_a_configured_exiftool_that_is_not_there_counts_as_missing(
 ) -> None:
     """Starting a configured binary that does not exist names that binary, not a photo."""
     monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/opt/tools/et-13")
-    exc = FileNotFoundError(2, "No such file or directory", "/opt/tools/et-13")
+    # What starting it names: the path made absolute, which adds a drive on Windows.
+    started = str(Path("/opt/tools/et-13").absolute())
+    exc = FileNotFoundError(2, "No such file or directory", started)
 
     assert cli_fields._names_exiftool(exc) is True  # noqa: SLF001 - the rule under test.
     assert (
