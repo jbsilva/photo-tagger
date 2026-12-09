@@ -563,10 +563,18 @@ class GuiUsage:
             self._saved.add(str(item.path))
             self.review.add(item, now=now, stamp_only=stamp_only)
 
-    def saved_single(self, item: PhotoItem, *, ok: bool, now: float) -> None:
+    def saved_single(
+        self,
+        item: PhotoItem,
+        *,
+        ok: bool,
+        now: float,
+        stamp_only: bool = False,
+        kept: bool = False,
+    ) -> None:
         """Count a photo saved on its own from the detail pane: part of the session, not a run."""
         self.single_saves += 1
-        self.saved(item, ok=ok, now=now)
+        self.saved(item, ok=ok, now=now, stamp_only=stamp_only, kept=kept)
 
     def run_end(
         self,

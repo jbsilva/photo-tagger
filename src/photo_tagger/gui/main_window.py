@@ -165,6 +165,7 @@ from photo_tagger.gui_state import (
     with_notice_written,
     with_targets_written,
     write_save_job,
+    writes_nothing,
 )
 from photo_tagger.gui_state.usage import (
     JOB_GENERATE,
@@ -2316,14 +2317,25 @@ class MainWindow(QMainWindow):
         """
         options = self._save_options()
         job = build_save_job(item, options)
+        kept = False
         try:
             extra = self._copyright_tags_for(options, item)
             job = with_notice_written(job, extra)
+            kept = writes_nothing(job, extra)
             ok, targets = write_save_job(job, extra, options, journal=self._single_save_journal())
         except Exception as exc:  # noqa: BLE001 - exiftool itself failing to start must surface
             # as a failed save, not an uncaught exception Qt swallows into the log unseen.
             logger.exception("gui_save_single_failed", error=str(exc), file=str(job.path))
             ok, targets = False, []
+        # Counted as a batch save counts: a stamp alone is no review, and a photo that kept its
+        # notice wrote nothing. Both were counted as full saves.
+        self._usage.saved_single(
+            item,
+            ok=ok,
+            now=time.monotonic(),
+            stamp_only=not reports_status(item, job),
+            kept=kept,
+        )
         self._apply_write_result(item, with_targets_written(job, targets), ok=ok)
         return ok
 
@@ -2357,7 +2369,6 @@ class MainWindow(QMainWindow):
             return
         self._commit_current()
         ok = self._write_item(self._current)
-        self._usage.saved_single(self._current, ok=ok, now=time.monotonic())
         name = self._current.path.name
         self._tree.resort()
         self._update_status()
