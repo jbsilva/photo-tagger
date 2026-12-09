@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from datetime import datetime
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +39,7 @@ from photo_tagger.metadata import (
     metadata_targets,
     read_all_tags,
     read_caption_values,
+    read_capture_times,
     read_field_sources,
     read_fields,
     read_image_context,
@@ -635,6 +637,33 @@ def test_read_field_sources_reads_the_capture_date_and_the_sidecar(tmp_path: Pat
     assert found.values == {"EXIF:DateTimeOriginal": "2019:07:14 10:32:11", "XMP-dc:Creator": "Ada"}
     assert found.sidecar["XMP-dc:Creator"] == "Ada"
     assert "XMP-dc:Creator" not in found.image
+
+
+def test_a_capture_time_corrected_in_the_sidecar_wins(tmp_path: Path) -> None:
+    """Lightroom's Edit Capture Time writes the new time to a RAW's sidecar, not into the RAW."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _set_capture_date(img, "2019:07:14 10:32:11")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute(
+            "-o",
+            str(tmp_path / "img.xmp"),
+            "-XMP-exif:DateTimeOriginal=2019:07:14 12:00:00",
+        )
+
+    assert read_capture_times([img]) == {img: datetime(2019, 7, 14, 12, 0, 0)}  # noqa: DTZ001
+
+
+def test_a_photo_with_no_capture_time_is_dated_by_its_create_date(tmp_path: Path) -> None:
+    """A scan or an export often carries CreateDate alone; shoot mode fell back to the file time."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            files=[str(img)],
+            tags={"EXIF:CreateDate": "2020:01:02 03:04:05"},
+            params=["-overwrite_original"],
+        )
+
+    assert read_capture_times([img]) == {img: datetime(2020, 1, 2, 3, 4, 5)}  # noqa: DTZ001
 
 
 def test_read_field_sources_never_dates_a_photo_by_its_file_time(tmp_path: Path) -> None:

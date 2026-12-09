@@ -160,7 +160,10 @@
       "IMG.jpg"
      ],
      "tags": [
-      "EXIF:DateTimeOriginal"
+      "XMP-exif:DateTimeOriginal",
+      "EXIF:DateTimeOriginal",
+      "XMP-photoshop:DateCreated",
+      "EXIF:CreateDate"
      ],
      "params": [
       "-api",
@@ -424,7 +427,10 @@
       "IMG.jpg"
      ],
      "tags": [
-      "EXIF:DateTimeOriginal"
+      "XMP-exif:DateTimeOriginal",
+      "EXIF:DateTimeOriginal",
+      "XMP-photoshop:DateCreated",
+      "EXIF:CreateDate"
      ],
      "params": [
       "-api",
@@ -689,10 +695,14 @@
     },
     {
      "files": [
-      "IMG.orf"
+      "IMG.orf",
+      "IMG.xmp"
      ],
      "tags": [
-      "EXIF:DateTimeOriginal"
+      "XMP-exif:DateTimeOriginal",
+      "EXIF:DateTimeOriginal",
+      "XMP-photoshop:DateCreated",
+      "EXIF:CreateDate"
      ],
      "params": [
       "-api",
@@ -701,6 +711,9 @@
      "result": [
       {
        "SourceFile": "IMG.orf"
+      },
+      {
+       "SourceFile": "IMG.xmp"
       }
      ]
     },

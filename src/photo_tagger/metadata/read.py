@@ -368,43 +368,40 @@ def _is_safe_path(path: Path) -> bool:
     return True
 
 
+# The tags a capture time is read from, first found wins: the time a person set (Lightroom's Edit
+# Capture Time writes a RAW's new time to its sidecar's XMP), then the camera's own, then the dates
+# a scan or an export carries when it has no capture time.
+_CAPTURE_TIME_TAGS = (
+    "XMP-exif:DateTimeOriginal",
+    TAG_EXIF_DATE_TIME_ORIGINAL,
+    "XMP-photoshop:DateCreated",
+    "EXIF:CreateDate",
+)
+
+
 def read_capture_times(
     image_paths: Iterable[Path],
     *,
     et: ExifToolLike | None = None,
 ) -> dict[Path, datetime]:
     """
-    Read ``EXIF:DateTimeOriginal`` for every path in a single exiftool call.
+    Read the capture time of every path, from the photo and its sidecar, in one exiftool call.
 
     Returns naive datetimes in the camera's own local time, which is what a capture timestamp means
-    and what makes gaps between frames comparable. Paths whose tag is missing, blank, or malformed
-    are simply absent from the result, leaving the caller free to fall back to the file mtime.
+    and what makes gaps between frames comparable. Paths with no usable time in any of
+    :data:`_CAPTURE_TIME_TAGS` are absent from the result, leaving the caller free to fall back to
+    the file mtime. Reading ``EXIF:DateTimeOriginal`` alone, shoot mode missed a time corrected in
+    the sidecar and dated a scan without one by its file.
     """
     paths = [path for path in image_paths if path.is_file() and _is_safe_path(path)]
     if not paths:
         return {}
-
-    try:
-        blocks = _batched_get_tags(
-            et,
-            files=[str(p) for p in paths],
-            tags=[TAG_EXIF_DATE_TIME_ORIGINAL],
-        )
-    except _EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_read_capture_times", error=str(exc))
-        return {}
-
-    by_source = {path: path for path in paths}
     times: dict[Path, datetime] = {}
-    for block in blocks:
-        source = block.get("SourceFile")
-        raw = block.get(TAG_EXIF_DATE_TIME_ORIGINAL)
-        if not source or not raw:
-            continue
-        image_path = by_source.get(Path(str(source)))
-        parsed = _parse_exif_datetime(str(raw))
-        if image_path is not None and parsed is not None:
-            times[image_path] = parsed
+    for path, sources in read_field_sources(paths, _CAPTURE_TIME_TAGS, et=et).items():
+        values = sources.values  # the sidecar's answer first
+        parsed = (_parse_exif_datetime(values.get(tag, "")) for tag in _CAPTURE_TIME_TAGS)
+        if (found := next((time for time in parsed if time is not None), None)) is not None:
+            times[path] = found
     logger.debug("capture_times_read", requested=len(paths), found=len(times))
     return times
 

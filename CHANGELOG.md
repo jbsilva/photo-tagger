@@ -73,6 +73,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--session-gap` reads a capture time corrected in the XMP sidecar, and dates a photo without one
+  by its `CreateDate` or `DateCreated`. Before, it read only the photo's own `DateTimeOriginal` and
+  fell back to the file time.
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
 - `--session-gap` in a language other than English no longer merges words that only share a stem
