@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Settings > Keyword Rules dialog: the controlled vocabulary and the session gap."""
 
 from pathlib import Path

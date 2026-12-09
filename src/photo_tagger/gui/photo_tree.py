@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The photo list: checkable rows, nested under folder rows or flat, found through an index."""
 
 from typing import TYPE_CHECKING
@@ -160,7 +159,7 @@ class PhotoTree(QTreeWidget):
             # a tooltip here in a way it is not under a folder row that already names it.
             leaf.setToolTip(COL_NAME, safe_tooltip(str(path)))
 
-    def _add_folder_node(self, parent: object, node: FolderNode) -> None:
+    def _add_folder_node(self, parent: QTreeWidget | QTreeWidgetItem, node: FolderNode) -> None:
         """Add one folder's row under *parent*, its subfolders and photos beneath it."""
         folder_item = SortableTreeItem(parent, [node.label, ""])
         folder_item.setData(0, PATH_ROLE, str(node.path))
@@ -174,7 +173,12 @@ class PhotoTree(QTreeWidget):
             self._add_leaf(folder_item, path, path.name)
         self._sync_folder_check(folder_item)
 
-    def _add_leaf(self, parent: object, path: Path, label: str) -> SortableTreeItem:
+    def _add_leaf(
+        self,
+        parent: QTreeWidget | QTreeWidgetItem,
+        path: Path,
+        label: str,
+    ) -> SortableTreeItem:
         """Add one photo's row under *parent*, showing it as *label*."""
         item = self._items[str(path)]
         leaf = SortableTreeItem(parent, [label, file_type_label(path), "", ""])
@@ -217,8 +221,7 @@ class PhotoTree(QTreeWidget):
 
     def _set_descendants_checked(self, folder_item: QTreeWidgetItem, state: Qt.CheckState) -> None:
         """Give every row under *folder_item* its *state*, and every photo there the same."""
-        for index in range(folder_item.childCount()):
-            child = folder_item.child(index)
+        for child in _children(folder_item):
             child.setCheckState(0, state)
             if bool(child.data(0, IS_DIR_ROLE)):
                 self._set_descendants_checked(child, state)
@@ -236,7 +239,7 @@ class PhotoTree(QTreeWidget):
 
     def _sync_folder_check(self, folder_item: QTreeWidgetItem) -> None:
         """Check a folder when all of it is checked, clear it when none is, mix it otherwise."""
-        states = {folder_item.child(i).checkState(0) for i in range(folder_item.childCount())}
+        states = {child.checkState(0) for child in _children(folder_item)}
         if states == {Qt.CheckState.Checked}:
             folder_item.setCheckState(0, Qt.CheckState.Checked)
         elif states == {Qt.CheckState.Unchecked}:
@@ -279,3 +282,8 @@ def _render_status_cells(leaf: QTreeWidgetItem, item: PhotoItem) -> None:
         # would claim what the file no longer holds.
         leaf.setText(COL_TAGGED, "")
         leaf.setToolTip(COL_TAGGED, "")
+
+
+def _children(row: QTreeWidgetItem) -> list[QTreeWidgetItem]:
+    """Return the rows directly under *row*, in order."""
+    return [child for index in range(row.childCount()) if (child := row.child(index)) is not None]

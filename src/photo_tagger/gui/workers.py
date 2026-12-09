@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """
 The background jobs the window runs: one QObject per job, each moved onto its own QThread.
 
@@ -10,6 +9,7 @@ harmonization, the vocabulary build, and the folder watch each get their own, so
 another.
 """
 
+from dataclasses import replace
 from itertools import islice
 from typing import TYPE_CHECKING
 
@@ -69,10 +69,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
     from pathlib import Path
 
-    from exiftool import ExifToolHelper
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+    from pydantic_ai import Agent
 
     from photo_tagger.metadata import FieldSources
     from photo_tagger.metadata.undo import UndoJournal, WriteRecord
+    from photo_tagger.models import GeneratedMetadata
     from photo_tagger.providers import ProviderName
     from photo_tagger.vocabulary.trim import TrimRules
 
@@ -244,7 +246,11 @@ class GenerateWorker(QObject):
         for path in paths:
             self.file_failed.emit(str(path), message, kind, err_type, permanent)
 
-    def _run_batch(self, agent: object, cache: InferenceCache | None) -> None:
+    def _run_batch(
+        self,
+        agent: Agent[None, GeneratedMetadata],
+        cache: InferenceCache | None,
+    ) -> None:
         """Analyze every photo in the batch through one shared ExifTool helper."""
         emitted = 0
         try:
@@ -340,7 +346,7 @@ class GenerateWorker(QObject):
 
     def _generate_one(
         self,
-        agent: object,
+        agent: Agent[None, GeneratedMetadata],
         path: Path,
         cache: InferenceCache | None,
         *,
@@ -595,34 +601,35 @@ class OpenReadWorker(QObject):
         self._needs = needs
         self._field_tags = field_tags
         self._epoch = epoch
+        self._reads = OpenReads()
 
     def run(self) -> None:
         """Read every part the photo needs, then report what was found."""
-        found: dict[str, object] = {}
+        self._reads = OpenReads()
         try:
             with managed_helper(None) as et:
-                self._read(et, found)
+                self._read(et)
         except (OSError, ExifToolException) as exc:
             # ExifTool missing, too old, or not starting: the photo still opens, with saving
             # held back, as for a photo whose metadata could not be read.
             logger.warning("gui_metadata_read_failed", file=self._path.name, error=str(exc))
-            found["failure"] = str(exc)
+            self._reads = replace(self._reads, failure=str(exc))
         except Exception as exc:  # noqa: BLE001 - anything else must still end the read below.
             # Without done, the photo stayed in its reading state for good, its fields off, and no
             # other photo's read started either.
             logger.exception("gui_metadata_read_crashed", file=self._path.name, error=str(exc))
-            found["failure"] = str(exc)
-        self.done.emit(str(self._path), self._epoch, OpenReads(**found))
+            self._reads = replace(self._reads, failure=str(exc))
+        self.done.emit(str(self._path), self._epoch, self._reads)
         self.finished.emit()
 
-    def _read(self, et: ExifToolHelper | None, found: dict[str, object]) -> None:
-        """Read the parts in turn into *found*, so a failure keeps the ones read before it."""
+    def _read(self, et: ExifToolHelper | None) -> None:
+        """Read the parts in turn into ``_reads``, so a failure keeps the ones read before it."""
         needs, path = self._needs, self._path
         if needs.load:
             try:
                 # Strict: a photo whose metadata cannot be read must not seed an empty working
                 # copy, or a save would replace the keywords it already has.
-                found["context"] = read_image_context(
+                context = read_image_context(
                     path,
                     et=et,
                     field_tags=self._field_tags,
@@ -630,15 +637,17 @@ class OpenReadWorker(QObject):
                 )
             except MetadataReadError as exc:
                 logger.warning("gui_metadata_read_failed", file=path.name, error=str(exc))
-                found["unreadable"] = str(exc)
+                self._reads = replace(self._reads, unreadable=str(exc))
             else:
-                found["captions"] = read_caption_values(path, et=et)
-        if needs.captions and "captions" not in found:
-            found["captions"] = read_caption_values(path, et=et)
-        if needs.fields and "context" not in found:
-            found["field_sources"] = read_field_sources([path], self._field_tags, et=et)[path]
+                self._reads = replace(self._reads, context=context)
+                self._reads = replace(self._reads, captions=read_caption_values(path, et=et))
+        if needs.captions and self._reads.captions is None:
+            self._reads = replace(self._reads, captions=read_caption_values(path, et=et))
+        if needs.fields and self._reads.context is None:
+            sources = read_field_sources([path], self._field_tags, et=et)[path]
+            self._reads = replace(self._reads, field_sources=sources)
         if needs.sources:
-            found["sources"] = read_metadata_sources(path, et=et)
+            self._reads = replace(self._reads, sources=read_metadata_sources(path, et=et))
 
 
 class MetadataScanWorker(QObject):

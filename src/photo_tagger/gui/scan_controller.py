@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The background metadata scan behind the Tagged column, and the row under the list for it."""
 
 from pathlib import Path
@@ -9,7 +8,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QToolButton, QWidget
 
-from photo_tagger.gui.threads import release_thread, start_in_thread
+from photo_tagger.gui.threads import disconnect_from, release_thread, start_in_thread
 from photo_tagger.gui.workers import MetadataScanWorker
 from photo_tagger.gui_state import tooltip
 from photo_tagger.i18n import _, gettext_noop
@@ -262,7 +261,7 @@ class ScanController(QObject):
             # Cut the worker loose before letting go of it. A scan detached by the timeout below
             # keeps running, and its late finished signal would otherwise reach _on_finished and
             # tear down whatever scan is current by then, not the one that just ended.
-            self._worker.disconnect(self)
+            disconnect_from(self._worker, self)
             self._worker.deleteLater()
         if self._thread is not None:
             # A big folder, or a hung exiftool, can outlast the timeout. pyexiftool exposes no way

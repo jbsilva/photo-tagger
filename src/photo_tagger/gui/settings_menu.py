@@ -1,9 +1,8 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Settings menu: the toggles every run and save follows, and the two languages."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtGui import QAction, QActionGroup
@@ -35,6 +34,16 @@ if TYPE_CHECKING:
     from PySide6.QtCore import SignalInstance
 
     from photo_tagger.settings import Defaults
+
+
+class MenuConfigValues(TypedDict):
+    """The Settings menu toggles as the config file stores them, keyed like GuiConfigValues."""
+
+    telemetry_enabled: bool
+    undo_log: bool
+    notify: bool
+    notify_sound: bool
+    repair_language: bool
 
 
 class SettingsMenu(QMenu):
@@ -460,7 +469,7 @@ class SettingsMenu(QMenu):
             sound=self._notify_sound_action.isChecked(),
         )
 
-    def config_values(self) -> dict[str, bool]:
+    def config_values(self) -> MenuConfigValues:
         """Return the toggles as the config file stores them, keyed like GuiConfigValues."""
         return {
             "telemetry_enabled": self._config_telemetry_enabled,

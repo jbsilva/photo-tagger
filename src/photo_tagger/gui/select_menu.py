@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Select menu above the photo list: check and uncheck photos in bulk."""
 
 from typing import TYPE_CHECKING

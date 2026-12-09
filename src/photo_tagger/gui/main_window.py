@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """
 The main window, laid out along the add -> generate -> review -> save workflow.
 
@@ -41,6 +40,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QMenuBar,
     QMessageBox,
     QPushButton,
     QSplitter,
@@ -88,7 +88,7 @@ from photo_tagger.gui.select_menu import SelectMenu
 from photo_tagger.gui.settings_menu import SettingsMenu
 from photo_tagger.gui.style import app_icon, svg_icon
 from photo_tagger.gui.telemetry_reporter import GuiTelemetryReporter, TelemetryHooks
-from photo_tagger.gui.threads import join_thread, release_thread, start_in_thread
+from photo_tagger.gui.threads import disconnect_from, join_thread, release_thread, start_in_thread
 from photo_tagger.gui.undo_dialog import UndoDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
@@ -191,7 +191,7 @@ if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable, Iterable
 
-    from exiftool import ExifToolHelper
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.settings import Defaults
@@ -388,12 +388,12 @@ class MainWindow(QMainWindow):
         typed in one is still there the next time it opens.
         """
         self._keyword_rules_dialog = self._build_keyword_rules_dialog()
-        self._copyright_dialog = CopyrightDialog(
+        self._copyright_dialog: CopyrightDialog = CopyrightDialog(
             self,
             self._defaults.output,
             preview_year=self._preview_year,
         )
-        self._field_tags_read: object = None  # the tags the sources were read for, see below
+        self._field_tags_read: tuple[str, ...] | None = None  # the tags the sources were read for
         self._copyright_dialog.changed.connect(self._on_copyright_changed)
         self._on_copyright_changed()
         # How hard a run may push the machine, from the config file's [pacing] table.
@@ -413,7 +413,7 @@ class MainWindow(QMainWindow):
         self._undo_dialog.used.connect(self._count)
         self._undo_dialog.undone.connect(self._on_undone)
         self._undo_dialog.idle.connect(self._on_undo_idle)
-        self._watch = WatchController(
+        self._watch: WatchController = WatchController(
             self,
             recursive=self._recursive.isChecked(),
             extensions=lambda: self._extensions.text().strip(),
@@ -583,10 +583,7 @@ class MainWindow(QMainWindow):
         self._wire_settings_menu()
 
         help_menu = self._help_menu = menubar.addMenu(_("Help"))
-        help_menu.addAction(
-            _("Documentation"),
-            lambda: (self._count("docs"), QDesktopServices.openUrl(QUrl(DOCS_URL))),
-        )
+        help_menu.addAction(_("Documentation"), self._open_docs)
         help_menu.addSeparator()
         # Held back during a run, with the Test button: a second model request beside the run's
         # competes for a local server, and its modal answer covers the window mid-run.
@@ -599,7 +596,12 @@ class MainWindow(QMainWindow):
         about_action = help_menu.addAction(_("About Photo Tagger"), self._show_about)
         about_action.setMenuRole(QAction.MenuRole.AboutRole)
 
-    def _build_go_menu(self, menubar: QMenu) -> None:
+    def _open_docs(self) -> None:
+        """Open the online documentation, counting the visit."""
+        self._count("docs")
+        QDesktopServices.openUrl(QUrl(DOCS_URL))
+
+    def _build_go_menu(self, menubar: QMenuBar) -> None:
         """
         Build the Go menu: the Back/Forward trail plus the jump up to the enclosing folder.
 
@@ -616,7 +618,7 @@ class MainWindow(QMainWindow):
         )
         menu.addAction(self._up_action)
 
-    def _build_tools_menu(self, menubar: QMenu) -> None:
+    def _build_tools_menu(self, menubar: QMenuBar) -> None:
         """Build the Tools menu: the jobs that act on a whole library rather than one photo."""
         menu = self._tools_menu = menubar.addMenu(_("Tools"))
         menu.setToolTipsVisible(True)
@@ -794,7 +796,7 @@ class MainWindow(QMainWindow):
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(self._remove_selected)
         box.addWidget(self._tree, stretch=1)
-        self._scan = ScanController(
+        self._scan: ScanController = ScanController(
             self,
             photos=self._items.items,
             photo=self._items.get,
@@ -1223,7 +1225,7 @@ class MainWindow(QMainWindow):
 
     # --- right-click menus, in the list and in the grid -------------------------------------------
 
-    def _on_tree_context_menu(self, pos: object) -> None:
+    def _on_tree_context_menu(self, pos: QPoint) -> None:
         """Show the per-row context menu for the tree item under the cursor."""
         tree_item = self._tree.itemAt(pos)
         menu = self._build_tree_context_menu(tree_item)
@@ -1896,7 +1898,7 @@ class MainWindow(QMainWindow):
     def _release_open_reads(self) -> None:
         """Let go of the read job, waiting only briefly: an ExifTool call cannot be stopped."""
         if self._open_worker is not None:
-            self._open_worker.disconnect(self)
+            disconnect_from(self._open_worker, self)
             self._open_worker.deleteLater()
             self._open_worker = None
         if self._open_thread is not None:
@@ -1981,7 +1983,8 @@ class MainWindow(QMainWindow):
         """
         self._syncing = True
         try:
-            self._tree.setCurrentItem(self._tree.row_for(location))
+            # None clears the highlight, which Qt allows and its stubs leave out.
+            self._tree.setCurrentItem(self._tree.row_for(location))  # type: ignore[arg-type]
         finally:
             self._syncing = False
         self._open_location(location)
@@ -2441,7 +2444,7 @@ class MainWindow(QMainWindow):
     def _teardown_single_save(self) -> None:
         """Wait for the save of one photo to end, and free its thread and worker."""
         if self._single_save_worker is not None:
-            self._single_save_worker.disconnect(self)
+            disconnect_from(self._single_save_worker, self)
             self._single_save_worker.deleteLater()
             self._single_save_worker = None
         if self._single_save_thread is not None:
@@ -2574,7 +2577,7 @@ class MainWindow(QMainWindow):
         for the photo being written, and cutting that write loose would leave it half done.
         """
         if self._save_worker is not None:
-            self._save_worker.disconnect(self)
+            disconnect_from(self._save_worker, self)
             self._save_worker.deleteLater()
         if self._save_thread is not None:
             join_thread(self._save_thread)
@@ -3106,7 +3109,7 @@ class MainWindow(QMainWindow):
         # deleteLater releases the C++ side of the thread and the (parentless, moved) worker;
         # dropping only the Python refs would leak both once per generation run.
         if self._worker is not None:
-            self._worker.disconnect(self)
+            disconnect_from(self._worker, self)
             self._worker.deleteLater()
         if self._thread is not None:
             if closing:
@@ -3190,7 +3193,7 @@ class MainWindow(QMainWindow):
         current = self._current
         if current is not None and str(current.path) in result.keywords and not current.edited:
             # The open photo's keyword box is showing what harmonization just replaced.
-            self._detail.set_keywords(self._current.keywords)
+            self._detail.set_keywords(current.keywords)
             self._detail.refresh_review_note()
         self._status.setText(harmonize_summary(result, applied=applied))
 
@@ -3223,7 +3226,7 @@ class MainWindow(QMainWindow):
         cannot report back into a window that has moved on.
         """
         if self._harmonize_worker is not None:
-            self._harmonize_worker.disconnect(self)
+            disconnect_from(self._harmonize_worker, self)
             self._harmonize_worker.deleteLater()
         if self._harmonize_thread is not None:
             release_thread(
@@ -3270,7 +3273,7 @@ class MainWindow(QMainWindow):
         # The application outlives the window: its focus signal, left connected, would call into
         # a window being destroyed, and the timers would fire into it.
         app = QApplication.instance()
-        if app is not None and self._focus_watched:
+        if isinstance(app, QApplication) and self._focus_watched:
             app.focusChanged.disconnect(self._touch)
             self._focus_watched = False
         self._search_timer.stop()
@@ -3338,7 +3341,7 @@ class MainWindow(QMainWindow):
             if hasattr(widget, "viewport"):
                 widget.viewport().installEventFilter(self._input_watcher)
         app = QApplication.instance()
-        if app is not None:
+        if isinstance(app, QApplication):
             app.focusChanged.connect(self._touch)
             self._focus_watched = True
 

@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Tools > Undo Writes dialog: put back what a recorded run wrote."""
 
 from pathlib import Path
@@ -158,14 +157,12 @@ class UndoDialog(QDialog):
 
     def _chosen_run(self, *, dry_run: bool) -> tuple[Path, list[WriteRecord]] | None:
         """Return the selected run's journal and records, or None after saying why not."""
-        message = None
         if not dry_run and self._busy():
             # A save in flight is writing the very files an undo would be reverting.
-            message = _("Wait for the run in progress to finish first.")
-        elif (entry := self._journals.currentItem()) is None:
-            message = _("Pick a run first.")
-        if message is not None:
-            self._details.setPlainText(message)
+            self._details.setPlainText(_("Wait for the run in progress to finish first."))
+            return None
+        if (entry := _current(self._journals)) is None:
+            self._details.setPlainText(_("Pick a run first."))
             return None
         path = Path(entry.data(PATH_ROLE))
         try:
@@ -297,3 +294,9 @@ class UndoDialog(QDialog):
             QMessageBox.StandardButton.No,
         )
         return reply == QMessageBox.StandardButton.Yes
+
+
+def _current(journals: QListWidget) -> QListWidgetItem | None:
+    """Return the run picked in *journals*, or None: Qt's stubs leave out that it can be none."""
+    item: QListWidgetItem | None = journals.currentItem()
+    return item

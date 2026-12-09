@@ -1,9 +1,8 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Save Options menu: what a save writes, replaces, and where."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QActionGroup
@@ -87,6 +86,20 @@ _WRITE_TO_SUMMARIES: dict[SidecarMode, Callable[[], str]] = {
     "raw": lambda: _("to a sidecar for RAW, into the image file otherwise"),
     "both": lambda: _("into the image file and an XMP sidecar"),
 }
+
+
+class SaveConfigValues(TypedDict):
+    """The save toggles as the config file stores them, keyed like GuiConfigValues."""
+
+    write_title: bool
+    write_description: bool
+    write_keywords: bool
+    write_copyright: bool
+    preserve_keywords: bool
+    preserve_title: bool
+    preserve_description: bool
+    sidecar_mode: SidecarMode
+    backup_xmp: bool
 
 
 class SaveOptionsMenu(QMenu):
@@ -287,7 +300,7 @@ class SaveOptionsMenu(QMenu):
             extra_fields=copyright_fields if self.write_copyright.isChecked() else None,
         )
 
-    def config_values(self) -> dict[str, bool | SidecarMode]:
+    def config_values(self) -> SaveConfigValues:
         """Return the toggles as the config file stores them, keyed like GuiConfigValues."""
         return {
             "write_title": self.write_title.isChecked(),

@@ -1,9 +1,8 @@
-# mypy: ignore-errors
-# The lint/pycroscope environment does not install the [gui] extra, so pycroscope cannot import
-# this Qt package (PySide6 is absent) and would also misread shiboken's runtime-generated
-# attributes. Every module here carries the same two headers (this line pair and the one below),
-# which exclude it from pycroscope and zuban the same way the package is excluded from coverage;
-# the Qt-free logic that is worth analyzing lives in gui_state/ (usage.py included).
+# pycroscope imports the modules it checks, and shiboken makes Qt attributes at runtime, so it
+# misreads this Qt package. Every module here carries the header below, which keeps pycroscope out,
+# as the package is kept out of coverage. zuban does check it, strictly: it runs with the [gui]
+# extra installed (poe typecheck, the zuban hook, and the CI lint job). The Qt-free logic lives in
+# gui_state/ (usage.py included), where every tool runs.
 # static analysis: ignore
 """
 PySide6 desktop frontend for photo-tagger.
@@ -20,7 +19,7 @@ A review-before-write workflow over the same pipeline the CLI uses:
 Requires the optional ``[gui]`` extra (``pip install 'photo-tagger[gui]'``). The
 ``photo-tagger gui`` command imports this package lazily, so the base CLI never depends on Qt. The
 Qt-free logic lives in :mod:`photo_tagger.gui_state` (including ``usage.py``); this package is the
-widget and event-loop shell and is excluded from coverage and the static analyzers.
+widget and event-loop shell and is excluded from coverage and from pycroscope.
 
 :mod:`~photo_tagger.gui.app` starts the app and :mod:`~photo_tagger.gui.main_window` holds the
 window. :mod:`~photo_tagger.gui.workers` holds the background jobs, and the other modules hold the

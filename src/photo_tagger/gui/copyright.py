@@ -1,10 +1,9 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Settings > Copyright dialog: the credit and rights every save writes."""
 
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from loguru import logger
 from PySide6.QtCore import Qt, Signal
@@ -74,6 +73,17 @@ _MARKED_CHOICES: tuple[tuple[str, bool | None], ...] = (
     (gettext_noop("Under copyright"), True),
     (gettext_noop("Public domain"), False),
 )
+
+
+class CopyrightConfigValues(TypedDict):
+    """The Copyright dialog's fields as the config file stores them, keyed like GuiConfigValues."""
+
+    artist: str
+    copyright_notice: str
+    rights: str
+    marked: bool | None
+    preserve_copyright: bool
+    preserve_copyright_from_photo: bool
 
 
 class CopyrightDialog(QDialog):
@@ -153,7 +163,7 @@ class CopyrightDialog(QDialog):
         """Report whether there is a copyright to write at all."""
         return self._fields is not None and not self._fields.is_empty
 
-    def config_values(self) -> dict[str, str | bool | None]:
+    def config_values(self) -> CopyrightConfigValues:
         """Return the dialog's fields as the config file stores them, keyed like GuiConfigValues."""
         return {
             "artist": self._artist_field.text().strip(),
@@ -260,9 +270,8 @@ class CopyrightDialog(QDialog):
 
     def _insert(self, text: str) -> None:
         """Type *text* into whichever template field has the cursor, the notice by default."""
-        target = QApplication.focusWidget()
-        if target not in (self._notice_field, self._rights_field):
-            target = self._notice_field
+        focused = QApplication.focusWidget()
+        target = self._rights_field if focused is self._rights_field else self._notice_field
         target.insert(text)
         target.setFocus()
 

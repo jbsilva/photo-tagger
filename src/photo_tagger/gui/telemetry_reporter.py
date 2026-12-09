@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """GUI telemetry beacon builder, display-fact probe, and first-run disclosure dialog."""
 
 import time
@@ -33,6 +32,7 @@ from photo_tagger.telemetry.facts import changed_settings, config_key_names, env
 
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Callable, Mapping
 
     from photo_tagger.fields import ExtraFields
@@ -57,7 +57,7 @@ class TelemetryHooks:
     uses_cache: Callable[[], bool]
     model_image_size: Callable[[], int]
     vocabulary_terms: Callable[[], int]
-    copyright_fields: Callable[[], ExtraFields]
+    copyright_fields: Callable[[], ExtraFields | None]
     watch_settings: Callable[[], WatchSettings | None]
     sidecar_overrides_count: Callable[[], int]
     wants_chained_save: Callable[[], bool]
@@ -135,7 +135,7 @@ class GuiTelemetryReporter:
         if box.clickedButton() is not keep:
             self._turn_telemetry_off()
 
-    def send(self, event: telemetry.Event, *, block: bool = False) -> object:
+    def send(self, event: telemetry.Event, *, block: bool = False) -> threading.Thread | None:
         """Send one beacon under this window's toggle; returns the sending thread, if any."""
         enabled, opted_in = self._telemetry_choice()
         return telemetry.emit(event, enabled=enabled, opted_in=opted_in, block=block)
@@ -255,7 +255,7 @@ class GuiTelemetryReporter:
             ),
         )
 
-    def finish_run(self, outcome: str | None = None) -> object:
+    def finish_run(self, outcome: str | None = None) -> threading.Thread | None:
         """Close the run in flight, if any, and send its beacon; returns the sending thread."""
         end = self._usage.run_end(
             self._run_keys,

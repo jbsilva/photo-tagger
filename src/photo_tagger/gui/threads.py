@@ -1,10 +1,11 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """Start and stop the QThreads that the window's background jobs run on."""
 
+from typing import Protocol
+
 from loguru import logger
-from PySide6.QtCore import QDeadlineTimer, QObject, QThread
+from PySide6.QtCore import QDeadlineTimer, QObject, QThread, SignalInstance
 
 
 # Detached threads kept alive until finished, so neither Python GC nor a closing parent widget
@@ -16,7 +17,24 @@ _DETACHED_THREADS: set[_Reaper] = set()
 EXIT_DRAIN_TIMEOUT_MS = 10_000
 
 
-def start_in_thread(parent: QObject, worker: QObject, *, quit_when_done: bool = False) -> QThread:
+class Job(Protocol):
+    """What a background job offers: its work, a signal that it is over, and a move to a thread."""
+
+    @property
+    def finished(self) -> SignalInstance:
+        """Emitted once :meth:`run` is done."""
+        ...
+
+    def run(self) -> None:
+        """Do the work, on the thread the job was moved to."""
+        ...
+
+    def moveToThread(self, thread: QThread, /) -> bool:  # noqa: N802 - Qt's own name.
+        """Move the job onto *thread*, as every QObject can."""
+        ...
+
+
+def start_in_thread(parent: QObject, worker: Job, *, quit_when_done: bool = False) -> QThread:
     """
     Move *worker* onto a new thread that *parent* owns, start it, and return the thread.
 
@@ -31,6 +49,16 @@ def start_in_thread(parent: QObject, worker: QObject, *, quit_when_done: bool = 
         worker.finished.connect(thread.quit)
     thread.start()
     return thread
+
+
+def disconnect_from(worker: QObject, receiver: QObject) -> None:
+    """
+    Drop every connection from *worker*'s signals to *receiver*.
+
+    So a worker torn down late cannot call into a window that has moved on.
+    """
+    # PySide6 takes the receiver alone; its stubs leave that overload out.
+    worker.disconnect(receiver)  # type: ignore[call-overload]
 
 
 def join_thread(thread: QThread) -> None:

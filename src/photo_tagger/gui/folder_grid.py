@@ -1,13 +1,12 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The folder grid: one folder's photos as thumbnails, filtered and sorted."""
 
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -263,7 +262,7 @@ class FolderGrid(QWidget):
         current = self._list.currentItem()
         current_key = current.data(PATH_ROLE) if current is not None else None
         pending = self._fill(shown)
-        if (cell := self._cells.get(current_key)) is not None:
+        if current_key is not None and (cell := self._cells.get(current_key)) is not None:
             self._list.setCurrentItem(cell)
         self._list.verticalScrollBar().setValue(position)
         if pending:
@@ -386,6 +385,7 @@ class FolderGrid(QWidget):
         if (
             watched is self._list
             and event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
             and event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}
             and (cell := self._list.currentItem()) is not None
         ):

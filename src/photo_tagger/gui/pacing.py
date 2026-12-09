@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Settings > Pacing dialog: how hard a run may push the machine."""
 
 from PySide6.QtCore import QSignalBlocker, Qt

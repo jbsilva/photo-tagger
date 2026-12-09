@@ -131,8 +131,9 @@ cmd = "ruff format ."
 [tool.poe.tasks.typecheck]
 help = "Strict type check with zuban"
 cmd = "zuban check"
-# zuban checks tests/ too, and pytest is not in the default groups.
-executor = { group = "test" }
+# zuban checks tests/ too, and pytest is not in the default groups. The gui extra brings PySide6,
+# whose stubs zuban needs to check the gui package.
+executor = { extra = "gui", group = "test" }
 
 [tool.poe.tasks.pycroscope]
 help = "Semi-static analysis with pycroscope"

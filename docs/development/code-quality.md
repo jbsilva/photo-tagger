@@ -55,17 +55,18 @@ uv run pycroscope --config-file pyproject.toml
 
 !!! note "The GUI package is a static-analysis exception"
 
-    `src/photo_tagger/gui/` is the one package excluded from the type checker, the analyzer, and
-    coverage. PySide6 builds its widget attributes at runtime through `shiboken`. As a result, the
-    static tools report false `undefined_attribute` errors on every `.addWidget`, `.clicked`, and the
-    like. For this reason, each module in the package starts with two headers. The
-    `# mypy: ignore-errors` header excludes the module from `zuban`, and the `# static analysis: ignore`
-    header excludes it from `pycroscope`. `[tool.coverage.run].omit` excludes the whole package from
-    coverage.
+    `src/photo_tagger/gui/` is the one package excluded from the analyzer and from coverage. PySide6
+    builds its widget attributes at runtime through `shiboken`. As a result, `pycroscope` reports false
+    `undefined_attribute` errors on every `.addWidget`, `.clicked`, and the like. For this reason, each
+    module in the package starts with a `# static analysis: ignore` header. `[tool.coverage.run].omit`
+    excludes the whole package from coverage.
 
-    The testable, Qt-free logic lives in the `gui_state` package. The type checker, the analyzer, and
-    coverage treat that file normally. This is the documented exception to the "fix, do not silence"
-    rule below. You cannot model a Qt event-loop shell statically or run it headlessly. See
+    `zuban` checks the package strictly. It reads PySide6's stubs, so `poe typecheck`, the zuban hook,
+    and the CI lint job install the `[gui]` extra.
+
+    The testable, Qt-free logic lives in the `gui_state` package. The analyzer and coverage treat that
+    package normally. This is the documented exception to the "fix, do not silence" rule below. You
+    cannot model a Qt event-loop shell statically or run it headlessly. See
     [Testing](testing.md#gui-tests) for how the project tests it instead.
 
 ### import-linter

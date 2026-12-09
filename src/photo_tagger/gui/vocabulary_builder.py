@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Tools > Build Vocabulary dialog and the background build it runs."""
 
 from pathlib import Path
@@ -23,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.config import DEFAULT_RETRIES
 from photo_tagger.gui.common import CLOSE_LABEL, DEFAULT_VOCABULARY_FILE
-from photo_tagger.gui.threads import release_thread, start_in_thread
+from photo_tagger.gui.threads import disconnect_from, release_thread, start_in_thread
 from photo_tagger.gui.widgets import blurb, button_row, hint_label, path_row
 from photo_tagger.gui.workers import VocabularyBuildWorker
 from photo_tagger.gui_state import tooltip
@@ -379,7 +378,7 @@ class VocabularyBuilderDialog(QDialog):
             # Cut the worker loose first, as the scan does: a build detached below still reports
             # once it ends, and its signals must not reach a dialog that has moved on. Its deletion
             # is queued on its own thread, which runs it as that thread finishes.
-            self._worker.disconnect(self)
+            disconnect_from(self._worker, self)
             self._worker.deleteLater()
         self._worker = None
         if self._thread is not None:

@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The folder watch behind Tools > Watch Folder: its worker, its queue, and its pacer."""
 
 from typing import TYPE_CHECKING
@@ -9,7 +8,7 @@ from loguru import logger
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction
 
-from photo_tagger.gui.threads import release_thread, start_in_thread
+from photo_tagger.gui.threads import disconnect_from, release_thread, start_in_thread
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
 from photo_tagger.gui_state import PENDING, tooltip, watch_status_text
@@ -226,7 +225,7 @@ class WatchController(QObject):
         still deliver a batch, and its finished signal would then stop whatever watch runs by then.
         """
         if self._worker is not None:
-            self._worker.disconnect(self)
+            disconnect_from(self._worker, self)
             self._worker.deleteLater()
         if self._thread is not None:
             # A poll of a huge folder, or of a network share that is not answering, can outlast

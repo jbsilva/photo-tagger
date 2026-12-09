@@ -129,10 +129,11 @@ repo = "local"
 # as taking one). It is also the `uv run zuban check` AGENTS.md tells contributors to run.
 # Through `uv run`: a bare `zuban` off PATH may be a global uv tool, not the locked one.
 # `--group test`: zuban checks tests/ too, and pytest is not in the default groups.
+# `--extra gui`: PySide6's stubs, without which the gui package cannot be checked.
 [[repos.hooks]]
 id = "zuban"
 name = "zuban type check"
-entry = "uv run --group test zuban check"
+entry = "uv run --group test --extra gui zuban check"
 language = "system"
 types = ["python"]
 pass_filenames = false

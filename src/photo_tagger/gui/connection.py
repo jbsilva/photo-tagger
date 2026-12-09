@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The header row that picks the model, and the Connection dialog behind it."""
 
 from typing import TYPE_CHECKING, cast
@@ -84,7 +83,7 @@ class ConnectionBar(QWidget):
         self._provider.currentIndexChanged.connect(self._on_provider_changed)
         connection = QPushButton(_("Connection..."))
         connection.setToolTip(tooltip("Server URL, API key, and a connection test."))
-        connection.clicked.connect(lambda: (self.used.emit("connection"), self._dialog.exec()))
+        connection.clicked.connect(self._open_dialog)
 
         row = QHBoxLayout(self)
         # Flush with the window's own margins, as the row was before it had a widget of its own.
@@ -95,6 +94,11 @@ class ConnectionBar(QWidget):
         row.addWidget(self._model, stretch=1)
         row.addWidget(refresh)
         row.addWidget(connection)
+
+    def _open_dialog(self) -> None:
+        """Open the Connection dialog, counting the visit."""
+        self.used.emit("connection")
+        self._dialog.exec()
 
     def _build_dialog(self, provider: ProviderConfig) -> QDialog:
         """URL, API key, and the connection test: set-once settings, out of the main window."""

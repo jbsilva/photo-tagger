@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """
 Start the desktop app: the environment, logging, and translations, then the window.
 
@@ -64,7 +63,9 @@ def launch(argv: list[str] | None = None) -> int:
         )
     except ObservabilityError as exc:
         logger.warning("otel_setup_failed", error=str(exc))
-    app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
+    existing = QApplication.instance()
+    arguments = argv if argv is not None else sys.argv
+    app = existing if isinstance(existing, QApplication) else QApplication(arguments)
     app.setApplicationName("Photo Tagger")
     app.setApplicationDisplayName("Photo Tagger")
     app.setWindowIcon(app_icon())

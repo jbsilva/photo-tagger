@@ -112,16 +112,17 @@ people maintain by hand agree with it.
   it as more codes and reports rule S7632. Example: `# noqa: PLR0913 - every kwarg is one knob.`
 
 - GUI code has special rules. Put testable GUI logic in the `gui_state` package (plain Python, with
-  normal coverage). The `gui/` package is the Qt shell, and three tools leave it out:
+  normal coverage). The `gui/` package is the Qt shell, and two tools leave it out:
 
   - Coverage leaves it out through `[tool.coverage.run].omit` and `sonar.coverage.exclusions`. Thus
     SonarQube does not count its lines (untested in CI) against the coverage of new code.
-  - zuban leaves it out through the `# mypy: ignore-errors` header of each module.
   - pycroscope leaves it out through a `# static analysis: ignore` header at the top of each module.
-    pycroscope cannot import PySide6 in the lint job, which does not install the `[gui]` extra.
-    Also, shiboken makes Qt attributes at runtime, so static tools misread the Qt shell in any case.
+    pycroscope imports the modules it checks, and shiboken makes Qt attributes at runtime, so it
+    misreads the Qt shell.
 
-  A new module in `gui/` needs both headers. Copy them from an existing module.
+  zuban checks `gui/` strictly, like the rest of the code. It needs PySide6's stubs, so
+  `poe typecheck`, the zuban hook, and the CI lint job all install the `[gui]` extra. A new module
+  in `gui/` needs the pycroscope header. Copy it from an existing module.
 
   A part of the window reports back to the window through Qt signals: `status` for the status line,
   `used` for a feature count in telemetry, and a signal for each request. It asks the window for
@@ -129,12 +130,11 @@ people maintain by hand agree with it.
   runs, and connects the parts to each other. A new part follows the same pattern. The tests patch a
   module-level name through `_patch_gui`, which patches every GUI module that imports it.
 
-  `tests/test_gui.py` has the same `# mypy: ignore-errors` header. It imports PySide6, which has no
-  stubs and is not installed in the lint job. Without the header, zuban reports only an unresolved
-  import. To test the GUI, run `uv run poe test-gui`, which installs the extra and runs Qt offscreen
-  in one process. The file carries the `gui` marker, so `poe test` leaves it out: several Qt
-  processes in parallel froze the desktop. Those tests call `importorskip` for PySide6, so the suite
-  stays green without the extra.
+  `tests/test_gui.py` keeps a `# mypy: ignore-errors` header: its test doubles stand in for Qt
+  threads, menus, and workers, which strict typing would refuse. To test the GUI, run
+  `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The file
+  carries the `gui` marker, so `poe test` leaves it out: several Qt processes in parallel froze the
+  desktop. Those tests call `importorskip` for PySide6, so the suite stays green without the extra.
 
 ## Tasks
 

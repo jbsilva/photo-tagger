@@ -1,6 +1,5 @@
-# mypy: ignore-errors
 # static analysis: ignore
-# The two lines above keep zuban and pycroscope out; see the note in gui/__init__.py.
+# The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The full-size photo viewer that the detail pane's preview opens."""
 
 from typing import TYPE_CHECKING
@@ -9,7 +8,16 @@ from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 
 # QKeyEvent only annotates the keyPressEvent override below, but it is imported at runtime on
 # purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
-from PySide6.QtGui import QKeyEvent, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import (
+    QKeyEvent,
+    QKeySequence,
+    QMouseEvent,
+    QPixmap,
+    QResizeEvent,
+    QShortcut,
+    QShowEvent,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -135,13 +143,13 @@ class ImageViewerDialog(QDialog):
 
     # --- zoom ----------------------------------------------------------------------------------
 
-    def showEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt override.
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt override.
         """Fit the photo the first time the window has a real size to fit it to."""
         super().showEvent(event)
         if self._fit_to_window:
             self._fit()
 
-    def resizeEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt override.
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt override.
         """Refit on resize, but only while the user has not picked a zoom of their own."""
         super().resizeEvent(event)
         if self._fit_to_window:
@@ -207,22 +215,32 @@ class ImageViewerDialog(QDialog):
         Returns whether the event was consumed. A plain wheel is left alone so it still scrolls a
         zoomed-in photo, which is what a scroll area is for.
         """
-        match event.type():
-            case QEvent.Type.Wheel if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        kind = event.type()
+        match event:
+            case QWheelEvent() if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
                 self._zoom_by(1 if event.angleDelta().y() > 0 else -1)
-            case QEvent.Type.MouseButtonPress if event.button() == Qt.MouseButton.LeftButton:
-                self._pan_from = event.position().toPoint()
-                self._scroll.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
-            case QEvent.Type.MouseMove if self._pan_from is not None:
-                self._pan(event.position().toPoint())
-            case QEvent.Type.MouseButtonRelease if self._pan_from is not None:
-                self._pan_from = None
-                self._scroll.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
-            case QEvent.Type.MouseButtonDblClick:
+            case QMouseEvent() if kind == QEvent.Type.MouseButtonDblClick:
                 self._toggle_fit()
+            case QMouseEvent() if (
+                kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton
+            ):
+                self._pan_from = event.position().toPoint()
+                self._set_viewport_cursor(Qt.CursorShape.ClosedHandCursor)
+            case QMouseEvent() if kind == QEvent.Type.MouseMove and self._pan_from is not None:
+                self._pan(event.position().toPoint())
+            case QMouseEvent() if (
+                kind == QEvent.Type.MouseButtonRelease and self._pan_from is not None
+            ):
+                self._pan_from = None
+                self._set_viewport_cursor(Qt.CursorShape.OpenHandCursor)
             case _:
                 return False
         return True
+
+    def _set_viewport_cursor(self, shape: Qt.CursorShape) -> None:
+        """Show *shape* over the image, the hand that says it can be dragged."""
+        if (viewport := self._scroll.viewport()) is not None:
+            viewport.setCursor(shape)
 
     def _pan(self, position: QPoint) -> None:
         """Drag the image under the cursor: scroll by however far the pointer moved."""
