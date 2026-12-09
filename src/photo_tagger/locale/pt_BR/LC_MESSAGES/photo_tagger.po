@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 20:46+0100\n"
+"POT-Creation-Date: 2026-12-06 20:49+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -1189,8 +1189,10 @@ msgid "Organize with the model"
 msgstr "Organizar com o modelo"
 
 #, python-brace-format
-msgid "Organizing {n} keyword(s) with {model}..."
-msgstr "Organizando {n} palavra(s)-chave com {model}..."
+msgid "Organizing {n} keyword with {model}..."
+msgid_plural "Organizing {n} keywords with {model}..."
+msgstr[0] "Organizando {n} palavra-chave com {model}..."
+msgstr[1] "Organizando {n} palavras-chave com {model}..."
 
 msgid "Other..."
 msgstr "Outro..."
@@ -1552,6 +1554,16 @@ msgstr "Salvas"
 #, python-brace-format
 msgid "Saved defaults to {target}."
 msgstr "Padrões salvos em {target}."
+
+#, python-brace-format
+msgid ""
+"Saved {name}, but the image file still holds what you cleared, and a "
+"sidecar cannot hide it. To remove it, save with Save Options > Write To >"
+" into the image file."
+msgstr ""
+"{name} salvo, mas o arquivo de imagem ainda guarda o que você limpou, e "
+"um sidecar não consegue escondê-lo. Para removê-lo, grave com Opções de "
+"Gravação > Gravar em > no arquivo de imagem."
 
 #, python-brace-format
 msgid "Saved {name}."
@@ -2275,8 +2287,10 @@ msgid "Written to EXIF:Copyright, IPTC:CopyrightNotice, and XMP-dc:Rights."
 msgstr "Gravado em EXIF:Copyright, IPTC:CopyrightNotice e XMP-dc:Rights."
 
 #, python-brace-format
-msgid "Wrote {kept} keyword(s) to {file}, dropped {dropped}."
-msgstr "{kept} palavra(s)-chave gravada(s) em {file}, {dropped} descartada(s)."
+msgid "Wrote {kept} keyword to {file}, dropped {dropped}."
+msgid_plural "Wrote {kept} keywords to {file}, dropped {dropped}."
+msgstr[0] "{kept} palavra-chave gravada em {file}, descartadas: {dropped}."
+msgstr[1] "{kept} palavras-chave gravadas em {file}, descartadas: {dropped}."
 
 msgid "XMP Sidecar"
 msgstr "Sidecar XMP"

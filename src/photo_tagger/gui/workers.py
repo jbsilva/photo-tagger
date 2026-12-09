@@ -849,10 +849,11 @@ class VocabularyBuildWorker(QObject):
                         ).format(n=count),
                     ),
                     on_organize=lambda count, model: self.progress.emit(
-                        _("Organizing {n} keyword(s) with {model}...").format(
-                            n=count,
-                            model=model,
-                        ),
+                        ngettext(
+                            "Organizing {n} keyword with {model}...",
+                            "Organizing {n} keywords with {model}...",
+                            count,
+                        ).format(n=count, model=model),
                     ),
                 ),
                 organize_fn=organize,
@@ -884,7 +885,11 @@ class VocabularyBuildWorker(QObject):
             self.failed.emit(self._scrubbed(exc))
         else:
             self.done.emit(
-                _("Wrote {kept} keyword(s) to {file}, dropped {dropped}.").format(
+                ngettext(
+                    "Wrote {kept} keyword to {file}, dropped {dropped}.",
+                    "Wrote {kept} keywords to {file}, dropped {dropped}.",
+                    len(result.kept),
+                ).format(
                     kept=len(result.kept),
                     file=self._request.output.name,
                     dropped=len(result.dropped),

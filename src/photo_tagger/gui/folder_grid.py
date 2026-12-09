@@ -224,7 +224,7 @@ class FolderGrid(QWidget):
         self._sort_dir.setToolTip(
             tooltip("Descending. Click to sort ascending.")
             if descending
-            else _("Ascending. Click to sort descending."),
+            else tooltip("Ascending. Click to sort descending."),
         )
         self.view_changed.emit()
 
