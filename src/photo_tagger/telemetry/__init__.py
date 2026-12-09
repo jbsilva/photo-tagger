@@ -112,6 +112,7 @@ from photo_tagger.telemetry.state import (
     NOTICE_VERSION,
     first_run_notice,
     install_id,
+    install_id_for_preview,
     mark_notice_shown,
     notice_due,
 )
@@ -310,13 +311,14 @@ def _state_dir() -> Path:
     return state_dir()
 
 
-def _envelope(
+def _envelope(  # noqa: PLR0913 - the event and each choice of how much to look up.
     event: str,
     *,
     interface: str,
     command: str,
     consent: str,
     probe_hardware: bool = True,
+    preview: bool = False,
 ) -> dict[str, object]:
     """Collect the facts every beacon carries: identity, version, platform, and environment."""
     cache_path = _state_dir() / _HARDWARE_CACHE_FILE
@@ -330,7 +332,7 @@ def _envelope(
     return {
         "schema_version": SCHEMA_VERSION,
         "event": event,
-        "install_id": install_id(),
+        "install_id": install_id_for_preview() if preview else install_id(),
         "session_id": SESSION_ID,
         "app_version": __version__,
         "interface": interface,
@@ -369,9 +371,12 @@ def build_payload(
     *,
     consent: str = CONSENT_DEFAULT,
     probe_hardware: bool = True,
+    preview: bool = False,
 ) -> dict[str, object]:
     """
     Build the exact beacon body for *event*, plus the locally-derived envelope.
+
+    A *preview* stores nothing: with no install id yet, it shows a random one and saves none.
 
     This (together with :func:`build_crash_payload`) is the single source of truth for what leaves
     the machine. Every value is a bounded name, a count, a duration, a switch, a coarse hardware
@@ -384,6 +389,7 @@ def build_payload(
         command=event.command,
         consent=consent,
         probe_hardware=probe_hardware,
+        preview=preview,
     )
     # A run also says whether the machine ended it on a charger or its battery (the events are
     # plain data, so the battery is read here, at the one place every beacon passes).

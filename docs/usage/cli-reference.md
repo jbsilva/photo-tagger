@@ -15,18 +15,19 @@ precedence rules and TOML layout.
 
 ## Commands
 
-Running `photo-tagger` with image inputs tags them (the default command). Seven subcommands exist:
+Running `photo-tagger` with image inputs tags them (the default command). Eight subcommands exist:
 
-| Command                   | Description                                                                                                 |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `photo-tagger`            | Tag the given images (default). Documented by the option groups below.                                      |
-| `photo-tagger doctor`     | Pre-flight check: makes sure that ExifTool can be found and the provider serves the model, then exits 0/1.  |
-| `photo-tagger show`       | Print the metadata a photo already carries (see [Copyright and other fields](#copyright-and-other-fields)). |
-| `photo-tagger set`        | Write copyright and other fields without calling a model (same section).                                    |
-| `photo-tagger vocabulary` | Build a keyword file from a library's own keywords (see [Building a vocabulary](#building-a-vocabulary)).   |
-| `photo-tagger watch`      | Watch folders and tag photos as they arrive (see [Watching a folder](#watching-a-folder)).                  |
-| `photo-tagger undo`       | Put back what the last run wrote (see [Undoing a run](#undoing-a-run)).                                     |
-| `photo-tagger gui`        | Launch the optional desktop GUI. Requires the `gui` extra. See [Desktop GUI](gui.md).                       |
+| Command                   | Description                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `photo-tagger`            | Tag the given images (default). Documented by the option groups below.                                           |
+| `photo-tagger doctor`     | Pre-flight check: makes sure that ExifTool can be found and the provider serves the model, then exits 0/1.       |
+| `photo-tagger show`       | Print the metadata a photo already carries (see [Copyright and other fields](#copyright-and-other-fields)).      |
+| `photo-tagger set`        | Write copyright and other fields without calling a model (same section).                                         |
+| `photo-tagger vocabulary` | Build a keyword file from a library's own keywords (see [Building a vocabulary](#building-a-vocabulary)).        |
+| `photo-tagger watch`      | Watch folders and tag photos as they arrive (see [Watching a folder](#watching-a-folder)).                       |
+| `photo-tagger undo`       | Put back what the last run wrote (see [Undoing a run](#undoing-a-run)).                                          |
+| `photo-tagger telemetry`  | Say whether telemetry is on and why, turn it `on` or `off`, or `preview` a beacon (see [Telemetry](#telemetry)). |
+| `photo-tagger gui`        | Launch the optional desktop GUI. Requires the `gui` extra. See [Desktop GUI](gui.md).                            |
 
 `doctor` accepts `--provider`, `-m/--model`, `-u/--url`, and `-k/--api-key` (same meanings as below)
 and honors the same configuration file and environment variables. If a tagging run will not start,
@@ -499,6 +500,12 @@ with, the terminal bell rings instead (skipped when stderr is redirected).
 photo-tagger sends one anonymous beacon per run, and one on a crash. It is opt-out and carries no
 photos, paths, filenames, tags, or error messages. See [Telemetry](../telemetry.md) for the exact
 payload and every way to switch it off.
+
+`photo-tagger telemetry` prints whether beacons are sent, and names the switch that decides.
+`photo-tagger telemetry off` and `photo-tagger telemetry on` store a choice that the CLI and the GUI
+share. An environment opt-out still wins over `on`, and `on` refuses while the configuration file
+says `enabled = false` under `[telemetry]`. `photo-tagger telemetry preview` prints the beacon of a
+`show` command as this machine would send it, and sends nothing.
 
 | Flag                             | Default     | Env var                                   | Description                                                                                                                                                                                                        |
 | -------------------------------- | ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -36,13 +36,14 @@ CONSENT_DEFAULT = "default"  # nobody said anything either way: on, as disclosed
 CONSENT_ENV_OPT_IN = "env-opt-in"  # the PHOTO_TAGGER_TELEMETRY switch set to on
 
 
-CONSENT_GUI_OPT_IN = "gui-opt-in"  # the window's toggle, turned on by hand
+CONSENT_GUI_OPT_IN = "gui-opt-in"  # the toggle checked by hand, or `photo-tagger telemetry on`
 
 
 CONSENT_ENV_OPT_OUT = "env-opt-out"  # the switch set to off, or 0.9's NO_TELEMETRY switch
 
 
-CONSENT_SETTING_OFF = "setting-off"  # --no-telemetry, [telemetry] enabled = false, or the toggle
+# --no-telemetry, enabled = false, the cleared toggle, or `photo-tagger telemetry off`
+CONSENT_SETTING_OFF = "setting-off"
 
 
 CONSENT_DO_NOT_TRACK = "do-not-track"  # DO_NOT_TRACK=1 and no opt-in for this tool
@@ -98,7 +99,9 @@ def resolve_consent(*, enabled: bool, opted_in: bool = False) -> Consent:
         return Consent(send=False, reason=CONSENT_SETTING_OFF)
     if _is_truthy(switch):
         return Consent(send=True, reason=CONSENT_ENV_OPT_IN)
-    if opted_in:
+    # A stored opt-in (the window's toggle checked by hand, or `photo-tagger telemetry on`) speaks
+    # for the CLI too, as a stored opt-out does above.
+    if opted_in or stored_opt_in():
         return Consent(send=True, reason=CONSENT_GUI_OPT_IN)
     if do_not_track():
         return Consent(send=False, reason=CONSENT_DO_NOT_TRACK)
@@ -131,6 +134,16 @@ def read_gui_pref() -> bool | None:
     return None
 
 
+def stored_opt_in() -> bool:
+    """
+    Say whether the stored choice is an opt-in made by hand, one that overrules ``DO_NOT_TRACK``.
+
+    0.9 wrote "1" for any check of the toggle, even one made while ``DO_NOT_TRACK`` kept the
+    beacons off, so only the newer "opt-in" counts.
+    """
+    return _read_gui_pref_text() == _GUI_PREF_OPT_IN
+
+
 def _read_gui_pref_text() -> str | None:
     """Return the raw content of the GUI's preference file, or None when there is none."""
     try:
@@ -140,7 +153,7 @@ def _read_gui_pref_text() -> str | None:
 
 
 def write_gui_pref(*, enabled: bool) -> None:
-    """Persist the GUI's telemetry choice so the Settings toggle sticks across restarts."""
+    """Store a choice made by hand (the toggle, or the ``telemetry`` command) for every frontend."""
     path = state_dir() / _GUI_PREF_FILE
     try:
         write_text_atomic(path, _GUI_PREF_OPT_IN if enabled else _GUI_PREF_OFF)

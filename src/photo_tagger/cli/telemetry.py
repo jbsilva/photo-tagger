@@ -439,7 +439,8 @@ class CommandReporter:
         toggle. Never raises, because it runs while the real exit is on its way out.
         """
         command = self.command
-        if telemetry.sent_any() or command == "gui":
+        # The telemetry command is how a user looks at telemetry: it reports nothing of itself.
+        if telemetry.sent_any() or command in {"gui", "telemetry"}:
             return
         try:
             enabled = telemetry_enabled_for(self.tokens, parsed=exit_code != USAGE_EXIT)

@@ -525,7 +525,9 @@ source and spec live in [`packaging/`](packaging/)). Two things to know:
 photo-tagger sends small anonymous beacons that show how the tool is used. A beacon goes out at the
 end of each run and each other command, as the GUI window opens and closes, and on a crash. It is
 opt-out. It is on by default. You see a notice once on the first run, and you can turn it off at any
-time. [docs/telemetry.md](docs/telemetry.md) lists every field.
+time. [docs/telemetry.md](docs/telemetry.md) lists every field. `photo-tagger telemetry` says
+whether beacons are sent and why, and `photo-tagger telemetry preview` prints one as your machine
+would send it.
 
 What is collected:
 
@@ -560,6 +562,7 @@ seconds for each beacon.
 
 How to disable it (any one of these):
 
+- run `photo-tagger telemetry off`. The CLI and the desktop app share this choice.
 - pass `--no-telemetry` to `tag` or `watch` (the other commands do not take this flag)
 - set `PHOTO_TAGGER_TELEMETRY=0` (or the cross-tool `DO_NOT_TRACK=1`) in your environment
 - put `enabled = false` under `[telemetry]` in your configuration file
@@ -573,9 +576,10 @@ writes that key itself when it saves your settings. The `PHOTO_TAGGER_NO_TELEMET
 still works too.
 
 `DO_NOT_TRACK=1` is the one exception, because it speaks for every tool at once. If you set it but
-still want to send photo-tagger's stats, set `PHOTO_TAGGER_TELEMETRY=1`. It works for the CLI and
-the GUI. In the desktop app you can also check **Settings > Send Anonymous Telemetry** by hand. The
-toggle shows unchecked while `DO_NOT_TRACK` stops the beacons, so what you see is what is sent.
+still want to send photo-tagger's stats, run `photo-tagger telemetry on`, or set
+`PHOTO_TAGGER_TELEMETRY=1`. Both work for the CLI and the GUI. In the desktop app you can also check
+**Settings > Send Anonymous Telemetry** by hand. The toggle shows unchecked while `DO_NOT_TRACK`
+stops the beacons, so what you see is what is sent.
 
 ## Logging
 

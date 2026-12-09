@@ -132,6 +132,15 @@ def test_gui_opt_in_overrules_do_not_track(monkeypatch: pytest.MonkeyPatch) -> N
     )
 
 
+def test_a_stored_opt_in_overrules_do_not_track_for_the_cli(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI follows a stored opt-out, so it follows a stored opt-in too."""
+    monkeypatch.setenv("DO_NOT_TRACK", "1")
+    telemetry.write_gui_pref(enabled=True)
+    assert telemetry.resolve_consent(enabled=True).reason == telemetry.CONSENT_GUI_OPT_IN
+
+
 def test_any_opt_out_beats_any_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """An explicit off anywhere wins: no opt-in may overrule a user who turned telemetry off."""
     monkeypatch.setenv("PHOTO_TAGGER_TELEMETRY", "1")

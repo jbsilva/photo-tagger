@@ -43,6 +43,7 @@ from photo_tagger.cli.telemetry import (
     CommandReporter,
     exit_status,
 )
+from photo_tagger.cli.telemetry_command import telemetry_command
 from photo_tagger.cli.undo import undo
 from photo_tagger.cli.vocabulary import vocabulary
 from photo_tagger.cli.watch import watch
@@ -128,6 +129,7 @@ app.command(show)
 app.command(set_fields, name="set")
 app.command(vocabulary)
 app.command(undo)
+app.command(telemetry_command, name="telemetry")
 app.default(tag)
 app.command(watch)
 

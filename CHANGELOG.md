@@ -8,6 +8,10 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `photo-tagger telemetry` says whether beacons are sent and which switch decides. `telemetry off`
+  and `telemetry on` store a choice that the CLI and the GUI share, and `telemetry preview` prints a
+  beacon as your machine would send it. A toggle checked by hand in the GUI now overrules
+  `DO_NOT_TRACK` for the CLI too, as a cleared one already turned the CLI off.
 - photo-tagger warns about each key in `config.toml` that it does not read, such as a typo or a key
   that a release renamed. For a renamed key, the warning names the new one. `doctor` lists them too.
 - `doctor` marks a check that passes with something worth a look as `NOTE`, and still exits 0.

@@ -61,6 +61,9 @@ together with the functions in
 build the payload from them (`build_payload` and its helpers), are the closed list of what leaves
 the machine.
 
+To see a beacon as your machine would send it, run `photo-tagger telemetry preview`. It prints the
+beacon of a `show` command and sends nothing.
+
 ### Every beacon
 
 | Field                | Example        | What it is                                                                                               |
@@ -290,6 +293,8 @@ quiet. When a release adds a new kind of data, the notice shows once more.
 
 Any one of these turns telemetry off:
 
+- Run `photo-tagger telemetry off`. The CLI and the GUI share this choice, and
+    `photo-tagger telemetry` tells which switch decides.
 - Pass `--no-telemetry` to `tag` or `watch`. The other commands do not take this flag. For them, use
     the environment or the configuration file.
 - Set `PHOTO_TAGGER_TELEMETRY=0` (or the cross-tool `DO_NOT_TRACK=1`) in your environment.
@@ -310,9 +315,10 @@ you check by hand overrules `enabled = false` (see the full order below). The
 `DO_NOT_TRACK=1` asks every tool on the machine not to send telemetry, and photo-tagger honors it.
 It speaks for every tool at once, so a choice made for photo-tagger alone overrules it:
 
-- Set `PHOTO_TAGGER_TELEMETRY=1` in your environment. This works for the CLI and the GUI.
+- Run `photo-tagger telemetry on`. This works for the CLI and the GUI.
+- Set `PHOTO_TAGGER_TELEMETRY=1` in your environment. This works for the CLI and the GUI too.
 - In the desktop GUI, check **Settings > Send Anonymous Telemetry** by hand. The GUI keeps the
-    choice for the next launch.
+    choice for the next launch, and the CLI follows it too.
 
 While `DO_NOT_TRACK` stops the beacons, the GUI toggle shows unchecked, and its tooltip tells why.
 The `enabled = true` of the configuration file does not overrule `DO_NOT_TRACK`. It is the default

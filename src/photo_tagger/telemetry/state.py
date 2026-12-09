@@ -105,6 +105,16 @@ def _create_whole(path: Path, text: str) -> None:
         temp.unlink(missing_ok=True)
 
 
+def install_id_for_preview() -> str:
+    """
+    Return the stored id, or a random one that is not stored: a look at a beacon makes no file.
+
+    The id is minted on the first beacon sent. A preview shown while telemetry is off must not leave
+    one behind, as if a beacon had gone.
+    """
+    return _read_install_id(state_dir() / _INSTALL_ID_FILE) or str(uuid.uuid4())
+
+
 def _read_install_id(path: Path) -> str | None:
     """Return the id stored at *path*, or None when it is missing, empty, or corrupt."""
     try:
