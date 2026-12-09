@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Folder scans skip hidden files and folders (macOS `._` files, `.Trashes`) and NAS system folders
+  such as Synology's `@eaDir`, which hold thumbnails of every photo.
 - `--skip-from` accepts a file that does not exist yet and skips nothing, so the documented resume
   recipe works on the first run. Unless `--append-to-skip-file` names the same file, a missing file
   draws a warning, since a typo there tags the whole library again.

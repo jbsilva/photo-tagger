@@ -64,24 +64,46 @@ def _log_scan_error(exc: OSError) -> None:
     logger.warning("directory_scan_failed", directory=str(exc.filename), error=str(exc))
 
 
+# Folders that NAS systems and operating systems fill with copies and thumbnails of the photos
+# beside them. Synology keeps about five JPEG thumbnails per photo in @eaDir, so a recursive run
+# tagged each photo six times over and wrote sidecars into the thumbnail folders.
+_SYSTEM_FOLDERS = frozenset(
+    name.casefold()
+    for name in ("@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information")
+)
+
+
+def _is_hidden_or_system(name: str) -> bool:
+    """
+    Say whether a folder scan must skip *name*: dot names and NAS or OS system folders.
+
+    Dot names cover macOS's ``._IMG_0001.JPG`` resource forks (they carry the photo's extension but
+    no image, so they failed the run), ``.Trashes``, and ``.Spotlight-V100``.
+    """
+    return name.startswith(".") or name.casefold() in _SYSTEM_FOLDERS
+
+
 def _directory_entries(directory: Path, *, recursive: bool) -> Iterator[Path]:
     """
     Yield the entries under *directory*, skipping any folder that cannot be listed.
 
     An error raised inside ``rglob`` ends the whole generator, so one unreadable subfolder (or a NAS
     share that drops for a moment) used to cut the scan short. ``Path.walk`` reports each folder's
-    error on its own and carries on.
+    error on its own and carries on. Hidden and system entries are left out (see
+    :func:`_is_hidden_or_system`); a file the user names on the command line is not.
     """
     if recursive:
-        for folder, _subfolders, names in directory.walk(on_error=_log_scan_error):
-            yield from (folder / name for name in names)
+        for folder, subfolders, names in directory.walk(on_error=_log_scan_error):
+            # Pruning in place keeps the walk out of those folders entirely.
+            subfolders[:] = [name for name in subfolders if not _is_hidden_or_system(name)]
+            yield from (folder / name for name in names if not _is_hidden_or_system(name))
         return
     try:
         entries = list(directory.iterdir())
     except OSError as exc:
         _log_scan_error(exc)
         return
-    yield from entries
+    yield from (entry for entry in entries if not _is_hidden_or_system(entry.name))
 
 
 def resolve_image_files(

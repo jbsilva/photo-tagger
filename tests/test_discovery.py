@@ -642,3 +642,31 @@ def test_load_skip_list_reads_a_missing_file_as_empty(
         logger.remove(handler)
     assert skipped == set()
     assert levels == [level]
+
+
+@pytest.mark.parametrize("recursive", [True, False])
+def test_a_folder_scan_skips_resource_forks_nas_thumbnails_and_trash(
+    tmp_path: Path,
+    *,
+    recursive: bool,
+) -> None:
+    """
+    A card or NAS folder holds more than photos.
+
+    macOS ``._`` files carry the photo's extension but no image, and Synology keeps about five
+    thumbnails per photo in ``@eaDir``: a recursive run tagged each photo six times.
+    """
+    photo = tmp_path / "IMG_0001.JPG"
+    photo.write_bytes(b"x")
+    (tmp_path / "._IMG_0001.JPG").write_bytes(b"x")
+    for folder in ("@eaDir/IMG_0001.JPG", ".Trashes/501", "#recycle"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "thumb_xl.jpg").write_bytes(b"x")
+    assert resolve_image_files([tmp_path], {".jpg"}, recursive=recursive) == [photo.resolve()]
+
+
+def test_a_hidden_file_named_on_the_command_line_is_still_used(tmp_path: Path) -> None:
+    """Only folder scans skip dot names: a file the user names is what they asked for."""
+    hidden = tmp_path / ".private.jpg"
+    hidden.write_bytes(b"x")
+    assert resolve_image_files([hidden], {".jpg"}, recursive=False) == [hidden.resolve()]
