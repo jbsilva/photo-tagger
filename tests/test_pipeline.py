@@ -742,8 +742,9 @@ class _DictCache:
 
     def __init__(self) -> None:
         self.store: dict[str, InferenceResult] = {}
-        # Set on the second miss: the follower has checked the cache and is heading for the
-        # in-flight coordination, which pins the interleaving the tests mean to exercise.
+        # Set on the third miss (the leader looks twice: before and after it takes the lead): the
+        # follower has checked the cache and is heading for the in-flight coordination, which pins
+        # the interleaving the tests mean to exercise.
         self.follower_missed = threading.Event()
         self._misses = 0
 
@@ -751,7 +752,7 @@ class _DictCache:
         result = self.store.get(key)
         if result is None:
             self._misses += 1
-            if self._misses >= 2:  # noqa: PLR2004 - the second miss is the follower's
+            if self._misses >= 3:  # noqa: PLR2004 - the third miss is the follower's
                 self.follower_missed.set()
         return result
 
@@ -839,6 +840,32 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
     assert follower_result.title == leader_result.title == "T"
     assert ctx.usage.cache_hits == 1
     assert ctx.analyzer.inflight == {}  # the coordination entry was cleaned up
+
+
+def test_a_leader_that_finished_just_before_the_lock_is_not_paid_for_twice(
+    tmp_path: Path,
+) -> None:
+    """The cache missed, then a leader cached its answer and left: the new leader looks again."""
+    cache = _DictCache()
+    answer = InferenceResult(title="T", description="D", keywords=[])
+    misses = iter([None])
+
+    def get(key: str) -> InferenceResult | None:
+        return next(misses, answer) if key == "same-pixels" else None
+
+    cache.get = get  # type: ignore[method-assign]
+    ctx = _ctx(cache=cache)
+    with patch("photo_tagger.pipeline.analysis.analyze_image_with_ai") as analyze:
+        result, from_cache = _resolve_for_ctx(
+            tmp_path / "b.cr3",
+            ctx,
+            contextual_prompt="p",
+            content_key="same-pixels",
+        )
+
+    analyze.assert_not_called()
+    assert (result.title, from_cache) == ("T", True)
+    assert ctx.analyzer.inflight == {}
 
 
 def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path) -> None:
