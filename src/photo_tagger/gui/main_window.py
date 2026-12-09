@@ -106,7 +106,6 @@ from photo_tagger.gui_state import (
     RERUN_MIXED_SCRIPT,
     SAVED,
     SCAN_FILTERS,
-    WORKING,
     BatchChainState,
     GenerateOptions,
     GuiConfigValues,
@@ -136,6 +135,7 @@ from photo_tagger.gui_state import (
     keyword_lines,
     load_sidecar_overrides,
     location_crumb,
+    mark_working,
     matches_name_pattern,
     merged_config_text,
     navigation_shortcuts,
@@ -144,6 +144,7 @@ from photo_tagger.gui_state import (
     photo_item_to_report_row,
     photos_to_save,
     recheck_foreign_terms,
+    release_working,
     reports_status,
     resolve_extra_tags,
     reveal_command,
@@ -2251,7 +2252,7 @@ class MainWindow(QMainWindow):
             # A stamp on a photo that was never generated keeps its status (see reports_status),
             # so a cancelled save cannot turn a FAILED photo into a PENDING one either.
             if reports_status(item, self._save_jobs[str(item.path)]):
-                item.status = WORKING
+                mark_working(item)
                 self._refresh_status_cell(item)
         self._cancelling = False
         self._set_running(running=True, total=len(jobs))
@@ -2403,8 +2404,9 @@ class MainWindow(QMainWindow):
                 retry=extra_pass == RERUN_FAILED,
             )
         for item in items:
-            item.status = WORKING
-            item.permanent_failure = False
+            # permanent_failure stays until the photo's new outcome sets it: a photo cancelled
+            # before its turn is still the hopeless one it was, and no unattended retry may take it.
+            mark_working(item)
             self._refresh_status_cell(item)
         current = self._current
         if current is not None and current in items:
@@ -2761,15 +2763,16 @@ class MainWindow(QMainWindow):
         """
         Free any photo still marked WORKING; return how many were reset.
 
-        A photo that already has a proposal goes back to READY (the proposal is still there to
-        save), anything else back to PENDING. Used after a cancelled generation or save, so an
-        interrupted photo reads as queued-again rather than stuck.
+        Each goes back to the status the run found it in (see :func:`release_working`). Used after a
+        cancelled generation or save, so an interrupted photo reads as before rather than stuck.
         """
         reset = 0
         for item in self._items.values():
-            if item.status == WORKING:
-                item.status = READY if item.has_proposal else PENDING
+            if release_working(item):
                 self._refresh_status_cell(item)
+                if item is self._current:
+                    # Queuing hid its failure banner; the photo is back as it was, banner and all.
+                    self._detail.update_error(item)
                 reset += 1
         return reset
 

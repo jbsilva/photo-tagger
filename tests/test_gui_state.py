@@ -125,6 +125,7 @@ from photo_tagger.gui_state import (
     location_crumb,
     login_shell_path,
     mark_mixed_script,
+    mark_working,
     matches_extension,
     matches_name_pattern,
     merged_config_text,
@@ -146,6 +147,7 @@ from photo_tagger.gui_state import (
     progress_timing_text,
     rank_vision_models,
     recheck_foreign_terms,
+    release_working,
     reports_status,
     resolve_extra_tags,
     reveal_command,
@@ -3350,3 +3352,26 @@ def test_a_failed_save_is_not_a_failed_generation() -> None:
     assert photos_for_pass(RERUN_FAILED, [item]) == []
     apply_write_result(item, job, ok=True)
     assert item.save_failed is False
+
+
+@pytest.mark.parametrize(
+    ("before", "has_proposal", "after"),
+    [
+        (SAVED, True, SAVED),
+        (FAILED, False, FAILED),
+        (READY, True, READY),
+        (PENDING, False, PENDING),
+    ],
+)
+def test_a_cancelled_run_puts_each_photo_back_where_it_was(
+    before: str,
+    after: str,
+    *,
+    has_proposal: bool,
+) -> None:
+    """A saved photo in a cancelled run came back READY and read as unsaved."""
+    item = PhotoItem(path=Path("/a.jpg"), status=before, has_proposal=has_proposal)
+    mark_working(item)
+    assert release_working(item) is True
+    assert item.status == after
+    assert release_working(item) is False  # only WORKING photos are released

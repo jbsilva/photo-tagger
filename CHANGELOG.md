@@ -44,6 +44,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: cancelling a run puts each photo it did not reach back in its old state. Before, a saved
+  photo came back as unsaved.
 - GUI: a photo whose save failed says so, and Retry Failed leaves it alone instead of generating it
   again over your edits. A successful generation turns Save back on for a photo that could not be
   read when it was first opened.

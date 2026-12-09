@@ -3352,6 +3352,31 @@ def test_finish_after_cancel_resets_working_photos_to_pending(
     assert "1 photo not generated" in window._status.text()  # noqa: SLF001
 
 
+def test_a_cancelled_retry_puts_the_failure_and_its_banner_back(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The banner stayed hidden after the cancel, and the photo lost its permanent mark."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    leaf = window._tree.leaf_for(img)  # noqa: SLF001
+    assert leaf is not None
+    _select(window, leaf)
+    item = window._items[str(img)]  # noqa: SLF001
+    window._on_file_failed(str(img), "key rejected", permanent=True)  # noqa: SLF001
+    monkeypatch.setattr(window, "_start_run", lambda *_a, **_k: None)
+
+    window._run_generation([item], use_cache=True)  # noqa: SLF001
+    assert window._detail._error_banner.isHidden()  # noqa: SLF001 - queued, so no banner
+    window._reset_working()  # noqa: SLF001 - the cancel
+
+    assert item.status == FAILED
+    assert item.permanent_failure is True
+    assert not window._detail._error_banner.isHidden()  # noqa: SLF001
+
+
 def test_on_file_done_applies_proposal_to_item(window: gui.MainWindow, tmp_path: Path) -> None:
     """A finished proposal updates the matching item and its tree status."""
     img = _jpeg(tmp_path / "a.jpg")

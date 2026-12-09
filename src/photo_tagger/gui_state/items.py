@@ -63,6 +63,8 @@ class PhotoItem:
     # there to save again. Retry Failed regenerates, so it leaves these photos alone; asking the
     # model again would replace the user's edits.
     save_failed: bool = False
+    # The status a run found the photo in, put back if the run is cancelled before reaching it.
+    status_before_run: str = ""
     hint: str = ""
     loaded: bool = False
     # The photo's own metadata could not be read. A save would then replace what the file holds
@@ -150,6 +152,29 @@ class Proposal:
     repaired: bool = False
     # The first answer came from the cache, even when a repair then made a call of its own.
     replayed: bool = False
+
+
+def mark_working(item: PhotoItem) -> None:
+    """Mark *item* as taken by a run, remembering the status to go back to if it is cancelled."""
+    if item.status != WORKING:
+        item.status_before_run = item.status
+    item.status = WORKING
+
+
+def release_working(item: PhotoItem) -> bool:
+    """
+    Put a photo a cancelled run never reached back where it was; return whether it was WORKING.
+
+    A SAVED photo in the run used to come back READY, so it read as unsaved and closing the window
+    warned about work that was already on disk. Without a remembered status, a photo with a proposal
+    goes back to READY and any other to PENDING.
+    """
+    if item.status != WORKING:
+        return False
+    fallback = READY if item.has_proposal else PENDING
+    item.status = item.status_before_run or fallback
+    item.status_before_run = ""
+    return True
 
 
 def apply_proposal(

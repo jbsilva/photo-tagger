@@ -68,7 +68,9 @@ from photo_tagger.gui_state.items import (
     PhotoItem,
     Proposal,
     apply_proposal,
+    mark_working,
     recheck_foreign_terms,
+    release_working,
 )
 from photo_tagger.gui_state.keyword_view import (
     ADDED,
@@ -330,6 +332,7 @@ __all__ = [
     "location_crumb",
     "login_shell_path",
     "mark_mixed_script",
+    "mark_working",
     "matches_extension",
     "matches_name_pattern",
     "merged_config_text",
@@ -351,6 +354,7 @@ __all__ = [
     "progress_timing_text",
     "rank_vision_models",
     "recheck_foreign_terms",
+    "release_working",
     "reports_status",
     "resolve_extra_tags",
     "reveal_command",
