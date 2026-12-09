@@ -583,8 +583,6 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
         cached = safe_cache_get(cache, content_key, file_name=image_path.name)
         if cached is not None:
             logger.info("cache_hit", file=image_path.name)
-            if callbacks.on_cache_hit is not None:
-                callbacks.on_cache_hit()
             result, repaired = _repair_cached_result(
                 image_path,
                 cached,
@@ -594,6 +592,10 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
                 content_key=content_key,
                 callbacks=callbacks,
             )
+            # Only an answer the cache settled is a hit: a repaired one paid for a model call, and
+            # counting it as both made the summary's hits and calls add up to more than the photos.
+            if not repaired and callbacks.on_cache_hit is not None:
+                callbacks.on_cache_hit()
             return result, not repaired, True, repaired
         if inflight is not None:
             return _resolve_inflight_miss(

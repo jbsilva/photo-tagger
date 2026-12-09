@@ -2523,6 +2523,8 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
     assert scratch.inference is not None
     assert scratch.inference.total_tokens == _REPAIRED_RESULT.total_tokens
     assert scratch.from_cache is False
+    # A repaired answer paid for a call, so it is no cache hit as well.
+    assert ctx.usage.cache_hits == 0
 
 
 def test_a_cached_mixed_answer_is_replayed_as_is_without_the_setting(
