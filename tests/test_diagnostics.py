@@ -154,7 +154,11 @@ def test_check_provider_takes_ollama_s_bare_name_as_a_tagging_run_does(
 def test_check_provider_passes_a_gateway_with_no_model_listing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A custom gateway that answers 404 on /models works in a run, so doctor passes it too."""
+    """
+    A custom gateway that answers 404 on /models works in a run, so doctor passes it too.
+
+    A mistyped URL answers 404 as well, so the pass comes with a note that says to check it.
+    """
 
     def not_found(url: str, *, headers: dict[str, str], timeout: float) -> _DummyResponse:
         return _DummyResponse(HTTPStatus.NOT_FOUND, {})
@@ -162,6 +166,7 @@ def test_check_provider_passes_a_gateway_with_no_model_listing(
     monkeypatch.setattr(httpx2, "get", not_found)
     result = check_provider("openai", "gpt", api_base_url="https://gw.example/v1", api_key="sk-x")
     assert result.ok is True
+    assert result.note is True
     assert "lists no models" in result.detail
 
 
@@ -262,6 +267,25 @@ def test_render_report_returns_true_when_all_pass() -> None:
     output = buf.getvalue()
     assert "All checks passed" in output
     assert "ExifTool" in output
+
+
+def test_render_report_marks_a_pass_with_a_note_and_still_returns_true() -> None:
+    """A note does not fail doctor (its exit code stays 0), but the summary points at it."""
+    buf = io.StringIO()
+    console = Console(file=buf, force_terminal=False)
+    results = [
+        CheckResult("ExifTool", ok=True, detail="/usr/bin/exiftool"),
+        CheckResult(
+            "Configuration",
+            ok=True,
+            detail="language is now interface_language",
+            note=True,
+        ),
+    ]
+    assert render_report(results, console=console) is True
+    output = buf.getvalue()
+    assert "NOTE  Configuration" in output
+    assert "Read the notes above" in output
 
 
 def test_render_report_returns_false_on_failure() -> None:

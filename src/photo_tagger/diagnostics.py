@@ -54,6 +54,8 @@ class CheckResult:
     ok: bool
     detail: str
     problem: str = ""  # one of the PROBLEM_* codes when the check failed
+    # A pass with something to look at: a run goes ahead, but may not do what the user meant.
+    note: bool = False
 
 
 def check_exiftool() -> CheckResult:
@@ -139,7 +141,9 @@ def check_provider(
             return CheckResult(
                 label,
                 ok=True,
-                detail=f"{safe_url} lists no models; the first request checks this one",
+                detail=f"{safe_url} lists no models (HTTP 404), so this one is not checked. "
+                "A gateway may have no list; a mistyped URL answers the same, so check it",
+                note=True,
             )
         return CheckResult(
             label,
@@ -170,15 +174,15 @@ def check_config() -> CheckResult:
             problem=PROBLEM_INVALID_CONFIG,
         )
     path = find_config_file()
-    detail = str(path) if path else "none (defaults)"
+    notes: list[str] = []
     if legacy := legacy_env_vars_set():
         # Not a failure: another tool may own TEMPERATURE. But a user upgrading from 0.10 whose
         # export stopped working looks here first.
         renames = ", ".join(f"{old} (now {new})" for old, new in legacy)
-        detail += f"; photo-tagger no longer reads {renames}"
-    if ignored := ignored_config_keys(load_config()):
-        detail += "; " + "; ".join(describe_ignored_key(*entry) for entry in ignored)
-    return CheckResult("Configuration", ok=True, detail=detail)
+        notes.append(f"photo-tagger no longer reads {renames}")
+    notes += [describe_ignored_key(*entry) for entry in ignored_config_keys(load_config())]
+    detail = "; ".join([str(path) if path else "none (defaults)", *notes])
+    return CheckResult("Configuration", ok=True, detail=detail, note=bool(notes))
 
 
 def run_checks(
@@ -210,7 +214,10 @@ def render_report(results: list[CheckResult], *, console: Console | None = None)
     console = console or Console()
     console.print(f"photo-tagger {__version__} environment check\n")
     for result in results:
-        mark = "[green]OK  [/green]" if result.ok else "[red]FAIL[/red]"
+        if not result.ok:
+            mark = "[red]FAIL[/red]"
+        else:
+            mark = "[yellow]NOTE[/yellow]" if result.note else "[green]OK  [/green]"
         console.print(f"  {mark}  {escape_markup(result.name)}: {escape_markup(result.detail)}")
     if paths := configured_paths():
         # Relative paths in the file count from the file's own folder, which is easy to forget.
@@ -218,7 +225,12 @@ def render_report(results: list[CheckResult], *, console: Console | None = None)
         for key, value in paths:
             console.print(f"    {escape_markup(key)} = {escape_markup(value)}")
     all_ok = all(result.ok for result in results)
-    summary = "[green]All checks passed.[/green]" if all_ok else "[red]Some checks failed.[/red]"
+    if not all_ok:
+        summary = "[red]Some checks failed.[/red]"
+    elif any(result.note for result in results):
+        summary = "[green]All checks passed.[/green] [yellow]Read the notes above.[/yellow]"
+    else:
+        summary = "[green]All checks passed.[/green]"
     console.print(f"\n{summary}")
     return all_ok
 

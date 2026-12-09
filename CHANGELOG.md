@@ -10,6 +10,7 @@ This file lists all notable changes to this project. The format follows the
 
 - photo-tagger warns about each key in `config.toml` that it does not read, such as a typo or a key
   that a release renamed. For a renamed key, the warning names the new one. `doctor` lists them too.
+- `doctor` marks a check that passes with something worth a look as `NOTE`, and still exits 0.
 - photo-tagger warns when it sends an API key over plain `http://` to another machine, where anyone
   on the network can read it.
 
@@ -212,7 +213,8 @@ This file lists all notable changes to this project. The format follows the
   connection drops, and unreadable metadata used to count as "other". A photo that cannot be
   decoded, is gone, or may not be opened is not retried.
 - Ollama accepts a model name without its tag (`llava` for `llava:latest`), as Ollama itself does. A
-  custom OpenAI-compatible gateway that has no model list (404) no longer stops the run.
+  custom OpenAI-compatible gateway that has no model list (404) no longer stops the run. `doctor`
+  passes it with a note, because a mistyped URL also answers 404.
 - A provider URL with a query string keeps it, and a malformed URL or port gives a clear error
   instead of a traceback. `OTEL_EXPORTER_OTLP_ENDPOINT` keeps its query string too.
 - A `--provider` that differs from the one in `config.toml` no longer takes that file's URL or API
