@@ -380,11 +380,38 @@ def _nested_failure() -> BaseException:
 
 
 def test_stack_frames_keep_functions_and_lines_only() -> None:
-    """Each frame is (module, function, line), outermost first, with no path in any part."""
+    """Frames outside every import root show as '?:?'; in-package frames keep both names."""
     frames = facts.stack_frames(_nested_failure().__traceback__)
-    assert [function for _, function, _ in frames] == ["_nested_failure", "inner"]
     assert all(line > 0 for _, _, line in frames)
     assert all("/" not in module and "IMG" not in module for module, _, _ in frames)
+    # Test files live outside site-packages and photo_tagger, so both module and function are '?'.
+    assert all(function == facts.UNKNOWN_MODULE for module, function, _ in frames if module == "?")
+
+    # A frame raised in this test file is outside every import root, even for a package error.
+    from photo_tagger.errors import PhotoTaggerError  # noqa: PLC0415
+
+    msg = "boom"
+    try:
+        raise PhotoTaggerError(msg)  # noqa: TRY301
+    except PhotoTaggerError as exc:
+        local_frames = facts.stack_frames(exc.__traceback__)
+    assert local_frames[-1][:2] == (facts.UNKNOWN_MODULE, facts.UNKNOWN_MODULE)
+
+    # A frame inside photo_tagger keeps its module and function name.
+    try:
+        facts.joined(None)  # type: ignore[arg-type]
+    except TypeError as exc:
+        package_frames = facts.stack_frames(exc.__traceback__)
+    module, function, line = package_frames[-1]
+    assert (module, function) == ("photo_tagger.telemetry.facts", "joined")
+    assert line > 0
+
+
+def test_model_label_handles_uppercase_ft_and_clamps_length() -> None:
+    """Fine-tuned model prefixes are matched case-insensitively and clamped to MAX_MODEL_CHARS."""
+    assert facts.model_label("FT:gpt-4o-mini:my-org:custom:abc") == "ft:gpt-4o-mini"
+    huge = "ft:" + ("x" * 200) + ":org:suffix:id"
+    assert len(facts.model_label(huge)) == facts.MAX_MODEL_CHARS
 
 
 def test_exception_chain_follows_causes_and_stops() -> None:

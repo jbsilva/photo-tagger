@@ -67,6 +67,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- Crash beacons hide the function name of a frame whose module they cannot name, such as your own
+  script, as they already hid its module.
 - Logs, `doctor`, and error messages hide the user name, password, query values, and fragment of
   provider and OpenTelemetry URLs.
 - GUI: **Save Settings as Defaults** no longer writes `OPENAI_API_KEY` or `OPENAI_BASE_URL` from the

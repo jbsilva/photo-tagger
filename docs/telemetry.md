@@ -170,8 +170,9 @@ reports `source`, `keywords_read`, `keywords_kept`, and `keywords_dropped`. `doc
 | `crash_stack`      | `photo_tagger.cli.tag:tag:190>...>pydantic_ai.agent:run:512` | The stack trace: each frame as module, function, and line, at most 40 frames. |
 | `libraries`        | `openai=2.1.0,pydantic=2.13.5`                               | The versions of the libraries that crashes most often come from.              |
 
-The stack trace names library frames too, but only by module name. A frame outside the installed
-packages and the Python library shows as `?`, so a folder name never gets into the report. A crash
+The stack trace names library frames too, but only by module, function, and line. A frame outside
+the installed packages and the Python library is sent as `?:?:line`: its module and its function
+show as `?`, so neither a folder name nor a name from your own script gets into the report. A crash
 beacon never carries the error message, because messages can contain file paths.
 
 ### Settings

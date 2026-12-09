@@ -277,8 +277,10 @@ def model_label(model: str) -> str:
     (``ft:base:org:suffix:id``) keeps only its base model, since the rest names the organization.
     """
     name = model.strip()
-    if name.startswith("ft:"):
-        return "ft:" + name.split(":")[1]
+    if name.lower().startswith("ft:"):
+        parts = name.split(":")
+        base = parts[1] if len(parts) > 1 else ""
+        return ("ft:" + base)[:MAX_MODEL_CHARS]
     if _looks_like_path(name):
         name = re.split(r"[\\/]", name.rstrip("/\\"))[-1]
     return name[:MAX_MODEL_CHARS]
@@ -604,14 +606,17 @@ def stack_frames(tb: TracebackType | None) -> list[tuple[str, str, int]]:
     """
     Return each frame of *tb*, outermost first, as ``(module, function, line)``.
 
-    No file path, source line, or local value is kept: a function name and a line number are facts
-    about photo-tagger's code and its libraries, never about the user.
+    No file path, source line, or local value is kept. Frames from outside recognized library roots
+    (``UNKNOWN_MODULE``) also redact their function name to ``?`` so user script identifiers never
+    leave the machine.
     """
     roots = _import_roots()
-    return [
-        (frame_module(frame.filename, roots), frame.name, frame.lineno or 0)
-        for frame in traceback.extract_tb(tb)
-    ]
+    out: list[tuple[str, str, int]] = []
+    for frame in traceback.extract_tb(tb):
+        module = frame_module(frame.filename, roots)
+        function = UNKNOWN_MODULE if module == UNKNOWN_MODULE else frame.name
+        out.append((module, function, frame.lineno or 0))
+    return out
 
 
 def exception_chain(exc: BaseException) -> str:
@@ -643,7 +648,7 @@ def library_versions(names: Iterable[str] = CRASH_LIBRARIES) -> str:
     return ",".join(found)
 
 
-def marked_label(marked: bool | None) -> str:  # noqa: FBT001 - the value being named, not a switch.
+def marked_label(marked: bool | None) -> str:  # noqa: FBT001 - names the value not a switch.
     """Name the XMP Marked choice the way telemetry reports it."""
     if marked is None:
         return "unset"
