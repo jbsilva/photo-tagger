@@ -28,56 +28,56 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 dependencies = [
-    "cyclopts>=5.3.0",
-    "filelock>=4.2.4",
-    "httpx2>=2.16.0",
-    "loguru>=0.7.3",
-    "numpy>=2.5.4",
+    "cyclopts>=5.7.3",
+    "filelock>=4.3.3",
+    "httpx2>=2.18.1",
+    "loguru>=0.8.0",
+    "numpy>=2.5.5",
     "pillow>=13.0.0",
-    "pydantic-ai>=2.61.0",
-    "pydantic>=2.14.1",
+    "pydantic-ai>=2.79.0",
+    "pydantic>=2.14.4",
     "pyexiftool>=0.5.6",
-    "rawpy>=0.27.1",
+    "rawpy>=0.28.0",
     "rich>=15.0.0",
-    "tomlkit>=0.15.2",
+    "tomlkit>=0.15.3",
 ]
 
 [project.optional-dependencies]
 # Optional desktop GUI. Kept out of the base install so the CLI stays lean and dependency-light:
 # `pip install photo-tagger[gui]` pulls Qt only when wanted.
-gui = ["pyside6>=6.12.0"]
+gui = ["pyside6>=6.12.1"]
 # Optional OpenTelemetry export for `--otel`. Both packages arrive today anyway, as transitive
 # dependencies of pydantic-ai's logfire extra, but naming them here is what makes the feature
 # actually declare what it needs: pydantic-ai is free to drop that extra, and photo-tagger is free
 # to move to pydantic-ai-slim, without silently breaking tracing.
 otel = [
-    "opentelemetry-exporter-otlp-proto-http>=1.45.1",
-    "opentelemetry-sdk>=1.45.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
 ]
 
 [dependency-groups]
 dev = [
-    "babel>=2.18.0",
+    "babel>=2.19.0",
     "bandit>=1.9.4",
-    "import-linter>=2.15",
+    "import-linter>=2.17",
     "poethepoet>=0.49.0",
     "pycroscope>=0.5.0",
-    "ruff>=0.17.2",
-    "zizmor>=1.31.1",
-    "zuban>=0.10.1",
+    "ruff>=0.17.6",
+    "zizmor>=1.33.1",
+    "zuban>=0.11.2",
 ]
 docs = [
-    "zensical>=0.0.72",
+    "zensical>=0.1.5",
 ]
 package = [
     "pyinstaller>=6.22.3",
 ]
 test = [
-    "inline-snapshot>=0.36.1",
+    "inline-snapshot>=0.37.1",
     "pytest-cov>=7.1.0",
     "pytest-random-order>=1.2.0",
     "pytest-xdist[psutil]>=3.8.0",
-    "pytest>=9.1.1",
+    "pytest>=9.2.0",
 ]
 
 [project.urls]
@@ -104,10 +104,10 @@ exclude-newer = "1 day"
 cyclopts = "6 hours"
 ruff = "6 hours"
 zensical = "6 hours"
-zuban = "6 hours"
+zuban = "0 hours"
 
 [build-system]
-requires = ["uv_build>=0.13.5,<1.0.0"]
+requires = ["uv_build>=0.13.13,<1.0.0"]
 build-backend = "uv_build"
 
 # Dev tasks: `uv run poe` lists them. Each task runs through `uv run`, so it uses the locked versions
