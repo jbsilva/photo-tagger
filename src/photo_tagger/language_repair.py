@@ -14,7 +14,7 @@ from loguru import logger
 
 from photo_tagger.config import build_repair_prompt
 from photo_tagger.models import InferenceResult
-from photo_tagger.script_guard import find_in_result
+from photo_tagger.script_guard import dominant_script, find_in_result
 
 
 # One model call for the photo at hand, given the prompt to send with it.
@@ -74,9 +74,21 @@ def repair_mixed_script(
         title=repaired.title,
         still_mixed=still_mixed,
     )
-    if still_mixed:
+    if still_mixed or _left_the_asked_script(repaired, output_language):
         return inference.with_cost_of(repaired), RepairStatus.MIXED_AGAIN
     return repaired.with_cost_of(inference), RepairStatus.FIXED
+
+
+def _left_the_asked_script(repaired: InferenceResult, output_language: str) -> bool:
+    """
+    Say whether a repair for English came back in another writing system altogether.
+
+    An answer mostly in Chinese with one English word was "mixed", the repair turned that word into
+    Chinese too, and the check, which only looks for mixing, took the all-Chinese answer as fixed
+    and cached it. Only English is checked: its script is certain, and it is the default.
+    """
+    english = output_language.strip().casefold() in {"english", "en"}
+    return english and dominant_script(repaired) not in {None, "LATIN"}
 
 
 def repair_replay(

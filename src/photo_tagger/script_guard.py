@@ -195,6 +195,20 @@ def find_foreign_script(texts: Iterable[str]) -> ScriptFinding | None:
     return ScriptFinding(dominant=dominant, terms=_foreign_runs(pooled, dominant))
 
 
+def dominant_script(result: InferenceResult) -> str | None:
+    """
+    Name the writing system most of *result*'s text is in, or None when it holds no letters.
+
+    Still language-blind: a caller that knows the asked-for language compares this with it. Unlike
+    the mixing check, text in one script alone has a dominant script: that one. A tie has none.
+    """
+    counts = _count_families([result.title, result.description, *result.keywords])
+    ranked = sorted(counts.values(), reverse=True)
+    if not ranked or (len(ranked) >= _MIXED and ranked[0] == ranked[1]):
+        return None
+    return max(counts, key=counts.__getitem__)
+
+
 def find_in_result(result: InferenceResult) -> ScriptFinding | None:
     """Run :func:`find_foreign_script` over one inference's title, description, and keywords."""
     return find_foreign_script([result.title, result.description, *result.keywords])

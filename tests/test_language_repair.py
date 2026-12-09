@@ -98,3 +98,21 @@ def test_a_replay_with_no_answer_stays_the_cached_one(ask: object) -> None:
     result, _status = repair_replay(cached, ask, output_language="English", file_name="a.jpg")  # type: ignore[arg-type]
 
     assert result is cached
+
+
+def test_a_repair_for_english_that_turns_all_chinese_is_not_fixed() -> None:
+    """
+    The model turned the one English word into Chinese too, so nothing was "mixed" any more.
+
+    The check took the all-Chinese answer as FIXED and cached it.
+    """
+    original = InferenceResult(title="鸟在湖上", description="一只鸟在湖上飞 Bird", keywords=["鸟"])
+    all_chinese = InferenceResult(title="鸟在湖上", description="一只鸟在湖上飞", keywords=["鸟"])
+    kept, status = repair_mixed_script(
+        original,
+        lambda _prompt: all_chinese,
+        output_language="English",
+        file_name="a.jpg",
+    )
+    assert status == RepairStatus.MIXED_AGAIN
+    assert kept.title == original.title

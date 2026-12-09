@@ -51,6 +51,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--repair-language` no longer accepts an English repair that came back entirely in another script.
 - A photo whose metadata write failed is written again in the retry pass without a second model
   call. Before, the model was asked again, and a paid API billed both answers.
 - Failed photos are sorted into the right category in summaries and telemetry: provider errors,
