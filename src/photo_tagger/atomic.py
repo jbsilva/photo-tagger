@@ -48,14 +48,16 @@ def write_text_atomic(target: Path, text: str, *, follow_symlink: bool = False) 
     unpredictable name and opens it with ``O_EXCL``, so a symlink planted in a shared folder cannot
     redirect the write. Missing parent folders are created.
 
-    With *follow_symlink*, a symlink at *target* is written through, so a config file kept in a
-    dotfiles repository and linked into place stays linked; without it, the link is replaced, which
-    suits a file in a folder someone else could write to.
+    An existing file keeps its permissions: a config file made private (0600) stayed private only
+    until the first save. With *follow_symlink*, a symlink at *target* is written through, so a
+    config file kept in a dotfiles repository and linked into place stays linked; without it, the
+    link is replaced, which suits a file in a folder someone else could write to.
     """
     if follow_symlink and target.is_symlink():
         # Strict about loops: a link that points at itself must fail, not be replaced by a file.
         target = Path(os.path.realpath(target, strict=os.path.ALLOW_MISSING))
     target.parent.mkdir(parents=True, exist_ok=True)
+    mode = _mode_to_keep(target)
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
     try:
@@ -64,6 +66,8 @@ def write_text_atomic(target: Path, text: str, *, follow_symlink: bool = False) 
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        if mode is not None:
+            tmp_path.chmod(mode)
         tmp_path.replace(target)
     except BaseException:
         if fd != -1:
@@ -71,8 +75,29 @@ def write_text_atomic(target: Path, text: str, *, follow_symlink: bool = False) 
             # unlink: Windows refuses to delete a file that still has an open handle.
             with contextlib.suppress(OSError):
                 os.close(fd)
-        tmp_path.unlink(missing_ok=True)
+        # Writable again first: Windows refuses to delete a read-only file, and a failure here
+        # must not hide the one that brought us here.
+        # Two blocks: a file system without permission bits (FAT, SMB) fails the chmod, and the
+        # unlink must still run.
+        with contextlib.suppress(OSError):
+            tmp_path.chmod(0o600)
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
         raise
+
+
+def _mode_to_keep(target: Path) -> int | None:
+    """
+    Return the permission bits of the regular file at *target*, or None for none.
+
+    A symlink being replaced, or a missing file, keeps mkstemp's 0600: the mode of a link's target
+    belongs to that file. Set-ID and sticky bits are never carried to a new file.
+    """
+    try:
+        info = target.lstat()
+    except OSError:
+        return None
+    return stat.S_IMODE(info.st_mode) & 0o777 if stat.S_ISREG(info.st_mode) else None
 
 
 def copy_with_metadata(source: Path, target: Path) -> None:

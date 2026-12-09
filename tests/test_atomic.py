@@ -1,6 +1,7 @@
 """Tests for the one atomic text write every report, state, and config file goes through."""
 
 import os
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -160,6 +161,47 @@ def test_a_failed_system_copy_leaves_no_file_and_spares_one_that_was_there(tmp_p
     ):
         copy_with_metadata(source, fresh)
     assert not fresh.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+def test_write_text_atomic_keeps_the_mode_of_the_file_it_replaces(tmp_path: Path) -> None:
+    """A config file made private stayed private only until the first save."""
+    target = tmp_path / "config.toml"
+    target.write_text("old", encoding="utf-8")
+    target.chmod(0o640)
+
+    write_text_atomic(target, "new")
+
+    assert target.read_text(encoding="utf-8") == "new"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640  # noqa: PLR2004 - the mode set above
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+def test_a_replaced_link_keeps_the_new_file_private(tmp_path: Path) -> None:
+    """The mode came from the link's target, a file that is not the one being written."""
+    shared = tmp_path / "shared.txt"
+    shared.write_text("x", encoding="utf-8")
+    shared.chmod(0o644)
+    link = tmp_path / "summary.json"
+    link.symlink_to(shared)
+
+    write_text_atomic(link, "new")
+
+    assert stat.S_IMODE(link.stat().st_mode) == 0o600  # noqa: PLR2004 - mkstemp's mode
+
+
+def test_a_failed_write_removes_its_temp_file_where_chmod_fails(tmp_path: Path) -> None:
+    """FAT and SMB refuse the chmod, and the unlink after it in the same block never ran."""
+    target = tmp_path / "output.json"
+
+    with (
+        patch("photo_tagger.atomic.Path.replace", side_effect=OSError("read-only filesystem")),
+        patch("photo_tagger.atomic.Path.chmod", side_effect=OSError("not supported")),
+        pytest.raises(OSError, match="read-only"),
+    ):
+        write_text_atomic(target, "new")
+
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="O_NOFOLLOW is POSIX only")
