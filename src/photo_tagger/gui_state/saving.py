@@ -262,8 +262,8 @@ def resolve_extra_tags(
 
     *sources* is a batch read of the tags the templates need (see
     :func:`~photo_tagger.metadata.read_field_sources`), so a save pays one ExifTool call for the
-    whole batch. A photo missing from it reads as one with nothing on it. Preserve looks only at
-    the files this save writes.
+    whole batch. A photo missing from it reads as one with nothing on it. Preserve looks only at the
+    files this save writes.
     """
     fields = options.extra_fields
     if fields is None or fields.is_empty:

@@ -1,8 +1,8 @@
 """
 The run behind ``tag`` and ``watch``: the setup a run builds once, and one batch.
 
-``tag`` processes one batch and ``watch`` a new one whenever photos land, so both build
-a :class:`RunSetup` here and hand each batch to :func:`process_batch`.
+``tag`` processes one batch and ``watch`` a new one whenever photos land, so both build a
+:class:`RunSetup` here and hand each batch to :func:`process_batch`.
 """
 
 import contextlib

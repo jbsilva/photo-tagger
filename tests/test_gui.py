@@ -7620,9 +7620,9 @@ def test_worker_sends_the_configured_image_size(
     """
     The size the model sees comes from the configuration, not from the preview constant.
 
-    Regression test: the window hardcoded its 640 px preview size for generation, so `[inference]
-    jpeg_dimensions` was silently ignored and a GUI run and a CLI run over the same photo asked the
-    model different questions.
+    Regression test: the window hardcoded its 640 px preview size for generation, so
+    `[inference] jpeg_dimensions` was silently ignored and a GUI run and a CLI run over the same
+    photo asked the model different questions.
     """
     _stub_generation(monkeypatch)
     sizes: list[int] = []

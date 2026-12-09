@@ -225,8 +225,8 @@ class DetailPane(QScrollArea):
         """
         Add the Copyright row: the notice on the file, and the one a save writes.
 
-        Read-only on both sides: the notice is one setting for every photo, not a per-photo edit,
-        so the New side only says what that setting puts on this one.
+        Read-only on both sides: the notice is one setting for every photo, not a per-photo edit, so
+        the New side only says what that setting puts on this one.
         """
         self._existing_copyright = QLineEdit()
         self._existing_copyright.setReadOnly(True)

@@ -56,12 +56,12 @@ def _run(args: list[str]) -> str:
     """
     Run *args* and return stripped stdout, or "" on any failure or non-zero exit.
 
-    The program is resolved with :func:`~photo_tagger.programs.find_program`, and the absolute
-    path is what gets executed. Handing a bare name to ``subprocess`` lets the OS do the search,
-    and on Windows that search covers the current working directory before PATH: a
-    ``nvidia-smi.exe`` sitting in the photo folder the GUI was launched from would run instead of
-    the real one. It is also cheaper, since the common case (no ``nvidia-smi`` on a Mac, no
-    ``lspci`` on a container) costs a PATH lookup rather than a failed process spawn.
+    The program is resolved with :func:`~photo_tagger.programs.find_program`, and the absolute path
+    is what gets executed. Handing a bare name to ``subprocess`` lets the OS do the search, and on
+    Windows that search covers the current working directory before PATH: a ``nvidia-smi.exe``
+    sitting in the photo folder the GUI was launched from would run instead of the real one. It is
+    also cheaper, since the common case (no ``nvidia-smi`` on a Mac, no ``lspci`` on a container)
+    costs a PATH lookup rather than a failed process spawn.
     """
     program = find_program(args[0])
     if program is None:

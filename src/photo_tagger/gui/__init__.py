@@ -17,10 +17,10 @@ A review-before-write workflow over the same pipeline the CLI uses:
 3. Click a photo to see its preview, its existing title/description/keywords, and the
    proposed values in editable fields, then *Save* writes them with ExifTool.
 
-Requires the optional ``[gui]`` extra (``pip install 'photo-tagger[gui]'``). The ``photo-tagger
-gui`` command imports this package lazily, so the base CLI never depends on Qt. The Qt-free logic
-lives in :mod:`photo_tagger.gui_state` and :mod:`photo_tagger.gui_usage`; this package is the
-widget and event-loop shell and is excluded from coverage and the static analyzers.
+Requires the optional ``[gui]`` extra (``pip install 'photo-tagger[gui]'``). The
+``photo-tagger gui`` command imports this package lazily, so the base CLI never depends on Qt. The
+Qt-free logic lives in :mod:`photo_tagger.gui_state` and :mod:`photo_tagger.gui_usage`; this package
+is the widget and event-loop shell and is excluded from coverage and the static analyzers.
 
 :mod:`~photo_tagger.gui.app` starts the app and :mod:`~photo_tagger.gui.main_window` holds the
 window. :mod:`~photo_tagger.gui.workers` holds the background jobs, and the other modules hold the

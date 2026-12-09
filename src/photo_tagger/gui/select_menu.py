@@ -122,8 +122,8 @@ class SelectMenu(QMenu):
     """
     Offer the bulk check and uncheck actions, including the CLI's --skip-tagged and --skip-from.
 
-    Each entry only says what it wants: the window owns the photos and carries every action out,
-    so the menu asks for them through signals. Its File Type submenus list the types the list holds
+    Each entry only says what it wants: the window owns the photos and carries every action out, so
+    the menu asks for them through signals. Its File Type submenus list the types the list holds
     right now, which *photos* is asked for each time one opens.
     """
 

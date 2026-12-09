@@ -1584,8 +1584,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
 
     Only the tags whose value differs from what the target already carries are written. ExifTool
     rewrites a file even for identical values, which moves its mtime, and a backup tool such as
-    rsync then copies an unchanged photo again. A write that does happen also names photo-tagger
-    as its software (see :data:`SOFTWARE_AGENT`).
+    rsync then copies an unchanged photo again. A write that does happen also names photo-tagger as
+    its software (see :data:`SOFTWARE_AGENT`).
 
     Args:
         image_path: Path to the image file. The sidecar shares its name with a `.xmp` extension.

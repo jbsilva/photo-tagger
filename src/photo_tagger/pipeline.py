@@ -1318,10 +1318,10 @@ def _run_retry_phase(
 
     Failures execute_process already flagged as permanent (see failures.is_permanent_failure) skip
     the pass entirely, and the delay before it: nothing about waiting and asking again fixes a
-    rejected credential, and doing so anyway would double the batch's
-    wall-clock time and outbound requests for a photo that cannot succeed. A Ctrl-C during the
-    pre-retry pause is treated the same as one mid-pass: nothing in the retryable set was
-    attempted, so it all stays pending for the summary.
+    rejected credential, and doing so anyway would double the batch's wall-clock time and outbound
+    requests for a photo that cannot succeed. A Ctrl-C during the pre-retry pause is treated the
+    same as one mid-pass: nothing in the retryable set was attempted, so it all stays pending for
+    the summary.
     """
     permanent = [path for path in pending if path in ctx.permanently_failed]
     retryable = [path for path in pending if path not in ctx.permanently_failed]
@@ -1356,9 +1356,9 @@ def _log_totals(totals: BatchTotals, *, workers: int) -> None:
     """
     Report one finished batch: the tally always, then whatever else the run has to say.
 
-    The conditional lines exist because a summary file is optional and a console is not: a
-    strict vocabulary that discarded half the keywords, a photo whose text needs a second look, and
-    a photo that never got written are all things a user has to learn without opening a report.
+    The conditional lines exist because a summary file is optional and a console is not: a strict
+    vocabulary that discarded half the keywords, a photo whose text needs a second look, and a photo
+    that never got written are all things a user has to learn without opening a report.
     """
     logger.info(
         "processing_summary",

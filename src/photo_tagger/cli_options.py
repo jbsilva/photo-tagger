@@ -1192,8 +1192,8 @@ def resolve_notify(display: DisplayConfig) -> tuple[bool, bool]:
     Fold the two notification flags into (raise an alert, make it audible).
 
     ``--notify-sound`` on its own is read as asking for both: the sound is how the notification
-    announces itself, so nobody means it to play without one. A ``--no-notify`` (or ``notify =
-    false``) wins, and silences the sound with it.
+    announces itself, so nobody means it to play without one. A ``--no-notify`` (or
+    ``notify = false``) wins, and silences the sound with it.
     """
     enabled = display.notify_sound if display.notify is None else display.notify
     return (enabled, enabled and display.notify_sound)

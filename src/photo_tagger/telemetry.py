@@ -3,8 +3,8 @@ Anonymous, opt-out usage telemetry.
 
 Small JSON beacons tell the project how photo-tagger is used: which models, settings, and features
 people pick, how runs go, and on what machines. One is sent at the end of each run, for each other
-command, when a GUI window opens and closes, when a ``watch`` stops, and when the app crashes. It
-is deliberately privacy-preserving:
+command, when a GUI window opens and closes, when a ``watch`` stops, and when the app crashes. It is
+deliberately privacy-preserving:
 
 - **No personal or content data.** File paths, filenames, photo pixels, generated tags, titles,
   descriptions, prompts, hints, API keys, and server URLs are never collected. A setting is sent as

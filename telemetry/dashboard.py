@@ -929,8 +929,8 @@ def _(pd):
         """
         Spread *series* over every step from *start* to *end*, with zero where it has no value.
 
-        A line drawn over only the days that had events would slope across the empty days
-        between them, as if something happened there.
+        A line drawn over only the days that had events would slope across the empty days between
+        them, as if something happened there.
         """
         steps = pd.date_range(start, end, freq=freq)
         return series.reindex(steps, fill_value=0).rename_axis(axis).reset_index()
@@ -991,8 +991,8 @@ def _(COLORS, alt, mo, pd):
         """
         Ranked horizontal bars in a single hue, magnitude read by length.
 
-        Values are labeled at the tips, so the value axis and its grid can go; each bar has a
-        4px rounded data-end and stays square at the baseline.
+        Values are labeled at the tips, so the value axis and its grid can go; each bar has a 4px
+        rounded data-end and stays square at the baseline.
         """
         cat, val = _field(cat), _field(val)
         y = alt.Y(
@@ -1119,8 +1119,8 @@ def _(COLORS, alt, mo, pd):
         """
         One horizontal bar split into named parts, for a part-to-whole reading.
 
-        *frame* has part, share, and color columns in reading order. A legend names the parts,
-        a 2px surface gap separates them, and a part wide enough for its label carries it.
+        *frame* has part, share, and color columns in reading order. A legend names the parts, a 2px
+        surface gap separates them, and a part wide enough for its label carries it.
         """
         data = frame.assign(order=range(len(frame)), row="all")
         data["end"] = data["share"].cumsum()

@@ -93,9 +93,9 @@ class SaveOptionsMenu(QMenu):
     """
     Decide what a save writes: the fields, replace or keep for each, where to, and the backup.
 
-    One menu serves every save: the popup of both Save buttons, and a submenu of both Generate
-    menus (for the save a run chains for itself). That is why it carries a title, and why a button
-    about to write can say what it will write. Any toggle is announced with :attr:`changed`.
+    One menu serves every save: the popup of both Save buttons, and a submenu of both Generate menus
+    (for the save a run chains for itself). That is why it carries a title, and why a button about
+    to write can say what it will write. Any toggle is announced with :attr:`changed`.
     """
 
     changed = Signal()
@@ -233,8 +233,8 @@ class SaveOptionsMenu(QMenu):
         Gray out Write Copyright while there is no copyright to write.
 
         The same rule the Overwrite entries follow: a toggle for something that cannot happen yet
-        should say so rather than look like a choice. It stays checked while disabled, so filling
-        in the Copyright dialog switches it straight on.
+        should say so rather than look like a choice. It stays checked while disabled, so filling in
+        the Copyright dialog switches it straight on.
         """
         self.write_copyright.setEnabled(usable)
         self.write_copyright.setToolTip(

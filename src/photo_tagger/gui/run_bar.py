@@ -37,8 +37,8 @@ class RunBar(QWidget):
 
     While a run is in flight the bar shows a progress bar and a clock beside it: the elapsed time,
     and once a photo has finished, an estimate of what is left. A long save used to show nothing at
-    all, which looks like the app hung. The buttons ask the window for the work through signals;
-    the window turns them on and off as runs start and end.
+    all, which looks like the app hung. The buttons ask the window for the work through signals; the
+    window turns them on and off as runs start and end.
     """
 
     generate_requested = Signal(bool)  # use the cache

@@ -42,8 +42,8 @@ class SettingsMenu(QMenu):
 
     The toggles live here and are read when a job starts: the result cache, anonymous telemetry,
     recording saves for undo, rewriting mixed-language output, and the end-of-run alert. The two
-    language submenus persist a choice to the config file as soon as it is made. The dialogs and
-    the config-file actions this menu lists belong to the window, which it asks for them through
+    language submenus persist a choice to the config file as soon as it is made. The dialogs and the
+    config-file actions this menu lists belong to the window, which it asks for them through
     signals; it reports a status line with :attr:`status` and each feature used with :attr:`used`.
     """
 

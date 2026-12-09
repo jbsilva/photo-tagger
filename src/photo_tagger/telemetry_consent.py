@@ -150,8 +150,8 @@ def gui_choice(*, config_enabled: bool) -> tuple[bool, bool]:
     Return the GUI's ``(enabled, opted_in)`` pair for :func:`resolve_consent`.
 
     A cleared toggle turns telemetry off, and so does ``enabled = false`` in the config file until
-    the toggle is checked by hand: the window writes that key itself on every settings save, so
-    the later click is the newer choice. Only a toggle checked by hand since 0.10 is an opt-in that
+    the toggle is checked by hand: the window writes that key itself on every settings save, so the
+    later click is the newer choice. Only a toggle checked by hand since 0.10 is an opt-in that
     overrules ``DO_NOT_TRACK``: 0.9 wrote "1" for any check, even one made while ``DO_NOT_TRACK``
     kept the beacons off.
     """

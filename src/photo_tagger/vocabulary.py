@@ -533,9 +533,9 @@ def record_dropped_terms(tally: dict[str, int], dropped: Iterable[str]) -> None:
     """
     Fold one photo's rejected keywords into the run's tally, counting how often each came up.
 
-    New terms stop being recorded past :data:`MAX_TRACKED_DROPPED_TERMS`, the same bound for the
-    CLI and the window: a run against the wrong vocabulary rejects thousands of distinct keywords,
-    and the summary only ever names the busiest few of them anyway.
+    New terms stop being recorded past :data:`MAX_TRACKED_DROPPED_TERMS`, the same bound for the CLI
+    and the window: a run against the wrong vocabulary rejects thousands of distinct keywords, and
+    the summary only ever names the busiest few of them anyway.
     """
     for term in dropped:
         if term in tally:

@@ -271,9 +271,9 @@ class MainWindow(QMainWindow):
     panel holds the checkable file tree with its add/select controls, the right pane reviews one
     photo (or a folder grid), and the bottom bar carries the batch actions with a progress bar.
 
-    Each of those parts, and each dialog, is a class of its own. What stays here is what they
-    share: the photos, what the right pane has open, the generate-then-save chain that the folder
-    watch feeds, and the telemetry the window reports.
+    Each of those parts, and each dialog, is a class of its own. What stays here is what they share:
+    the photos, what the right pane has open, the generate-then-save chain that the folder watch
+    feeds, and the telemetry the window reports.
     """
 
     def __init__(self) -> None:
