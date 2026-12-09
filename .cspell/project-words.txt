@@ -101,6 +101,7 @@ genai
 GenuineIntel
 Gerar
 getbands
+getchannel
 getpid
 getpixel
 ggml
@@ -233,6 +234,7 @@ proxieddb
 próprio
 psutil
 purelib
+putpixel
 pybabel
 pycache
 pycqa

@@ -314,6 +314,119 @@ def test_a_float_image_of_zero_to_one_is_not_black() -> None:
     assert _to_rgb(img).getpixel((0, 0)) == (127, 127, 127)
 
 
+def test_an_embedded_profile_is_applied_and_a_broken_one_ignored() -> None:
+    """The model's JPEG has no profile, so the pixels must already be in sRGB."""
+    from PIL import ImageCms  # noqa: PLC0415
+
+    from photo_tagger.image_io import _to_srgb  # noqa: PLC0415 - private helper
+
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    tagged = Image.new("RGB", (4, 4), (200, 40, 40))
+    tagged.info["icc_profile"] = srgb
+    assert _to_srgb(tagged).getpixel((0, 0)) == (200, 40, 40)
+
+    broken = Image.new("RGB", (4, 4), (200, 40, 40))
+    broken.info["icc_profile"] = b"not a profile"
+    assert _to_srgb(broken) is broken
+
+
+def _gray_profile(gamma: int = 0x0233) -> bytes:
+    """
+    Build a minimal ICC v2 gray profile (a white point and a gamma), as scanners embed.
+
+    The gamma is 8.8 fixed point: 0x0233 is 2.2, and 0x0100 is 1.0, the linear light of a raw scan.
+    """
+
+    def s15(value: float) -> bytes:
+        return struct.pack(">i", round(value * 65536))
+
+    d50 = s15(0.9642) + s15(1.0) + s15(0.8249)
+    # cspell:ignore wtpt curv mntr GRAYXYZ acsp - ICC signatures, spelled as the format does.
+    tags = [
+        (b"wtpt", b"XYZ " + bytes(4) + d50),
+        (b"kTRC", b"curv" + bytes(4) + struct.pack(">IH", 1, gamma) + bytes(2)),
+    ]
+    offset = 128 + 4 + 12 * len(tags)
+    table, data = struct.pack(">I", len(tags)), b""
+    for signature, body in tags:
+        table += signature + struct.pack(">II", offset + len(data), len(body))
+        data += body
+    header = (
+        struct.pack(">I", offset + len(data))
+        + bytes(4)
+        + bytes([2, 0x10, 0, 0])
+        + b"mntrGRAYXYZ "
+        + bytes(12)
+        + b"acsp"
+        + bytes(28)
+        + d50
+        + bytes(48)
+    )
+    return header + table + data
+
+
+def test_a_gray_image_with_a_profile_is_converted_to_srgb() -> None:
+    """The color library refused gray to sRGB as gray, so every gray scan stayed unconverted."""
+    from photo_tagger.image_io import _to_srgb  # noqa: PLC0415 - private helper
+
+    gray = Image.new("L", (4, 4), 128)
+    gray.info["icc_profile"] = _gray_profile()
+    converted = _to_srgb(gray)
+    assert converted is not gray
+    assert converted.mode == "RGB"
+
+
+@pytest.mark.parametrize("mode", ["I;16", "I"])
+def test_a_linear_16_bit_gray_scan_gets_its_profile_applied(mode: str) -> None:
+    """Scaled to 8 bits first, the scan lost its profile, and linear light reached it too dark."""
+    from photo_tagger.image_io import _shrink_then_convert  # noqa: PLC0415 - private helper
+
+    scan = Image.new(mode, (8, 8), 32768)
+    scan.info["icc_profile"] = _gray_profile(gamma=0x0100)
+
+    red, green, blue = _shrink_then_convert(scan, 640).getpixel((0, 0))  # type: ignore[misc]
+
+    # Half the light is 128 as written, and about 188 in sRGB's curve.
+    assert red == green == blue
+    assert red > 180  # noqa: PLR2004 - sRGB's value for half the light, less rounding
+
+
+@pytest.mark.parametrize(("mode", "pixel"), [("LA", (128, 255)), ("RGBa", (200, 40, 40, 255))])
+def test_an_image_with_alpha_and_a_profile_gets_it_applied(
+    mode: str,
+    pixel: tuple[int, ...],
+) -> None:
+    """The profile step takes no LA or RGBa, so these reached the model unconverted."""
+    from photo_tagger import image_io  # noqa: PLC0415 - private helpers
+
+    seen: list[str] = []
+    real = image_io._to_srgb  # noqa: SLF001
+
+    def watching(img: Image.Image) -> Image.Image:
+        seen.append(img.mode)
+        return real(img)
+
+    img = Image.new(mode, (4, 4), pixel)
+    img.info["icc_profile"] = b"a profile"
+    with patch.object(image_io, "_to_srgb", watching):
+        result = image_io._shrink_then_convert(img, 640)  # noqa: SLF001
+
+    assert seen == [{"LA": "L", "RGBa": "RGBA"}[mode]]
+    assert result.mode == "RGB"
+
+
+def test_a_transparent_gray_pixel_turns_white() -> None:
+    """A gray image's clear areas go onto white, as an RGB image's do."""
+    from photo_tagger.image_io import _shrink_then_convert  # noqa: PLC0415 - private helper
+
+    img = Image.new("LA", (2, 1), (0, 0))
+    img.putpixel((1, 0), (0, 255))
+
+    result = _shrink_then_convert(img, 640)
+
+    assert [result.getpixel((x, 0)) for x in range(2)] == [(255, 255, 255), (0, 0, 0)]
+
+
 def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
     """Asked for a square, the panorama's short side could not be reached, so it decoded in full."""
     src = tmp_path / "panorama.jpg"
@@ -323,6 +436,31 @@ def test_a_panorama_is_decoded_at_a_reduced_scale(tmp_path: Path) -> None:
 
     assert max(img.size) < 8000  # noqa: PLR2004 - decoded at a reduced scale
     assert max(img.size) >= 1000  # noqa: PLR2004 - still at least what the model asked for
+
+
+def test_the_color_conversion_gets_an_expanded_shrunk_image() -> None:
+    """
+    An indexed image skipped the conversion, and a large one was converted at full size.
+
+    A Display P3 GIF reached the model with its colors read as sRGB, and a 200 MP TIFF went through
+    the color engine pixel by pixel before it was scaled to 640.
+    """
+    from photo_tagger import image_io  # noqa: PLC0415 - private helpers
+
+    seen: list[tuple[str, tuple[int, int]]] = []
+    real = image_io._to_srgb  # noqa: SLF001
+
+    def watching(img: Image.Image) -> Image.Image:
+        seen.append((img.mode, img.size))
+        return real(img)
+
+    indexed = Image.new("P", (4000, 3000))
+    indexed.info["icc_profile"] = b"a profile"
+    with patch.object(image_io, "_to_srgb", watching):
+        result = image_io._shrink_then_convert(indexed, 640)  # noqa: SLF001
+
+    assert seen == [("RGBA", (640, 480))]
+    assert result.size == (640, 480)
 
 
 def test_a_heif_library_that_will_not_load_costs_only_heic(monkeypatch: pytest.MonkeyPatch) -> None:

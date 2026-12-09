@@ -216,6 +216,82 @@ def _to_rgb(img: Image.Image) -> Image.Image:
     return Image.alpha_composite(bg, alpha).convert("RGB")
 
 
+# The color spaces an embedded profile can be converted from, with the mode the result keeps. Gray
+# becomes RGB: LittleCMS cannot build a transform that writes one channel through the sRGB profile,
+# so "L" to "L" failed on every gray scan with a profile, and left it unconverted.
+_PROFILE_MODES = {"RGB": "RGB", "RGBA": "RGBA", "CMYK": "RGB", "L": "RGB"}
+
+
+def _to_srgb(img: Image.Image) -> Image.Image:
+    """
+    Convert an image with an embedded color profile to sRGB, which is what the model assumes.
+
+    The JPEG for the model has no profile, so a Display P3 phone photo or an Adobe RGB or ProPhoto
+    export reached it with its numbers read as sRGB: washed out, and reds and greens shifted. A
+    profile that cannot be read leaves the image as it is.
+    """
+    icc = img.info.get("icc_profile")
+    mode = _PROFILE_MODES.get(img.mode)
+    if not icc or mode is None:
+        return img
+    try:
+        source = ImageCms.ImageCmsProfile(BytesIO(icc))
+        target = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+        converted = ImageCms.profileToProfile(img, source, target, outputMode=mode)
+    except (ImageCms.PyCMSError, OSError, ValueError) as exc:
+        logger.warning("color_profile_not_applied", error=str(exc))
+        return img
+    return converted if converted is not None else img
+
+
+def _to_8bit_keeping_profile(img: Image.Image) -> Image.Image:
+    """
+    Bring a wide or float grayscale image to 8-bit L, and a gray one with alpha onto white.
+
+    Each keeps its embedded profile, which :func:`_to_srgb` reads next: its modes take only 8-bit L,
+    RGB, RGBA, and CMYK, so a linear-gamma 16-bit scan with a profile reached the model unconverted,
+    far too dark.
+    """
+    match img.mode:
+        case mode if mode in _WIDE_GRAY_MODES:
+            logger.info("scaling_16_bit_grayscale")
+            flat = _wide_gray_to_8bit(img)
+        case "F":
+            logger.info("scaling_float_grayscale")
+            flat = _float_to_8bit(img)
+        case "LA" | "La":
+            logger.info("compositing_alpha_to_white")
+            gray = img.convert("LA")
+            flat = Image.new("L", img.size, 255)
+            flat.paste(gray.getchannel("L"), mask=gray.getchannel("A"))
+        case _:
+            return img
+    if icc := img.info.get("icc_profile"):
+        flat.info["icc_profile"] = icc
+    return flat
+
+
+def _shrink_then_convert(img: Image.Image, max_size: int) -> Image.Image:
+    """
+    Scale *img* down to *max_size*, then bring it to 8-bit sRGB, shrinking first where it can.
+
+    The color conversion ran on every pixel of the full image before the scale-down: seconds and
+    hundreds of megabytes for a 200 MP TIFF headed for a 640 px JPEG. An indexed image is expanded
+    first, keeping its profile: as indexes it was never converted, and a Display P3 GIF or PNG
+    reached the model with its colors read as sRGB.
+    """
+    if img.mode in {"P", "PA", "RGBa"}:
+        img = img.convert("RGBA")  # RGBa is RGBA with premultiplied alpha
+    img = _to_8bit_keeping_profile(img)
+    logger.info("resizing_image", max_size=max_size)
+    if img.mode in _PROFILE_MODES:
+        img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    img = _to_rgb(_to_srgb(img))
+    # A mode no profile step covers (Lab, 1-bit, YCbCr) is 8-bit RGB only now.
+    img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    return img
+
+
 def prepare_image_for_agent(
     image_path: Path,
     jpg_quality: int = DEFAULT_JPEG_QUALITY,
@@ -233,9 +309,7 @@ def prepare_image_for_agent(
         BinaryContent wrapping the in-memory JPEG bytes.
     """
     try:
-        img = _to_rgb(_open_image(image_path, max_size))
-        logger.info("resizing_image", max_size=max_size)
-        img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+        img = _shrink_then_convert(_open_image(image_path, max_size), max_size)
 
         logger.info("encoding_image_to_jpeg", quality=jpg_quality)
         buf = BytesIO()
