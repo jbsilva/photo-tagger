@@ -452,6 +452,11 @@ class DetailPane(QScrollArea):
         self._preview_key = None
         self._set_enabled(enabled=False)
 
+    @property
+    def reading(self) -> bool:
+        """Whether the photo on show waits for its metadata read, its fields off meanwhile."""
+        return self._reading
+
     def refresh_buttons(self) -> None:
         """Turn the photo's buttons on again after something that held them (an undo) ended."""
         # Not while the photo's metadata is still being read: what was typed would be lost to the

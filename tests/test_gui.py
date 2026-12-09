@@ -9801,7 +9801,8 @@ def test_a_half_typed_template_reads_nothing_and_a_saved_photo_is_reread(
     window._current = item  # noqa: SLF001 - open, and saved: no longer marked loaded
     item.loaded = False
     reads: list[Path] = []
-    monkeypatch.setattr(window, "_ensure_field_sources", lambda photo, **_k: reads.append(photo))
+    # Off the UI thread now: the read goes through the background job a photo opens with.
+    monkeypatch.setattr(window, "_start_open_reads", reads.append)
 
     real_fields = type(window._copyright_dialog).fields  # noqa: SLF001
     parses = [False]

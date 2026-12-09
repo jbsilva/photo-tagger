@@ -187,7 +187,6 @@ from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_summary
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.metadata import (
     FIELD_KEYWORDS,
-    read_field_sources,
 )
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.pacing import SECONDS_PER_MINUTE
@@ -197,8 +196,6 @@ from photo_tagger.settings import load_defaults, to_pacing_plan
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
     from collections.abc import Callable, Iterable
-
-    from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.settings import Defaults
@@ -1867,8 +1864,14 @@ class MainWindow(QMainWindow):
         if item is None or item.reads_epoch != epoch:
             return  # removed since, or its file changed after the read began: read it again
         apply_open_reads(item, reads)
-        if self._current is item:
+        if self._current is not item:
+            return
+        if self._detail.reading:
             self._detail.show_photo(item)
+        else:
+            # Only the template tags were read, for a new {tag}: the pane stayed live meanwhile,
+            # and refilling it would drop what was typed there.
+            self._detail.refresh_planned_copyright()
 
     def _template_tags(self) -> tuple[str, ...]:
         """
@@ -1904,14 +1907,6 @@ class MainWindow(QMainWindow):
             detached_event="gui_open_read_stop_detached",
             level="DEBUG",
         )
-
-    def _ensure_field_sources(self, item: PhotoItem, *, et: ExifToolHelper | None = None) -> None:
-        """Read the tags the Copyright row needs, for a photo generated before it opened."""
-        if item.field_sources_read:
-            return
-        tags = field_tags_to_read(self._copyright_dialog.fields)
-        item.field_sources = read_field_sources([item.path], tags, et=et)[item.path]
-        item.field_sources_read = True
 
     def _show_empty(self) -> None:
         """Show the idle placeholder page instead of an empty detail form, and clear selection."""
@@ -2225,8 +2220,14 @@ class MainWindow(QMainWindow):
                 forget_field_sources(item)
             current = self._current
             # Not "loaded": a save marks the open photo for a reread, and it is still on screen.
-            if current is not None and not current.metadata_unreadable:
-                self._ensure_field_sources(current)
+            # Off the UI thread: an ExifTool call here froze the dialog on every new {tag}, for
+            # seconds on a network share. The preview is drawn again once the read lands.
+            if (
+                current is not None
+                and not current.metadata_unreadable
+                and not self._open_reads_job.running
+            ):
+                self._start_open_reads(current)
         self._detail.refresh_planned_copyright()
 
     def _preview_year(self) -> int:
