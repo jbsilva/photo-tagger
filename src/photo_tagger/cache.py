@@ -19,6 +19,7 @@ import sqlite3
 import threading
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
 from loguru import logger
@@ -28,7 +29,6 @@ from photo_tagger.models import InferenceResult
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
     from types import TracebackType
 
 
@@ -131,6 +131,21 @@ def open_cache(db_path: Path | None, *, namespace: str) -> InferenceCache | None
     except (OSError, sqlite3.Error) as exc:
         logger.warning("inference_cache_open_failed", file=str(db_path), error=str(exc))
         return None
+
+
+# The namespace of a run's in-memory cache: it holds one model's answers for one run, so any name
+# serves.
+_MEMORY_NAMESPACE = "run"
+
+
+def open_memory_cache() -> InferenceCache | None:
+    """
+    Open a cache that lives in memory for one run, or None when SQLite cannot open one.
+
+    A run without ``--cache-file`` uses it when two photos may be copies of each other, so the
+    copies cost one model call. Nothing is written to disk, and the answers go with the run.
+    """
+    return open_cache(Path(":memory:"), namespace=_MEMORY_NAMESPACE)
 
 
 def safe_cache_get(

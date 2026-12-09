@@ -33,6 +33,7 @@ from photo_tagger.pipeline import (
 )
 from photo_tagger.pipeline.analysis import _resolve_photo_inference
 from photo_tagger.pipeline.analyzer import Analyzer
+from photo_tagger.pipeline.batch import _may_hold_copies
 from photo_tagger.pipeline.context import (
     BatchContext,
     PhotoRecord,
@@ -966,8 +967,9 @@ def test_progress_callback_ticks_on_final_failure_after_retry(tmp_path: Path) ->
 def test_run_batch_aggregates_token_usage_from_inference(tmp_path: Path) -> None:
     """Per-call token counts add up into the BatchTotals returned to the CLI."""
     files = [tmp_path / f"img{i}.cr3" for i in range(2)]
-    for f in files:
-        f.write_text("x")
+    # Two sizes: two files of one size may be copies, which share one model call.
+    for size, f in enumerate(files, start=1):
+        f.write_text("x" * size)
 
     totals = run_batch(files, agent=_FAKE_AGENT, options=ProcessingOptions())
 
@@ -1800,8 +1802,8 @@ def two_photo_session(tmp_path: Path, patched_pipeline: dict[str, Any]) -> dict[
     """Two photos of one subject that the model described inconsistently."""
     first = tmp_path / "a.cr3"
     second = tmp_path / "b.cr3"
-    for path in (first, second):
-        path.write_text("x")
+    for size, path in enumerate((first, second), start=1):
+        path.write_text("x" * size)
     by_file = {
         first: InferenceResult(title="T1", description="D1", keywords=["Osprey<Bird<Animal"]),
         second: InferenceResult(title="T2", description="D2", keywords=["ospreys<Raptor"]),
@@ -2198,8 +2200,8 @@ def test_run_batch_session_interrupt_stops_after_the_session_in_flight(
     """Ctrl-C during a session still writes what that session analyzed, and skips the rest."""
     first = tmp_path / "a.cr3"
     second = tmp_path / "b.cr3"
-    for path in (first, second):
-        path.write_text("x")
+    for size, path in enumerate((first, second), start=1):
+        path.write_text("x" * size)
     patched_pipeline["write"].return_value = True
     plan = SessionPlan(sessions=[[first], [second]], index_of={first: 0, second: 1})
 
@@ -2257,8 +2259,8 @@ def test_run_batch_harmonizes_a_session_in_the_configured_language(
     """Session harmonization uses the run's output language, not English by default."""
     first = tmp_path / "a.cr3"
     second = tmp_path / "b.cr3"
-    for path in (first, second):
-        path.write_text("x")
+    for size, path in enumerate((first, second), start=1):
+        path.write_text("x" * size)
     by_file = {
         first: InferenceResult(title="T", description="D", keywords=["Alle"]),
         second: InferenceResult(title="T", description="D", keywords=["Alles"]),
@@ -2728,14 +2730,53 @@ def test_the_cache_stores_the_repaired_answer(
     assert stored["key"].title == _REPAIRED_RESULT.title
 
 
+def test_run_batch_pays_one_model_call_for_copies_without_a_cache_file(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """Two files of one size are keyed by their pixels in memory, and the copy reuses the answer."""
+    files = [tmp_path / f"img{i}.cr3" for i in range(2)]
+    for path in files:
+        path.write_text("x")
+
+    totals = run_batch(files, agent=_FAKE_AGENT, options=ProcessingOptions())
+
+    assert totals.success == len(files)
+    assert patched_pipeline["analyze"].call_count == 1
+    assert totals.cache_hits == 1
+
+
+def test_run_batch_hashes_nothing_when_no_two_files_share_a_size(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """Without a possible copy, the run opens no cache, so no photo pays for an image hash."""
+    files = [tmp_path / f"img{i}.cr3" for i in range(2)]
+    for size, path in enumerate(files, start=1):
+        path.write_text("x" * size)
+
+    with patch("photo_tagger.pipeline.batch.open_memory_cache") as opened:
+        run_batch(files, agent=_FAKE_AGENT, options=ProcessingOptions())
+
+    opened.assert_not_called()
+    assert patched_pipeline["analyze"].call_count == len(files)
+
+
+def test_may_hold_copies_skips_a_file_it_cannot_stat(tmp_path: Path) -> None:
+    """A file gone before the run starts fails later, as before; it is no copy of anything."""
+    present = tmp_path / "a.cr3"
+    present.write_text("x")
+    assert _may_hold_copies([present, tmp_path / "gone.cr3"]) is False
+
+
 def test_run_batch_counts_the_repair_calls(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
 ) -> None:
     """The extra calls show in the totals, so the cost of the option is visible in the summary."""
     files = [tmp_path / f"img{i}.cr3" for i in range(2)]
-    for path in files:
-        path.write_text("x")
+    for size, path in enumerate(files, start=1):
+        path.write_text("x" * size)
     patched_pipeline["analyze"].side_effect = [
         _MIXED_SCRIPT_RESULT,
         _REPAIRED_RESULT,
@@ -3316,8 +3357,8 @@ def test_a_ctrl_c_while_a_session_is_written_ends_the_run_as_interrupted(
     interrupted.
     """
     first, second = tmp_path / "a.cr3", tmp_path / "b.cr3"
-    for path in (first, second):
-        path.write_text("x")
+    for size, path in enumerate((first, second), start=1):
+        path.write_text("x" * size)
     patched_pipeline["write"].side_effect = [True, KeyboardInterrupt]
     completed: list[BatchTotals] = []
     options = ProcessingOptions()

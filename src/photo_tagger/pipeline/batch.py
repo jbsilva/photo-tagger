@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from photo_tagger.cache import open_memory_cache
 from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
@@ -240,8 +241,45 @@ def _rests_since(
     return round(pacer.rested_seconds - seconds_before, 1), pacer.rests_taken - count_before
 
 
+def _may_hold_copies(image_files: list[Path]) -> bool:
+    """
+    Say whether two of *image_files* have the same size, which every exact copy has.
+
+    A run without a cache file then keys each photo by its pixels in memory, and a copy waits for
+    the first photo's answer instead of paying a model call of its own.
+    """
+    sizes: set[int] = set()
+    for path in image_files:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if size in sizes:
+            return True
+        sizes.add(size)
+    return False
+
+
+def _rest_marks(pacer: Pacer | None) -> tuple[float, int]:
+    """Return the seconds rested and rests taken so far, to measure one batch against."""
+    if pacer is None:
+        return 0.0, 0
+    return pacer.rested_seconds, pacer.rests_taken
+
+
+def _notify_complete(on_complete: OnComplete | None, totals: BatchTotals) -> None:
+    """Hand *totals* to *on_complete*; a failing summary writer must not abort the run."""
+    if on_complete is None:
+        return
+    try:
+        on_complete(totals)
+    except Exception as exc:  # noqa: BLE001 - summary writers must not abort the run.
+        logger.exception("on_complete_callback_failed", error=str(exc))
+
+
+# Callers pass the 12 knobs by keyword, so grouping them would change dozens of call sites.
 def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct caller knob.
-    image_files: list[Path],
+    image_files: list[Path],  # NOSONAR S107
     agent: Agent[None, GeneratedMetadata],
     options: ProcessingOptions,
     *,
@@ -301,9 +339,13 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     """
     usage = UsageAccumulator()
     successful_files: list[Path] = []
+    run_cache = None
+    if cache is None and _may_hold_copies(image_files):
+        # Only then: keying a photo by its pixels costs an ExifTool hash of the whole image.
+        cache = run_cache = open_memory_cache()
+        logger.debug("duplicate_check_enabled")
     # A watch shares its pacer across batches, so this batch reports only the rests it took.
-    rested_before = pacer.rested_seconds if pacer is not None else 0.0
-    rests_before = pacer.rests_taken if pacer is not None else 0
+    rested_before, rests_before = _rest_marks(pacer)
 
     def _record_success(path: Path) -> None:
         successful_files.append(path)
@@ -335,6 +377,8 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         passes = _run_all_passes(image_files, ctx, workers=workers)
     finally:
         ctx.analyzer.close()
+        if run_cache is not None:
+            run_cache.close()
         # Waiting for the next batch of a watch is not work.
         if pacer is not None:
             pacer.pause()
@@ -375,11 +419,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
 
     _log_totals(totals, workers=workers)
 
-    if on_complete is not None:
-        try:
-            on_complete(totals)
-        except Exception as exc:  # noqa: BLE001 - summary writers must not abort the run.
-            logger.exception("on_complete_callback_failed", error=str(exc))
+    _notify_complete(on_complete, totals)
 
     # An interrupted batch is an error even when every photo got done, so a watch stops on it.
     if totals.interrupted or totals.success < len(image_files):

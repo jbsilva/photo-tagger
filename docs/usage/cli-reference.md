@@ -544,6 +544,10 @@ result cache, and a lock.
 | `--lock-file` PATH             | none        | `-`     | Acquire an exclusive file lock before running. If another photo-tagger already holds it, refuse to start. Works on Linux, macOS, and Windows.                                                                                                           |
 | `--undo-log` / `--no-undo-log` | on (`true`) | `-`     | Record every file the run writes so `photo-tagger undo` can put it back.                                                                                                                                                                                |
 
+Without `--cache-file`, a run still pays one model call for two copies of a photo. If two of its
+files have the same size, the run keys each photo by its image data in memory, and a copy reuses the
+answer of the first photo. If no two files have the same size, the run does not hash anything.
+
 ### CSV report
 
 `--summary-file` writes one JSON object for the whole run. If no photo is left to tag, it writes
