@@ -21,7 +21,7 @@ from photo_tagger.cli.options import (
     known_config_keys,
     to_telemetry_settings,
 )
-from photo_tagger.config_file import config_file_kind, load_config
+from photo_tagger.config_file import config_file_kind, load_config, telemetry_allowed
 from photo_tagger.settings import load_defaults, merge_env_overrides
 from photo_tagger.telemetry.facts import (
     changed_settings,
@@ -360,8 +360,7 @@ def telemetry_enabled_for(tokens: list[str], *, parsed: bool = True) -> bool:
     # opt-out in the config file. It can still opt out: that is the safe way to read it.
     if decision is not None and (parsed or decision is False):
         return decision
-    table = load_config().get("telemetry", {})
-    return bool(table.get("enabled", True)) if isinstance(table, dict) else True
+    return telemetry_allowed(load_config())
 
 
 def _command_outcome(exit_code: int, error: BaseException | None) -> str:

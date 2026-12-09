@@ -1365,6 +1365,21 @@ def test_cli_config_overrides_translates_field_names_to_option_names() -> None:
 
 
 @pytest.mark.parametrize(
+    ("telemetry", "expected"),
+    [(False, False), ({"enabled": "nope"}, False), ({"enabled": "on"}, True), ({}, True)],
+)
+def test_cli_config_overrides_reads_telemetry_like_every_frontend(
+    telemetry: object,
+    *,
+    expected: bool,
+) -> None:
+    """A top-level opt-out counts for `tag`, and a value that is no clear yes fails closed."""
+    from photo_tagger.cli.options import cli_config_overrides  # noqa: PLC0415
+
+    assert cli_config_overrides({"telemetry": telemetry}, command="tag") == {"telemetry": expected}
+
+
+@pytest.mark.parametrize(
     ("sidecar_mode", "use_sidecar", "expected"),
     [
         # Nothing asked: the non-destructive default.
@@ -1647,12 +1662,12 @@ def test_telemetry_enabled_for_honors_the_config_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """[telemetry] enabled = false in the config disables crash beacons; garbage tables do not."""
+    """[telemetry] enabled = false disables crash beacons; an unclear value counts as off too."""
     _point_config_at(tmp_path, monkeypatch, "[telemetry]\nenabled = false\n")
     assert cli_telemetry.telemetry_enabled_for([]) is False
 
     _point_config_at(tmp_path, monkeypatch, 'telemetry = "not-a-table"\n')
-    assert cli_telemetry.telemetry_enabled_for([]) is True
+    assert cli_telemetry.telemetry_enabled_for([]) is False
 
 
 def test_suite_is_isolated_from_developer_config() -> None:
@@ -3517,7 +3532,8 @@ def test_known_config_keys_cover_every_table_the_config_reads() -> None:
     known = known_config_keys()
     assert "model_name" in known["provider"]
     assert "save_after_generating" in known["gui"]
-    assert {"extensions", "workers", "recursive", "language", "exiftool_path"} <= known[""]
+    top_level = {"extensions", "workers", "recursive", "language", "exiftool_path"}
+    assert top_level | {"telemetry"} <= known[""]
 
 
 def test_a_gui_crash_is_left_to_the_window_to_report(beacons: list[object]) -> None:
@@ -3948,6 +3964,27 @@ def test_tag_says_why_it_stops_on_a_template_it_cannot_parse(tmp_path: Path) -> 
         logger.remove(handler)
     assert stopped.value.code == 1
     assert any("never closed" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('[telemetry]\nenabled = "false"\n', False),  # bool("false") used to be True
+        ('[telemetry]\nenabled = "nope"\n', False),  # anything unclear counts as off
+        ("[telemetry]\nenabled = 0\n", False),
+        ('[telemetry]\nenabled = "yes"\n', True),
+    ],
+)
+def test_the_telemetry_opt_out_in_the_config_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    *,
+    expected: bool,
+) -> None:
+    """A quoted or unclear value in [telemetry] never switches telemetry on."""
+    _point_config_at(tmp_path, monkeypatch, text)
+    assert cli_telemetry.telemetry_enabled_for(["show"]) is expected
 
 
 @pytest.mark.parametrize(("interrupted", "code"), [(True, 130), (False, 1)])

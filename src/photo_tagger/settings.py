@@ -35,7 +35,7 @@ from photo_tagger.config import (
     SidecarMode,
     env_config_overrides,
 )
-from photo_tagger.config_file import apply_overrides, load_config
+from photo_tagger.config_file import apply_overrides, load_config, telemetry_allowed
 from photo_tagger.fields import ExtraFields, build_extra_fields
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 from photo_tagger.pacing import SECONDS_PER_MINUTE, PacingPlan
@@ -235,7 +235,8 @@ TOP_LEVEL_KEYS = ("extensions", "workers", "recursive")
 def known_config_keys() -> dict[str, frozenset[str]]:
     """Map each config table to the keys photo-tagger reads, with "" for the top level."""
     known = {table: frozenset(typing.get_type_hints(cls)) for table, cls in CONFIG_TABLES.items()}
-    known[""] = frozenset((*TOP_LEVEL_KEYS, "exiftool_path", "language"))
+    # A top-level `telemetry = false` is read too (see telemetry_allowed), and said no less.
+    known[""] = frozenset((*TOP_LEVEL_KEYS, "exiftool_path", "language", "telemetry"))
     known["gui"] = frozenset({"save_after_generating"})
     return known
 
@@ -449,7 +450,7 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
         display=apply_overrides(DisplaySettings(), table_entries(merged, "display")),
         artifacts=apply_overrides(ArtifactSettings(), table_entries(merged, "artifacts")),
         filter=apply_overrides(FilterSettings(), table_entries(merged, "filter")),
-        telemetry=apply_overrides(TelemetrySettings(), table_entries(merged, "telemetry")),
+        telemetry=TelemetrySettings(enabled=telemetry_allowed(merged)),
         pacing=apply_overrides(PacingSettings(), table_entries(merged, "pacing")),
         extensions=merged.get("extensions", DEFAULT_EXTENSIONS),
         workers=merged.get("workers", DEFAULT_WORKERS),

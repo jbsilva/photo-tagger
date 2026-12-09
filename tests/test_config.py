@@ -195,3 +195,20 @@ def test_state_dir_ignores_a_relative_xdg_state_home(
     assert state_dir() == tmp_path / ".local" / "state" / "photo-tagger"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "abs"))
     assert state_dir() == tmp_path / "abs" / "photo-tagger"
+
+
+def test_the_window_reads_a_quoted_telemetry_opt_out_as_off() -> None:
+    """The window's defaults used to keep the string "false", which counts as true."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    assert load_defaults({"telemetry": {"enabled": "false"}}).telemetry.enabled is False
+    assert load_defaults({}).telemetry.enabled is True
+
+
+def test_a_top_level_telemetry_false_counts_as_an_opt_out() -> None:
+    """``telemetry = false`` outside the table used to fail open."""
+    from photo_tagger.config_file import telemetry_allowed  # noqa: PLC0415
+
+    assert telemetry_allowed({"telemetry": False}) is False
+    assert telemetry_allowed({"telemetry": "off"}) is False
+    assert telemetry_allowed({"telemetry": 7}) is False

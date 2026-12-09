@@ -64,7 +64,7 @@ from photo_tagger.config import (
     LogLevel,
     SidecarMode,
 )
-from photo_tagger.config_file import find_config_file, load_config
+from photo_tagger.config_file import find_config_file, load_config, telemetry_allowed
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 
 # Runtime import (not type-only): cyclopts evaluates the Annotated[ProviderName, ...] field
@@ -1165,7 +1165,7 @@ def cli_config_overrides(
     flat: dict[str, Any] = {}
     for table, cls in _CONFIG_TABLES.items():
         entries = file_config.get(table)
-        if not isinstance(entries, dict):
+        if table == "telemetry" or not isinstance(entries, dict):
             continue
         names = _cli_option_names(cls)
         for key, value in entries.items():
@@ -1174,6 +1174,10 @@ def cli_config_overrides(
     for key in TOP_LEVEL_KEYS:
         if key in file_config:
             flat[key] = file_config[key]
+    if "telemetry" in file_config:
+        # Read the one way every frontend reads it: a top-level `telemetry = false` counts, and a
+        # value that is not a clear yes fails closed instead of stopping cyclopts.
+        flat["telemetry"] = telemetry_allowed(file_config)
     if command is not None and (allowed := _COMMAND_ALLOWED_OPTIONS.get(command)) is not None:
         return {k: v for k, v in flat.items() if k in allowed}
     return flat

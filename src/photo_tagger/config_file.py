@@ -106,6 +106,31 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     return data
 
 
+_TRUE_WORDS = frozenset({"true", "1", "yes", "on"})
+
+
+def telemetry_allowed(config: dict[str, Any]) -> bool:
+    """
+    Read ``[telemetry] enabled`` from a loaded config, failing closed.
+
+    A real boolean is taken as it is, and so are the usual words for one (``"true"``, ``"off"``).
+    Anything else counts as off: ``bool("false")`` is True, so a quoted opt-out used to switch
+    telemetry on, and a consent setting must never be undone by a typo.
+    """
+    if "telemetry" not in config:
+        return True
+    table = config["telemetry"]
+    if isinstance(table, dict):
+        if "enabled" not in table:
+            return True
+        value = table["enabled"]
+    else:
+        value = table  # a top-level ``telemetry = false`` means the same thing
+    if isinstance(value, bool):
+        return value
+    return isinstance(value, str) and value.strip().casefold() in _TRUE_WORDS
+
+
 def configured_exiftool_path() -> str | None:
     """Return the top-level ``exiftool_path`` config value, or None when unset."""
     value = load_config().get("exiftool_path")
