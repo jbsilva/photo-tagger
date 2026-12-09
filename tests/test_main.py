@@ -2510,7 +2510,7 @@ def test_set_writes_the_copyright_fields_dated_per_photo(tmp_path: Path) -> None
         )
 
     assert written[old]["EXIF:Copyright"] == "Copyright (c) 2011 Ada Lovelace, All rights reserved"
-    assert written[new]["XMP-dc:Rights"] == "© 2025 Ada Lovelace, All rights reserved"
+    assert written[new]["XMP-dc:Rights-x-default"] == "© 2025 Ada Lovelace, All rights reserved"
     assert written[new]["XMP-dc:Creator"] == "Ada Lovelace"
     assert written[new]["XMP-xmpRights:Marked"] == "True"
 
@@ -2774,7 +2774,7 @@ def test_set_keeps_a_notice_in_the_photo_unless_told_to_check_only_the_sidecar(
         _run_app(["set", "--input", str(image), "--copyright", "(c) {year} Ada", *flag])
 
     extra: dict[str, str] = write.call_args.kwargs["extra"] if write.call_args else {}
-    assert extra.get("XMP-dc:Rights") == expected
+    assert extra.get("XMP-dc:Rights-x-default") == expected
 
 
 @pytest.mark.parametrize(("line", "expected"), [("", True), ("false", False)])

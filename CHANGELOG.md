@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- Writing a title, description, or copyright notice keeps the other languages of that field. Before,
+  a save deleted a German caption, for example.
 - GUI: saving a RAW and a JPEG that share one sidecar keeps the keywords of both. Before, the second
   save dropped the keywords the first had just written.
 - Keywords and titles that look like numbers keep their text: `2024.10` no longer turns into

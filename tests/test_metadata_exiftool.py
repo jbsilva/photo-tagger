@@ -16,7 +16,7 @@ from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 from PIL import Image
 
 from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
-from photo_tagger.fields import SHOWN_FIELDS
+from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
 from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
     FIELD_DESCRIPTION,
@@ -785,3 +785,34 @@ def test_window_saves_of_a_raw_and_jpeg_pair_keep_each_others_keywords(tmp_path:
         ok, _ = write_save_job(job, {}, options)
         assert ok
     assert sorted(read_image_context(jpeg).existing_keywords.subject) == ["A", "B", "C"]
+
+
+def test_a_save_keeps_the_other_languages_of_a_caption_and_a_notice(tmp_path: Path) -> None:
+    """
+    Title, description, and rights hold one value per language.
+
+    A write without a language code replaced them all, so a German caption and notice were gone
+    after an English save. The x-default spelling replaces only the default.
+    """
+    img = _write_jpeg(tmp_path / "langs.jpg")
+    with ExifToolHelper(encoding="utf-8") as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            files=[str(img)],
+            tags={"XMP-dc:Description-de": "A bird (de)", "XMP-dc:Rights-de": "© Ada (de)"},
+            params=["-overwrite_original"],
+        )
+    ok, _ = write_metadata_everywhere(
+        img,
+        KeywordSet(),
+        description="A bird",
+        extra={TAG_XMP_RIGHTS: "© Ada"},
+        backup=False,
+        sidecar_mode="none",
+    )
+    assert ok
+    with ExifToolHelper(encoding="utf-8") as et:  # type: ignore[no-untyped-call]
+        block = et.get_tags(files=[str(img)], tags=["XMP:Description*", "XMP:Rights*"])[0]
+    assert block["XMP:Description"] == "A bird"
+    assert block["XMP:Description-de"] == "A bird (de)"
+    assert block["XMP:Rights"] == "© Ada"
+    assert block["XMP:Rights-de"] == "© Ada (de)"

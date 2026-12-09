@@ -20,6 +20,7 @@ from loguru import logger
 from photo_tagger.config import (
     CITY_TAGS,
     COUNTRY_TAGS,
+    LANG_DEFAULT,
     TAG_EXIF_DATE_TIME_ORIGINAL,
     TAG_EXIF_IMAGE_DESCRIPTION,
     TAG_EXIF_LENS_MODEL,
@@ -56,7 +57,7 @@ TAG_EXIF_COPYRIGHT = "EXIF:Copyright"
 TAG_IPTC_BY_LINE = "IPTC:By-line"
 TAG_IPTC_COPYRIGHT_NOTICE = "IPTC:CopyrightNotice"
 TAG_XMP_CREATOR = "XMP-dc:Creator"
-TAG_XMP_RIGHTS = "XMP-dc:Rights"
+TAG_XMP_RIGHTS = f"XMP-dc:Rights{LANG_DEFAULT}"
 TAG_XMP_MARKED = "XMP-xmpRights:Marked"
 
 # The same XMP fields in the read spelling. ExifTool reports the family 0 group ("XMP:Creator"), so

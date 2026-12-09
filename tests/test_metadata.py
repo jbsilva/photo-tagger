@@ -256,9 +256,9 @@ def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
     assert embedded["IPTC:Keywords"] == ["Beach"]
     assert embedded["XMP-lr:HierarchicalSubject"] == ["Animal|Bird"]
     assert embedded["XMP:WeightedFlatSubject"] == ["Beach"]
-    assert embedded["XMP-dc:Description"] == "A short desc."
+    assert embedded["XMP-dc:Description-x-default"] == "A short desc."
     assert embedded["EXIF:ImageDescription"] == "A short desc."
-    assert embedded["XMP-dc:Title"] == "A title"
+    assert embedded["XMP-dc:Title-x-default"] == "A title"
     assert embedded["IPTC:ObjectName"] == "A title"
 
     sidecar = _build_write_payload(
@@ -268,7 +268,7 @@ def test_build_write_payload_produces_lightroom_compatible_keys() -> None:
         use_sidecar=True,
     )
     assert sidecar["XMP-dc:Subject"] == ["Beach"]
-    assert sidecar["XMP-dc:Title"] == "A title"
+    assert sidecar["XMP-dc:Title-x-default"] == "A title"
     assert "IPTC:Keywords" not in sidecar
     assert "IPTC:ObjectName" not in sidecar
     assert "EXIF:ImageDescription" not in sidecar

@@ -14,7 +14,7 @@ import pytest
 from photo_tagger import telemetry
 from photo_tagger.diagnostics import CheckResult
 from photo_tagger.errors import ConfigFileError
-from photo_tagger.fields import ExtraFields
+from photo_tagger.fields import TAG_XMP_RIGHTS, ExtraFields
 from photo_tagger.gui_state import (
     _MAX_LISTED_DROPPED,
     ADDED,
@@ -3048,7 +3048,7 @@ def test_with_notice_written_follows_what_the_photo_got(tmp_path: Path) -> None:
     """A run writes a notice, but a chain with no literal can find nothing on one photo."""
     job = _job(tmp_path / "a.jpg", copyright_notice=True)
 
-    assert with_notice_written(job, {"XMP-dc:Rights": "(c) 2011 Ada"}).copyright is True
+    assert with_notice_written(job, {TAG_XMP_RIGHTS: "(c) 2011 Ada"}).copyright is True
     assert with_notice_written(job, {"XMP-dc:Creator": "Ada"}).copyright is False
     # A run that writes no notice never claims one, whatever the tags hold.
     plain = _job(tmp_path / "a.jpg")
@@ -3072,7 +3072,7 @@ def test_a_sidecar_write_shows_up_in_the_existing_sources(tmp_path: Path) -> Non
     sidecar = WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False)
     job = with_notice_written(
         _job(photo, title="T", copyright_notice=True),
-        {"XMP-dc:Rights": "(c) 2026 Ada", "EXIF:Copyright": "(c) 2026 Ada (EXIF)"},
+        {TAG_XMP_RIGHTS: "(c) 2026 Ada", "EXIF:Copyright": "(c) 2026 Ada (EXIF)"},
     )
 
     apply_write_result(item, with_targets_written(job, [sidecar]), ok=True)

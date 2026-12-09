@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from photo_tagger.config import (
+    LANG_DEFAULT,
     TAG_EXIF_IMAGE_DESCRIPTION,
     TAG_GPS_POSITION,
     TAG_IPTC_KEYWORDS,
@@ -482,17 +483,17 @@ def _build_write_payload(
     if weighted := keywords.weighted:
         payload[TAG_XMP_WEIGHTED_FLAT_SUBJECT] = weighted
     if description:
-        payload["XMP-dc:Description"] = description
+        payload[f"XMP-dc:Description{LANG_DEFAULT}"] = description
         # ImageDescription lives in the XMP *tiff* namespace (exiftool rejects XMP-exif for it,
         # silently: a warning plus exit 0). exiftool maps it back to IFD0 ImageDescription when a
         # sidecar is folded into the image.
-        payload["XMP-tiff:ImageDescription"] = description
+        payload[f"XMP-tiff:ImageDescription{LANG_DEFAULT}"] = description
         if not use_sidecar:
             # The real IFD0 tag: the XMP mirror above does not touch it on a direct write, so a
             # camera-written description (some write a placeholder) would survive every save.
             payload[TAG_EXIF_IMAGE_DESCRIPTION] = description
     if title:
-        payload["XMP-dc:Title"] = title
+        payload[f"XMP-dc:Title{LANG_DEFAULT}"] = title
         if not use_sidecar:
             payload[TAG_IPTC_OBJECT_NAME] = title
     if extra:
@@ -648,8 +649,13 @@ def history_event_param(when: datetime) -> str:
 
 
 def _read_key(tag: str) -> str | None:
-    """Return the key a read reports *tag* under (``XMP-dc:Title`` is ``XMP:Title``), or None."""
-    _group, _sep, name = tag.rpartition(":")
+    """
+    Return the key a read reports *tag* under (``XMP-dc:Title`` is ``XMP:Title``), or None.
+
+    The default-language spelling reads back without its suffix: ``XMP-dc:Title-x-default`` is
+    ``XMP:Title``.
+    """
+    _group, _sep, name = tag.removesuffix(LANG_DEFAULT).rpartition(":")
     family = _READ_GROUPS.get(_tag_family(tag))
     return f"{family}:{name}" if family and name else None
 
@@ -705,7 +711,8 @@ def _read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     ungrouped ``--set`` name directly to ``get_tags`` as ``-<name>`` would let ExifTool interpret an
     option name (such as ``restore_original``) as a CLI flag during the read pass.
     """
-    tags = [tag for tag in payload if _read_key(tag) is not None]
+    # A read names a lang-alt tag without its language: "XMP-dc:Title-x-default" finds nothing.
+    tags = [tag.removesuffix(LANG_DEFAULT) for tag in payload if _read_key(tag) is not None]
     if any(_tag_family(tag) == "IPTC" for tag in tags):
         tags.append("IPTC:all")
     return tags

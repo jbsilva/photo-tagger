@@ -362,6 +362,11 @@ TAG_IPTC_KEYWORDS = "IPTC:Keywords"
 TAG_XMP_SUBJECT = "XMP:Subject"
 TAG_XMP_HIERARCHICAL_SUBJECT = "XMP:HierarchicalSubject"
 TAG_XMP_WEIGHTED_FLAT_SUBJECT = "XMP:WeightedFlatSubject"
+# The language suffix of a lang-alt XMP write (dc:title, dc:description, dc:rights). A write without
+# it replaces every language the tag holds; with it, only the default one, so a German caption
+# survives an English save. A read of the same tag reports it without the suffix.
+LANG_DEFAULT = "-x-default"
+
 # Title and description tags. Reads use the generic family-group tag (e.g. "XMP:Title"); writes
 # target the specific namespace tag (e.g. "XMP-dc:Title"). IPTC:ObjectName is shared by both.
 TAG_IPTC_OBJECT_NAME = "IPTC:ObjectName"
