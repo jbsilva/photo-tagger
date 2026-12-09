@@ -465,3 +465,62 @@ def test_known_env_vars_names_every_variable_the_config_reads() -> None:
         config.OTEL_TRACES_ENDPOINT_ENV,
     }
     assert read <= set(facts.KNOWN_ENV_VARS)
+
+
+@pytest.mark.parametrize(
+    ("filename", "roots", "expected"),
+    [
+        # A user's own script in a folder named like the package: no folder or file name leaks.
+        ("/Users/alice/photo_tagger/client_acme/wedding_batch.py", [], facts.UNKNOWN_MODULE),
+        # A virtualenv inside such a folder still names its libraries.
+        (
+            "/home/u/photo_tagger/venv/lib/python3.14/site-packages/httpx/_client.py",
+            ["/home/u/photo_tagger/venv/lib/python3.14/site-packages"],
+            "httpx._client",
+        ),
+        # A user's script named like the package: its function names must not leak either.
+        ("/Users/alice/tools/photo_tagger.py", [], facts.UNKNOWN_MODULE),
+    ],
+)
+def test_a_folder_named_like_the_package_is_not_the_package(
+    filename: str,
+    roots: list[str],
+    expected: str,
+) -> None:
+    """Only modules photo-tagger really has count as its own."""
+    assert facts.frame_module(_absolute(filename), [_absolute(root) for root in roots]) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "label"),
+    [
+        ("ollama.corp.internal:5000/llava:latest", "llava:latest"),
+        ("user:secret@registry.local/qwen:7b", "qwen:7b"),
+        ("http://user:secret@myhost", ""),
+        ("http://myhost:8080/models/llava", "llava"),
+        ("qwen/qwen3-vl-30b", "qwen/qwen3-vl-30b"),
+        ("llava:latest", "llava:latest"),
+        # An "@" after the slash, or with none, is part of the id: a quant or a digest.
+        ("qwen/qwen3-vl-30b@q4_k_m", "qwen/qwen3-vl-30b@q4_k_m"),
+        ("gemma-3-27b-it@4bit", "gemma-3-27b-it@4bit"),
+        ("llava@sha256:deadbeef", "llava@sha256:deadbeef"),
+        # A host too broken to split must not cost the beacon.
+        ("http://[bad/llava", "llava"),
+        ("http://[bad/llava?api_key=TOPKEY", "llava"),
+        ("http://[bad?token=foo/secret", ""),
+        ("user:my@secret@registry/llava", "llava"),
+    ],
+)
+def test_model_label_drops_hosts_and_credentials(model: str, label: str) -> None:
+    """A private registry host or a user:password in the id must not reach a beacon."""
+    assert facts.model_label(model) == label
+
+
+def test_the_bundled_app_names_its_own_modules_without_files_on_disk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frozen app keeps its modules in an archive, so every own frame used to read as unknown."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    bundle = _absolute("/Applications/Photo Tagger.app/Contents/Frameworks/photo_tagger")
+    assert facts.frame_module(f"{bundle}/pipeline.pyc") == "photo_tagger.pipeline"
+    assert facts.frame_module(f"{bundle}/not_a_module.pyc") == facts.UNKNOWN_MODULE

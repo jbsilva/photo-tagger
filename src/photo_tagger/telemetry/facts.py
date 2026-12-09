@@ -16,6 +16,7 @@ import site
 import sys
 import sysconfig
 import traceback
+import urllib.parse
 from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
@@ -281,8 +282,29 @@ def model_label(model: str) -> str:
         parts = name.split(":")
         base = parts[1] if len(parts) > 1 else ""
         return ("ft:" + base)[:MAX_MODEL_CHARS]
+    if "://" in name:
+        # A URL: only its last path segment can be a model name; the host and any user:password
+        # before it name a server or carry a secret.
+        try:
+            path = urllib.parse.urlsplit(name).path
+        except ValueError:
+            # A host too broken to split ("http://[bad/llava"): the text after it is the path.
+            # A query or fragment can carry a key, so it goes first: a "/" inside it is no path.
+            rest = name.partition("://")[2].partition("?")[0].partition("#")[0]
+            path = rest.partition("/")[2]
+        segments = [part for part in path.split("/") if part]
+        name = segments[-1] if segments else ""
+    if "@" in name and "/" in name and name.index("@") < name.index("/"):
+        # user:secret@registry/model. An "@" after the slash, or with no slash at all, is part of
+        # the id: an LM Studio quant (qwen3-vl@q4_k_m) or a digest (llava@sha256:...).
+        # Credentials before the slash make what follows them a registry host, not a hub
+        # organization, so the host goes with them; a password can hold an "@" of its own.
+        name = name.partition("/")[2]
     if _looks_like_path(name):
         name = re.split(r"[\\/]", name.rstrip("/\\"))[-1]
+    elif "/" in name and any(mark in name.split("/", 1)[0] for mark in ".:"):
+        # registry.corp:5000/llava:latest: the first part is a host, not a hub organization.
+        name = name.split("/", 1)[1]
     return name[:MAX_MODEL_CHARS]
 
 
@@ -544,6 +566,36 @@ def mean(values: Sequence[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+# photo-tagger's own package folder, for telling its modules from a user's folder of that name.
+_PACKAGE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _own_module(parts: tuple[str, ...]) -> str | None:
+    """
+    Name photo-tagger's own module in a frame's path parts, or None.
+
+    The last ``photo_tagger`` folder in the path counts only when what follows it is a module this
+    package really has. A user's script under a folder of that name (``~/photo_tagger/client/x.py``)
+    would otherwise be reported with its folder, file, and function names, and a virtualenv inside
+    such a folder lost every library frame to it.
+    """
+    if "photo_tagger" not in parts:
+        return None
+    anchor = len(parts) - 1 - parts[::-1].index("photo_tagger")
+    below = parts[anchor + 1 :]
+    if not below:
+        # A file named photo_tagger.py is a user's script, not this package.
+        return None
+    dotted = _dotted(parts[anchor:])
+    if getattr(sys, "frozen", False):
+        # The bundled app keeps its modules in an archive, with no .py file on disk to look for.
+        return dotted if dotted in sys.modules else None
+    module = _PACKAGE_DIR.joinpath(*below)
+    if not module.with_suffix(".py").is_file() and not (module / "__init__.py").is_file():
+        return None
+    return dotted
+
+
 def frame_module(filename: str, roots: Sequence[str] | None = None) -> str:
     """
     Name the module a stack frame ran in, or :data:`UNKNOWN_MODULE`.
@@ -561,9 +613,8 @@ def frame_module(filename: str, roots: Sequence[str] | None = None) -> str:
     # A path with no name ("" from code compiled without a file name, or "/") has no suffix to
     # drop, and with_suffix would raise: that error would cost the whole crash beacon.
     parts = path.with_suffix("").parts if path.name else ()
-    if "photo_tagger" in parts:
-        anchor = len(parts) - 1 - parts[::-1].index("photo_tagger")
-        return _dotted(parts[anchor:])
+    if (own := _own_module(parts)) is not None:
+        return own
     if not path.is_absolute():
         # A script run by a relative path is the user's own file, in a folder of theirs.
         return UNKNOWN_MODULE
