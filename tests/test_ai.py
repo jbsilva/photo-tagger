@@ -9,9 +9,13 @@ from unittest.mock import MagicMock
 import httpx2
 import pydantic_ai
 import pytest
+from pydantic_ai import Agent, BinaryContent
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import RequestUsage
 
 from photo_tagger import ai as ai_module
-from photo_tagger.config import DEFAULT_USER_PROMPT
+from photo_tagger.config import DEFAULT_USER_PROMPT, build_system_prompt
 from photo_tagger.errors import ProviderError
 from photo_tagger.models import GeneratedMetadata
 from photo_tagger.providers import get_backend
@@ -584,3 +588,80 @@ def test_a_thread_asking_after_close_gets_a_new_model() -> None:
     thread.join()
 
     assert answers[0] is not answers[1]
+
+
+_IMAGE = BinaryContent(data=b"\xff\xd8\xff", media_type="image/jpeg")
+
+
+def _function_agent(
+    answers: list[tuple[dict[str, object] | None, str | None]],
+) -> tuple[Agent[None, GeneratedMetadata], list[int]]:
+    """
+    Build the agent create_agent would, over a FunctionModel that replays *answers* in turn.
+
+    Each answer is the tool call's arguments (None for a call cut off mid-argument) and the
+    response's finish reason. The second list counts the model calls made.
+    """
+    calls: list[int] = []
+
+    def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        args, finish_reason = answers[len(calls)]
+        calls.append(len(calls))
+        tool = info.output_tools[0].name
+        part = ToolCallPart(tool, args if args is not None else '{"title": "Osp')
+        return ModelResponse(
+            parts=[part],
+            usage=RequestUsage(input_tokens=100, output_tokens=20),
+            finish_reason=finish_reason,  # type: ignore[arg-type]
+        )
+
+    agent = Agent(
+        FunctionModel(respond),
+        output_type=GeneratedMetadata,  # type: ignore[arg-type]
+        retries=1,
+        system_prompt=build_system_prompt("English"),
+    )
+    return agent, calls  # type: ignore[return-value]
+
+
+_VALID_ANSWER: dict[str, object] = {
+    "title": "Osprey over the river",
+    "description": "An osprey carries a fish over the river.",
+    "keywords": ["Osprey", "River"],
+    "hierarchies": ["Osprey<Bird<Animal"],
+}
+
+
+def test_a_real_agent_run_turns_the_tool_call_into_a_result() -> None:
+    """The tool call's fields, its hierarchies folded into the keywords, and its real usage."""
+    agent, calls = _function_agent([(_VALID_ANSWER, "stop")])
+
+    result = ai_module.analyze_image_with_ai(_IMAGE, agent)
+
+    assert len(calls) == 1
+    assert result.title == "Osprey over the river"
+    assert result.keywords == ["Osprey", "River", "Osprey<Bird<Animal"]
+    assert (result.input_tokens, result.output_tokens) == (100, 20)
+
+
+def test_an_answer_cut_off_at_the_token_limit_is_asked_again() -> None:
+    """Pydantic-ai does not retry a cut-off answer; the tokens it burned still count."""
+    agent, calls = _function_agent([(None, "length"), (_VALID_ANSWER, "stop")])
+
+    result = ai_module.analyze_image_with_ai(_IMAGE, agent)
+
+    assert len(calls) == 2  # noqa: PLR2004 - the cut-off answer and the one asked again
+    assert result.title == "Osprey over the river"
+    assert result.input_tokens == 200  # noqa: PLR2004 - both attempts, one usage counter
+
+
+def test_an_invalid_answer_is_sent_back_once_for_a_valid_one() -> None:
+    """A tool call that fails validation goes back to the model, within the agent's retries."""
+    agent, calls = _function_agent(
+        [({"title": "", "description": "x"}, "stop"), (_VALID_ANSWER, "stop")],
+    )
+
+    result = ai_module.analyze_image_with_ai(_IMAGE, agent)
+
+    assert len(calls) == 2  # noqa: PLR2004 - the invalid answer and the retry
+    assert result.description == "An osprey carries a fish over the river."
