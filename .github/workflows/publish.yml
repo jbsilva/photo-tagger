@@ -41,6 +41,11 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
 
+      - name: Install ExifTool
+        # Without it, every real-ExifTool test skipped here and a broken integration could ship.
+        # The script pins one release and checks its SHA-256.
+        run: python scripts/install_exiftool.py "$RUNNER_TEMP/exiftool"
+
       - name: Install dependencies
         run: uv sync --locked --no-build --no-binary-package photo-tagger --group test
 
@@ -53,6 +58,9 @@ jobs:
       - name: Run tests
         # A tag push or a manually-dispatched release never triggers tests.yml, so without this
         # gate a broken commit could be built and published without a single test running on it.
+        env:
+          # A missing ExifTool fails the run instead of quietly skipping the real-binary tests.
+          PHOTO_TAGGER_REQUIRE_EXIFTOOL: "1"
         run: uv run --locked --no-build --no-binary-package photo-tagger pytest
 
       - name: Build package

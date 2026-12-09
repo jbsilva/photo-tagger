@@ -114,7 +114,11 @@ jobs:
       - name: Run GUI tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run --locked --no-build --no-binary-package photo-tagger pytest tests/test_gui.py -m gui
+        # One process (-n 0), as poe test-gui runs them: several Qt processes in parallel race and
+        # freeze.
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger
+          pytest tests/test_gui.py -m gui -n 0
 
   lint:
     runs-on: ubuntu-latest
