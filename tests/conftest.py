@@ -73,8 +73,14 @@ def _isolate_telemetry_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.delenv("PHOTO_TAGGER_TELEMETRY", raising=False)
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
     monkeypatch.delenv("PHOTO_TAGGER_NO_TELEMETRY", raising=False)  # the 0.9 opt-out still counts
-    # Also clear the exiftool override so a developer's exported path can't sway metadata tests.
-    monkeypatch.delenv("PHOTO_TAGGER_EXIFTOOL", raising=False)
+    # Clear every other variable photo-tagger reads (model, keys, URLs, numbers, OTLP, ExifTool),
+    # so an export in the developer's shell can't sway a test. The config path stays: it is pinned
+    # to the empty file above.
+    from photo_tagger.telemetry.facts import KNOWN_ENV_VARS  # noqa: PLC0415 - keep conftest import light.
+
+    for name in KNOWN_ENV_VARS:
+        if name != "PHOTO_TAGGER_CONFIG":
+            monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("httpx2.post", lambda *_a, **_k: None)
     # Never shell out to real hardware probes (sysctl, lspci, nvidia-smi) from the suite.
     from photo_tagger.telemetry.hardware import HardwareInfo  # noqa: PLC0415 - keep conftest import light.

@@ -43,7 +43,7 @@ You point photo-tagger at a backend in three ways, in order of precedence (CLI f
     `OPENAI_API_KEY` is for the `openai` provider. Local servers usually do not require a key. The
     `openai` provider does. If a key is missing, it fails fast with a clear message.
 
-The model identifier comes from `-m/--model` (or the `MODEL_NAME` env var) and defaults to
+The model identifier comes from `-m/--model` (or the `PHOTO_TAGGER_MODEL` env var) and defaults to
 `qwen/qwen3-vl-30b`.
 
 For example, to run against a local Ollama server with all defaults:
@@ -56,7 +56,7 @@ Or set everything once through the environment so the flags can stay off the com
 
 ```bash
 export OLLAMA_BASE_URL=http://localhost:11434/v1
-export MODEL_NAME=qwen3-vl
+export PHOTO_TAGGER_MODEL=qwen3-vl
 photo-tagger -i ./photos --provider ollama
 ```
 
@@ -111,9 +111,9 @@ chains) exactly as it did before. See [Metadata and keywords](metadata.md) for h
 parsed and written.
 
 If the model returns something that fails schema validation (a malformed payload, an over-long
-field), pydantic-ai retries the call. `--retries` (env var `RETRIES`, default `5`) sets the number
-of retries, so a photo gets up to `--retries` + 1 attempts. `--timeout-seconds` applies to each
-model request, not to the whole photo. When a request times out, the retry logic steps in.
+field), pydantic-ai retries the call. `--retries` (env var `PHOTO_TAGGER_RETRIES`, default `5`) sets
+the number of retries, so a photo gets up to `--retries` + 1 attempts. `--timeout-seconds` applies
+to each model request, not to the whole photo. When a request times out, the retry logic steps in.
 `analyze_image_with_ai()` runs the agent and returns an `InferenceResult` carrying the validated
 metadata plus token usage and wall-clock seconds.
 
@@ -128,12 +128,12 @@ metadata plus token usage and wall-clock seconds.
 These flags shape how the model generates each response. All have env-var equivalents and
 configuration file keys under `[inference]`.
 
-| Flag                  | Env var             | Default | Effect                                            |
-| --------------------- | ------------------- | ------- | ------------------------------------------------- |
-| `--temperature`       | `TEMPERATURE`       | `0.2`   | Sampling temperature (lower is more focused).     |
-| `--max-tokens`        | `MAX_TOKENS`        | `1200`  | Maximum tokens to generate per image.             |
-| `--frequency-penalty` | `FREQUENCY_PENALTY` | `0.5`   | Penalizes repeated tokens to avoid loops.         |
-| `--timeout-seconds`   | `TIMEOUT_SECONDS`   | `60.0`  | Timeout of one model request (feeds the retries). |
+| Flag                  | Env var                          | Default | Effect                                            |
+| --------------------- | -------------------------------- | ------- | ------------------------------------------------- |
+| `--temperature`       | `PHOTO_TAGGER_TEMPERATURE`       | `0.2`   | Sampling temperature (lower is more focused).     |
+| `--max-tokens`        | `PHOTO_TAGGER_MAX_TOKENS`        | `1200`  | Maximum tokens to generate per image.             |
+| `--frequency-penalty` | `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`   | Penalizes repeated tokens to avoid loops.         |
+| `--timeout-seconds`   | `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`  | Timeout of one model request (feeds the retries). |
 
 ## Keeping token use low
 
@@ -144,10 +144,10 @@ transparency onto white, downscales the image, and JPEG-encodes the bytes that g
 full-resolution RAW or JPEG inflates token counts and slows inference for no benefit, so two flags
 bound the payload:
 
-- `--jpeg-dimensions` (env var `JPEG_DIMENSIONS`, default `640`) caps the longest side, in pixels,
-    of the JPEG sent to the model.
-- `--jpeg-quality` (env var `JPEG_QUALITY`, default `80`) sets the JPEG compression quality, from 1
-    to 100.
+- `--jpeg-dimensions` (env var `PHOTO_TAGGER_JPEG_DIMENSIONS`, default `640`) caps the longest side,
+    in pixels, of the JPEG sent to the model.
+- `--jpeg-quality` (env var `PHOTO_TAGGER_JPEG_QUALITY`, default `80`) sets the JPEG compression
+    quality, from 1 to 100.
 
 Because these inputs change the model's response, they are part of the cache key. See
 [Caching and locking](caching.md) for how reruns reuse a previous result. For the full option list,

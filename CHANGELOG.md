@@ -24,6 +24,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Removed
 
+- The settings environment variables now start with `PHOTO_TAGGER_`: `PHOTO_TAGGER_MODEL`,
+  `PHOTO_TAGGER_TEMPERATURE`, and so on. The old bare names (`MODEL_NAME`, `TEMPERATURE`) no longer
+  work. Provider URL and key variables such as `OPENAI_API_KEY` keep their names.
 - photo-tagger no longer reads `.photo-tagger.toml` from the current folder, because an untrusted
   folder could change `exiftool_path`, provider URLs, or prompts. A warning names the ignored file;
   set `PHOTO_TAGGER_CONFIG` to it or move it to `~/.config/photo-tagger/config.toml`.

@@ -199,7 +199,9 @@ def _demo_run(  # noqa: PLR0913 - synthetic builder for demo beacons
             "config_keys": rng.choice(["", "provider.model_name", "output.sidecar_mode"]),
             "unknown_config_keys": rng.choice([0, 0, 0, 1]),
             "cli_flags": rng.choice(["--input", "--input,--recursive", "--dry-run,--input"]),
-            "env_vars": rng.choice(["", "OPENAI_API_KEY", "MODEL_NAME,RETRIES"]),
+            "env_vars": rng.choice(
+                ["", "OPENAI_API_KEY", "PHOTO_TAGGER_MODEL,PHOTO_TAGGER_RETRIES"],
+            ),
             "changed": ",".join(sorted(changed)),
         },
     }

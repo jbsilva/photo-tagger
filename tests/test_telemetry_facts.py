@@ -190,8 +190,8 @@ def test_attached_terminal_survives_missing_streams(monkeypatch: pytest.MonkeyPa
 
 def test_env_var_names_lists_names_never_values() -> None:
     """Only the names of photo-tagger variables that are set appear, sorted."""
-    environ = {"OPENAI_API_KEY": "sk-secret", "TEMPERATURE": "0.5", "HOME": "/Users/x"}
-    assert facts.env_var_names(environ) == "OPENAI_API_KEY,TEMPERATURE"
+    environ = {"OPENAI_API_KEY": "sk-secret", "PHOTO_TAGGER_TEMPERATURE": "0.5", "HOME": "/Users/x"}
+    assert facts.env_var_names(environ) == "OPENAI_API_KEY,PHOTO_TAGGER_TEMPERATURE"
 
 
 def test_changed_settings_names_differing_fields() -> None:
@@ -451,3 +451,17 @@ def test_library_versions_name_installed_ones_only() -> None:
 def test_marked_label_names_the_three_choices(*, marked: bool | None, label: str) -> None:
     """The CLI and the GUI report the XMP Marked choice with the same three words."""
     assert facts.marked_label(marked) == label
+
+
+def test_known_env_vars_names_every_variable_the_config_reads() -> None:
+    """A renamed or new settings variable must reach the telemetry list, or it goes unreported."""
+    from photo_tagger import config  # noqa: PLC0415 - only this test needs the tables.
+
+    read = {
+        *config.SETTING_ENV_VARS,
+        *config.PROVIDER_BASE_URL_ENV.values(),
+        *config.PROVIDER_API_KEY_ENV.values(),
+        config.OTEL_ENDPOINT_ENV,
+        config.OTEL_TRACES_ENDPOINT_ENV,
+    }
+    assert read <= set(facts.KNOWN_ENV_VARS)

@@ -3064,7 +3064,7 @@ def test_a_setting_moved_by_the_environment_is_not_reported_as_changed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """docs/telemetry.md: one moved by an environment variable shows in env_vars instead."""
-    monkeypatch.setenv("TIMEOUT_SECONDS", "99")
+    monkeypatch.setenv("PHOTO_TAGGER_TIMEOUT_SECONDS", "99")
     image = _make_jpeg(tmp_path / "img.cr3")
     totals = BatchTotals(total_files=1, success=1, workers=1, inference_calls=1)
     with (
@@ -3080,7 +3080,7 @@ def test_a_setting_moved_by_the_environment_is_not_reported_as_changed(
     assert run.settings is not None
     assert run.settings.timeout_seconds == 99  # noqa: PLR2004 - the variable's value
     assert run.setup is not None
-    assert "TIMEOUT_SECONDS" in run.setup.env_vars
+    assert "PHOTO_TAGGER_TIMEOUT_SECONDS" in run.setup.env_vars
     assert "timeout_seconds" not in run.setup.changed.split(",")
     assert "temperature" in run.setup.changed.split(",")
 
@@ -3629,7 +3629,7 @@ def test_a_short_timeout_is_valid_from_the_flag_and_from_the_environment(
         _run_app(["--input", str(image), "--timeout-seconds", "0.5"])
     assert captured["options"].timeout_seconds == pytest.approx(0.5)
 
-    monkeypatch.setenv("TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("PHOTO_TAGGER_TIMEOUT_SECONDS", "0.5")
     captured.clear()
     with setup, create_agent, run_batch:
         _run_app(["--input", str(image)])
@@ -3867,9 +3867,13 @@ def test_watch_counts_only_the_photos_it_tagged(tmp_path: Path) -> None:
     ("env", "cli_args", "expected"),
     [
         ({}, [], ("cfg-model", 0.1)),
-        ({"MODEL_NAME": "env-model", "TEMPERATURE": "0.7"}, [], ("env-model", 0.7)),
         (
-            {"MODEL_NAME": "env-model", "TEMPERATURE": "0.7"},
+            {"PHOTO_TAGGER_MODEL": "env-model", "PHOTO_TAGGER_TEMPERATURE": "0.7"},
+            [],
+            ("env-model", 0.7),
+        ),
+        (
+            {"PHOTO_TAGGER_MODEL": "env-model", "PHOTO_TAGGER_TEMPERATURE": "0.7"},
             ["--model", "cli-model", "--temperature", "1.5"],
             ("cli-model", 1.5),
         ),

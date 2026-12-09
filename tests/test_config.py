@@ -87,13 +87,13 @@ def test_env_config_overrides_enforce_bounds_and_beat_config_file(
     from photo_tagger.config import env_config_overrides  # noqa: PLC0415
     from photo_tagger.settings import load_defaults  # noqa: PLC0415
 
-    monkeypatch.setenv("MODEL_NAME", "env-model")
-    monkeypatch.setenv("TEMPERATURE", "0.75")
-    monkeypatch.setenv("JPEG_QUALITY", "999")
+    monkeypatch.setenv("PHOTO_TAGGER_MODEL", "env-model")
+    monkeypatch.setenv("PHOTO_TAGGER_TEMPERATURE", "0.75")
+    monkeypatch.setenv("PHOTO_TAGGER_JPEG_QUALITY", "999")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://gw.example.com/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
 
-    with pytest.warns(RuntimeWarning, match="JPEG_QUALITY"):
+    with pytest.warns(RuntimeWarning, match="PHOTO_TAGGER_JPEG_QUALITY"):
         overrides = env_config_overrides(provider_name="openai")
 
     assert overrides["provider"]["model_name"] == "env-model"
@@ -138,14 +138,14 @@ def test_a_bad_numeric_env_var_says_what_happens_instead(
     """The warning names the variable, the problem, and that the override is dropped."""
     from photo_tagger.config import env_config_overrides  # noqa: PLC0415
 
-    monkeypatch.setenv("JPEG_QUALITY", raw)
+    monkeypatch.setenv("PHOTO_TAGGER_JPEG_QUALITY", raw)
     with pytest.warns(RuntimeWarning) as caught:
         overrides = env_config_overrides()
 
     assert "jpeg_quality" not in overrides.get("inference", {})
     assert len(caught) == 1
     message = str(caught[0].message)
-    assert message.startswith(f"JPEG_QUALITY={raw!r} {problem}; ignoring it")
+    assert message.startswith(f"PHOTO_TAGGER_JPEG_QUALITY={raw!r} {problem}; ignoring it")
     # Attributed to the caller (this test), not to a line inside photo-tagger.
     assert caught[0].filename == __file__
 
@@ -169,9 +169,9 @@ def test_load_defaults_ignores_the_environment_even_at_import() -> None:
     )
     env = {
         **os.environ,
-        "MODEL_NAME": "env-model",
-        "TEMPERATURE": "0.9",
-        "DUTY_PERCENT": "40",
+        "PHOTO_TAGGER_MODEL": "env-model",
+        "PHOTO_TAGGER_TEMPERATURE": "0.9",
+        "PHOTO_TAGGER_DUTY_PERCENT": "40",
         "LM_STUDIO_API_KEY": "sk-env",
     }
     proc = subprocess.run(  # noqa: S603 - fixed sys.executable and a static script.

@@ -107,9 +107,10 @@ Environment variables provide defaults so you can keep the CLI concise:
   `--api-key`
 - `OPENAI_BASE_URL`: endpoint for the `openai` provider (default `https://api.openai.com/v1`)
 - `OPENAI_API_KEY`: API key for the `openai` provider (required for that provider)
-- `MODEL_NAME`: default model name (default `qwen/qwen3-vl-30b`)
-- `JPEG_DIMENSIONS`, `JPEG_QUALITY`, `TEMPERATURE`, `MAX_TOKENS`, `RETRIES`, `TIMEOUT_SECONDS`,
-  `FREQUENCY_PENALTY`: fine-tune runtime
+- `PHOTO_TAGGER_MODEL`: default model name (default `qwen/qwen3-vl-30b`)
+- `PHOTO_TAGGER_JPEG_DIMENSIONS`, `PHOTO_TAGGER_JPEG_QUALITY`, `PHOTO_TAGGER_TEMPERATURE`,
+  `PHOTO_TAGGER_MAX_TOKENS`, `PHOTO_TAGGER_RETRIES`, `PHOTO_TAGGER_TIMEOUT_SECONDS`,
+  `PHOTO_TAGGER_FREQUENCY_PENALTY`: fine-tune runtime
 - `PHOTO_TAGGER_EXIFTOOL`: path to the ExifTool binary, for installs not on `PATH` (overrides the
   configuration file's `exiftool_path`)
 - `PHOTO_TAGGER_LANG`: language of the desktop app's own interface (`en`, `pt_BR`, or `auto`). The
@@ -130,9 +131,11 @@ photo-tagger does not read a `.photo-tagger.toml` in the current folder: a folde
 you used one, it logs a warning; set `PHOTO_TAGGER_CONFIG` to its path, or move it to the user-wide
 location.
 
-CLI flags override environment variables, environment variables override configuration file values,
-and the configuration file overrides built-in defaults. If `$PHOTO_TAGGER_CONFIG` names a file that
-does not exist, photo-tagger logs a warning and reads no configuration file at all.
+For the CLI, flags override environment variables, environment variables override configuration file
+values, and the configuration file overrides built-in defaults. The desktop app reads its settings
+from the configuration file only; see the configuration docs for the variables it still reads. If
+`$PHOTO_TAGGER_CONFIG` names a file that does not exist, photo-tagger logs a warning and reads no
+configuration file at all.
 
 Example `config.toml`:
 

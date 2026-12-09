@@ -431,8 +431,8 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
     instead; this is for callers that never parse a command line, such as the GUI. It reads no
     environment variable on purpose: ambient credentials (``OPENAI_API_KEY``, a proxy
     ``OPENAI_BASE_URL`` with a password in it) must never pre-fill GUI widgets or get written back
-    to ``config.toml`` by Save Settings as Defaults, and the same goes for ``MODEL_NAME`` and the
-    rest.
+    to ``config.toml`` by Save Settings as Defaults, and the same goes for ``PHOTO_TAGGER_MODEL``
+    and the rest.
     """
     merged = load_config() if config is None else config
     return Defaults(

@@ -144,8 +144,8 @@ def _env_override[N: (int, float)](
 
 # Built-in defaults for provider URLs, model, inference, and pacing. They are the built-in values
 # only, never the environment: the settings dataclasses take their defaults from here, and the GUI
-# saves those as config.toml, so an exported MODEL_NAME would otherwise end up in the file. The
-# environment applies through env_config_overrides() alone, which only the CLI's config hook
+# saves those as config.toml, so an exported PHOTO_TAGGER_MODEL would otherwise end up in the file.
+# The environment applies through env_config_overrides() alone, which only the CLI's config hook
 # calls.
 BUILTIN_OLLAMA_BASE_URL = "http://localhost:11434/v1"
 BUILTIN_LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
@@ -210,22 +210,36 @@ DEFAULT_WORK_MINUTES = 10.0
 # and a run that sits still any longer looks hung to whoever is watching it.
 DEFAULT_MAX_PAUSE_MINUTES = 15.0
 
-# Numeric environment variables mapped to their (env_name, table, field, low, high).
+# The environment variables for settings carry the PHOTO_TAGGER_ prefix: bare names such as
+# TEMPERATURE or RETRIES are read by other tools too, and one exported for them would silently
+# change a run here. The provider URL and key variables keep their common names (OPENAI_API_KEY),
+# because sharing those with other tools is the point.
+MODEL_NAME_ENV = "PHOTO_TAGGER_MODEL"
+# Numeric environment variables mapped to their (env_name, table, field, bounds).
 _INT_ENV_SPECS: tuple[tuple[str, str, str, Bounds], ...] = (
-    ("RETRIES", "provider", "retries", RETRIES_BOUNDS),
-    ("MAX_TOKENS", "inference", "max_tokens", MAX_TOKENS_BOUNDS),
-    ("JPEG_DIMENSIONS", "inference", "jpeg_dimensions", JPEG_DIMENSIONS_BOUNDS),
-    ("JPEG_QUALITY", "inference", "jpeg_quality", JPEG_QUALITY_BOUNDS),
-    ("DUTY_PERCENT", "pacing", "duty", DUTY_PERCENT_BOUNDS),
-    ("BATTERY_FLOOR", "pacing", "battery_floor", BATTERY_FLOOR_BOUNDS),
-    ("BATTERY_RESUME", "pacing", "battery_resume", BATTERY_RESUME_BOUNDS),
+    ("PHOTO_TAGGER_RETRIES", "provider", "retries", RETRIES_BOUNDS),
+    ("PHOTO_TAGGER_MAX_TOKENS", "inference", "max_tokens", MAX_TOKENS_BOUNDS),
+    ("PHOTO_TAGGER_JPEG_DIMENSIONS", "inference", "jpeg_dimensions", JPEG_DIMENSIONS_BOUNDS),
+    ("PHOTO_TAGGER_JPEG_QUALITY", "inference", "jpeg_quality", JPEG_QUALITY_BOUNDS),
+    ("PHOTO_TAGGER_DUTY_PERCENT", "pacing", "duty", DUTY_PERCENT_BOUNDS),
+    ("PHOTO_TAGGER_BATTERY_FLOOR", "pacing", "battery_floor", BATTERY_FLOOR_BOUNDS),
+    ("PHOTO_TAGGER_BATTERY_RESUME", "pacing", "battery_resume", BATTERY_RESUME_BOUNDS),
 )
 _FLOAT_ENV_SPECS: tuple[tuple[str, str, str, Bounds], ...] = (
-    ("TEMPERATURE", "inference", "temperature", TEMPERATURE_BOUNDS),
-    ("TIMEOUT_SECONDS", "inference", "timeout_seconds", TIMEOUT_SECONDS_BOUNDS),
-    ("FREQUENCY_PENALTY", "inference", "frequency_penalty", FREQUENCY_PENALTY_BOUNDS),
-    ("WORK_MINUTES", "pacing", "work_minutes", WORK_MINUTES_BOUNDS),
-    ("MAX_PAUSE_MINUTES", "pacing", "max_pause_minutes", MAX_PAUSE_MINUTES_BOUNDS),
+    ("PHOTO_TAGGER_TEMPERATURE", "inference", "temperature", TEMPERATURE_BOUNDS),
+    ("PHOTO_TAGGER_TIMEOUT_SECONDS", "inference", "timeout_seconds", TIMEOUT_SECONDS_BOUNDS),
+    ("PHOTO_TAGGER_FREQUENCY_PENALTY", "inference", "frequency_penalty", FREQUENCY_PENALTY_BOUNDS),
+    ("PHOTO_TAGGER_WORK_MINUTES", "pacing", "work_minutes", WORK_MINUTES_BOUNDS),
+    ("PHOTO_TAGGER_MAX_PAUSE_MINUTES", "pacing", "max_pause_minutes", MAX_PAUSE_MINUTES_BOUNDS),
+)
+
+
+# Every settings variable above, by name: telemetry reports which are set, and the test suite
+# clears them all.
+SETTING_ENV_VARS: tuple[str, ...] = (
+    MODEL_NAME_ENV,
+    *(spec[0] for spec in _INT_ENV_SPECS),
+    *(spec[0] for spec in _FLOAT_ENV_SPECS),
 )
 
 
@@ -263,7 +277,7 @@ def env_config_overrides(*, provider_name: str | None = None) -> dict[str, dict[
     Read at call time, so CLI parsing enforces ``CLI > env > config`` without a module reload.
     """
     tables: dict[str, dict[str, object]] = {}
-    if model_name := os.getenv("MODEL_NAME"):
+    if model_name := os.getenv(MODEL_NAME_ENV):
         tables.setdefault("provider", {})["model_name"] = model_name
     # Here rather than only in observability, so the OTLP variables beat `[log] otel_endpoint` in
     # the config file like every other variable does, and --otel-endpoint still beats them.
