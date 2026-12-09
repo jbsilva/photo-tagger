@@ -2524,6 +2524,20 @@ msgstr[0] "{n} foto falhou (use Repetir Falhas para tentar de novo)."
 msgstr[1] "{n} fotos falharam (use Repetir Falhas para tentar de novo)."
 
 #, python-brace-format
+msgid ""
+"{n} photo has a proposal or edits that have not been saved. Remove it "
+"anyway?"
+msgid_plural ""
+"{n} photos have proposals or edits that have not been saved. Remove them "
+"anyway?"
+msgstr[0] ""
+"{n} foto tem uma proposta ou edições que não foram salvas. Remover mesmo "
+"assim?"
+msgstr[1] ""
+"{n} fotos têm propostas ou edições que não foram salvas. Remover mesmo "
+"assim?"
+
+#, python-brace-format
 msgid "{n} photo in {folder}."
 msgid_plural "{n} photos in {folder}."
 msgstr[0] "{n} foto em {folder}."

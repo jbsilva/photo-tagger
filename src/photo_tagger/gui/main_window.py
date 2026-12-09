@@ -1439,6 +1439,8 @@ class MainWindow(QMainWindow):
             return
         if not keys:
             return
+        if not self._confirm_discard([self._items[key] for key in keys if key in self._items]):
+            return
         # Before anything slower: a scan in flight is reading the list as it stood when it
         # started, and the point of removing a folder is to stop paying for it.
         self._scan.drop(keys)
@@ -1448,6 +1450,29 @@ class MainWindow(QMainWindow):
         self._update_status()
         # After the summary above, so the line of an uncheck it settles is the one that stays up.
         self._scan.settle_after_removal()
+
+    def _confirm_discard(self, items: list[PhotoItem]) -> bool:
+        """
+        Ask before dropping photos that hold unsaved proposals or edits; True to go ahead.
+
+        Closing the window asked, but Remove and Clear List dropped that work without a word, a
+        search-hidden photo inside a removed folder included.
+        """
+        self._commit_current()
+        if not (unsaved := unsaved_count(items)):
+            return True
+        reply = QMessageBox.question(
+            self,
+            _("Unsaved changes"),
+            ngettext(
+                "{n} photo has a proposal or edits that have not been saved. Remove it anyway?",
+                "{n} photos have proposals or edits that have not been saved. Remove them anyway?",
+                unsaved,
+            ).format(n=unsaved),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _forget_items(self, keys: list[str]) -> None:
         """Drop each key from the list, from every cache holding its pixels, and from the view."""
@@ -1482,6 +1507,8 @@ class MainWindow(QMainWindow):
             # A save writes from its own job list, so clearing under it would keep writing photos
             # the window no longer knows about and then report every one of them as unsaved.
             self._status.setText(_("Cancel the run in flight before clearing the list."))
+            return
+        if not self._confirm_discard(list(self._items.values())):
             return
         self._folder_grid.clear()
         self._scan.reset()

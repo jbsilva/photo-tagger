@@ -590,6 +590,33 @@ def test_clear_empties_everything(window: gui.MainWindow, tmp_path: Path) -> Non
     assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
 
 
+@pytest.mark.parametrize("answer", [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
+def test_remove_and_clear_ask_before_dropping_unsaved_work(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: QMessageBox.StandardButton,
+) -> None:
+    """Closing asked about unsaved edits, but Remove and Clear List dropped them silently."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].edited_fields.add("title")  # noqa: SLF001
+    asked: list[str] = []
+
+    def question(_parent: object, _title: str, text: str, *_a: object) -> object:
+        asked.append(text)
+        return answer
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    window._remove_items([str(b)])  # noqa: SLF001 - nothing unsaved: no question
+    assert asked == []
+    window._clear()  # noqa: SLF001
+    assert len(asked) == 1
+    assert "1 photo has" in asked[0]
+    kept = answer == QMessageBox.StandardButton.No
+    assert (str(a) in window._items) is kept  # noqa: SLF001
+
+
 @pytest.mark.parametrize("attribute", ["_thread", "_save_thread"])
 def test_clear_is_refused_while_a_run_is_in_flight(
     window: gui.MainWindow,

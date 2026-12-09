@@ -2177,6 +2177,16 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, python-brace-format
+msgid ""
+"{n} photo has a proposal or edits that have not been saved. Remove it "
+"anyway?"
+msgid_plural ""
+"{n} photos have proposals or edits that have not been saved. Remove them "
+"anyway?"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-brace-format
 msgid "{n} photo in {folder}."
 msgid_plural "{n} photos in {folder}."
 msgstr[0] ""
