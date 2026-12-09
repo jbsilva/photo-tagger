@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from photo_tagger.errors import ProviderError
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
 from photo_tagger.vocabulary.build import (
     DROP_SYNONYM,
@@ -229,21 +230,21 @@ def test_organize_reports_each_fold_in_the_drop_report() -> None:
     assert "Golden Light,1,synonym,alias of Golden Hour" in render_drop_report(result)
 
 
-def test_organize_leaves_the_list_alone_when_the_model_fails() -> None:
-    """A provider that errors costs the organizing, not the keywords."""
-    with _no_provider(), patch("photo_tagger.vocabulary.organize._request", return_value=None):
-        result, stats = organize(
-            _result("Bird", "Osprey"),
+def test_organize_stops_when_every_request_fails() -> None:
+    """It wrote the plain list as if organized, and the command ended in success."""
+    catalog = _result("Bird", "Osprey")
+    with (
+        _no_provider(),
+        patch("photo_tagger.vocabulary.organize._request", return_value=None),
+        pytest.raises(ProviderError, match="Every request"),
+    ):
+        organize(
+            catalog,
             provider_name="lmstudio",
             model_name="test-model",
             api_base_url=None,
             api_key=None,
         )
-
-    assert result.kept == ["Bird", "Osprey"]
-    assert stats.grouped == 0
-    assert stats.failed_chunks == 1
-    assert render_vocabulary(result) == "Bird\nOsprey\n"
 
 
 def test_a_chunk_the_model_answered_with_no_groups_is_not_a_failure() -> None:
@@ -490,10 +491,11 @@ def test_each_organize_worker_thread_gets_its_own_chat_model() -> None:
     seen: dict[int, set[int]] = {}
     lock = threading.Lock()
 
-    def record(model: object, *_args: object, **_kwargs: object) -> None:
+    def record(model: object, *_args: object, **_kwargs: object) -> OrganizedChunk:
         with lock:
             seen.setdefault(threading.get_ident(), set()).add(id(model))
         time.sleep(0.01)  # let every worker take a chunk
+        return OrganizedChunk(groups=[])
 
     terms = [f"Term{i:03d}" for i in range(240)]  # four chunks of 60
     with (
@@ -527,7 +529,10 @@ def test_one_worker_builds_and_checks_one_model() -> None:
             side_effect=lambda *_a, **_k: object(),
         ) as build,
         patch("photo_tagger.vocabulary.organize.choose_categories", return_value=[]),
-        patch("photo_tagger.vocabulary.organize._organize_chunk", return_value=None),
+        patch(
+            "photo_tagger.vocabulary.organize._organize_chunk",
+            return_value=OrganizedChunk(groups=[]),
+        ),
     ):
         organize(
             _result(*terms),

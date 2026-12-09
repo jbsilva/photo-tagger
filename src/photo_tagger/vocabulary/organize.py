@@ -49,6 +49,7 @@ from photo_tagger.ai import (
     client_of_model,
     close_on_current_loop,
 )
+from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
 from photo_tagger.vocabulary.build import DROP_SYNONYM, Dropped, TrimResult
@@ -549,6 +550,11 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
     stats.grouped = len(aliased)
     stats.categorized = sum(1 for chain in chains.values() if len(chain) > 1)
     stats.failed_chunks = sum(1 for applied in applied_chunks if applied.failed)
+    if applied_chunks and stats.failed_chunks == len(applied_chunks):
+        # Not one request came back (a wrong model, a server that is down): the file would be the
+        # plain trimmed list, written as if organized, and the command would end in success.
+        msg = f"Every request to organize the vocabulary with {model_name} failed; see the log"
+        raise ProviderError(msg)
 
     kept = [term for term in result.kept if term not in aliased]
     dropped = [

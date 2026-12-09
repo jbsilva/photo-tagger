@@ -139,6 +139,8 @@ This file lists all notable changes to this project. The format follows the
   read when it was first opened.
 - `--preserve-copyright` stops on a photo whose file name ExifTool cannot be sent (a line break in
   it), instead of reading it as holding no notice and writing over the real one.
+- `vocabulary --organize` stops with exit 1 when every request to the model fails. Before, a failed
+  run wrote an unorganized file.
 - `vocabulary` counts the spellings of one keyword together for `--min-uses` (`Osprey` once and
   `Ospreys` once make two uses), and no longer treats keywords made only of symbols as one keyword.
 - `vocabulary --from-export` alone keeps every term of the export: `--min-uses` counts uses in
