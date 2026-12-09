@@ -14,6 +14,8 @@ set -euo pipefail
 
 # Default configuration (can be overridden by environment variables)
 VENV_DIR="${VENV_DIR:-.venv}"
+# uv sync and uv run use this environment, not their default .venv, when VENV_DIR names another.
+export UV_PROJECT_ENVIRONMENT="$VENV_DIR"
 INSTALL_HOOKS="${INSTALL_HOOKS:-true}"
 SKIP_STEPS="${SKIP_STEPS:-}"
 
@@ -123,7 +125,8 @@ setup_python_env() {
     fi
 
     log "Syncing dependencies (dev + test groups) from uv.lock..."
-    uv sync --group dev --group test
+    # --locked stops on a uv.lock that no longer matches pyproject.toml instead of rewriting it.
+    uv sync --locked --group dev --group test
 }
 
 # Install the git hooks defined in prek.toml. Run through "uv run" so the local
