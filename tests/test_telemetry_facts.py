@@ -333,6 +333,9 @@ def _absolute(path: str) -> str:
         ),
         ("/Users/alice/My Photos/tool.py", ["/Users/alice"], facts.UNKNOWN_MODULE),
         ("/Users/alice/secret/thing.py", [], facts.UNKNOWN_MODULE),
+        ("", [], facts.UNKNOWN_MODULE),  # compile(source, "", "exec")
+        ("/", [], facts.UNKNOWN_MODULE),
+        ("/usr/lib/python3.14", ["/usr/lib/python3.14"], facts.UNKNOWN_MODULE),  # an import root
     ],
 )
 def test_frame_module_names_modules_never_folders(

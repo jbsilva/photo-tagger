@@ -548,7 +548,9 @@ def frame_module(filename: str, roots: Sequence[str] | None = None) -> str:
     if filename.startswith("<frozen ") and filename.endswith(">"):
         return _dotted(filename.removeprefix("<frozen ").removesuffix(">").split("."))
     path = Path(filename)
-    parts = path.with_suffix("").parts
+    # A path with no name ("" from code compiled without a file name, or "/") has no suffix to
+    # drop, and with_suffix would raise: that error would cost the whole crash beacon.
+    parts = path.with_suffix("").parts if path.name else ()
     if "photo_tagger" in parts:
         anchor = len(parts) - 1 - parts[::-1].index("photo_tagger")
         return _dotted(parts[anchor:])
@@ -558,7 +560,9 @@ def frame_module(filename: str, roots: Sequence[str] | None = None) -> str:
     # The longest root first, so site-packages wins over the Python directory that holds it.
     for root in sorted(_import_roots() if roots is None else roots, key=len, reverse=True):
         if path.is_relative_to(root):
-            return _dotted(path.relative_to(root).with_suffix("").parts)
+            # The root itself is "." below the root, which has no name either.
+            below = path.relative_to(root)
+            return _dotted(below.with_suffix("").parts) if below.name else UNKNOWN_MODULE
     return UNKNOWN_MODULE
 
 
