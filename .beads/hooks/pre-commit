@@ -57,3 +57,14 @@ if command -v bd >/dev/null 2>&1; then
   if [ "$_bd_exit" -ne 0 ]; then exit "$_bd_exit"; fi
 fi
 # --- END BEADS INTEGRATION v1.3.4 ---
+
+# The repository's own checks (prek.toml). `bd init` pointed core.hooksPath at this folder, so git
+# no longer runs the hook that `prek install` wrote into .git/hooks. Outside the markers above, so
+# bd keeps it when it rewrites its section.
+if command -v prek >/dev/null 2>&1; then
+  exec prek run
+elif command -v uv >/dev/null 2>&1; then
+  exec uv run --quiet --with prek prek run
+fi
+echo >&2 "pre-commit: prek is not installed; run scripts/dev-setup.sh"
+exit 1

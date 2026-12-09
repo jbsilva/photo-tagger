@@ -60,6 +60,11 @@ docstrings
 downscales
 dwLength
 EDITMSG
+EEXIST
+EINVAL
+elif
+errstate
+esac
 evals
 excepthook
 executescript
@@ -93,6 +98,9 @@ ggml
 gguf
 glanceable
 gpgconf
+grayscale
+Gräser
+gtimeout
 GURMUKHI
 HALFWIDTH
 halfwidth
