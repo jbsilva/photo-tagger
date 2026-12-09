@@ -29,16 +29,6 @@ if TYPE_CHECKING:
     from tomlkit import TOMLDocument
 
 
-def _toml_str(value: str) -> str:
-    """Quote *value* as a valid TOML basic string (escaping newlines, tabs, and control chars)."""
-    return tomlkit.string(value).as_string()
-
-
-def _toml_bool(value: bool) -> str:  # noqa: FBT001  # the bool is the value being rendered
-    """Render a TOML boolean."""
-    return "true" if value else "false"
-
-
 def telemetry_toggle_note(reason: str, *, do_not_track: bool) -> str:
     """Explain the telemetry toggle when an environment variable decides it, else return ""."""
     if reason == telemetry.CONSENT_ENV_OPT_OUT:
@@ -114,101 +104,17 @@ class GuiConfigValues:
     max_pause_minutes: float = DEFAULT_MAX_PAUSE_MINUTES
 
 
-def _copyright_lines(values: GuiConfigValues) -> list[str]:
-    """Render the ``[copyright]`` table, or nothing at all when no field is filled in."""
-    entries = [
-        (key, value)
-        for key, value in (
-            ("artist", values.artist),
-            ("copyright_notice", values.copyright_notice),
-            ("rights", values.rights),
-        )
-        if value
-    ]
-    if (
-        not entries
-        and values.marked is None
-        and values.preserve_copyright
-        and values.preserve_copyright_from_photo
-    ):
-        return []
-    lines = ["", "[copyright]"]
-    lines += [f"{key} = {_toml_str(value)}" for key, value in entries]
-    if values.marked is not None:
-        lines.append(f"marked = {_toml_bool(values.marked)}")
-    if not values.preserve_copyright:
-        lines.append("preserve_copyright = false")
-    if not values.preserve_copyright_from_photo:
-        lines.append("preserve_copyright_from_photo = false")
-    return lines
-
-
 def config_toml_text(values: GuiConfigValues) -> str:
     """
     Render *values* as a fresh TOML config file the CLI and GUI both load.
 
-    Key names mirror the config tables ``load_defaults`` reads ([provider], [output], [artifacts],
-    [telemetry], plus the top-level extensions/recursive). Used only when no config file exists yet;
-    an existing file goes through :func:`merged_config_text` instead so nothing is lost.
+    Used only when no config file exists yet. It goes through :func:`merged_config_text` like an
+    existing file, so the two can never disagree on which keys a save writes.
     """
-    lines = [
-        "# Written by the Photo Tagger GUI (Settings > Save Settings as Defaults).",
-        f"extensions = {_toml_str(values.extensions)}",
-        f"recursive = {_toml_bool(values.recursive)}",
-        "",
-        "[provider]",
-        f"provider_name = {_toml_str(values.provider_name)}",
-        f"model_name = {_toml_str(values.model_name)}",
-    ]
-    if values.api_base_url:
-        lines.append(f"api_base_url = {_toml_str(values.api_base_url)}")
-    lines += [
-        "",
-        "[output]",
-        f"write_title = {_toml_bool(values.write_title)}",
-        f"write_description = {_toml_bool(values.write_description)}",
-        f"write_keywords = {_toml_bool(values.write_keywords)}",
-        f"write_copyright = {_toml_bool(values.write_copyright)}",
-        f"preserve_keywords = {_toml_bool(values.preserve_keywords)}",
-        f"preserve_title = {_toml_bool(values.preserve_title)}",
-        f"preserve_description = {_toml_bool(values.preserve_description)}",
-        f"sidecar_mode = {_toml_str(values.sidecar_mode)}",
-        f"backup_xmp = {_toml_bool(values.backup_xmp)}",
-    ]
-    if values.vocabulary is not None:
-        lines.append(f"vocabulary = {_toml_str(str(values.vocabulary))}")
-    lines += [
-        f"vocabulary_strict = {_toml_bool(values.vocabulary_strict)}",
-        f"session_gap_minutes = {values.session_gap_minutes}",
-    ]
-    lines += _copyright_lines(values)
-    lines += [
-        "",
-        "[inference]",
-        f"repair_language = {_toml_bool(values.repair_language)}",
-        "",
-        "[display]",
-        f"notify = {_toml_bool(values.notify)}",
-        f"notify_sound = {_toml_bool(values.notify_sound)}",
-        "",
-        "[pacing]",
-        f"duty = {values.duty}",
-        f"battery_floor = {values.battery_floor}",
-        f"battery_resume = {values.battery_resume}",
-        f"work_minutes = {values.work_minutes}",
-        f"max_pause_minutes = {values.max_pause_minutes}",
-        "",
-        "[artifacts]",
-        f"undo_log = {_toml_bool(values.undo_log)}",
-        "",
-        "[gui]",
-        f"save_after_generating = {_toml_bool(values.save_after_generating)}",
-        "",
-        "[telemetry]",
-        f"enabled = {_toml_bool(values.telemetry_enabled)}",
-        "",
-    ]
-    return "\n".join(lines)
+    return merged_config_text(_NEW_FILE_HEADER, values)
+
+
+_NEW_FILE_HEADER = "# Written by the Photo Tagger GUI (Settings > Save Settings as Defaults).\n"
 
 
 def _parse_config(existing_text: str) -> TOMLDocument:
