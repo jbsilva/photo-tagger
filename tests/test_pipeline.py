@@ -7,7 +7,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic_ai import BinaryContent
@@ -1837,6 +1837,60 @@ def test_run_batch_harmonizes_a_session_before_writing(
         assert written[path].hierarchical == ["Animal|Bird", "Animal|Bird|Osprey"]
 
 
+def test_a_session_whose_exiftool_will_not_start_fails_its_photos_and_the_batch_goes_on(
+    two_photo_session: dict[str, Any],
+) -> None:
+    """The start failure escaped run_batch after the model calls, and lost their answers."""
+    files = two_photo_session["files"]
+    outcomes: list[ImageOutcome] = []
+    options = ProcessingOptions()
+    plan = _session_plan(files)
+    opened: list[object] = []
+
+    def helper_for(et: object) -> contextlib.AbstractContextManager[object]:
+        # The batch's own helper (one worker) opens; every one after it will not start.
+        opened.append(et)
+        if len(opened) == 1:
+            return contextlib.nullcontext(MagicMock())
+        msg = "exiftool is not on PATH"
+        raise FileNotFoundError(msg)
+
+    with (
+        patch(
+            "photo_tagger.pipeline.batch.process_photo",
+            side_effect=two_photo_session["process"],
+        ),
+        patch(
+            "photo_tagger.pipeline.batch.managed_helper",
+            side_effect=helper_for,
+        ),
+        pytest.raises(BatchError) as raised,
+    ):
+        run_batch(
+            files,
+            agent=_FAKE_AGENT,
+            options=options,
+            session_plan=plan,
+            on_image_result=outcomes.append,
+        )
+
+    assert isinstance(raised.value.totals, BatchTotals)
+    assert raised.value.totals.success == 0
+    assert [o.file for o in outcomes] == files
+    assert all(not o.success and "not on PATH" in o.error for o in outcomes)
+
+
+def test_the_flush_helper_falls_back_to_its_own_when_the_crew_s_will_not_start() -> None:
+    """None makes the write open a helper itself, and report its failure photo by photo."""
+    from photo_tagger.pipeline.batch import _flush_helper  # noqa: PLC0415
+
+    crew = MagicMock()
+    crew.helpers.get.side_effect = FileNotFoundError("exiftool is not on PATH")
+    assert _flush_helper(None, crew) is None
+    own = MagicMock()
+    assert _flush_helper(own, crew) is own
+
+
 def test_run_batch_session_defers_success_until_the_write(
     two_photo_session: dict[str, Any],
 ) -> None:
@@ -3007,6 +3061,54 @@ def test_worker_helper_pool_gives_each_thread_one_helper_and_closes_them_all() -
     assert sorted(map(id, closed)) == sorted(map(id, opened)) == sorted([id(mine), id(theirs)])
     pool.close()  # A second close has nothing left to shut down.
     assert len(closed) == 2  # noqa: PLR2004 - one helper per thread
+
+
+def test_a_batch_of_sessions_opens_its_helpers_once_whatever_the_sessions(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    Every pass of a batch shares one crew of threads and their ExifTool helpers.
+
+    Each session (and each one-photo session twice over) used to start a new pool and new ExifTool
+    processes: dozens of Perl processes for a batch of short shoots.
+    """
+    files = [tmp_path / f"{name}.cr3" for name in "abcdef"]
+    for path in files:
+        path.write_text("x")
+    groups = [[0, 1], [2], [3, 4], [5]]
+    plan = SessionPlan(
+        sessions=[[files[i] for i in group] for group in groups],
+        index_of={files[i]: n for n, group in enumerate(groups) for i in group},
+    )
+    opened: list[object] = []
+    closed: list[object] = []
+
+    @contextlib.contextmanager
+    def fake_helper(et: object | None) -> Iterator[object]:
+        if et is not None:
+            yield et
+            return
+        helper = object()
+        opened.append(helper)
+        yield helper
+        closed.append(helper)
+
+    with patch("photo_tagger.pipeline.batch.managed_helper", fake_helper):
+        totals = run_batch(
+            files,
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            workers=2,
+            session_plan=plan,
+            agent_factory=lambda: _FAKE_AGENT,
+        )
+
+    assert totals.success == len(files)
+    # At most one helper per worker thread and one for the calling thread, all closed at the end.
+    assert 1 <= len(opened) <= 3  # noqa: PLR2004 - two workers and the calling thread
+    assert sorted(map(id, closed)) == sorted(map(id, opened))
+    assert patched_pipeline["write"].call_count == len(files)
 
 
 _HASHED = ImageContext(content_hash="pixels")

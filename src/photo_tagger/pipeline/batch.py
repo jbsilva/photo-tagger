@@ -37,7 +37,7 @@ from photo_tagger.vocabulary.sessions import build_session_vocabulary
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
@@ -70,12 +70,6 @@ from photo_tagger.pipeline.types import (
 # server is overloaded or mid-restart; re-hitting it immediately retries into the same outage.
 # The test suite zeroes this via a conftest fixture.
 _RETRY_PASS_DELAY_SECONDS = 5.0
-
-
-@contextlib.contextmanager
-def _no_helper() -> Generator[None]:
-    """Yield None as the shared ExifToolHelper for the concurrent path."""
-    yield None
 
 
 @dataclass(slots=True)
@@ -771,6 +765,7 @@ def _run_pass_serial(
     *,
     retry: bool,
     et: ExifToolHelper | None,
+    et_factory: Callable[[], ExifToolHelper | None] | None = None,
 ) -> tuple[int, list[Path], bool]:
     """
     Run *image_files* one after another in the calling thread.
@@ -789,6 +784,7 @@ def _run_pass_serial(
                 index=f"{idx}/{total}",
                 retry=retry,
                 et=et,
+                et_factory=et_factory,
             )
         except KeyboardInterrupt:
             logger.warning("batch_interrupted_by_user", remaining=total - idx + 1)
@@ -834,12 +830,34 @@ class _WorkerHelperPool:
                 closer.callback(stack.close)
 
 
+class _Crew:
+    """
+    The worker threads of one batch and their ExifTool helpers, shared by every pass.
+
+    A pool per pass ended its threads after each session and each retry, so every pass started new
+    ones, each with a new ExifTool process and a new model client: dozens of Perl processes for a
+    batch of short sessions.
+    """
+
+    __slots__ = ("helpers", "pool")
+
+    def __init__(self, workers: int) -> None:
+        self.pool = ThreadPoolExecutor(max_workers=workers)
+        self.helpers = _WorkerHelperPool()
+
+    def close(self, ctx: _BatchContext) -> None:
+        """Wait for the threads, then close their helpers and their agents."""
+        self.pool.shutdown(wait=True)
+        self.helpers.close()
+        ctx.close_thread_agents()
+
+
 def _run_pass_concurrent(
     image_files: list[Path],
     ctx: _BatchContext,
     *,
     retry: bool,
-    workers: int,
+    crew: _Crew,
 ) -> tuple[int, list[Path], bool]:
     """
     Run *image_files* across a thread pool, giving each worker thread one reusable ExifToolHelper.
@@ -857,73 +875,65 @@ def _run_pass_concurrent(
     interrupted = False
     indexed = list(enumerate(image_files, start=1))
 
-    helper_pool = _WorkerHelperPool()
-
     def _run_one(image_file: Path, index: str) -> bool:
         return execute_process(
             image_file,
             ctx,
             index=index,
             retry=retry,
-            et_factory=helper_pool.get,
+            et_factory=crew.helpers.get,
         )
 
-    pool = ThreadPoolExecutor(max_workers=workers)
+    pool = crew.pool
     # Submission happens inside the KeyboardInterrupt-handling try below: a Ctrl-C while futures
-    # are still being queued must take the same cancel-and-drain path as one during the loop,
-    # not fall through to the blocking shutdown(wait=True).
+    # are still being queued must take the same cancel-and-drain path as one during the loop.
     future_to_image: dict[Future[bool], Path] = {}
     consumed: set[Future[bool]] = set()
     try:
-        try:
-            for idx, image_file in indexed:
-                future = pool.submit(_run_one, image_file, f"{idx}/{total}")
-                future_to_image[future] = image_file
-            for future in as_completed(future_to_image):
-                consumed.add(future)
-                image_file = future_to_image[future]
-                try:
-                    ok = future.result()
-                except BrokenPipeError:
-                    # Wake workers asleep in a pacing rest too: the shutdown below waits for them.
-                    if ctx.pacer is not None:
-                        ctx.pacer.cancel()
-                    pool.shutdown(wait=False, cancel_futures=True)
-                    raise
-                except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
-                    key = sent_api_key(client_of_agent(ctx.agent))
-                    logger.error(
-                        "concurrent_worker_exception",
-                        file=image_file.name,
-                        error=redact_urls_in(str(exc), api_key=key),
-                        traceback=scrubbed_traceback(exc, api_key=key),
-                    )
-                    ok = False
-                tally.settle(ctx, image_file, ok=ok, retry=retry)
-        except KeyboardInterrupt:
-            interrupted = True
-            # Workers asleep in a pacing rest would otherwise hold the drain below for minutes.
-            if ctx.pacer is not None:
-                ctx.pacer.cancel()
-            pool.shutdown(wait=False, cancel_futures=True)
-            remaining = {f: img for f, img in future_to_image.items() if f not in consumed}
-            drained_ok, drained_failed, cancelled = _drain_after_interrupt(remaining, ctx)
-            # Images the interrupt caught before submission are pending too.
-            submitted = set(future_to_image.values())
-            never_submitted = [img for _, img in indexed if img not in submitted]
-            tally.successes += drained_ok
-            tally.failed.extend([*drained_failed, *cancelled, *never_submitted])
-            logger.warning(
-                "batch_interrupted_by_user",
-                pending=len(cancelled) + len(never_submitted),
-                drained=drained_ok + len(drained_failed),
-            )
-    finally:
-        pool.shutdown(wait=True)
-        helper_pool.close()
-        # This pass's threads are gone, and the next pass (a session, the retry) starts new ones:
-        # their clients and loops would otherwise pile up until the batch ends.
-        ctx.close_thread_agents()
+        for idx, image_file in indexed:
+            future = pool.submit(_run_one, image_file, f"{idx}/{total}")
+            future_to_image[future] = image_file
+        for future in as_completed(future_to_image):
+            consumed.add(future)
+            image_file = future_to_image[future]
+            try:
+                ok = future.result()
+            except BrokenPipeError:
+                # Wake workers asleep in a pacing rest too: the shutdown below waits for them.
+                if ctx.pacer is not None:
+                    ctx.pacer.cancel()
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+            except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
+                key = sent_api_key(client_of_agent(ctx.agent))
+                logger.error(
+                    "concurrent_worker_exception",
+                    file=image_file.name,
+                    error=redact_urls_in(str(exc), api_key=key),
+                    traceback=scrubbed_traceback(exc, api_key=key),
+                )
+                ok = False
+            tally.settle(ctx, image_file, ok=ok, retry=retry)
+    except KeyboardInterrupt:
+        interrupted = True
+        # Workers asleep in a pacing rest would otherwise hold the drain below for minutes.
+        if ctx.pacer is not None:
+            ctx.pacer.cancel()
+        pool.shutdown(wait=False, cancel_futures=True)
+        remaining = {f: img for f, img in future_to_image.items() if f not in consumed}
+        drained_ok, drained_failed, cancelled = _drain_after_interrupt(remaining, ctx)
+        # Images the interrupt caught before submission are pending too.
+        submitted = set(future_to_image.values())
+        never_submitted = [img for _, img in indexed if img not in submitted]
+        tally.successes += drained_ok
+        tally.failed.extend([*drained_failed, *cancelled, *never_submitted])
+        logger.warning(
+            "batch_interrupted_by_user",
+            pending=len(cancelled) + len(never_submitted),
+            drained=drained_ok + len(drained_failed),
+        )
+    # The pool, its helpers, and its agents outlive the pass: the next session or the retry pass
+    # reuses them, and _run_all_passes closes them once the batch is over.
     return tally.successes, tally.failed, interrupted
 
 
@@ -970,7 +980,7 @@ def _run_pass(
     *,
     retry: bool,
     et: ExifToolHelper | None,
-    workers: int,
+    crew: _Crew | None,
 ) -> tuple[int, list[Path], bool]:
     """
     Run a single pass (initial or retry) over the batch.
@@ -986,18 +996,17 @@ def _run_pass(
     if retry:
         logger.info("retrying_failed_files", count=len(image_files))
 
-    if workers <= 1:
-        return _run_pass_serial(
-            image_files,
-            ctx,
-            retry=retry,
-            et=et,
-        )
+    if crew is None:
+        return _run_pass_serial(image_files, ctx, retry=retry, et=et)
+    if len(image_files) == 1:
+        # Nothing to spread across threads (a one-photo session, say). The calling thread takes
+        # its helper from the crew's pool, opened the first time and kept for the batch.
+        return _run_pass_serial(image_files, ctx, retry=retry, et=None, et_factory=crew.helpers.get)
     return _run_pass_concurrent(
         image_files,
         ctx,
         retry=retry,
-        workers=workers,
+        crew=crew,
     )
 
 
@@ -1016,6 +1025,23 @@ class _SessionOutcome:
     retryable: list[Path] = field(default_factory=list)
     final_failures: list[Path] = field(default_factory=list)
     interrupted: bool = False
+
+
+def _flush_helper(et: ExifToolHelper | None, crew: _Crew | None) -> ExifToolHelper | None:
+    """
+    Return the helper that writes a session: *et*, or the calling thread's helper from the crew.
+
+    The crew's is the same one for every session, rather than one opened per session. If it will not
+    start, None makes the write open its own, which reports that failure photo by photo. Raised
+    here, it escaped the batch after the model calls were paid, and lost their answers.
+    """
+    if et is not None or crew is None:
+        return et
+    try:
+        return crew.helpers.get()
+    except Exception as exc:  # noqa: BLE001 - whatever stops ExifTool, the write reports it
+        logger.warning("session_helper_failed", error=str(exc))
+        return None
 
 
 def _flush_session(
@@ -1077,8 +1103,13 @@ def _write_session(  # noqa: PLR0913 - the flush's state, passed through to one 
 ) -> None:
     """Write one harmonized session, adding each photo to written or failed (*done*) as it goes."""
     written, failures = done
-    # Reuse one ExifTool helper across the entire flush even when workers > 1 passed et=None.
-    with managed_helper(et) as helper:
+    # One ExifTool helper for the whole flush: the batch's own, or one opened here when none came.
+    with contextlib.ExitStack() as stack:
+        try:
+            helper = stack.enter_context(managed_helper(et))
+        except Exception as exc:  # noqa: BLE001 - an ExifTool that will not start, for any reason
+            _fail_session_writes(files, ctx, collected, failures, error=str(exc))
+            return
         for image_file in files:
             pending = collected.get(image_file)
             if pending is None:
@@ -1106,7 +1137,7 @@ def _run_session_passes(
     ctx: _BatchContext,
     *,
     et: ExifToolHelper | None,
-    workers: int,
+    crew: _Crew | None,
 ) -> _SessionOutcome:
     """
     Analyze, harmonize, and write the batch one session at a time.
@@ -1128,23 +1159,16 @@ def _run_session_passes(
         if not files:
             continue
         ctx.pending = {}
-        _, failed, interrupted = _run_pass(
-            files,
-            ctx,
-            retry=False,
-            et=et,
-            # A one-photo session has nothing to parallelize, and a pool per photo would cost
-            # more than it saves on a batch of singletons.
-            workers=min(workers, len(files)),
-        )
+        _, failed, interrupted = _run_pass(files, ctx, retry=False, et=et, crew=crew)
         collected = ctx.pending
         ctx.pending = None
+        flush_et = _flush_helper(et, crew) if collected else et
         written, write_failures, flush_interrupted = _flush_session(
             files,
             ctx,
             collected,
             index=index,
-            et=et,
+            et=flush_et,
         )
         interrupted = interrupted or flush_interrupted
         successes += len(written)
@@ -1165,12 +1189,34 @@ def _run_session_passes(
     return _SessionOutcome(successes, retryable, final_failures)
 
 
+def _fail_session_writes(
+    files: list[Path],
+    ctx: _BatchContext,
+    collected: dict[Path, _PendingWrite],
+    failures: list[Path],
+    *,
+    error: str,
+) -> None:
+    """Fail every analyzed photo of a session whose ExifTool could not start, with *error*."""
+    logger.error("session_write_failed_to_start", error=error, photos=len(collected))
+    for image_file in files:
+        pending = collected.get(image_file)
+        if pending is None:
+            continue
+        pending.record.error = error
+        _emit_outcome(ctx.on_image_result, image_file, pending.record, success=False, retry=False)
+        if ctx.progress is not None:
+            ctx.progress(image_file, False)  # noqa: FBT003 - the progress callback's own shape.
+        ctx.usage.add_failure(FAILURE_METADATA_WRITE)
+        failures.append(image_file)
+
+
 def _run_retry_phase(
     pending: list[Path],
     ctx: _BatchContext,
     *,
     et: ExifToolHelper | None,
-    workers: int,
+    crew: _Crew | None,
 ) -> tuple[int, list[Path], bool]:
     """
     Pause, then retry *pending*, skipping failures already known unrecoverable.
@@ -1209,7 +1255,7 @@ def _run_retry_phase(
         ctx,
         retry=True,
         et=et,
-        workers=workers,
+        crew=crew,
     )
     return retry_successes, still_failing_from_retry + permanent, interrupted
 
@@ -1281,38 +1327,58 @@ def _run_all_passes(image_files: list[Path], ctx: _BatchContext, *, workers: int
     """
     Run the first pass (by session, when there is a plan) and then the retry pass.
 
-    One ExifToolHelper serves the whole batch on one worker. With more, each worker thread keeps one
-    of its own for the pass (see :class:`_WorkerHelperPool`), since pyexiftool's -stay_open pipe is
-    not safe to share across threads.
+    On one worker, one ExifToolHelper serves the whole batch. With more, one :class:`_Crew` of
+    threads serves every pass of the batch, each thread with a helper of its own (see
+    :class:`_WorkerHelperPool`), since pyexiftool's -stay_open pipe is not safe to share across
+    threads. The calling thread takes one from the same pool for a one-photo pass and the writes.
     """
-    with managed_helper(None) if workers <= 1 else _no_helper() as et:
-        unrecoverable: list[Path] = []
-        if ctx.session_plan is not None:
-            outcome = _run_session_passes(image_files, ctx, et=et, workers=workers)
-            success, pending, interrupted = (
-                outcome.successes,
-                outcome.retryable,
-                outcome.interrupted,
-            )
-            unrecoverable = outcome.final_failures
-        else:
-            success, pending, interrupted = _run_pass(
-                image_files,
-                ctx,
-                retry=False,
-                et=et,
-                workers=workers,
-            )
-        if interrupted:
-            # Don't retry after the user asked us to stop. Mark everything that was still pending
-            # as failed so the summary file reflects reality.
-            return _PassResults(success, pending, 0, pending, unrecoverable, interrupted=True)
-        retry_successes, still_failing, interrupted = _run_retry_phase(
-            pending,
-            ctx,
-            et=et,
-            workers=workers,
+    if workers <= 1:
+        with managed_helper(None) as et:
+            return _run_passes_with(image_files, ctx, et=et, crew=None)
+    # No helper for the calling thread up front: each one opens on first use, inside a photo, so
+    # an ExifTool that will not start fails each photo as it should, not the batch before it ran.
+    crew = _Crew(workers)
+    try:
+        return _run_passes_with(image_files, ctx, et=None, crew=crew)
+    finally:
+        crew.close(ctx)
+
+
+def _run_passes_with(
+    image_files: list[Path],
+    ctx: _BatchContext,
+    *,
+    et: ExifToolHelper | None,
+    crew: _Crew | None,
+) -> _PassResults:
+    """Run the first pass (or the sessions) and then the retry pass, with *et* and *crew*."""
+    unrecoverable: list[Path] = []
+    if ctx.session_plan is not None:
+        outcome = _run_session_passes(image_files, ctx, et=et, crew=crew)
+        success, pending, interrupted = (
+            outcome.successes,
+            outcome.retryable,
+            outcome.interrupted,
         )
+        unrecoverable = outcome.final_failures
+    else:
+        success, pending, interrupted = _run_pass(
+            image_files,
+            ctx,
+            retry=False,
+            et=et,
+            crew=crew,
+        )
+    if interrupted:
+        # Don't retry after the user asked us to stop. Mark everything that was still pending
+        # as failed so the summary file reflects reality.
+        return _PassResults(success, pending, 0, pending, unrecoverable, interrupted=True)
+    retry_successes, still_failing, interrupted = _run_retry_phase(
+        pending,
+        ctx,
+        et=et,
+        crew=crew,
+    )
     return _PassResults(
         success,
         pending,
@@ -1362,10 +1428,10 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     each worker thread then gets an agent with its own HTTP connections. Without it every thread
     shares *agent*, and its connection pool fails across their event loops.
 
-    When workers == 1 a single ExifToolHelper is opened for the whole batch so every metadata read
-    and write reuses one long-running exiftool subprocess. When workers > 1 the tasks run on a
-    ThreadPoolExecutor and each worker thread reuses one helper of its own for the pass
-    (pyexiftool's -stay_open pipe is not safe to share across threads).
+    A single ExifToolHelper serves everything the calling thread does, for the whole batch, so its
+    metadata reads and writes reuse one long-running exiftool subprocess. When workers > 1 the
+    tasks run on one ThreadPoolExecutor that every pass of the batch shares, and each worker thread
+    reuses one helper of its own (pyexiftool's -stay_open pipe is not safe to share across threads).
 
     The optional *on_success* callback fires once per image that completes successfully (whether on
     the first pass or after a retry). It receives the image path. The CLI uses this to append

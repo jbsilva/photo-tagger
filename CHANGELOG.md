@@ -13,6 +13,9 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- With `--workers` above 1 and `--session-gap`, a batch keeps one set of worker threads and ExifTool
+  processes for all its shoots. Before, each shoot started new ones, and each one-photo shoot opened
+  two more ExifTool processes.
 - The CLI starts about 0.4 s faster. It loads the model libraries only in the commands that call a
   model, so `--help`, `show`, `set`, `undo`, and `doctor` no longer wait for them.
 - `--vocabulary` no longer matches a keyword by edit distance, which rewrote real words into other
