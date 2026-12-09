@@ -487,3 +487,12 @@ def test_run_end_takes_a_save_run_s_count_from_its_tally(tmp_path: Path) -> None
 def test_run_end_is_none_without_a_run() -> None:
     """Closing the window with no run open has no run beacon to send."""
     assert GuiUsage(0.0).run_end([], {}, now=1.0, outcome=None) is None
+
+
+def test_a_cached_answer_adds_no_tokens(tmp_path: Path) -> None:
+    """The stored tokens were paid by an earlier run; counting them again inflated the totals."""
+    a, b = tmp_path / "a.jpg", tmp_path / "b.jpg"
+    tally = _tally()
+    tally.generated(str(a), _proposal(a, from_cache=True, replayed=True, total_tokens=100))
+    tally.generated(str(b), _proposal(b, total_tokens=40))
+    assert (tally.total_tokens, tally.cache_hits) == (40, 1)

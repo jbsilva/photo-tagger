@@ -345,10 +345,11 @@ class RunTally:
         self.language_repairs += int(proposal.repaired)
         self.vocabulary_mapped += proposal.vocabulary_mapped
         self.vocabulary_dropped.update(proposal.vocabulary_dropped)
-        self.input_tokens += proposal.input_tokens
-        self.output_tokens += proposal.output_tokens
-        self.total_tokens += proposal.total_tokens
         if not proposal.from_cache:
+            # A cached answer carries the tokens its first run paid; this run spent none on it.
+            self.input_tokens += proposal.input_tokens
+            self.output_tokens += proposal.output_tokens
+            self.total_tokens += proposal.total_tokens
             # A repaired replay made only the repair call; the first one was an earlier run's.
             self.inference_calls += int(not proposal.replayed) + int(proposal.repaired)
             self.inference_seconds += proposal.seconds
