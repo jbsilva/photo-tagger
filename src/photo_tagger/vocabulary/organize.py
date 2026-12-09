@@ -287,7 +287,9 @@ def choose_categories(
 
     seen: dict[str, str] = {}
     for raw in output.categories:
-        name = _CATEGORY_CLEAN_RE.sub("", raw).strip()
+        # \s keeps a line break, and a category is written as a line of the vocabulary file:
+        # one with a newline in it would add lines of its own. Every run of whitespace is a space.
+        name = " ".join(_CATEGORY_CLEAN_RE.sub("", raw).split())
         key = loose_key(name, fold_plurals=fold_plurals)
         if name and key not in seen:
             seen[key] = name

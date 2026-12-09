@@ -175,6 +175,13 @@ def test_choose_categories_dedups_and_cleans_the_reply() -> None:
         assert choose_categories(_stub_model(), ["Bird"]) == ["Animal", "Landscape"]
 
 
+def test_a_category_with_a_line_break_stays_one_line() -> None:
+    """A category is a line of the vocabulary file; a newline in it wrote lines of its own."""
+    reply = CategoryList(categories=["Animal\nInjected<Term", "  \n  "])
+    with patch("photo_tagger.vocabulary.organize._request", return_value=reply):
+        assert choose_categories(_stub_model(), ["Bird"]) == ["Animal InjectedTerm"]
+
+
 def test_choose_categories_survives_a_failed_call() -> None:
     """No categories is a usable answer: the pass then only folds synonyms."""
     with patch("photo_tagger.vocabulary.organize._request", return_value=None):
