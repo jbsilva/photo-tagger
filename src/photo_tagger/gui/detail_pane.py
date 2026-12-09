@@ -423,6 +423,11 @@ class DetailPane(QScrollArea):
         self._item = None
         self._set_enabled(enabled=False)
 
+    def refresh_buttons(self) -> None:
+        """Turn the photo's buttons on again after something that held them (an undo) ended."""
+        if self._item is not None:
+            self._set_enabled(enabled=True)
+
     def _set_enabled(self, *, enabled: bool) -> None:
         """Turn the editable fields and the photo's own buttons on or off."""
         for widget in (self._title, self._description, self._keywords, self._hint):

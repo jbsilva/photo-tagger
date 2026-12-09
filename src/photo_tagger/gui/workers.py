@@ -44,6 +44,7 @@ from photo_tagger.metadata import (
     managed_helper,
     read_field_sources,
 )
+from photo_tagger.metadata.undo import undo_run
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, analyze_photo
 from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceback
@@ -66,7 +67,7 @@ if TYPE_CHECKING:
     from exiftool import ExifToolHelper
 
     from photo_tagger.metadata import FieldSources
-    from photo_tagger.metadata.undo import UndoJournal
+    from photo_tagger.metadata.undo import UndoJournal, WriteRecord
     from photo_tagger.providers import ProviderName
 
 
@@ -840,3 +841,36 @@ class WatchWorker(QObject):
             # A watch that dies must not take the window with it; the user can start another.
             logger.exception("gui_watch_failed", error=str(exc))
         self.finished.emit()
+
+
+class UndoWorker(QObject):
+    """
+    Puts back what one run wrote, off the UI thread.
+
+    An undo of a large run copies every backup back into its photo, which held the window frozen for
+    as long as that took. ``done`` carries the results, in the order undo_run returns them.
+    """
+
+    done = Signal(object)  # list[UndoResult]
+    failed = Signal(str)  # why the undo stopped, scrubbed for the window
+    finished = Signal()
+
+    def __init__(self, records: list[WriteRecord], *, force: bool, dry_run: bool) -> None:
+        """Store what to put back and how; nothing runs until run."""
+        super().__init__()
+        self._records = records
+        self._force = force
+        self._dry_run = dry_run
+
+    def run(self) -> None:
+        """Put the run back (or preview it), then report the results."""
+        try:
+            results = undo_run(self._records, force=self._force, dry_run=self._dry_run)
+        except Exception as exc:  # noqa: BLE001 - a crash here must still end the job
+            logger.exception("gui_undo_failed", error=str(exc))
+            self.failed.emit(str(exc))
+        else:
+            self.done.emit(results)
+        finally:
+            # Whatever happened, the dialog must get its buttons back.
+            self.finished.emit()

@@ -415,6 +415,7 @@ class MainWindow(QMainWindow):
         self._undo_dialog.status.connect(self._status.setText)
         self._undo_dialog.used.connect(self._count)
         self._undo_dialog.undone.connect(self._on_undone)
+        self._undo_dialog.idle.connect(self._on_undo_idle)
         self._watch = WatchController(
             self,
             recursive=self._recursive.isChecked(),
@@ -2209,6 +2210,8 @@ class MainWindow(QMainWindow):
 
     def _on_undone(self, images: list[str]) -> None:
         """Put the photos an undo reverted back into their pre-save state."""
+        if self._closing:
+            return
         # Start a fresh session journal after any undo so subsequent single saves never append
         # onto an already-reverted journal.
         self._session_journal = None
@@ -2243,6 +2246,15 @@ class MainWindow(QMainWindow):
         if self._current is not None and str(self._current.path) in images:
             # Only a photo the undo changed needs its Existing column read again.
             self._show_item(self._current)
+
+    def _on_undo_idle(self) -> None:
+        """Give back what an undo held: the photo's buttons, Retry, and a queued watch batch."""
+        if self._closing or self._busy():
+            return
+        self._detail.refresh_buttons()
+        # Not the whole status line: it holds the undo's own report.
+        self._run_bar.retry_button.setEnabled(self._has_failures())
+        self._watch.take_queued()
 
     # --- saving -----------------------------------------------------------------------------------
 
@@ -2977,6 +2989,9 @@ class MainWindow(QMainWindow):
             or self._save_thread is not None
             or self._pending_pass is not None
             or self._harmonize_thread is not None
+            # An undo restores the very files a save or a watch batch would write. A preview
+            # writes nothing, so it holds nothing back.
+            or self._undo_dialog.writing()
         )
 
     def _has_failures(self) -> bool:
@@ -3171,6 +3186,9 @@ class MainWindow(QMainWindow):
         self._teardown_harmonize_thread()
         self._watch.teardown()
         self._builder_dialog.shutdown()
+        # An undo in flight is writing photos back: closing must wait for it, or the QThread is
+        # destroyed while it runs, which aborts the process.
+        self._undo_dialog.shutdown()
         self._report_close(unsaved=unsaved)
         super().closeEvent(event)
 

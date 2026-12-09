@@ -237,6 +237,16 @@ def _drain_save(window: gui.MainWindow, timeout: float = 10.0) -> None:
         QApplication.processEvents()
 
 
+def _run_undo(window: gui.MainWindow, *, dry_run: bool, timeout: float = 10.0) -> None:
+    """Start an undo in the dialog and pump the event loop until its worker is done."""
+    dialog = window._undo_dialog  # noqa: SLF001
+    dialog._run(dry_run=dry_run)  # noqa: SLF001
+    deadline = time.monotonic() + timeout
+    while dialog.busy():
+        assert time.monotonic() < deadline, "the undo never finished"
+        QApplication.processEvents()
+
+
 def _add_dir(window: gui.MainWindow, files: dict[str, Path]) -> None:
     """Set jpg extensions and add the directory the files live in."""
     folder = next(iter(files.values())).parent
@@ -5675,7 +5685,7 @@ def test_undo_puts_back_what_a_save_wrote(
     a, b = _save_two_photos(window, tmp_path, monkeypatch)
     window._undo_dialog.refresh()  # noqa: SLF001
 
-    window._undo_dialog._run(dry_run=False)  # noqa: SLF001
+    _run_undo(window, dry_run=False)
 
     assert not a.with_suffix(".xmp").exists()
     assert not b.with_suffix(".xmp").exists()
@@ -5688,6 +5698,63 @@ def test_undo_puts_back_what_a_save_wrote(
     assert "No recorded runs" not in details
 
 
+def test_an_undo_thread_ends_without_the_ui_loop(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its quit waited for the UI loop, which a closing window blocks in wait(): a deadlock."""
+    _save_two_photos(window, tmp_path, monkeypatch)
+    dialog = window._undo_dialog  # noqa: SLF001
+    dialog.refresh()
+
+    dialog._run(dry_run=True)  # noqa: SLF001
+    thread = dialog._thread  # noqa: SLF001
+    deadline = time.monotonic() + 10
+    while not thread.isFinished():  # no processEvents: nothing queued can run
+        assert time.monotonic() < deadline, "the thread waited for the UI loop"
+        time.sleep(0.01)
+
+    dialog.shutdown()
+    _run_undo(window, dry_run=True)  # settles the dialog for the teardown
+
+
+def test_after_an_undo_the_photo_buttons_and_a_queued_watch_batch_come_back(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Told of the undo while it was busy, the window turned the buttons off for good."""
+    a, _b = _save_two_photos(window, tmp_path, monkeypatch)
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    taken: list[bool] = []
+    monkeypatch.setattr(window._watch, "take_queued", lambda: taken.append(True))  # noqa: SLF001
+    window._undo_dialog.refresh()  # noqa: SLF001
+
+    _run_undo(window, dry_run=False)
+
+    assert window._detail.save_button.isEnabled()  # noqa: SLF001
+    assert window._detail.generate_button.isEnabled()  # noqa: SLF001
+    assert taken == [True]
+
+
+def test_an_undo_preview_holds_no_run_back(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preview only reads, yet a run that ended during one dropped its retry pass and save."""
+    _save_two_photos(window, tmp_path, monkeypatch)
+    dialog = window._undo_dialog  # noqa: SLF001
+    dialog.refresh()
+
+    dialog._run(dry_run=True)  # noqa: SLF001
+    assert dialog.busy()
+    assert not window._busy()  # noqa: SLF001
+
+    _run_undo(window, dry_run=True)
+
+
 def test_undo_preview_touches_nothing(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -5697,7 +5764,7 @@ def test_undo_preview_touches_nothing(
     a, _b = _save_two_photos(window, tmp_path, monkeypatch)
     window._undo_dialog.refresh()  # noqa: SLF001
 
-    window._undo_dialog._run(dry_run=True)  # noqa: SLF001
+    _run_undo(window, dry_run=True)
 
     assert a.with_suffix(".xmp").exists()
     assert window._items[str(a)].status == SAVED  # noqa: SLF001
@@ -5731,7 +5798,7 @@ def test_undo_list_is_empty_before_anything_is_saved(window: gui.MainWindow) -> 
 
 def test_undo_without_a_selected_run_asks_for_one(window: gui.MainWindow) -> None:
     """Undo acts on one run, so it will not guess which."""
-    window._undo_dialog._run(dry_run=False)  # noqa: SLF001
+    _run_undo(window, dry_run=False)
     assert "Pick a run first." in window._undo_dialog._details.toPlainText()  # noqa: SLF001
 
 
@@ -6665,7 +6732,7 @@ def test_undo_waits_for_a_run_in_progress(
     window._undo_dialog.refresh()  # noqa: SLF001
     monkeypatch.setattr(window._undo_dialog, "_busy", lambda: True)  # noqa: SLF001
 
-    window._undo_dialog._run(dry_run=False)  # noqa: SLF001
+    _run_undo(window, dry_run=False)
 
     assert a.with_suffix(".xmp").exists()
     assert "Wait for the run in progress" in window._undo_dialog._details.toPlainText()  # noqa: SLF001
@@ -9138,3 +9205,32 @@ def test_a_refused_language_write_unchecks_a_choice_for_an_unknown_code(
 
     assert not [a for a in menu._language_group.actions() if a.isChecked()]  # noqa: SLF001
     assert menu._language_group.isExclusive()  # noqa: SLF001
+
+
+def test_an_undo_failure_is_reported_and_a_second_undo_waits(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crash read as "That run recorded no writes", and a second undo could start beside one."""
+    _save_two_photos(window, tmp_path, monkeypatch)
+    dialog = window._undo_dialog  # noqa: SLF001
+    dialog.refresh()
+
+    def boom(*_args: object, **_kwargs: object) -> object:
+        msg = "disk gone"
+        raise OSError(msg)
+
+    _patch_gui(monkeypatch, "undo_run", boom)
+    dialog._thread = object()  # noqa: SLF001 - as if an undo were running
+    dialog._pending = (tmp_path / "run.jsonl", [], False)  # noqa: SLF001 - one that writes
+    assert window._busy()  # noqa: SLF001 - a save or a watch batch waits for it too
+    dialog._run(dry_run=True)  # noqa: SLF001
+    assert dialog._worker is None  # noqa: SLF001 - refused, no second worker
+    dialog._thread = None  # noqa: SLF001
+    dialog._pending = None  # noqa: SLF001
+
+    _run_undo(window, dry_run=True)
+
+    assert "disk gone" in dialog._details.toPlainText()  # noqa: SLF001
+    assert dialog._undo_button.isEnabled()  # noqa: SLF001 - the buttons come back

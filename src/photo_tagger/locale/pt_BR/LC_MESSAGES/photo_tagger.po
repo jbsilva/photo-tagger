@@ -1876,6 +1876,17 @@ msgstr[1] ""
 msgid "The title to write. Edit freely before saving."
 msgstr "O título a gravar. Edite à vontade antes de salvar."
 
+msgid "The undo stopped. See Help > Open Logs."
+msgstr "A desfeita parou. Veja Ajuda > Abrir Logs."
+
+#, python-brace-format
+msgid ""
+"The undo stopped: {error}\n"
+"Help > Open Logs has the details."
+msgstr ""
+"A desfeita parou: {error}\n"
+"Ajuda > Abrir Logs tem os detalhes."
+
 msgid "The year the photo was taken, from its capture date."
 msgstr "O ano em que a foto foi tirada, vindo da data de captura dela."
 
