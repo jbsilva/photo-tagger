@@ -31,6 +31,8 @@ SUPPORTED_LANGUAGES: dict[str, str] = {
 }
 
 _FALLBACK = "en"
+# Locale names that mean "no translation" (C.UTF-8 included, compared before the dot).
+_POSIX_LOCALES = frozenset({"C", "POSIX"})
 
 # The active catalog. NullTranslations returns every msgid unchanged, so before activate() runs
 # (and in the test suite) every string is its English source.
@@ -106,17 +108,32 @@ def detect_language(configured: str | None = None, *, system_hint: str | None = 
     system locale, which knows the OS language even when no LANG is exported, e.g. a Finder launch).
     Anything unset, "auto", or unsupported falls through; the final fallback is English.
     """
-    for candidate in (os.getenv("PHOTO_TAGGER_LANG"), configured):
+    override = os.getenv("PHOTO_TAGGER_LANG")
+    # PHOTO_TAGGER_LANG=auto asks for the OS language over the config file's choice too.
+    explicit = (override,) if override == AUTO else (override, configured)
+    for candidate in explicit:
         if candidate and candidate != AUTO:
             resolved = normalize_language(candidate)
             if resolved is not None:
                 return resolved
-    for variable in ("LC_ALL", "LC_MESSAGES", "LANG"):
-        resolved = normalize_language(os.getenv(variable))
-        if resolved is not None:
-            return resolved
+    from_env = _language_from_locale_variables()
+    if from_env is not None:
+        return from_env
     resolved = normalize_language(system_hint)
     return resolved if resolved is not None else _FALLBACK
+
+
+def _language_from_locale_variables() -> str | None:
+    """Return the language the first POSIX locale variable set asks for; None when none is set."""
+    for variable in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        if value := os.getenv(variable):
+            # The first variable set decides, as for every other program: "C" and "POSIX" (any
+            # encoding or modifier) ask for the untranslated messages, and so does a language
+            # without a catalog here. Neither falls through to the variables below it.
+            if value.split(".")[0].split("@")[0] in _POSIX_LOCALES:
+                return _FALLBACK
+            return normalize_language(value) or _FALLBACK
+    return None
 
 
 def activate(configured: str | None = None, *, system_hint: str | None = None) -> str:

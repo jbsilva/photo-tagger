@@ -45,6 +45,17 @@ def test_detect_language_falls_back_to_posix_locale(monkeypatch: pytest.MonkeyPa
     assert detect_language() == "en"
 
 
+@pytest.mark.parametrize("posix", ["C", "POSIX", "C.UTF-8"])
+def test_a_c_locale_asks_for_english_over_a_lang_below_it(
+    monkeypatch: pytest.MonkeyPatch,
+    posix: str,
+) -> None:
+    """LC_ALL=C read as "no locale" and fell through to LANG, which other programs never do."""
+    monkeypatch.setenv("LANG", "pt_BR.UTF-8")
+    monkeypatch.setenv("LC_ALL", posix)
+    assert detect_language() == "en"
+
+
 def test_detect_language_uses_the_system_hint_last(monkeypatch: pytest.MonkeyPatch) -> None:
     """The GUI's Qt locale hint applies only when nothing else resolved (a Finder launch)."""
     assert detect_language(system_hint="pt-BR") == "pt_BR"
@@ -124,3 +135,19 @@ def test_pgettext_looks_up_the_context_and_falls_back() -> None:
     activate("pt_BR")
     assert pgettext("Tagged column letter", "T") == "T"
     assert pgettext("no such context", "T") == "T"
+
+
+def test_the_first_locale_variable_set_decides(monkeypatch: pytest.MonkeyPatch) -> None:
+    """LC_ALL=de_DE fell through to LANG=pt_BR, which no other program does."""
+    monkeypatch.setenv("LANG", "pt_BR.UTF-8")
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    assert detect_language() == "en"
+    monkeypatch.setenv("LC_ALL", "C@euro")
+    assert detect_language() == "en"
+
+
+def test_an_auto_override_beats_the_config_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PHOTO_TAGGER_LANG=auto skipped itself, and the config file's language won."""
+    monkeypatch.setenv("PHOTO_TAGGER_LANG", "auto")
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    assert detect_language("pt_BR") == "en"
