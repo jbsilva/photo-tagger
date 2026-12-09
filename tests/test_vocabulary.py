@@ -232,6 +232,34 @@ def test_snap_matches_on_the_leaf_of_a_generated_chain() -> None:
     assert vocab.snap(["Bird<Something"]).keywords == ["Bird<Animal"]
 
 
+def test_a_leaf_in_two_trees_follows_the_parents_the_model_gave() -> None:
+    """Machine|Crane used to land under Animal, the one Crane chain the vocabulary kept."""
+    vocab = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane"])
+    assert vocab.snap(["Crane<Machine"]).keywords == ["Crane<Construction<Machine"]
+    assert vocab.snap(["Crane<Birds"]).keywords == ["Crane<Bird<Animal"]
+    assert vocab.snap(["Crane"]).keywords == ["Crane<Bird<Animal"]  # no clue: the first chain
+    section = vocab.prompt_section()
+    assert "- Animal | Bird | Crane" in section
+    assert "- Machine | Construction | Crane" in section
+
+
+def test_a_shorter_path_to_the_same_leaf_is_no_homonym() -> None:
+    """Bird|Crane is a tail of Animal|Bird|Crane: one placement, and the cache key stays."""
+    vocab = Vocabulary.from_entries(["Bird|Crane", "Animal|Bird|Crane"])
+    assert vocab.homonyms == {}
+    plain = Vocabulary.from_entries(["Animal|Bird|Crane"])
+    assert vocab.cache_fingerprint() == plain.cache_fingerprint()
+
+
+def test_strict_snaps_an_unknown_leaf_to_its_nearest_known_parent() -> None:
+    """A model's Bald Eagle under Animal|Bird keeps Bird instead of dropping the whole keyword."""
+    vocab = Vocabulary.from_entries(["Animal|Bird"])
+    result = vocab.snap(["Animal|Bird|Bald Eagle"], strict=True)
+    assert result.keywords == ["Bird<Animal"]
+    assert result.dropped == []
+    assert vocab.snap(["Animal|Bird|Bald Eagle"]).keywords == ["Animal|Bird|Bald Eagle"]
+
+
 def test_prompt_section_lists_hierarchies_without_their_prefixes() -> None:
     """Only the deepest path of a branch is listed, parent-first."""
     vocab = Vocabulary.from_entries(parse_keyword_lines(LIGHTROOM_EXPORT))

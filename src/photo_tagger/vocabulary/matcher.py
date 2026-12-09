@@ -424,6 +424,22 @@ class SnapResult:
     dropped: list[str] = field(default_factory=list)
 
 
+def _add_placement(found: list[list[str]], chain: list[str]) -> None:
+    """
+    Add *chain* to the chains *found* for one leaf, unless it is the same placement.
+
+    ``Bird|Crane`` and ``Animal|Bird|Crane`` are one placement, the longer one kept; only chains
+    that are no tail of each other make a homonym.
+    """
+    for index, known in enumerate(found):
+        if known[-len(chain) :] == chain:
+            return
+        if chain[-len(known) :] == known:
+            found[index] = chain
+            return
+    found.append(chain)
+
+
 def _register_synonyms(
     deferred: Iterable[tuple[list[str], str]],
     exact: dict[str, str],
@@ -464,6 +480,9 @@ class Vocabulary:
     # The loose key with its spaces removed, so "Wild Life" finds "Wildlife". Kept apart from the
     # loose key, which session clustering and the organizer also use with its spaces.
     compact: dict[str, str] = field(default_factory=dict)
+    # A leaf that sits in two unrelated trees (Animal|Bird|Crane, Machine|Construction|Crane): every
+    # chain it has, the one in ``chains`` first. Only such leaves are here.
+    homonyms: dict[str, list[list[str]]] = field(default_factory=dict)
 
     @classmethod
     def from_entries(
@@ -500,6 +519,7 @@ class Vocabulary:
         # Pass 1: register all real terms and chains so a synonym declared early in the file can
         # never shadow a real canonical term declared on a later line.
         deferred_synonyms: list[tuple[list[str], str]] = []
+        placements: dict[str, list[list[str]]] = {}
         for entry in entries:
             parsed = entry if isinstance(entry, _Entry) else _entry_from_string(entry)
             if parsed is None:
@@ -509,6 +529,7 @@ class Vocabulary:
                 fold_plurals=fold_plurals,
             )
             leaf_key = canonical_chain[-1].casefold()
+            _add_placement(placements.setdefault(leaf_key, []), canonical_chain)
             current = chains.get(leaf_key)
             if current is None or len(canonical_chain) > len(current):
                 chains[leaf_key] = canonical_chain
@@ -527,6 +548,11 @@ class Vocabulary:
             loose=loose,
             fold_plurals=fold_plurals,
             compact=compact,
+            homonyms={
+                key: [chains[key], *(chain for chain in found if chain != chains[key])]
+                for key, found in placements.items()
+                if len(found) > 1
+            },
         )
 
     def __bool__(self) -> bool:
@@ -597,10 +623,39 @@ class Vocabulary:
         canonical = self.match(parts[-1])
         if canonical is None:
             return None
-        if (chain := self.chain_for(canonical)) is not None:
-            # Back to the leaf-first form the merge step parses.
+        return self._placed(canonical, parts[:-1])
+
+    def _placed(self, canonical: str, parents: list[str]) -> str:
+        """
+        Return *canonical* with its catalog chain, in the leaf-first form the merge step parses.
+
+        A leaf in two trees takes the chain that shares the most levels with the model's own
+        *parents*, so ``Bird|Crane`` lands under Animal and ``Machine|Crane`` under Machine. With no
+        clue, it takes the chain a leaf without homonyms would get.
+        """
+        chain = self.chains.get(canonical.casefold())
+        if alternatives := self.homonyms.get(canonical.casefold()):
+            clues = {(self.match(parent) or parent).casefold() for parent in parents}
+            chain = max(
+                alternatives,
+                key=lambda option: len(clues & {level.casefold() for level in option[:-1]}),
+            )
+        if chain and len(chain) > 1:
             return "<".join(reversed(chain))
         return canonical
+
+    def _snap_to_parent(self, keyword: str) -> str | None:
+        """
+        Snap a keyword whose leaf is unknown to its nearest parent the vocabulary has, or None.
+
+        Under ``--vocabulary-strict`` a model's ``Animal|Bird|Bald Eagle`` was dropped whole when
+        the catalog stops at ``Animal|Bird``; the parent keeps what the catalog can say about it.
+        """
+        _, parts = parse_hierarchical_keyword(keyword)
+        for depth in range(len(parts) - 1, 0, -1):
+            if (canonical := self.match(parts[depth - 1])) is not None:
+                return self._placed(canonical, parts[: depth - 1])
+        return None
 
     def snap(self, keywords: Iterable[str], *, strict: bool = False) -> SnapResult:
         """
@@ -619,17 +674,22 @@ class Vocabulary:
             if not original:
                 continue
             snapped = self._snap_one(original)
+            if snapped is None and strict:
+                snapped = self._snap_to_parent(original)
             if snapped is None:
-                if strict:
-                    dropped.append(original)
-                    continue
-                snapped = original
-            elif snapped != original:
+                dropped.append(original)
+                continue
+            if snapped != original:
                 mapped[original] = snapped
             if (key := snapped.casefold()) not in seen:
                 seen.add(key)
                 out.append(snapped)
         return SnapResult(keywords=out, mapped=mapped, dropped=dropped)
+
+    def _chains_of(self, term: str) -> list[list[str]]:
+        """Return every chain *term* is the leaf of: one, or more for a homonym."""
+        key = term.casefold()
+        return self.homonyms.get(key) or [self.chains.get(key, [term])]
 
     def _display_paths(self) -> list[str]:
         """
@@ -642,7 +702,7 @@ class Vocabulary:
         model echoes a vocabulary line verbatim, because ``parse_hierarchical_keyword`` reads ``>``
         leaf-first and ``|`` root-first.
         """
-        paths = [self.chains.get(term.casefold(), [term]) for term in self.terms]
+        paths = [chain for term in self.terms for chain in self._chains_of(term)]
         covered = {" | ".join(chain[:depth]) for chain in paths for depth in range(1, len(chain))}
         return [line for chain in paths if (line := " | ".join(chain)) not in covered]
 
@@ -656,7 +716,7 @@ class Vocabulary:
         or ``Animal|Bird`` beside ``Animal|Bird|Osprey``) is left out, so the key does not depend on
         how the parents of a term were registered.
         """
-        chains = {tuple(self.chains.get(term.casefold(), [term])) for term in self.terms}
+        chains = {tuple(chain) for term in self.terms for chain in self._chains_of(term)}
         # A proper prefix of a longer chain says nothing new, and neither does a bare term that sits
         # inside one (how the parents of an indented entry are registered today). One pass, so a
         # catalog of thousands of terms costs milliseconds.

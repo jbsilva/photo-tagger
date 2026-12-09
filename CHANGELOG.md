@@ -68,6 +68,10 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
+- `--vocabulary` keeps every tree a term sits in (`Animal|Bird|Crane` and
+  `Machine|Construction|Crane`), and picks the one the model's parents point to. Before, the second
+  replaced the first. With `--vocabulary-strict`, a chain whose leaf the file lacks keeps its
+  nearest known parent instead of being dropped.
 - On Windows, saving a report, the configuration, or a journal tries again for about a second when a
   virus scanner holds the file. Before, the save failed.
 - An `undo` stopped with Ctrl-C drops the files it already put back from the journal. Before, the

@@ -168,9 +168,13 @@ Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's
 exactly as written, so a catalog that keeps its keywords in lower case stays that way.
 
 Keywords the file does not cover pass through untouched, unless `--vocabulary-strict` is set. Then
-they are dropped and reported. The run summary's `vocabulary_dropped` field names every rejected
-term and how often it came up: that is the list to check as you grow the vocabulary.
-`vocabulary_mapped` counts the rewrites.
+they are dropped and reported. A generated chain whose leaf the file lacks keeps its nearest parent
+that the file has: `Animal|Bird|Bald Eagle` becomes `Animal|Bird`.
+
+A term that sits in two trees of the file (`Animal|Bird|Crane` and `Machine|Construction|Crane`)
+takes the tree that the model's own parents point to. With no parents, it takes the first tree. The
+run summary's `vocabulary_dropped` field names every rejected term and how often it came up: that is
+the list to check as you grow the vocabulary. `vocabulary_mapped` counts the rewrites.
 
 #### Languages other than English
 
