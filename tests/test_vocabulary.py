@@ -1,5 +1,6 @@
 """Tests for controlled-vocabulary parsing, matching, and snapping."""
 
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -761,3 +762,11 @@ def test_a_repeated_level_keeps_the_line_s_own_leaf() -> None:
 
     assert vocabulary.match("Sea Hawk") == "Ospreys"
     assert vocabulary.chain_for("Ospreys") == ["Bird", "Ospreys"]
+
+
+def test_a_decomposed_accent_matches_the_composed_letter() -> None:
+    """A keyword typed with a combining accent (e then U+0301) is the same word as one with é."""
+    composed = unicodedata.normalize("NFC", "Café")
+    vocabulary = Vocabulary.from_entries([composed])
+
+    assert vocabulary.match(unicodedata.normalize("NFD", composed)) == composed

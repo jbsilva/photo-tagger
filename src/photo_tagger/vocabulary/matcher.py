@@ -28,6 +28,7 @@ import csv
 import difflib
 import io
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
@@ -190,7 +191,8 @@ def loose_key(term: str, *, fold_plurals: bool = True) -> str:
         >>> loose_key("Alles", fold_plurals=False)
         'alles'
     """
-    cleaned = _NON_ALPHANUMERIC_RE.sub(" ", term.casefold())
+    # NFC first: an accent typed as its own mark (e + U+0301) is the same letter as é.
+    cleaned = _NON_ALPHANUMERIC_RE.sub(" ", unicodedata.normalize("NFC", term).casefold())
     cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
     return _singularize(cleaned) if fold_plurals else cleaned
 
