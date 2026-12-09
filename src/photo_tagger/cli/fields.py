@@ -228,12 +228,14 @@ def show(
     export_exiftool_path()
     _quiet_logging()
     console = Console()
+    # Errors go to stderr, so `show --json | jq` never reads one as a line of the report.
+    errors = Console(stderr=True)
     # resolve_image_batch raises rather than returning an empty batch, so "nothing matched" and
     # "that path is unusable" arrive here as the same clean error.
     try:
         image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
     except DiscoveryError as exc:
-        console.print(f"[red]{escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     telemetry.note(photos=len(image_files))
     # One ExifTool process for the whole report: a folder of five thousand photos must not pay a
@@ -243,7 +245,7 @@ def show(
             for image_file in image_files:
                 _show_one(console, image_file, all_tags=all_tags, as_json=as_json, et=helper)
     except FileNotFoundError as exc:
-        _stop_on_missing_file(console, exc)
+        _stop_on_missing_file(errors, exc)
 
 
 @dataclass(slots=True)
@@ -444,13 +446,14 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     export_exiftool_path()
     _quiet_logging()
     console = Console()
+    errors = Console(stderr=True)
     try:
         fields = to_extra_fields(copyright_config)
     except FieldError as exc:
-        console.print(f"[red]{escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     if fields.is_empty:
-        console.print(
+        errors.print(
             "[yellow]Nothing to set. Pass --artist, --copyright, --rights, --marked, or "
             "--set TAG=VALUE.[/yellow]",
         )
@@ -459,7 +462,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     try:
         image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
     except DiscoveryError as exc:
-        console.print(f"[red]{escape_markup(str(exc))}[/red]")
+        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
     output = OutputConfig(
@@ -469,14 +472,14 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
         sidecar_overrides=sidecar_overrides,
     )
     telemetry.note(photos=len(image_files))
-    _refuse_fields_no_target_can_hold(console, image_files, fields, output)
+    _refuse_fields_no_target_can_hold(errors, image_files, fields, output)
     if dry_run:
         try:
             _preview_fields(console, image_files, fields, output)
         except FileNotFoundError as exc:
-            _stop_on_missing_file(console, exc)
+            _stop_on_missing_file(errors, exc)
         except MetadataReadError as exc:
-            console.print(f"[red]{escape_markup(str(exc))}[/red]")
+            errors.print(f"[red]{escape_markup(str(exc))}[/red]")
             raise SystemExit(1) from exc
         return
 
@@ -489,13 +492,14 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
             journal=journal,
         )
     except FileNotFoundError as exc:
-        _stop_on_missing_file(console, exc)
+        _stop_on_missing_file(errors, exc)
     telemetry.note(written=tally.written, failed=len(tally.failed))
-    _report_fields(console, tally, len(image_files), journal=journal)
+    _report_fields(console, errors, tally, len(image_files), journal=journal)
 
 
 def _report_fields(
     console: Console,
+    errors: Console,
     tally: _FieldsTally,
     total: int,
     *,
@@ -517,7 +521,7 @@ def _report_fields(
             "anyway.[/yellow]",
         )
     if tally.failed:
-        console.print(
+        errors.print(
             f"[red]{len(tally.failed)} failed; see the warnings above for what ExifTool said."
             "[/red]",
         )

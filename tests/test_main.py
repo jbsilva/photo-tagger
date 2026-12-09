@@ -2669,8 +2669,7 @@ def test_set_dry_run_refuses_a_photo_whose_notice_cannot_be_read(
 
     assert exit_info.value.code == 1
     assert strict_flags == [True]
-    captured = capsys.readouterr()
-    assert "format error" in captured.out + captured.err
+    assert "format error" in capsys.readouterr().err
 
 
 def test_set_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -2712,7 +2711,7 @@ def test_set_refuses_exif_tags_that_only_sidecars_would_get(
         main_module.app(["set", "--input", str(image), "--set", "EXIF:Copyright=(c) Ada"])
 
     assert exit_info.value.code == 1
-    assert "--embed-in-photo" in capsys.readouterr().out
+    assert "--embed-in-photo" in capsys.readouterr().err
     write.assert_not_called()
 
 
@@ -3804,7 +3803,7 @@ def test_show_and_set_name_a_missing_exiftool(
         main_module.app([*command, "--input", str(image)])
 
     assert exit_info.value.code == 1
-    assert "ExifTool not found" in capsys.readouterr().out
+    assert "ExifTool not found" in capsys.readouterr().err
 
 
 def test_show_names_a_vanished_photo_rather_than_exiftool(
@@ -3821,7 +3820,7 @@ def test_show_names_a_vanished_photo_rather_than_exiftool(
     ):
         main_module.app(["show", "--input", str(image)])
 
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     assert exit_info.value.code == 1
     assert "ExifTool not found" not in out
     assert "File not found" in out
