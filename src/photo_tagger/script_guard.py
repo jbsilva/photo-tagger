@@ -94,6 +94,12 @@ _MAX_TERMS = 20
 _MIXED = 2
 
 
+# Marks that belong to Japanese words but whose Unicode names start with no script: the
+# prolonged sound mark in ラーメン and コーヒー, and the iteration mark in 時々. Read as "no
+# script", they cut those words in two in the reported terms.
+_CJK_MARKS = frozenset({"\u30fc", "\u3005", "\u303b"})
+
+
 def script_family(char: str) -> str | None:
     """
     Return the writing system *char* belongs to, or None when it carries none.
@@ -101,6 +107,8 @@ def script_family(char: str) -> str | None:
     None covers everything that says nothing about language: digits, punctuation, whitespace, emoji,
     and the few letters Unicode names without a script.
     """
+    if char in _CJK_MARKS:
+        return "CJK"
     if not unicodedata.category(char).startswith("L"):
         return None
     # Defaulted rather than caught: every letter in the UCD is named, so the fallback is only

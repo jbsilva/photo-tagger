@@ -6,6 +6,7 @@ import pytest
 
 from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
 from photo_tagger.models import InferenceResult
+from photo_tagger.script_guard import find_in_result
 
 
 _MIXED = InferenceResult(
@@ -116,3 +117,15 @@ def test_a_repair_for_english_that_turns_all_chinese_is_not_fixed() -> None:
     )
     assert status == RepairStatus.MIXED_AGAIN
     assert kept.title == original.title
+
+
+def test_a_japanese_word_with_a_long_vowel_is_reported_whole() -> None:
+    """The prolonged sound mark in ラーメン had no script, which cut the word into ラ and メン."""
+    answer = InferenceResult(
+        title="Ramen (ラーメン)",
+        description="A bowl of ramen on a wooden counter in a small shop.",
+        keywords=["Ramen", "Noodles"],
+    )
+    finding = find_in_result(answer)
+    assert finding is not None
+    assert finding.terms == ["ラーメン"]
