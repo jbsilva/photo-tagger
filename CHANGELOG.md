@@ -66,6 +66,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: a folder grid filtered by status (such as Saved or Failed) follows a run as it goes. Before,
+  a photo whose status changed kept its place until the filter was picked again.
 - GUI: a thumbnail opens its photo even when the search hides that photo's row in the list. Before,
   the click did nothing.
 - GUI: **Select > Check Only > Untagged** (or **No copyright**) leaves a photo the scan could not

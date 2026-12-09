@@ -239,8 +239,39 @@ class FolderGrid(QWidget):
             self.used.emit("grid")
         self.stop_thumbs()
         self._folder = folder
-        self._list.clear()
-        self._cells = {}
+        under, shown = self._photos_of(folder)
+        pending = self._fill(shown)
+        self.status.emit(_status_text(folder, shown=len(shown), total=len(under)))
+        if pending:
+            self._start_thumbs(pending)
+
+    def refilter(self) -> None:
+        """
+        Apply the filter and order again after photos changed state, without a word or a jump.
+
+        A run changes photos one by one: rebuilt through show_folder, the grid posted its count
+        over the line that said what had just happened ("Saved 1 photo."), went back to the top,
+        and stopped its thumbnails. Here nothing happens unless the photos shown, or their order,
+        changed; and then the scroll position and the current thumbnail stay.
+        """
+        if self._folder is None:
+            return
+        _under, shown = self._photos_of(self._folder)
+        if [str(item.path) for item in shown] == list(self._cells):
+            return
+        position = self._list.verticalScrollBar().value()
+        current = self._list.currentItem()
+        current_key = current.data(PATH_ROLE) if current is not None else None
+        pending = self._fill(shown)
+        if (cell := self._cells.get(current_key)) is not None:
+            self._list.setCurrentItem(cell)
+        self._list.verticalScrollBar().setValue(position)
+        if pending:
+            self.stop_thumbs()
+            self._start_thumbs(pending)
+
+    def _photos_of(self, folder: Path) -> tuple[list[PhotoItem], list[PhotoItem]]:
+        """Return *folder*'s photos, and those of them the filter shows, in the grid's order."""
         paths = [item.path for item in self._items.values()]
         under = [self._items[str(path)] for path in paths_under(paths, folder)]
         shown = sort_photos(
@@ -248,6 +279,12 @@ class FolderGrid(QWidget):
             self._sort,
             descending=self._sort_desc,
         )
+        return under, shown
+
+    def _fill(self, shown: list[PhotoItem]) -> list[Path]:
+        """Put a cell in the grid for each of *shown*; return those still without a thumbnail."""
+        self._list.clear()
+        self._cells = {}
         pending: list[Path] = []
         self._syncing = True
         for item in shown:
@@ -261,9 +298,7 @@ class FolderGrid(QWidget):
             if key not in self._thumbs:
                 pending.append(item.path)
         self._syncing = False
-        self.status.emit(_status_text(folder, shown=len(shown), total=len(under)))
-        if pending:
-            self._start_thumbs(pending)
+        return pending
 
     def close_folder(self) -> None:
         """Forget the folder shown, once nothing of it is left in the list."""

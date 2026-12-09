@@ -2814,6 +2814,30 @@ def test_grid_filter_shows_only_matching_photos(
     assert len(window._items) == 3  # noqa: SLF001, PLR2004 - filtered from the grid, not removed
 
 
+def test_grid_filter_follows_a_status_change(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo saved under the Saved filter stayed out of the grid until the filter was reset."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(a)].status = SAVED  # noqa: SLF001
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_SAVED))
+    assert _grid_order(window) == ["a.jpg"]
+
+    item = window._items[str(b)]  # noqa: SLF001
+    item.status = SAVED
+    window._refresh_status_cell(item)  # noqa: SLF001
+    assert window._grid_refilter_timer.isActive()  # noqa: SLF001 - once, after the whole run
+    window._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg"]
+
+
 def test_grid_filter_status_message_reports_hidden_count(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -9281,6 +9305,29 @@ def test_a_grid_photo_the_search_hides_takes_the_highlight_off_its_folder(
 
     assert window._tree.currentItem() is None  # noqa: SLF001
     assert window._current is window._items[str(b)]  # noqa: SLF001
+
+
+def test_a_grid_refilter_keeps_the_status_line(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grid posted its count 200 ms after a save, over the line that said what was saved."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    monkeypatch.setattr(window._folder_grid, "_start_thumbs", lambda _paths: None)  # noqa: SLF001
+    _add_dir(window, {"a": a, "b": b})
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - folder -> grid
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_SAVED))
+    window._status.setText("Saved 1 photo.")  # noqa: SLF001
+
+    item = window._items[str(a)]  # noqa: SLF001
+    item.status = SAVED
+    window._refresh_status_cell(item)  # noqa: SLF001
+    window._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg"]
+    assert window._status.text() == "Saved 1 photo."  # noqa: SLF001
 
 
 def test_a_thumbnail_the_search_hides_still_has_its_context_menu(

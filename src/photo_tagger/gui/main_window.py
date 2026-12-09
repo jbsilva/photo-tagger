@@ -102,6 +102,7 @@ from photo_tagger.gui.workers import (
 from photo_tagger.gui_state import (
     DEFAULT_GUI_EXTENSIONS,
     FAILED,
+    FILTER_ALL,
     PENDING,
     READY,
     RERUN_FAILED,
@@ -233,6 +234,8 @@ _TOOLBAR_ICON = 14
 # How long the search box waits after a keystroke before it re-filters the list. Long enough that
 # typing a word rebuilds the tree once rather than once per letter, short enough to feel live.
 _SEARCH_DEBOUNCE_MS = 150
+# A run changes the status of many photos in a row: the grid's filter is applied once after them.
+_GRID_REFILTER_DELAY_MS = 200
 
 # How the photo list is laid out, picked from the small view button above it. Each entry is
 # (mode, menu label, tooltip). The wording follows what file browsers call these, rather than
@@ -1198,6 +1201,9 @@ class MainWindow(QMainWindow):
         self._tree.refresh(item)
         # Keep the folder grid's badge overlay in step with the tree.
         self._folder_grid.refresh(item)
+        if self._folder_grid.filter != FILTER_ALL:
+            # A photo that became Saved or Failed must leave or join a grid filtered by status.
+            self._grid_refilter_timer.start()
 
     def _selected_count(self) -> int:
         """How many photos are currently checked (used in the uncheck feedback)."""
@@ -1618,7 +1624,8 @@ class MainWindow(QMainWindow):
         # The Untagged and No copyright filters depend on this scan, so a grid showing one must
         # re-evaluate once the results land; the rest read state the scan does not change.
         if self._folder_grid.filter in SCAN_FILTERS:
-            self._resort_grid()
+            self._grid_refilter_timer.stop()  # this batch is answered here, not twice
+            self._refilter_grid()
 
     # --- the right-hand pane: what is open, the folder grid, and the detail pane ------------------
 
@@ -1691,6 +1698,10 @@ class MainWindow(QMainWindow):
         grid.context_menu_requested.connect(self._on_grid_context_menu)
         grid.view_changed.connect(self._resort_grid)
         grid.used.connect(self._count)
+        self._grid_refilter_timer = QTimer(self)
+        self._grid_refilter_timer.setSingleShot(True)
+        self._grid_refilter_timer.setInterval(_GRID_REFILTER_DELAY_MS)
+        self._grid_refilter_timer.timeout.connect(self._refilter_grid)
         return grid
 
     def _build_detail_pane(self) -> DetailPane:
@@ -1753,6 +1764,11 @@ class MainWindow(QMainWindow):
         """Show *folder*'s thumbnail grid in the right-hand pane."""
         self._folder_grid.show_folder(folder)
         self._right.setCurrentIndex(_PAGE_GRID)
+
+    def _refilter_grid(self) -> None:
+        """Apply the grid's filter again, quietly, after photos changed state (see refilter)."""
+        if self._right.currentIndex() == _PAGE_GRID:
+            self._folder_grid.refilter()
 
     def _resort_grid(self) -> None:
         """Rebuild the grid with the current filter and order; cached thumbnails are reused."""
@@ -3194,6 +3210,7 @@ class MainWindow(QMainWindow):
             app.focusChanged.disconnect(self._touch)
             self._focus_watched = False
         self._search_timer.stop()
+        self._grid_refilter_timer.stop()
         self._pass_timer.stop()
         self._run_bar.stop_clock()
         if self._worker is not None:
