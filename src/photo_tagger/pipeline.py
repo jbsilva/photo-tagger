@@ -1280,6 +1280,9 @@ class _PassTally:
         else:
             if retry:
                 logger.error("file_failed_after_retry", file=image_file.name)
+            elif image_file in ctx.permanently_failed:
+                # No retry pass will take it, so saying it was queued for one misled.
+                logger.error("file_failed_for_good", file=image_file.name)
             else:
                 logger.warning("file_queued_for_retry", file=image_file.name)
             self.failed.append(image_file)
