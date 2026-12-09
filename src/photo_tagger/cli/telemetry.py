@@ -140,6 +140,9 @@ class Beacons:
     @classmethod
     def _snapshot(cls, command: str, options: RunOptions, invocation: Invocation) -> Beacons:
         """Build the beacons of an invocation from its option groups."""
+        if not options.telemetry_enabled:
+            # Mark reported so CommandReporter never fires a catch-all beacon for a disabled run.
+            telemetry.mark_reported()
         settings = to_telemetry_settings(options)
         return cls(
             enabled=options.telemetry_enabled,
@@ -154,6 +157,8 @@ class Beacons:
 
     def emit(self, event: telemetry.Event) -> None:
         """Send *event*, showing the one-time notice first if it is still due."""
+        if not self.enabled:
+            telemetry.mark_reported()
         show_notice_if_due(enabled=self.enabled)
         telemetry.emit(event, enabled=self.enabled, block=True)
         self.sent = True
@@ -309,16 +314,52 @@ USAGE_EXIT = 2
 INTERRUPTED_EXIT = 130
 
 
-def telemetry_enabled_for(tokens: list[str]) -> bool:
+# cyclopts' own spellings for a bool value. It refuses anything else as a usage error, so the scan
+# below fails closed on it (telemetry off) instead of guessing.
+_TRUE_FLAG_VALUES = frozenset({"yes", "y", "1", "true", "t"})
+_FALSE_FLAG_VALUES = frozenset({"no", "n", "0", "false", "f"})
+
+
+def _telemetry_flag(arg: str) -> bool | None:
+    """
+    Return the telemetry choice one token makes, or None if it is not a telemetry flag.
+
+    Only the forms that cyclopts reads as the flag's value count. cyclopts never takes the next
+    word as the value of a bool flag: ``--telemetry false`` turns telemetry on, and ``false``
+    becomes a path.
+    """
+    name, has_value, value = arg.partition("=")
+    if name not in {"--telemetry", "--no-telemetry"}:
+        return None
+    if not has_value:
+        return name == "--telemetry"
+    value = value.strip().lower()
+    # --no-telemetry=false negates the negation, so cyclopts turns telemetry on.
+    if name == "--no-telemetry":
+        return value in _FALSE_FLAG_VALUES
+    return value in _TRUE_FLAG_VALUES
+
+
+def telemetry_enabled_for(tokens: list[str], *, parsed: bool = True) -> bool:
     """
     Best-effort telemetry choice for an invocation without a parsed ``--no-telemetry``.
 
     A crash may happen before (or during) CLI parsing, and the other commands have no such flag, so
-    scan the raw *tokens* for it and read the config file's [telemetry] table. The environment
-    switches are enforced inside emit and emit_crash themselves.
+    scan the raw *tokens* for ``--no-telemetry``, ``--telemetry=false``, ``--telemetry=0``, or
+    ``--telemetry`` and fall back to the config file's ``[telemetry]`` table. The last flag wins, as
+    in cyclopts. The environment switches are enforced inside emit and emit_crash themselves.
     """
-    if "--no-telemetry" in tokens:
-        return False
+    decision: bool | None = None
+    for arg in tokens:
+        if arg == "--":
+            break
+        flag = _telemetry_flag(arg)
+        if flag is not None:
+            decision = flag
+    # A command line that did not parse set nothing, so a --telemetry on it cannot overrule an
+    # opt-out in the config file. It can still opt out: that is the safe way to read it.
+    if decision is not None and (parsed or decision is False):
+        return decision
     table = load_config().get("telemetry", {})
     return bool(table.get("enabled", True)) if isinstance(table, dict) else True
 
@@ -361,7 +402,13 @@ class CommandReporter:
         """Send the crash beacon of *exc*; the window reports its own, under its own consent."""
         if self.command == "gui":
             return
-        enabled = telemetry_enabled_for(self.tokens)
+        # A crash can come before cyclopts read the command line, and then a typed --telemetry was
+        # never parsed: it must not overrule an opt-out in the file. The flags the parse recorded
+        # say whether it got that far.
+        enabled = telemetry_enabled_for(
+            self.tokens,
+            parsed=bool(self.source.invocation.cli_flags),
+        )
         # A crash on the very first run is still the first beacon, so the disclosure comes first.
         show_notice_if_due(enabled=enabled)
         telemetry.emit_crash(
@@ -384,11 +431,14 @@ class CommandReporter:
         if telemetry.sent_any() or command == "gui":
             return
         try:
-            enabled = telemetry_enabled_for(self.tokens)
+            enabled = telemetry_enabled_for(self.tokens, parsed=exit_code != USAGE_EXIT)
             if not telemetry.should_send(config_enabled=enabled):
                 return
             show_notice_if_due(enabled=enabled)
             failed = error is not None and not isinstance(error, KeyboardInterrupt)
+            # Avoid shelling out to OS hardware probes on fast informational commands like --help
+            # or --version (cached hardware facts are still included if already on disk).
+            probe_hardware = command not in {"help", "version"}
             telemetry.emit(
                 telemetry.CommandInfo(
                     command=command,
@@ -401,6 +451,7 @@ class CommandReporter:
                 ),
                 enabled=enabled,
                 block=True,
+                probe_hardware=probe_hardware,
             )
         except Exception as exc:  # noqa: BLE001 - a beacon must never change how the CLI exits.
             logger.debug("telemetry_command_report_failed", error=str(exc))

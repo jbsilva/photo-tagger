@@ -1223,9 +1223,15 @@ def _typed_flags(arguments: ArgumentCollection) -> tuple[str, ...]:
     for argument in arguments:
         negatives = tuple(argument.negatives)
         for token in argument.tokens:
-            if token.source == "cli":
-                keyword = (token.keyword or "").split("=", 1)[0]
-                names.add(negatives[0] if keyword in negatives else argument.name)
+            if token.source != "cli":
+                continue
+            # A boolean's value can sit in the token: --telemetry=false turns it off, so it is the
+            # negative, and --no-telemetry=false turns it on. The keyword alone said the opposite.
+            if isinstance(token.implicit_value, bool) and negatives:
+                names.add(argument.name if token.implicit_value else negatives[0])
+                continue
+            keyword = (token.keyword or "").split("=", 1)[0]
+            names.add(negatives[0] if keyword in negatives else argument.name)
     return tuple(sorted(names))
 
 

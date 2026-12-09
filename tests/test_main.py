@@ -15,9 +15,10 @@ import os
 import sys
 import time
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from unittest.mock import MagicMock, patch
 
+import cyclopts
 import pytest
 from loguru import logger
 
@@ -36,6 +37,7 @@ from photo_tagger.cli.options import (
     ConfigFileSource,
     Defaults,
     RunOptions,
+    TelemetryConfig,
     WatchConfig,
     known_config_keys,
     load_defaults,
@@ -1484,6 +1486,28 @@ def test_main_reports_unhandled_crashes_and_re_raises(tmp_path: Path) -> None:
     assert crashes[0]["interface"] == "cli"
 
 
+def test_a_crash_honors_a_typed_telemetry_flag_once_the_line_was_parsed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parsed --telemetry beats the file's opt-out on a crash, as it does on the way out."""
+    config = tmp_path / "config.toml"
+    config.write_text("[telemetry]\nenabled = false\n", encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+    image = _make_jpeg(tmp_path / "img.cr3")
+    crashes: list[dict[str, Any]] = []
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=RuntimeError("boom")),
+        patch.object(telemetry, "emit_crash", side_effect=lambda _e, **kw: crashes.append(kw)),
+        pytest.raises(RuntimeError, match="boom"),
+    ):
+        main_module.main(["--input", str(image), "--telemetry"])
+
+    assert crashes[0]["enabled"] is True
+
+
 def test_a_first_run_crash_shows_the_notice_before_its_beacon(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1541,8 +1565,54 @@ def test_command_reporter_names_the_command(tokens: list[str], expected: str) ->
 
 
 def test_telemetry_enabled_for_honors_argv_flag() -> None:
-    """A --no-telemetry anywhere on the command line disables the crash beacon too."""
+    """--no-telemetry and --telemetry=false/0 disable crash and command beacons."""
     assert cli_telemetry.telemetry_enabled_for(["-i", "x", "--no-telemetry"]) is False
+    assert cli_telemetry.telemetry_enabled_for(["-i", "x", "--telemetry=false"]) is False
+    assert cli_telemetry.telemetry_enabled_for(["-i", "x", "--telemetry=0"]) is False
+    assert cli_telemetry.telemetry_enabled_for(["-i", "x", "--telemetry=true"]) is True
+    assert cli_telemetry.telemetry_enabled_for(["--no-telemetry", "--telemetry"]) is True
+    assert cli_telemetry.telemetry_enabled_for(["--no-telemetry=false"]) is True
+    assert cli_telemetry.telemetry_enabled_for(["--no-telemetry=yes"]) is False
+    # cyclopts refuses an unknown spelling, so the scan fails closed on it.
+    assert cli_telemetry.telemetry_enabled_for(["--telemetry=on"]) is False
+    assert cli_telemetry.telemetry_enabled_for(["-i", "x", "--", "--no-telemetry"]) is True
+    assert cli_telemetry.telemetry_enabled_for(["-i", "x"]) is True
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["--telemetry", "false"], True),
+        (["--telemetry", "0"], True),
+        (["--telemetry=false"], False),
+        (["--telemetry=0"], False),
+        (["--telemetry=yes"], True),
+        (["--no-telemetry"], False),
+        (["--no-telemetry=false"], True),
+    ],
+)
+def test_telemetry_enabled_for_matches_what_cyclopts_parses(
+    argv: list[str],
+    expected: bool,  # noqa: FBT001
+) -> None:
+    """The early scan agrees with cyclopts, which never takes the next word as a bool's value."""
+    app = cyclopts.App(result_action="return_value")
+
+    @app.default
+    def _tag(
+        inputs: list[str] | None = None,
+        *,
+        telemetry_config: Annotated[
+            TelemetryConfig,
+            cyclopts.Parameter(name="*"),
+        ] = cli_options.DEFAULT_TELEMETRY_OPTIONS,
+    ) -> bool:
+        del inputs
+        return telemetry_config.enabled
+
+    assert app(argv) is expected
+    assert cli_telemetry.telemetry_enabled_for(argv) is expected
+    assert cli_telemetry.telemetry_enabled_for(["-i", "x", "--", "--no-telemetry"]) is True
     assert cli_telemetry.telemetry_enabled_for(["-i", "x"]) is True
 
 
@@ -3105,6 +3175,58 @@ def test_a_telemetry_snapshot_that_raises_does_not_stop_the_run(
     assert enabled == [False]
 
 
+def test_a_run_with_telemetry_off_is_reported_and_sends_no_fallback_beacon(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--no-telemetry marks the run reported, so no command beacon goes out in its place."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    totals = BatchTotals(total_files=1, success=1, workers=1, inference_calls=1)
+    calls: list[tuple[type, bool]] = []
+    monkeypatch.setattr(telemetry, "_sent_any", False)
+    # Like the real emit with telemetry off: it records the call and never marks anything sent.
+    monkeypatch.setattr(
+        telemetry,
+        "emit",
+        lambda event, **kwargs: calls.append((type(event), kwargs["enabled"])),
+    )
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=_finishing_run_batch(totals)),
+        pytest.raises(SystemExit),
+    ):
+        main_module.main(["--input", str(image), "--no-telemetry"])
+
+    assert calls == [(telemetry.RunInfo, False)]
+    assert telemetry.sent_any() is True
+
+
+@pytest.mark.parametrize(
+    ("argv", "probe"),
+    [(["--help"], False), (["--version"], False), (["undo", "--list"], True)],
+)
+def test_command_beacon_probes_hardware_only_for_real_commands(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    probe: bool,  # noqa: FBT001
+) -> None:
+    """--help and --version never start the hardware probes; other commands may."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    calls: list[tuple[type, bool]] = []
+    monkeypatch.setattr(telemetry, "_sent_any", False)
+    monkeypatch.setattr(
+        telemetry,
+        "emit",
+        lambda event, **kwargs: calls.append((type(event), kwargs["probe_hardware"])),
+    )
+    with contextlib.suppress(SystemExit):
+        main_module.main(argv)
+
+    assert calls == [(telemetry.CommandInfo, probe)]
+
+
 def test_other_commands_send_a_command_beacon(
     tmp_path: Path,
     beacons: list[object],
@@ -3775,3 +3897,37 @@ def test_cli_then_env_then_config_for_a_string_and_a_number(
     model, temperature = expected
     assert agent_factory.call_args.args[1] == model
     assert captured["options"].temperature == pytest.approx(temperature)
+
+
+def test_a_command_line_that_did_not_parse_cannot_turn_telemetry_on(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On a usage error no flag took effect, so --telemetry must not beat the config's opt-out."""
+    _point_config_at(tmp_path, monkeypatch, "[telemetry]\nenabled = false\n")
+    tokens = ["--hint", "--telemetry"]
+    assert cli_telemetry.telemetry_enabled_for(tokens, parsed=False) is False
+    assert cli_telemetry.telemetry_enabled_for(["--no-telemetry"], parsed=False) is False
+    assert cli_telemetry.telemetry_enabled_for(tokens) is True
+
+
+@pytest.mark.parametrize(
+    ("flag", "recorded"),
+    [
+        ("--telemetry=false", "--no-telemetry"),
+        ("--no-telemetry", "--no-telemetry"),
+        ("--telemetry", "--telemetry"),
+    ],
+)
+def test_a_boolean_set_to_false_is_recorded_as_its_negative(
+    tmp_path: Path,
+    flag: str,
+    recorded: str,
+) -> None:
+    """--telemetry=false turns telemetry off, so the beacon names the negative flag."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    captured: dict[str, Any] = {}
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image), flag])
+    assert recorded in cli_options.CONFIG_SOURCE.invocation.cli_flags

@@ -4,6 +4,7 @@ import json
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
+from photo_tagger.telemetry import hardware
 from photo_tagger.telemetry.hardware import (
     HardwareInfo,
     _gpu_from_lspci,
@@ -166,3 +167,48 @@ def test_hardware_info_without_cache_path_probes_every_time() -> None:
         assert hardware_info(None) == probed
         assert hardware_info(None) == probed
     assert probe.call_count == 2  # noqa: PLR2004 - once per call, nothing cached
+
+
+def test_probe_hardware_shares_one_total_deadline() -> None:
+    """Every probe of one call sees the same deadline, the total budget away, then it is cleared."""
+    deadlines: list[float | None] = []
+
+    def record(_args: list[str]) -> str:
+        deadlines.append(hardware._PROBE_DEADLINE.get())  # noqa: SLF001 - the shared budget.
+        return ""
+
+    with (
+        patch("photo_tagger.telemetry.hardware.time.monotonic", return_value=100.0),
+        patch("photo_tagger.telemetry.hardware._run", side_effect=record),
+        patch("photo_tagger.telemetry.hardware._read_text", return_value=""),
+        patch("photo_tagger.telemetry.hardware.platform.system", return_value="Linux"),
+    ):
+        probe_hardware()
+    assert deadlines
+    assert set(deadlines) == {100.0 + hardware._TOTAL_PROBE_BUDGET_SECONDS}  # noqa: SLF001
+    assert hardware._PROBE_DEADLINE.get() is None  # noqa: SLF001
+
+
+def test_run_spends_only_what_is_left_of_the_deadline() -> None:
+    """A probe gets the rest of the budget as its timeout, and none at all once it is spent."""
+    token = hardware._PROBE_DEADLINE.set(10.5)  # noqa: SLF001 - the shared budget.
+    try:
+        with (
+            patch("photo_tagger.telemetry.hardware.time.monotonic", return_value=10.0),
+            patch("photo_tagger.programs.shutil.which", return_value="/usr/bin/lspci"),
+            patch("photo_tagger.telemetry.hardware.subprocess.run") as run,
+        ):
+            run.return_value.returncode = 0
+            run.return_value.stdout = "out"
+            assert _run(["lspci"]) == "out"
+        assert run.call_args.kwargs["timeout"] == 0.5  # noqa: PLR2004 - 10.5 - 10.0
+
+        with (
+            patch("photo_tagger.telemetry.hardware.time.monotonic", return_value=11.0),
+            patch("photo_tagger.programs.shutil.which", return_value="/usr/bin/lspci"),
+            patch("photo_tagger.telemetry.hardware.subprocess.run") as run,
+        ):
+            assert _run(["lspci"]) == ""
+        run.assert_not_called()
+    finally:
+        hardware._PROBE_DEADLINE.reset(token)  # noqa: SLF001

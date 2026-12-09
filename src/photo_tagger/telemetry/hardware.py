@@ -15,25 +15,33 @@ No third-party dependency (psutil etc.) is used; each OS is asked directly.
 """
 
 import contextlib
+import contextvars
 import json
 import os
 import platform
 import subprocess  # nosec B404 - only used to query fixed, well-known hardware probe tools
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from loguru import logger
 
+from photo_tagger.atomic import write_text_atomic
 from photo_tagger.programs import find_program
 
 
 # Bumped when probes improve, so stale cached values get re-probed after an upgrade.
 _CACHE_VERSION = 1
 
-# Generous per-command budget: probes run on the telemetry thread, never on the tagging path,
-# but a hung tool (a broken nvidia-smi is not unheard of) must not pin the thread forever.
+# Generous per-command budget and total wall-clock cap for all probes combined, so multiple slow
+# tools (e.g. a broken nvidia-smi followed by system_profiler) never stack indefinitely.
 _PROBE_TIMEOUT_SECONDS = 3.0
+_TOTAL_PROBE_BUDGET_SECONDS = 4.0
+_PROBE_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "hardware_probe_deadline",
+    default=None,
+)
 
 _BYTES_PER_GB = 1024**3
 
@@ -63,6 +71,13 @@ def _run(args: list[str]) -> str:
     also cheaper, since the common case (no ``nvidia-smi`` on a Mac, no ``lspci`` on a container)
     costs a PATH lookup rather than a failed process spawn.
     """
+    timeout = _PROBE_TIMEOUT_SECONDS
+    deadline = _PROBE_DEADLINE.get()
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return ""
+        timeout = min(timeout, remaining)
     program = find_program(args[0])
     if program is None:
         return ""
@@ -71,7 +86,7 @@ def _run(args: list[str]) -> str:
             [program, *args[1:]],
             capture_output=True,
             text=True,
-            timeout=_PROBE_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
     except OSError, subprocess.SubprocessError:
@@ -121,7 +136,8 @@ def _memory_gb(system: str) -> int:
     """Return total RAM in whole GB for *system*, 0 when unknown."""
     if system == "Darwin":
         with contextlib.suppress(ValueError):
-            return round(int(_run(["sysctl", "-n", "hw.memsize"]) or 0) / _BYTES_PER_GB)
+            raw = _run(["sysctl", "-n", "hw.memsize"]) or 0
+            return round(int(raw) / _BYTES_PER_GB)
     if system == "Linux":
         return _parse_meminfo(_read_text("/proc/meminfo"))
     if system == "Windows":
@@ -217,18 +233,39 @@ def _gpu_model(system: str, cpu: str) -> str:
 
 def probe_hardware() -> HardwareInfo:
     """
-    Probe the local machine.
+    Probe the local machine within one bounded wall-clock budget.
 
     Each fact degrades to empty/zero independently.
     """
-    system = platform.system()
-    cpu = _cpu_model(system)
-    return HardwareInfo(
-        cpu=cpu,
-        gpu=_gpu_model(system, cpu),
-        cpu_count=os.cpu_count() or 0,
-        memory_gb=_memory_gb(system),
-    )
+    token = _PROBE_DEADLINE.set(time.monotonic() + _TOTAL_PROBE_BUDGET_SECONDS)
+    try:
+        system = platform.system()
+        cpu = _cpu_model(system)
+        return HardwareInfo(
+            cpu=cpu,
+            gpu=_gpu_model(system, cpu),
+            cpu_count=os.cpu_count() or 0,
+            memory_gb=_memory_gb(system),
+        )
+    finally:
+        _PROBE_DEADLINE.reset(token)
+
+
+def read_cached_hardware(cache_path: Path | None) -> HardwareInfo | None:
+    """Return cached hardware facts from *cache_path*, or None if missing or unreadable."""
+    if cache_path is None:
+        return None
+    with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        # Valid JSON that is not an object ([] or null) is as corrupt as a broken file.
+        if isinstance(cached, dict) and cached.get("version") == _CACHE_VERSION:
+            return HardwareInfo(
+                cpu=str(cached["cpu"]),
+                gpu=str(cached["gpu"]),
+                cpu_count=int(cached["cpu_count"]),
+                memory_gb=int(cached["memory_gb"]),
+            )
+    return None
 
 
 def hardware_info(cache_path: Path | None) -> HardwareInfo:
@@ -239,24 +276,13 @@ def hardware_info(cache_path: Path | None) -> HardwareInfo:
     telemetry thread, never the tagging path) and every later call reads the cache. Pass ``None`` to
     skip caching. A corrupt or version-mismatched cache is silently re-probed.
     """
-    if cache_path is not None:
-        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            # Valid JSON that is not an object ([] or null) is as corrupt as a broken file.
-            if isinstance(cached, dict) and cached.get("version") == _CACHE_VERSION:
-                return HardwareInfo(
-                    cpu=str(cached["cpu"]),
-                    gpu=str(cached["gpu"]),
-                    cpu_count=int(cached["cpu_count"]),
-                    memory_gb=int(cached["memory_gb"]),
-                )
-
+    if (cached := read_cached_hardware(cache_path)) is not None:
+        return cached
     info = probe_hardware()
     if cache_path is not None:
         try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
             payload = {"version": _CACHE_VERSION, **asdict(info)}
-            cache_path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+            write_text_atomic(cache_path, json.dumps(payload) + "\n")
         except OSError as exc:
             logger.debug("hardware_cache_persist_failed", error=str(exc))
     return info

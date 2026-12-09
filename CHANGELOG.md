@@ -25,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `--telemetry=false` now also stops the crash beacon, and `--help` and `--version` no longer start
+  the hardware probes.
 - `watch` waits the settle time for a photo stamped in the future too. Before, a copy from a camera
   whose clock runs ahead could be tagged before it was complete.
 - The Deflate DNG decoder refuses an image over 250 MP before it allocates the pixels.

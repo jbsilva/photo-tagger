@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from loguru import logger
 
+from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config import (
     state_dir,
 )
@@ -139,8 +140,7 @@ def write_gui_pref(*, enabled: bool) -> None:
     """Persist the GUI's telemetry choice so the Settings toggle sticks across restarts."""
     path = state_dir() / _GUI_PREF_FILE
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(_GUI_PREF_OPT_IN if enabled else _GUI_PREF_OFF, encoding="utf-8")
+        write_text_atomic(path, _GUI_PREF_OPT_IN if enabled else _GUI_PREF_OFF)
     except OSError as exc:
         logger.debug("telemetry_gui_pref_persist_failed", error=str(exc))
 

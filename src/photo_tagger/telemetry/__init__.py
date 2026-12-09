@@ -127,9 +127,7 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
     "photo_tagger.pacing": ("read_battery",),
 }
 _LAZY_EXPORTS: dict[str, str] = {
-    "HardwareInfo": "photo_tagger.telemetry.hardware",
-    "hardware_info": "photo_tagger.telemetry.hardware",
-    "read_battery": "photo_tagger.pacing",
+    name: module for module, names in _LAZY_MODULES.items() for name in names
 }
 
 
@@ -256,6 +254,9 @@ SESSION_ID = str(uuid.uuid4())
 _PROCESS_STARTED = time.monotonic()
 
 
+# Guards process-wide mutable telemetry state across main and background daemon threads.
+_STATE_LOCK = threading.Lock()
+
 # Filled by the GUI from Qt's own locale, which knows the OS language when a Finder launch leaves
 # the environment without LANG.
 _locale_hint: str | None = None
@@ -273,22 +274,26 @@ _notes: dict[str, str | float] = {}
 def set_locale_hint(name: str | None) -> None:
     """Report the OS locale from another source (the GUI passes Qt's) for later beacons."""
     global _locale_hint  # noqa: PLW0603 - one process-wide hint set once at startup.
-    _locale_hint = name
+    with _STATE_LOCK:
+        _locale_hint = name
 
 
 def note(**facts: str | float) -> None:
     """Add facts about the running command to its beacon (only COMMAND_DETAILS names are sent)."""
-    _notes.update(facts)
+    with _STATE_LOCK:
+        _notes.update(facts)
 
 
 def sent_any() -> bool:
     """Return True once this process has sent (or is sending) any beacon."""
-    return _sent_any
+    with _STATE_LOCK:
+        return _sent_any
 
 
 def _mark_sent() -> None:
     global _sent_any  # noqa: PLW0603 - deliberate per-process flag.
-    _sent_any = True
+    with _STATE_LOCK:
+        _sent_any = True
 
 
 def mark_reported() -> None:
@@ -301,10 +306,23 @@ def _state_dir() -> Path:
     return state_dir()
 
 
-def _envelope(event: str, *, interface: str, command: str, consent: str) -> dict[str, object]:
+def _envelope(
+    event: str,
+    *,
+    interface: str,
+    command: str,
+    consent: str,
+    probe_hardware: bool = True,
+) -> dict[str, object]:
     """Collect the facts every beacon carries: identity, version, platform, and environment."""
-    hardware = _lazy("hardware_info")(_state_dir() / _HARDWARE_CACHE_FILE)
+    cache_path = _state_dir() / _HARDWARE_CACHE_FILE
+    if probe_hardware:
+        hardware = _lazy("hardware_info")(cache_path)
+    else:
+        hardware = _lazy("read_cached_hardware")(cache_path) or _lazy("HardwareInfo")()
     utc_offset, hour, weekday = local_clock()
+    with _STATE_LOCK:
+        hint = _locale_hint
     return {
         "schema_version": SCHEMA_VERSION,
         "event": event,
@@ -325,7 +343,7 @@ def _envelope(event: str, *, interface: str, command: str, consent: str) -> dict
         "memory_gb": hardware.memory_gb,
         "install_method": install_method(),
         "installer": installer(),
-        "system_locale": system_locale(_locale_hint),
+        "system_locale": system_locale(hint),
         "utc_offset_minutes": utc_offset,
         "local_hour": hour,
         "local_weekday": weekday,
@@ -342,7 +360,12 @@ def _power() -> dict[str, object]:
     return {"power": "ac" if battery.on_ac else "battery", "battery_percent": battery.percent}
 
 
-def build_payload(event: Event, *, consent: str = CONSENT_DEFAULT) -> dict[str, object]:
+def build_payload(
+    event: Event,
+    *,
+    consent: str = CONSENT_DEFAULT,
+    probe_hardware: bool = True,
+) -> dict[str, object]:
     """
     Build the exact beacon body for *event*, plus the locally-derived envelope.
 
@@ -356,6 +379,7 @@ def build_payload(event: Event, *, consent: str = CONSENT_DEFAULT) -> dict[str, 
         interface=event.interface,
         command=event.command,
         consent=consent,
+        probe_hardware=probe_hardware,
     )
     # A run also says whether the machine ended it on a charger or its battery (the events are
     # plain data, so the battery is read here, at the one place every beacon passes).
@@ -421,7 +445,7 @@ def build_crash_payload(
 def _safe_post(payload: dict[str, object]) -> None:
     """POST *payload* to the collector, swallowing every error (telemetry is never load-bearing)."""
     try:
-        import httpx2  # noqa: PLC0415 - keep pure telemetry submodule imports HTTP-free.
+        import httpx2  # noqa: PLC0415 - keep telemetry package import light for pure submodules.
 
         httpx2.post(ENDPOINT, json=payload, timeout=_SEND_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001 - a beacon must never surface a failure to the user.
@@ -471,6 +495,7 @@ def emit(
     enabled: bool,
     opted_in: bool = False,
     block: bool = False,
+    probe_hardware: bool = True,
 ) -> threading.Thread | None:
     """
     Fire one telemetry beacon for *event* on a background daemon thread.
@@ -485,7 +510,7 @@ def emit(
     if not consent.send:
         return None
     return _dispatch(
-        lambda: build_payload(event, consent=consent.reason),
+        lambda: build_payload(event, consent=consent.reason, probe_hardware=probe_hardware),
         block=block,
         failure_event="telemetry_payload_failed",
     )
@@ -501,7 +526,8 @@ def flush(threads: Iterable[threading.Thread | None]) -> None:
 
 def command_notes() -> dict[str, str | float]:
     """Return what the running command noted for its beacon (see :func:`note`)."""
-    return dict(_notes)
+    with _STATE_LOCK:
+        return dict(_notes)
 
 
 # Crash beacons sent by this process, capped at _MAX_CRASH_BEACONS (see emit_crash).
@@ -527,9 +553,12 @@ def emit_crash(  # noqa: PLR0913 - the crash plus where it happened plus the con
     """
     global _crash_beacons_sent  # noqa: PLW0603 - deliberate per-process counter.
     consent = resolve_consent(enabled=enabled, opted_in=opted_in)
-    if _crash_beacons_sent >= _MAX_CRASH_BEACONS or not consent.send:
+    if not consent.send:
         return None
-    _crash_beacons_sent += 1
+    with _STATE_LOCK:
+        if _crash_beacons_sent >= _MAX_CRASH_BEACONS:
+            return None
+        _crash_beacons_sent += 1
     return _dispatch(
         lambda: build_crash_payload(
             exc,

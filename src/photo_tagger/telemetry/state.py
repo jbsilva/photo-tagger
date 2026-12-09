@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config import (
     state_dir,
 )
@@ -115,7 +116,7 @@ def _read_install_id(path: Path) -> str | None:
 def _replace_install_id(path: Path, new_id: str) -> str:
     """Overwrite a corrupt id file with *new_id*, and return it."""
     try:
-        path.write_text(new_id + "\n", encoding="utf-8")
+        write_text_atomic(path, new_id + "\n")
     except OSError as exc:
         logger.debug("telemetry_install_id_persist_failed", error=str(exc))
     return new_id
@@ -148,8 +149,7 @@ def first_run_notice(*, interface: str = "cli") -> str | None:
         return None
     marker = _notice_marker(interface)
     try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(f"{NOTICE_VERSION}\n", encoding="utf-8")
+        write_text_atomic(marker, f"{NOTICE_VERSION}\n")
     except OSError as exc:
         logger.debug("telemetry_notice_marker_failed", error=str(exc))
     return FIRST_RUN_NOTICE

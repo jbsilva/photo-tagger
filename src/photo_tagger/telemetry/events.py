@@ -405,7 +405,7 @@ class PhotoFigures:
 
     def apply(self, run: RunInfo) -> RunInfo:
         """Return *run* with the per-photo figures filled in."""
-        return replace(
+        return replace(  # NOSONAR S5886 - replace() returns the type of run
             run,
             photo_seconds_median=quantile(self.seconds, 0.5),
             photo_seconds_p90=quantile(self.seconds, 0.9),

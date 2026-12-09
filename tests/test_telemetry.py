@@ -712,7 +712,9 @@ def test_crash_payload_carries_the_whole_stack_by_module_never_by_path() -> None
     stack = str(payload["crash_stack"])
     frames = stack.split(">")
     assert frames[-1].startswith("photo_tagger.keywords:parse_hierarchical_keyword:")
-    assert any(":_package_exception:" in frame for frame in frames)
+    # Frames outside site-packages and photo_tagger redact their function name to '?'.
+    assert any(frame.startswith("?:?:") for frame in frames)
+    assert "_package_exception" not in stack
     assert "/" not in stack
     assert "\\" not in stack
     assert (payload["exception_module"], payload["exception_chain"]) == (
@@ -745,6 +747,42 @@ def test_emit_crash_is_capped_per_process(monkeypatch: pytest.MonkeyPatch) -> No
     sent = [telemetry.emit_crash(exc, interface="gui", enabled=True) for _ in range(5)]
     assert sum(thread is not None for thread in sent) == 3  # noqa: PLR2004 - the cap
     assert len(posted) == 3  # noqa: PLR2004 - the cap
+
+
+def test_emit_crash_cap_holds_under_concurrent_crashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Threads that crash at once still send at most the cap: the check and the count are locked."""
+    dispatched: list[object] = []
+    monkeypatch.setattr(telemetry, "_dispatch", lambda builder, **_k: dispatched.append(builder))
+    exc = _package_exception()
+    start = threading.Barrier(16)
+
+    def crash() -> None:
+        start.wait()
+        telemetry.emit_crash(exc, interface="gui", enabled=True, block=False)
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        for future in [pool.submit(crash) for _ in range(16)]:
+            future.result()
+    assert len(dispatched) == telemetry._MAX_CRASH_BEACONS  # noqa: SLF001 - the cap
+
+
+def test_build_payload_without_probe_reads_only_the_hardware_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--help and --version must not shell out: they use cached hardware facts or none at all."""
+
+    def no_probe(_path: Path) -> HardwareInfo:
+        msg = "probed"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(telemetry, "hardware_info", no_probe)
+    monkeypatch.setattr(telemetry, "read_cached_hardware", lambda _path: None)
+    payload = telemetry.build_payload(_sample_run(), probe_hardware=False)
+    assert (payload["cpu"], payload["cpu_count"]) == ("", 0)
+
+    monkeypatch.setattr(telemetry, "read_cached_hardware", lambda _path: _FAKE_HARDWARE)
+    payload = telemetry.build_payload(_sample_run(), probe_hardware=False)
+    assert payload["cpu"] == _FAKE_HARDWARE.cpu
 
 
 # --- emit (sending) ----------------------------------------------------------------------------
