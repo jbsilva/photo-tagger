@@ -1374,28 +1374,164 @@ def test_read_image_context_returns_empty_on_exiftool_error(tmp_path: Path) -> N
     assert context.gps_position is None
 
 
-def test_write_metadata_with_backup_omits_overwrite_param(tmp_path: Path) -> None:
-    """With backup=True the -overwrite_original param is not passed to exiftool."""
+@pytest.mark.parametrize("backup", [True, False])
+def test_write_metadata_always_writes_in_place(tmp_path: Path, *, backup: bool) -> None:
+    """
+    ExifTool writes into the file that is there, whether or not a backup is kept.
+
+    Its own backup renamed the photo away and wrote a new file, which lost Finder tags and the
+    creation date, turned a symlinked photo into a copy, and broke hard links. No _original pile-up
+    either: ExifTool makes none in place.
+    """
     img = tmp_path / "img.cr3"
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok = write_metadata(img, KeywordSet(subject=["Bird"]), backup=True)
+        ok = write_metadata(img, KeywordSet(subject=["Bird"]), backup=backup)
 
     assert ok == WriteResult.WRITTEN
-    assert "-overwrite_original" not in helper.set_tags.call_args.kwargs["params"]
+    assert helper.set_tags.call_args.kwargs["params"][0] == "-overwrite_original_in_place"
 
 
-def test_write_metadata_without_backup_passes_overwrite_original(tmp_path: Path) -> None:
-    """Backup=False must reach exiftool as -overwrite_original, or _original files pile up."""
-    img = tmp_path / "img.cr3"
+def test_a_failed_write_leaves_no_backup_behind(tmp_path: Path) -> None:
+    """
+    The file is unchanged, so a backup of it is no backup of a write.
+
+    Left behind, it made the next run's write look backed up already, and undo of that run found no
+    backup of its own to restore.
+    """
+    from exiftool.exceptions import ExifToolExecuteError  # noqa: PLC0415
+
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    helper = _fake_helper()
+    helper.set_tags.side_effect = ExifToolExecuteError(1, "cmd", "", "Error: boom")
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(img, KeywordSet(subject=["Bird"]), backup=True, use_sidecar=False)
+
+    assert result == WriteResult.FAILED
+    assert not (tmp_path / "img.jpg_original").exists()
+
+
+def _cut_off_write(img: Path) -> object:
+    """Return a set_tags stand-in that cuts *img* short and fails, as a full disk does."""
+    from exiftool.exceptions import ExifToolExecuteError  # noqa: PLC0415
+
+    def fail(**_kwargs: object) -> None:
+        img.write_bytes(b"ph")
+        raise ExifToolExecuteError(1, "cmd", "", "Error: No space left on device")
+
+    return fail
+
+
+def test_a_write_that_fails_after_changing_the_file_keeps_its_backup(tmp_path: Path) -> None:
+    """The backup is the only good copy left, so it stays, and the log names it."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    helper = _fake_helper()
+    helper.set_tags.side_effect = _cut_off_write(img)
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(img, KeywordSet(subject=["Bird"]), backup=True, use_sidecar=False)
+
+    assert result == WriteResult.FAILED
+    assert (tmp_path / "img.jpg_original").read_bytes() == b"photo"
+
+
+@pytest.mark.parametrize("cut_off", [True, False])
+def test_a_write_without_backup_keeps_a_safety_copy_only_when_it_damaged_the_file(
+    tmp_path: Path,
+    *,
+    cut_off: bool,
+) -> None:
+    """With backups off, a failed write that changed the photo still leaves a good copy of it."""
+    from exiftool.exceptions import ExifToolExecuteError  # noqa: PLC0415
+
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    helper = _fake_helper()
+    helper.set_tags.side_effect = (
+        _cut_off_write(img) if cut_off else ExifToolExecuteError(1, "cmd", "", "Error: boom")
+    )
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        result = write_metadata(img, KeywordSet(subject=["Bird"]), backup=False, use_sidecar=False)
+
+    assert result == WriteResult.FAILED
+    copies = list(tmp_path.glob("img.jpg.photo-tagger-*.tmp"))
+    assert [c.read_bytes() for c in copies] == ([b"photo"] if cut_off else [])
+    assert not (tmp_path / "img.jpg_original").exists()
+
+
+def test_an_interrupted_write_keeps_its_backup_though_the_file_looks_unchanged(
+    tmp_path: Path,
+) -> None:
+    """Ctrl-C stops the wait, not ExifTool, which may still copy its temp file over the photo."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    helper = _fake_helper()
+    helper.set_tags.side_effect = KeyboardInterrupt
+
+    with (
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        write_metadata(img, KeywordSet(subject=["Bird"]), use_sidecar=False)
+
+    assert (tmp_path / "img.jpg_original").read_bytes() == b"photo"
+
+
+@pytest.mark.parametrize("old_backup", [True, False])
+def test_a_write_that_works_leaves_no_safety_copy(tmp_path: Path, *, old_backup: bool) -> None:
+    """The safety copy lives for one write: with backups off, or behind an older backup."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    if old_backup:
+        (tmp_path / "img.jpg_original").write_bytes(b"older")
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok = write_metadata(img, KeywordSet(subject=["Bird"]), backup=False)
+        result = write_metadata(
+            img,
+            KeywordSet(subject=["Bird"]),
+            backup=old_backup,
+            use_sidecar=False,
+        )
 
-    assert ok == WriteResult.WRITTEN
-    assert helper.set_tags.call_args.kwargs["params"][0] == "-overwrite_original"
+    assert result == WriteResult.WRITTEN
+    assert not list(tmp_path.glob("*.tmp"))
+    assert helper.set_tags.call_count == 1
+
+
+def test_a_folder_that_refuses_the_safety_copy_still_gets_the_write(tmp_path: Path) -> None:
+    """The copy only guards the write, so a refused copy costs the guard, not the write."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    helper = _fake_helper()
+    refused = PermissionError(13, "Permission denied")
+
+    with (
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
+        patch("photo_tagger.metadata.write.copy_with_metadata", side_effect=refused),
+    ):
+        result = write_metadata(img, KeywordSet(subject=["Bird"]), backup=False, use_sidecar=False)
+
+    assert result == WriteResult.WRITTEN
+
+
+def test_a_dangling_link_at_the_backup_name_is_left_alone(tmp_path: Path) -> None:
+    """Anything at the backup's name counts as a backup: the copy never writes through a link."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    elsewhere = tmp_path / "elsewhere"
+    (tmp_path / "img.jpg_original").symlink_to(elsewhere)
+    helper = _fake_helper()
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        write_metadata(img, KeywordSet(subject=["Bird"]), backup=True, use_sidecar=False)
+
+    assert not elsewhere.exists()
 
 
 def test_write_metadata_targets_the_sidecar_by_default(tmp_path: Path) -> None:

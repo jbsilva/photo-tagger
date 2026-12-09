@@ -7,6 +7,7 @@ each file before the write. Kept apart from the ExifTool reads and writes in
 checks) need no ExifTool at all.
 """
 
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -72,15 +73,23 @@ def write_target(image_path: Path, *, use_sidecar: bool) -> Path:
     ``.xmp`` next to it would be a second sidecar on a case-sensitive file system, and the reads
     would go on finding the old one.
 
+    A target that is a symlink is followed: the write lands in the real file, so its backup and
+    its undo entry belong there too. Keyed by the link, undo refused the entry, as it never
+    reverts through a symlink.
+
     Examples:
         >>> write_target(Path("/photos/image.cr3"), use_sidecar=True).name
         'image.xmp'
         >>> write_target(Path("/photos/image.cr3"), use_sidecar=False).name
         'image.cr3'
     """
-    if not use_sidecar:
-        return image_path
-    return existing_sidecar(image_path) or image_path.with_suffix(".xmp")
+    target = image_path
+    if use_sidecar:
+        sidecar = existing_sidecar(image_path)
+        if sidecar is None:
+            return image_path.with_suffix(".xmp")
+        target = sidecar
+    return target.resolve() if target.is_symlink() else target
 
 
 @dataclass(slots=True, frozen=True)
@@ -185,7 +194,8 @@ def plan_writes(
                 path=path,
                 use_sidecar=use_sidecar,
                 existed=path.exists(),
-                had_backup=path.with_name(path.name + "_original").exists(),
+                # lexists: a dangling link at the backup's name still blocks a backup of our own.
+                had_backup=os.path.lexists(path.with_name(path.name + "_original")),
             ),
         )
     return targets

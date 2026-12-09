@@ -36,6 +36,7 @@ conftest
 Consolas
 consoledonottrack
 cooldown
+copyfile
 cpuinfo
 CREAT
 crème
@@ -139,6 +140,7 @@ kwarg
 LANCZOS
 Landschaft
 Landschaften
+libc
 libegl
 libimage
 libnotify
@@ -281,6 +283,7 @@ stdouts
 Strasse
 Straße
 Straßenfoto
+strerror
 stubjpeg
 subapp
 subapps
@@ -321,6 +324,7 @@ viewports
 weur
 WinRT
 workpath
+xattr
 xdist
 xkbcommon
 xmpmeta

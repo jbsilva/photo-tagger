@@ -270,9 +270,20 @@ byte-identical. What stays wrong is what the camera already had wrong.
 
 ### Backups and dry runs
 
-When writing, ExifTool keeps a `*_original` backup of the target before changing it. This is on by
-default. `--no-backup-xmp` passes `-overwrite_original` to ExifTool so no backup file is left
-behind. The GUI exposes the same choice as **Keep ExifTool Backup** in the Save options menu.
+Before the first write to a file, photo-tagger copies it to `*_original`. This is on by default.
+`--no-backup-xmp` makes no copy. ExifTool always writes in place (`-overwrite_original_in_place`),
+so the file keeps its inode: a symlink still points at it, hard links still share it, and macOS
+keeps its Finder tags and creation date. On macOS the copy is made with the system `copyfile`, so it
+keeps the Finder tags too. Undo copies the backup's bytes back into the file, for the same reasons,
+and then deletes the backup. The GUI exposes the same choice as **Keep ExifTool Backup** in the Save
+options menu.
+
+An in-place write is not atomic: ExifTool copies its temporary file over the photo, and a full disk
+or a Ctrl-C in that copy leaves the photo cut short. So a write that made no backup of its own
+(backups are off, or an older `*_original` is already there) first copies the file to
+`<name>.photo-tagger-<random>.tmp`, and deletes that copy when the write ends. If the write fails
+and the file changed, the backup or that copy stays, and the log line `write_failed_file_changed`
+names it. Restore the file from it.
 
 `--dry-run` runs the model and logs the proposed title, description, and keywords, but writes
 nothing. Use it to preview output before touching any files.

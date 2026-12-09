@@ -139,7 +139,7 @@ write_title = true        # Generate and write a title.
 write_description = true  # Generate and write a description.
 write_keywords = true     # Write keywords (false leaves existing keywords untouched).
 write_copyright = true    # Write the [copyright] block below (false skips it).
-backup_xmp = true         # Keep ExifTool's *_original backup before writing.
+backup_xmp = true         # Keep a *_original copy before the first write.
 sidecar_mode = "all"      # "none" embeds; "raw" is a sidecar for RAW only; "both" writes each.
 # sidecar_overrides = ["dng=photo"]  # Per file type, wins over sidecar_mode (Lightroom: DNG).
 dry_run = false           # Run the model and log results, but write nothing.

@@ -1,10 +1,13 @@
 """Diff-aware metadata writing to image files and XMP sidecars via ExifTool."""
 
+import os
+import secrets
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from photo_tagger.atomic import copy_with_metadata
 from photo_tagger.keywords import keep_current_keywords as _keep_current_keywords
 from photo_tagger.metadata.codec import (
     _accumulate_keyword_blocks,
@@ -27,6 +30,7 @@ from photo_tagger.metadata.exiftool_io import (
     managed_helper,
 )
 from photo_tagger.metadata.tags import WriteResult
+from photo_tagger.metadata.undo import BACKUP_SUFFIX
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes, write_target
 from photo_tagger.models import KeywordSet
 
@@ -140,6 +144,91 @@ def _target_payload(  # noqa: PLR0913 - the fields of one write as write_metadat
     return payload if use_sidecar else _fit_iptc(_writable_in(target_path, payload))
 
 
+def _backup_before_write(target_path: Path) -> Path | None:
+    """
+    Copy *target_path* to its ``*_original`` before the first write, as ExifTool's backup did.
+
+    Return the backup this call made, or None. An existing backup is kept, as ExifTool keeps one: it
+    holds the file as it was before any of these writes. Anything at the name counts, a dangling
+    symlink too, so the copy never writes through a link. A file that does not exist yet has nothing
+    to back up.
+    """
+    backup = target_path.with_name(target_path.name + BACKUP_SUFFIX)
+    if not target_path.exists() or os.path.lexists(backup):
+        return None
+    copy_with_metadata(target_path.resolve(), backup)
+    return backup
+
+
+def _safety_copy(target_path: Path) -> Path | None:
+    """
+    Copy *target_path* next to itself for the length of one write, or return None.
+
+    ExifTool writes in place by copying its temporary file over the photo. A full disk or a Ctrl-C
+    in that copy leaves a cut-off photo, so a write with no fresh backup keeps this copy until it
+    ends. The name is visible on purpose: after a hard crash, it is what the user restores from.
+    """
+    if not target_path.exists():
+        return None
+    copy = target_path.with_name(f"{target_path.name}.photo-tagger-{secrets.token_hex(4)}.tmp")
+    try:
+        copy_with_metadata(target_path.resolve(), copy)
+    except OSError as exc:
+        # The copy only guards the write; a folder that refuses it must not refuse the write too.
+        logger.warning("safety_copy_not_made", target=str(target_path), error=str(exc))
+        return None
+    return copy
+
+
+def _file_state(path: Path) -> tuple[int, int] | None:
+    """Return the size and the modification time of *path*, or None when it does not exist."""
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_size, stat.st_mtime_ns
+
+
+def _set_tags_guarded(
+    helper: ExifToolHelper,
+    set_kwargs: dict[str, Any],
+    target_path: Path,
+    *,
+    made_backup: Path | None,
+) -> None:
+    """
+    Run the write in *set_kwargs*, and clean up after a failure in the way that keeps a good copy.
+
+    The backup or the safety copy goes only when the target is still as it was: a failure that
+    changed it leaves the only good copy, and the log names it.
+
+    An interrupt (Ctrl-C) cleans up nothing. It stops the wait for ExifTool's answer, not ExifTool,
+    which may still be about to copy its temporary file over the target: an unchanged file then
+    says nothing, and the copy is all there would be to restore.
+    """
+    guard = made_backup or _safety_copy(target_path)
+    before = _file_state(target_path)
+    try:
+        _set_tags(helper, set_kwargs, target_path)
+    except Exception:
+        if guard is not None and _file_state(target_path) != before:
+            logger.error("write_failed_file_changed", target=str(target_path), copy=str(guard))
+        elif guard is not None:
+            # The file is as it was, so a backup of it is no backup of a write. Left behind, it
+            # made the next run's write look backed up already, and undo found nothing to restore.
+            guard.unlink(missing_ok=True)
+        raise
+    except BaseException:
+        logger.warning(
+            "write_interrupted",
+            target=str(target_path),
+            copy=str(guard) if guard is not None else None,
+        )
+        raise
+    if guard is not None and guard != made_backup:
+        guard.unlink(missing_ok=True)
+
+
 def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
     """Return the keywords in *current*, one compare read of a target."""
     found = KeywordSet()
@@ -230,7 +319,11 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 return WriteResult.UNCHANGED
             # The stamp joins only a write that happens anyway. Compared like the rest, it would
             # never match (the history grows with every save), and no file would stay untouched.
-            params: list[str] = [] if backup else ["-overwrite_original"]
+            # Always in place: ExifTool's own backup renames the original away and writes a new
+            # file, which dropped Finder tags and the creation date, turned a symlinked photo into
+            # a separate copy, and broke hard links. The backup is made here instead, as a copy.
+            made_backup = _backup_before_write(target_path) if backup else None
+            params: list[str] = ["-overwrite_original_in_place"]
             params.append(history_event_param(datetime.now().astimezone()))
             stamp = _writable_in(target_path, _software_stamp(payload, use_sidecar=use_sidecar))
             recoding = {} if use_sidecar else _iptc_recoding(pending, current)
@@ -239,7 +332,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 "files": [safe_target],
                 "params": params,
             }
-            _set_tags(helper, set_kwargs, target_path)
+            _set_tags_guarded(helper, set_kwargs, target_path, made_backup=made_backup)
     except _EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
         return WriteResult.FAILED

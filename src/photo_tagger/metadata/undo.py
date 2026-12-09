@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Self, TypeIs
 
 from loguru import logger
 
+from photo_tagger.atomic import copy_back_in_place
 from photo_tagger.config import state_dir
 from photo_tagger.errors import PhotoTaggerError
 
@@ -483,7 +484,10 @@ def _apply_undo(
             if remove_run_backup and backup is not None:
                 backup.unlink(missing_ok=True)
             return UndoResult(target, DELETED)
-        backup.replace(target)
+        # In place, then drop the backup: the target keeps its inode, symlink, hard links, and
+        # Finder tags. A failure leaves the backup there, so undo can be run again.
+        copy_back_in_place(backup, target)
+        backup.unlink()
     except OSError as exc:
         return UndoResult(target, FAILED, str(exc))
     return UndoResult(target, RESTORED)

@@ -1,16 +1,14 @@
 """Tests for the one atomic text write every report, state, and config file goes through."""
 
 import os
-from typing import TYPE_CHECKING
+import sys
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from photo_tagger.atomic import write_text_atomic
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def test_write_text_atomic_creates_parents_and_replaces_content(tmp_path: Path) -> None:
@@ -61,6 +59,128 @@ def test_write_text_atomic_keeps_the_old_file_when_the_rename_fails(tmp_path: Pa
     close.assert_not_called()
     assert target.read_text(encoding="utf-8") == "old"
     assert [path.name for path in tmp_path.iterdir()] == ["output.json"]
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_copy_with_metadata_copies_bytes_and_times(tmp_path: Path, platform: str) -> None:
+    """The backup holds the photo's bytes and keeps its modification time."""
+    from photo_tagger.atomic import copy_with_metadata  # noqa: PLC0415
+
+    source = tmp_path / "a.jpg"
+    source.write_bytes(b"photo")
+    os.utime(source, (1_000_000, 1_000_000))
+    target = tmp_path / "a.jpg_original"
+    if platform == "darwin" and sys.platform != "darwin":
+        pytest.skip("the system copyfile is macOS only")
+
+    with patch.object(sys, "platform", platform):
+        copy_with_metadata(source, target)
+
+    assert target.read_bytes() == b"photo"
+    assert target.stat().st_mtime == pytest.approx(1_000_000)
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_copy_with_metadata_never_writes_through_a_link(tmp_path: Path, platform: str) -> None:
+    """A dangling symlink at the backup's name must not send the copy somewhere else."""
+    from photo_tagger.atomic import copy_with_metadata  # noqa: PLC0415
+
+    source = tmp_path / "a.jpg"
+    source.write_bytes(b"photo")
+    elsewhere = tmp_path / "elsewhere"
+    target = tmp_path / "a.jpg_original"
+    target.symlink_to(elsewhere)
+    if platform == "darwin" and sys.platform != "darwin":
+        pytest.skip("the system copyfile is macOS only")
+    if sys.platform == "win32":
+        pytest.skip("O_NOFOLLOW, which the POSIX copy relies on, is POSIX only")
+
+    with patch.object(sys, "platform", platform), pytest.raises(OSError, match="exists"):
+        copy_with_metadata(source, target)
+    assert not elsewhere.exists()
+
+
+def test_a_copy_that_fails_partway_leaves_no_file(tmp_path: Path) -> None:
+    """A cut-off *_original would pass for a good backup, and undo would restore it."""
+    from photo_tagger.atomic import copy_with_metadata  # noqa: PLC0415
+
+    source = tmp_path / "a.jpg"
+    source.write_bytes(b"photo")
+    target = tmp_path / "a.jpg_original"
+
+    def half(_src: object, dst: Any) -> None:  # noqa: ANN401 - shutil's file object.
+        dst.write(b"ph")
+        raise KeyboardInterrupt
+
+    with (
+        patch.object(sys, "platform", "linux"),
+        patch("photo_tagger.atomic.shutil.copyfileobj", side_effect=half),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        copy_with_metadata(source, target)
+    assert not target.exists()
+
+
+def test_a_copy_whose_source_is_gone_leaves_the_file_already_at_the_target(
+    tmp_path: Path,
+) -> None:
+    """The cleanup takes only a file this copy made, never an earlier backup at the name."""
+    from photo_tagger.atomic import copy_with_metadata  # noqa: PLC0415
+
+    target = tmp_path / "a.jpg_original"
+    target.write_bytes(b"earlier backup")
+
+    with patch.object(sys, "platform", "linux"), pytest.raises(FileNotFoundError):
+        copy_with_metadata(tmp_path / "gone.jpg", target)
+    assert target.read_bytes() == b"earlier backup"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the system copyfile is macOS only")
+def test_a_failed_system_copy_leaves_no_file_and_spares_one_that_was_there(tmp_path: Path) -> None:
+    """Copyfile reports a missing source like any failure; only a new target is its own."""
+    from photo_tagger.atomic import copy_with_metadata  # noqa: PLC0415
+
+    target = tmp_path / "a.jpg_original"
+    target.write_bytes(b"earlier backup")
+    with pytest.raises(OSError, match=r"gone\.jpg"):
+        copy_with_metadata(tmp_path / "gone.jpg", target)
+    assert target.read_bytes() == b"earlier backup"
+
+    fresh = tmp_path / "b.jpg_original"
+    source = tmp_path / "b.jpg"
+    source.write_bytes(b"photo")
+
+    def cut_off(_source: bytes, destination: bytes, *_args: object) -> int:
+        Path(os.fsdecode(destination)).write_bytes(b"ph")  # what a full disk leaves
+        return -1
+
+    with (
+        patch("photo_tagger.atomic._copyfile", return_value=cut_off),
+        pytest.raises(OSError, match=r"b\.jpg"),
+    ):
+        copy_with_metadata(source, fresh)
+    assert not fresh.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="O_NOFOLLOW is POSIX only")
+def test_copy_back_in_place_never_writes_or_reads_through_a_link(tmp_path: Path) -> None:
+    """A symlink swapped in after undo's own check must not take the restore elsewhere."""
+    from photo_tagger.atomic import copy_back_in_place  # noqa: PLC0415
+
+    real = tmp_path / "real.jpg"
+    real.write_bytes(b"original")
+    backup = tmp_path / "real.jpg_original"
+    backup.write_bytes(b"backup")
+    link = tmp_path / "link.jpg"
+    link.symlink_to(real)
+    backup_link = tmp_path / "link.jpg_original"
+    backup_link.symlink_to(backup)
+
+    with pytest.raises(OSError, match="symbolic links"):
+        copy_back_in_place(backup, link)
+    with pytest.raises(OSError, match="symbolic links"):
+        copy_back_in_place(backup_link, real)
+    assert real.read_bytes() == b"original"
 
 
 def test_write_text_atomic_writes_through_a_link_only_when_asked(tmp_path: Path) -> None:

@@ -460,7 +460,7 @@ class OutputConfig(OutputSettings, CopyrightConfig):
         Parameter(
             name=("--backup-xmp",),
             negative="--no-backup-xmp",
-            help="Create an ExifTool backup (_original) before overwriting metadata",
+            help="Keep a copy of each file (*_original) before its first metadata write",
         ),
     ] = True
     sidecar_mode: Annotated[

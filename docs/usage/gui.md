@@ -375,11 +375,11 @@ those buttons spells out the current choice in its tooltip.
     names it. See
     [Tag DNG files for Lightroom Classic](recipes.md#tag-dng-files-for-lightroom-classic).
 
-- **Keep ExifTool Backup** (on by default) tells ExifTool to save the untouched file as `*_original`
-    before it writes. This is the GUI's equivalent of the CLI's `--backup-xmp` and
-    `--no-backup-xmp`. With this on, saving a few thousand photos leaves a full second copy of each
-    one next to the original. If you keep your own backup somewhere else, uncheck it to write in
-    place and skip that extra copy. Without such a backup, keep it on.
+- **Keep ExifTool Backup** (on by default) saves a copy of the untouched file as `*_original` before
+    the first write. This is the GUI's equivalent of the CLI's `--backup-xmp` and `--no-backup-xmp`.
+    With this on, saving a few thousand photos leaves a full second copy of each one next to the
+    original. If you keep your own backup somewhere else, uncheck it to write in place and skip that
+    extra copy. Without such a backup, keep it on.
 
 **Save Selected** writes on a background thread, like a generation run. The same progress bar and
 elapsed and remaining clock track the batch, and the window keeps responding. **Cancel** stops the

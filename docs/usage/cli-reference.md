@@ -128,7 +128,7 @@ sidecar next to each image and leaves the original untouched.
 | `--write-sidecar` / `--embed-in-photo`               | sidecar (`true`)    | `-`     | Shorthand: `--write-sidecar` means `--sidecar-mode all`, and `--embed-in-photo` means `--sidecar-mode none`.                                                                                                                                      |
 | `--sidecar-mode` {all,none,raw,both}                 | `all`               | `-`     | Where metadata goes: `all` writes a sidecar, `none` embeds it, `raw` writes a sidecar for RAW files and embeds the rest, and `both` does both. Wins over the two flags above.                                                                     |
 | `--sidecar-override` EXT=TARGET                      | none                | `-`     | Send one file type elsewhere: TARGET is `sidecar`, `photo`, or `both`. Wins over `--sidecar-mode` for that extension. Repeat it for more types. `dng=photo` matches Lightroom Classic ([recipe](recipes.md#tag-dng-files-for-lightroom-classic)). |
-| `--backup-xmp` / `--no-backup-xmp`                   | backup (`true`)     | `-`     | Keep ExifTool's `*_original` backup before writing. `--no-backup-xmp` passes `-overwrite_original` instead.                                                                                                                                       |
+| `--backup-xmp` / `--no-backup-xmp`                   | backup (`true`)     | `-`     | Keep a copy of each file (`*_original`) before its first metadata write. Writes always go into the file in place.                                                                                                                                 |
 | `--max-keywords` N                                   | none (keep all)     | `-`     | Cap AI-generated keywords kept per photo before merging.                                                                                                                                                                                          |
 | `--vocabulary` PATH                                  | none                | `-`     | Restrict generated keywords to the terms in PATH (see below).                                                                                                                                                                                     |
 | `--vocabulary-strict`                                | `false`             | `-`     | Drop generated keywords the vocabulary does not cover instead of writing them as-is.                                                                                                                                                              |
@@ -785,7 +785,7 @@ Undoing 412 write(s)
 Every recorded write was put back.
 ```
 
-Sidecars the run created are deleted. Files it overwrote are restored from ExifTool's `*_original`
+Sidecars the run created are deleted. Files it overwrote are restored from their `*_original`
 backup. The journals are small JSON-lines files under the state directory:
 `$XDG_STATE_HOME/photo-tagger/runs`, or `~/.local/state/photo-tagger/runs`. photo-tagger prunes them
 to the 50 most recent runs and 90 days.

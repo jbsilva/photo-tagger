@@ -8,6 +8,10 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- Writes go into the photo in place, so it keeps its Finder tags, creation date, symlinks, and hard
+  links. The `*_original` backup is now a copy, and undo copies it back into the file. A write with
+  no fresh backup keeps a `*.photo-tagger-*.tmp` copy until it ends. If the write fails after it
+  changed the file (a full disk, Ctrl-C), that copy or the backup stays, and the log names it.
 - A configuration file that is not valid TOML, or cannot be read, stops the CLI with exit 2 and
   names the problem. So does a `PHOTO_TAGGER_CONFIG` that names no file. Before, the run went on
   with all defaults. `doctor` still runs and reports it.

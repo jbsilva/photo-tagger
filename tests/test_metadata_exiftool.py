@@ -7,6 +7,8 @@ to real (small) JPEG files in a tmp directory.
 
 import os
 import shutil
+import subprocess
+import sys
 import threading
 from io import BytesIO
 from typing import TYPE_CHECKING
@@ -38,6 +40,7 @@ from photo_tagger.metadata import (
     write_metadata_everywhere,
 )
 from photo_tagger.metadata.exiftool_io import check_exiftool_version
+from photo_tagger.metadata.undo import BACKUP_SUFFIX, RESTORED, UndoJournal, read_journal, undo_run
 from photo_tagger.models import KeywordSet
 
 
@@ -922,3 +925,81 @@ def test_a_set_title_in_another_spelling_leaves_the_file_alone_the_second_time(
         use_sidecar=False,
     )
     assert (first, second) == (WriteResult.WRITTEN, WriteResult.UNCHANGED)
+
+
+def _finder_tag(path: Path) -> str:
+    """Read the Finder tag attribute, or "" when the file has none."""
+    shown = subprocess.run(  # noqa: S603 - fixed argv, a test file
+        ["/usr/bin/xattr", "-p", _FINDER_TAGS, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return shown.stdout.strip()
+
+
+_FINDER_TAGS = "com.apple.metadata:_kMDItemUserTags"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Finder tags are a macOS attribute")
+def test_a_save_and_its_undo_keep_finder_tags_symlinks_and_hard_links(tmp_path: Path) -> None:
+    """
+    ExifTool's own backup renamed the photo away and wrote a new file.
+
+    Finder tags, the symlink, and a hard link were all lost, and undo's rename did the same again.
+    Now the write goes in place, the backup is a copy that keeps the tags, and undo copies back.
+    (Undo still refuses to follow a symlink, so its round trip runs on the real file.)
+    """
+    real = _write_jpeg(tmp_path / "real.jpg")
+    subprocess.run(  # noqa: S603 - fixed argv, a test file
+        ["/usr/bin/xattr", "-w", _FINDER_TAGS, "Red", str(real)],
+        check=True,
+    )
+    link = tmp_path / "link.jpg"
+    link.symlink_to(real)
+    twin = tmp_path / "twin.jpg"
+    os.link(real, twin)
+
+    assert write_metadata(link, KeywordSet(subject=["Frog"]), backup=False, use_sidecar=False)
+    assert link.is_symlink()
+    assert read_image_context(real).existing_keywords.subject == ["Frog"]
+
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    assert write_metadata(real, KeywordSet(subject=["Toad"]), backup=True, use_sidecar=False)
+    journal.record(real, real, created=False)
+
+    assert real.samefile(twin)
+    assert _finder_tag(real) == "Red"
+    backup = tmp_path / ("real.jpg" + BACKUP_SUFFIX)
+    assert _finder_tag(backup) == "Red"
+
+    results = undo_run(read_journal(journal.path))
+
+    assert [result.action for result in results] == [RESTORED]
+    assert real.samefile(twin)
+    assert _finder_tag(real) == "Red"
+    assert read_image_context(real).existing_keywords.subject == ["Frog"]
+    assert not backup.exists()
+
+
+def test_a_symlinked_photo_is_backed_up_and_undone_through_its_real_file(tmp_path: Path) -> None:
+    """Keyed by the link, the undo entry was refused (undo never follows a symlink) and stuck."""
+    from photo_tagger.metadata.write_plan import plan_writes  # noqa: PLC0415
+
+    real = _write_jpeg(tmp_path / "real.jpg")
+    link = tmp_path / "link.jpg"
+    link.symlink_to(real)
+    targets = plan_writes(link, "none")
+    assert [target.path for target in targets] == [real]
+
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    assert write_metadata(link, KeywordSet(subject=["Toad"]), backup=True, use_sidecar=False)
+    journal.record_writes(link, targets, backup=True)
+    assert (tmp_path / ("real.jpg" + BACKUP_SUFFIX)).exists()
+    assert not (tmp_path / ("link.jpg" + BACKUP_SUFFIX)).exists()
+
+    results = undo_run(read_journal(journal.path))
+
+    assert [result.action for result in results] == [RESTORED]
+    assert link.is_symlink()
+    assert read_image_context(real).existing_keywords.subject == []

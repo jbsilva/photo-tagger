@@ -348,11 +348,15 @@ def test_undo_reports_a_failed_restore(tmp_path: Path) -> None:
     backup.write_text("old")
     record = _record_for(target, created=False, backup=backup)
 
-    with patch("pathlib.Path.replace", side_effect=OSError("permission denied")):
+    with patch(
+        "photo_tagger.metadata.undo.copy_back_in_place",
+        side_effect=OSError("permission denied"),
+    ):
         results = undo_run([record])
 
     assert results[0].action == FAILED
     assert "permission denied" in results[0].detail
+    assert backup.exists()  # kept, so undo can be run again
 
 
 def test_undo_dry_run_changes_nothing(tmp_path: Path) -> None:
