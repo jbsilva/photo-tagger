@@ -3140,6 +3140,12 @@ class MainWindow(QMainWindow):
                 if plan is not None
                 else self._settings_menu.output_language
             ),
+            # Two terms the user's vocabulary keeps apart stay apart in a shoot too.
+            vocabulary=(
+                plan.options.vocabulary
+                if plan is not None
+                else self._keyword_rules_dialog.vocabulary
+            ),
         )
         worker.done.connect(self._on_harmonize_done)
         worker.finished.connect(self._on_harmonize_finished)

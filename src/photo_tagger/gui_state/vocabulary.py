@@ -104,6 +104,7 @@ def harmonize_sessions(
     *,
     gap_minutes: float,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    user_vocabulary: Vocabulary | None = None,
 ) -> HarmonizeResult:
     """
     Group the generated photos into shoots and make each shoot's keywords agree with itself.
@@ -126,6 +127,7 @@ def harmonize_sessions(
             keywords_by_path,
             session,
             output_language=output_language,
+            user_vocabulary=user_vocabulary,
         )
         changed.update(
             (str(path), words) for path, words in snapped.items() if words != keywords_by_path[path]

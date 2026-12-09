@@ -74,7 +74,7 @@ This file lists all notable changes to this project. The format follows the
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
 - `--session-gap` in a language other than English no longer merges words that only share a stem
-  (`Fotograf` and `Fotografie`).
+  (`Fotograf` and `Fotografie`), and never merges two terms your `--vocabulary` lists separately.
 - The desktop app refuses an empty `prompt_file` with a warning, as the CLI does. Before, it sent
   the default prompt without a word.
 - `photo-tagger vocabulary --from-export` keeps each `{synonym}` of the export on its keyword in the

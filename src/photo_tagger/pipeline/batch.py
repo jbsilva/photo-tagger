@@ -1042,6 +1042,7 @@ def _flush_session(
         {path: pending.keywords for path, pending in collected.items()},
         files,
         output_language=ctx.options.output_language,
+        user_vocabulary=ctx.options.vocabulary,
     )
     for path, keywords in snapped.items():
         collected[path].keywords = keywords

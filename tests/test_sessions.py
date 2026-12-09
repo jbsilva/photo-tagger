@@ -356,3 +356,19 @@ def test_a_non_english_shoot_folds_inflections_not_derivations(
     vocabulary = build_session_vocabulary([[word] for word in words], output_language="German")
 
     assert {vocabulary.match(word) for word in words} == kept
+
+
+def test_a_shoot_never_merges_two_terms_the_user_vocabulary_keeps_apart() -> None:
+    """Both in --vocabulary, "musica" and "musical" are two terms, close as they are."""
+    user = Vocabulary.from_entries(["musica", "musical"], fold_plurals=False)
+    words = [["musica"], ["musica"], ["musical"]]
+
+    vocabulary = build_session_vocabulary(
+        words,
+        output_language="Spanish",
+        user_vocabulary=user,
+    )
+
+    assert vocabulary.match("musical") == "musical"
+    merged = build_session_vocabulary(words, output_language="Spanish")
+    assert merged.match("musical") == "musica"

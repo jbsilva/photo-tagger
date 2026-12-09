@@ -193,10 +193,19 @@ def _spell(concepts: Iterable[str], spellings: dict[str, Counter[str]]) -> list[
     return [_most_common_spelling(spellings[concept]) for concept in concepts]
 
 
+def _distinct_terms(word: str, other: str, vocabulary: Vocabulary | None) -> bool:
+    """Say whether the user's vocabulary lists *word* and *other* as two terms of their own."""
+    if vocabulary is None:
+        return False
+    mine, theirs = vocabulary.match(word), vocabulary.match(other)
+    return mine is not None and theirs is not None and mine != theirs
+
+
 def _variant_map(
     spellings: dict[str, Counter[str]],
     *,
     fold_plurals: bool,
+    vocabulary: Vocabulary | None = None,
 ) -> dict[str, str]:
     """
     Map each concept onto the busier concept it is merely a variant of, if there is one.
@@ -214,7 +223,8 @@ def _variant_map(
     Closeness alone merged different words of one shoot: "Bride" into "Bridge", "Lighting" into
     "Lightning". So a variant must also extend the word it folds into (an ending added, as both
     examples above do), and English takes no part: its plurals are folded by the loose key already,
-    and what is left close in spelling is another word.
+    and what is left close in spelling is another word. Two words the user's *vocabulary* lists as
+    terms of their own are never one.
     """
     if fold_plurals:
         return {concept: concept for concept in spellings}
@@ -223,7 +233,11 @@ def _variant_map(
     accepted: list[str] = []
     # Sort by (-count, concept) so ties break deterministically regardless of worker arrival order.
     for concept, _count in sorted(mentions.items(), key=lambda item: (-item[1], item[0])):
-        stems = [other for other in accepted if is_inflection(concept, other)]
+        stems = [
+            other
+            for other in accepted
+            if is_inflection(concept, other) and not _distinct_terms(concept, other, vocabulary)
+        ]
         target = fuzzy_key_match(concept, stems)
         if target is None:
             accepted.append(concept)
@@ -240,6 +254,7 @@ def build_session_vocabulary(
     keyword_lists: Iterable[Iterable[str]],
     *,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    user_vocabulary: Vocabulary | None = None,
 ) -> Vocabulary:
     """
     Derive one session's vocabulary from the keywords its photos generated.
@@ -256,7 +271,7 @@ def build_session_vocabulary(
     """
     fold_plurals = folds_plurals(output_language)
     totals, spellings, chains = _count_keywords(keyword_lists, fold_plurals=fold_plurals)
-    canonical = _variant_map(spellings, fold_plurals=fold_plurals)
+    canonical = _variant_map(spellings, fold_plurals=fold_plurals, vocabulary=user_vocabulary)
 
     merged_chains: dict[str, Counter[tuple[str, ...]]] = {}
     for leaf, seen in chains.items():
@@ -293,18 +308,21 @@ def harmonize_shoot(
     shoot: Iterable[Path],
     *,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    user_vocabulary: Vocabulary | None = None,
 ) -> tuple[Vocabulary, dict[Path, list[str]]]:
     """
     Make one shoot's keywords agree with themselves: its vocabulary, and each photo snapped onto it.
 
     *shoot* lists the photos in capture order, which the vocabulary is built in; a photo missing
     from *keywords* (its analysis failed) is left out. The CLI runs this as it writes a session and
-    the GUI over the finished proposals, so both land on the same keywords for the same photos.
+    the GUI over the finished proposals, so both land on the same keywords for the same photos. Two
+    words *user_vocabulary* (the run's --vocabulary) lists as terms of their own stay apart.
     """
     members = [path for path in shoot if path in keywords]
     vocabulary = build_session_vocabulary(
         (keywords[path] for path in members),
         output_language=output_language,
+        user_vocabulary=user_vocabulary,
     )
     if not vocabulary:
         return vocabulary, {path: keywords[path] for path in members}

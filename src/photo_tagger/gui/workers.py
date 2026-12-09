@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.undo import UndoJournal, WriteRecord
     from photo_tagger.models import GeneratedMetadata
     from photo_tagger.providers import ProviderName
+    from photo_tagger.vocabulary import Vocabulary
     from photo_tagger.vocabulary.trim import TrimRules
 
 
@@ -748,12 +749,14 @@ class HarmonizeWorker(QObject):
         *,
         gap_minutes: float,
         output_language: str,
+        vocabulary: Vocabulary | None = None,
     ) -> None:
         """Store the generated keywords to harmonize; nothing runs until :meth:`run`."""
         super().__init__()
         self._keywords = keywords_by_path
         self._gap_minutes = gap_minutes
         self._output_language = output_language
+        self._vocabulary = vocabulary
 
     def run(self) -> None:
         """Harmonize every session and emit the result, degrading to no change on failure."""
@@ -762,6 +765,7 @@ class HarmonizeWorker(QObject):
                 self._keywords,
                 gap_minutes=self._gap_minutes,
                 output_language=self._output_language,
+                user_vocabulary=self._vocabulary,
             )
         except Exception as exc:  # noqa: BLE001
             # Harmonization is a refinement of proposals that are already usable; a broken

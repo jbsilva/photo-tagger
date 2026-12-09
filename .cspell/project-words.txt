@@ -198,6 +198,7 @@ moondream
 msgctxt
 msgids
 mtimes
+musica
 mutmut
 mypy
 München
