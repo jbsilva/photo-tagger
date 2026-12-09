@@ -147,9 +147,19 @@ def first_run_notice(*, interface: str = "cli") -> str | None:
     """
     if not notice_due(interface=interface):
         return None
-    marker = _notice_marker(interface)
+    mark_notice_shown(interface=interface)
+    return FIRST_RUN_NOTICE
+
+
+def mark_notice_shown(*, interface: str = "cli") -> None:
+    """
+    Record that *interface* showed the current notice.
+
+    The window calls this only once its dialog is closed: marked before, a crash or a force quit
+    while the dialog was open meant the disclosure was never seen again, and crash beacons went out
+    as if it had been.
+    """
     try:
-        write_text_atomic(marker, f"{NOTICE_VERSION}\n")
+        write_text_atomic(_notice_marker(interface), f"{NOTICE_VERSION}\n")
     except OSError as exc:
         logger.debug("telemetry_notice_marker_failed", error=str(exc))
-    return FIRST_RUN_NOTICE

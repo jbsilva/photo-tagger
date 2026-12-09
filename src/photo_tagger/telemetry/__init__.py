@@ -110,6 +110,7 @@ from photo_tagger.telemetry.state import (
     NOTICE_VERSION,
     first_run_notice,
     install_id,
+    mark_notice_shown,
     notice_due,
 )
 
@@ -201,6 +202,7 @@ __all__ = [
     "flush",
     "gui_choice",
     "install_id",
+    "mark_notice_shown",
     "mark_reported",
     "note",
     "notice_due",

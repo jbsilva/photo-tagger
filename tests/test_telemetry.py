@@ -310,6 +310,14 @@ def test_an_opt_out_in_the_window_holds_for_the_cli_too() -> None:
     assert telemetry.resolve_consent(enabled=True).send is True
 
 
+def test_marking_the_notice_shown_is_its_own_step() -> None:
+    """The window marks the notice only after its dialog closed, not when it asks whether due."""
+    assert telemetry.notice_due(interface="gui") is True
+    telemetry.mark_notice_shown(interface="gui")
+    assert telemetry.notice_due(interface="gui") is False
+    assert telemetry.notice_due() is True
+
+
 def test_gui_choice_lets_a_hand_check_beat_the_config_opt_out() -> None:
     """
     A toggle checked by hand beats ``enabled = false`` in the config file.

@@ -113,7 +113,7 @@ class GuiTelemetryReporter:
         """
         if not self._telemetry_consent().send:
             return
-        if telemetry.first_run_notice(interface="gui") is None:  # already shown on an earlier run
+        if not telemetry.notice_due(interface="gui"):  # already shown on an earlier run
             return
         box = QMessageBox(self._parent)
         box.setIcon(QMessageBox.Icon.Information)
@@ -130,6 +130,8 @@ class GuiTelemetryReporter:
         box.addButton(_("Turn It Off"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.exec()
+        # Only now: until the dialog is closed, the notice has not been seen.
+        telemetry.mark_notice_shown(interface="gui")
         if box.clickedButton() is not keep:
             self._turn_telemetry_off()
 

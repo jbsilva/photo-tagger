@@ -68,7 +68,9 @@ This file lists all notable changes to this project. The format follows the
 
 - A list in `config.toml` with items of the wrong type (`set_tags = [123]`) is reported and ignored
   like any other bad value. Before, it passed the check and failed later in the run.
-- Telemetry turned off in the GUI stays off for the CLI. Before, the CLI kept sending.
+- Telemetry turned off in the GUI stays off for the CLI. The GUI's disclosure counts as shown only
+  once its dialog is closed. Before, the CLI kept sending, and a crash while the dialog was open hid
+  the disclosure for good.
 - Telemetry sends `redacted` as the model name when `--model` holds what looks like an API key or a
   `user:password@host` login. Before, a key typed into the wrong flag was sent as it was.
 - `--vocabulary` keeps every tree a term sits in (`Animal|Bird|Crane` and

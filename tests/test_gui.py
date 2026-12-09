@@ -3586,6 +3586,24 @@ def test_tools_menu_offers_every_library_job(window: gui.MainWindow) -> None:
     ]
 
 
+def test_the_telemetry_notice_counts_as_shown_only_once_its_dialog_closed(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Marked before the dialog, a crash while it was open hid the disclosure for good."""
+    due_while_open: list[bool] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "exec",
+        lambda _self: due_while_open.append(telemetry.notice_due(interface="gui")),
+    )
+
+    window.maybe_show_telemetry_notice()
+
+    assert due_while_open == [True]
+    assert telemetry.notice_due(interface="gui") is False
+
+
 def test_telemetry_toggle_defaults_on_and_persists(window: gui.MainWindow) -> None:
     """The Settings toggle reflects the default (on) and persists the choice when changed."""
     action = window._settings_menu._telemetry_action  # noqa: SLF001
