@@ -218,6 +218,7 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     )
     if not image_files:
         logger.info("no_files_to_process_after_skipping")
+        cli_run.write_empty_summary(run)
         beacons.emit(replace(beacons.base_run(), outcome=telemetry.OUTCOME_EMPTY))
         return
     with cli_run.build_run_setup(run, beacons) as setup:

@@ -489,6 +489,24 @@ def process_batch(image_files: list[Path], setup: RunSetup) -> None:
         )
 
 
+def write_empty_summary(run: RunOptions) -> None:
+    """
+    Write a summary of zero photos for a run that found nothing left to tag.
+
+    Without it, ``--summary-file`` keeps the numbers of the last run that did tag, and a script that
+    reads it after an incremental rerun counts those photos twice. No prompt was sent, so
+    ``user_prompt_chars`` is 0.
+    """
+    write_summary_file(
+        run.artifacts.summary_file,
+        BatchTotals(workers=run.workers, dry_run=run.output.dry_run),
+        started_at=datetime.now(tz=UTC),
+        model_name=run.provider.model_name,
+        provider_name=run.provider.provider_name,
+        user_prompt_chars=0,
+    )
+
+
 def filter_batch(
     image_files: list[Path],
     run: RunOptions,

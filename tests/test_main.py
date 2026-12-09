@@ -887,6 +887,24 @@ def test_cli_summary_file_creates_missing_parent_dir(tmp_path: Path) -> None:
     assert payload["total_files"] == 1
 
 
+def test_cli_summary_file_is_zeroed_when_nothing_is_left_to_tag(tmp_path: Path) -> None:
+    """An incremental rerun that skips every photo must not leave the last run's numbers."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    skip = tmp_path / "done.txt"
+    skip.write_text(f"{image}\n", encoding="utf-8")
+    summary = tmp_path / "summary.json"
+    summary.write_text('{"total_files": 40, "success": 40}', encoding="utf-8")
+
+    args = ["--input", str(image), "--skip-from", str(skip), "--summary-file", str(summary)]
+    _run_app([*args, "--workers", "2"])
+
+    payload = json.loads(summary.read_text(encoding="utf-8"))
+    assert payload["workers"] == 2  # noqa: PLR2004 - the --workers typed
+    assert payload["total_files"] == 0
+    assert payload["success"] == 0
+    assert payload["user_prompt_chars"] == 0
+
+
 # ---------------------------------------------------------------------------
 # read_prompt_file edge cases
 # ---------------------------------------------------------------------------

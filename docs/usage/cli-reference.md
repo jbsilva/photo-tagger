@@ -514,7 +514,8 @@ result cache, and a lock.
 
 ### CSV report
 
-`--summary-file` writes one JSON object for the whole run. `--json` streams NDJSON to stdout.
+`--summary-file` writes one JSON object for the whole run. If no photo is left to tag, it writes
+zeros, so the file never shows the numbers of an earlier run. `--json` streams NDJSON to stdout.
 `--csv-file` writes a spreadsheet-friendly table with one row per photo: the single file that
 gathers everything extracted and computed for each image:
 

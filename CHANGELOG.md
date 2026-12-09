@@ -51,6 +51,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A run with nothing left to tag writes zeros to `--summary-file`. Before, the file kept the numbers
+  of the last run that tagged.
 - `--json` lines carry `written_keywords` and `error`. An error text in the CSV, the NDJSON, the
   log, or the GUI no longer shows a key or password from a URL, nor the API key itself.
 - `undo` steps back one run at a time: a run whose files are all back leaves the list, and a partial
