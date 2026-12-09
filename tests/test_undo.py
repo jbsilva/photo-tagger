@@ -1,6 +1,7 @@
 """Tests for the undo journal and the restore logic behind ``photo-tagger undo``."""
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -119,7 +120,7 @@ def test_journal_stops_after_a_write_failure(tmp_path: Path) -> None:
     target.write_text("x")
     journal = UndoJournal(tmp_path / "run.jsonl")
 
-    with patch("pathlib.Path.open", side_effect=OSError("read-only")):
+    with patch("photo_tagger.metadata.undo._owner_only", side_effect=OSError("read-only")):
         journal.record(tmp_path / "a.cr3", target, created=True)
     assert journal.entries == 0
 
@@ -723,3 +724,15 @@ def test_prune_journals_also_drops_retired_runs(
     assert prune_journals(tmp_path) == 1
     assert not retired.exists()
     assert kept.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+def test_a_journal_is_owner_only(tmp_path: Path) -> None:
+    """A journal names every photo a run wrote, with its folders."""
+    import stat  # noqa: PLC0415
+
+    target = tmp_path / "a.xmp"
+    target.write_text("x")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    journal.record(tmp_path / "a.cr3", target, created=True)
+    assert stat.S_IMODE(journal.path.stat().st_mode) == 0o600  # noqa: PLR2004 - owner read/write

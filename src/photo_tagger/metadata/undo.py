@@ -294,7 +294,8 @@ class UndoJournal:
         line = json.dumps(asdict(record), ensure_ascii=False) + "\n"
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            with self._path.open("a", encoding="utf-8") as handle:
+            # Owner only: a journal names every photo a run wrote, with its folders.
+            with open(self._path, "a", encoding="utf-8", opener=_owner_only) as handle:
                 handle.write(line)
             self._entries += 1
         except OSError as exc:
@@ -302,6 +303,11 @@ class UndoJournal:
             # One failure means the next will fail the same way (unwritable dir, full disk).
             # Stop trying rather than log once per photo for the rest of the run.
             self._broken = True
+
+
+def _owner_only(path: str, flags: int) -> int:
+    """Open *path* as :func:`open` asks, creating it readable by its owner alone."""
+    return os.open(path, flags, 0o600)
 
 
 def open_journal(started_at: datetime, *, enabled: bool = True) -> UndoJournal | None:

@@ -205,6 +205,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Security
 
+- Undo journals are created readable by their owner alone. A journal names every photo a run wrote,
+  with its folders.
 - The telemetry collector accepts only the fields photo-tagger sends, so a client can no longer set
   its own sample weight. It refuses a request that is not JSON before it reads the body, and an
   install id that is not a UUID.
