@@ -3487,6 +3487,90 @@ def test_a_short_timeout_is_valid_from_the_flag_and_from_the_environment(
     assert captured["options"].timeout_seconds == pytest.approx(0.5)
 
 
+def test_undo_dry_run_prints_would_undo_heading(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Undo --dry-run says 'Would undo run ...' rather than 'Undoing run ...'."""
+    sidecar = tmp_path / "a.xmp"
+    sidecar.write_text("generated", encoding="utf-8")
+    journal = _journal_with(tmp_path, sidecar, created=True)
+
+    with contextlib.suppress(SystemExit):
+        main_module.app(["undo", "--run", str(journal), "--dry-run"])
+
+    out = capsys.readouterr().out
+    assert f"Would undo run {journal.name}" in out
+    assert f"Undoing run {journal.name}" not in out
+
+
+def _missing_exiftool(_et: object) -> Any:  # noqa: ANN401 - stands in for managed_helper.
+    """Fail the way managed_helper does when ExifTool is on no PATH."""
+    msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
+    raise FileNotFoundError(msg)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["show"],
+        ["set", "--artist", "Ada"],
+        ["set", "--artist", "Ada", "--dry-run"],
+    ],
+)
+def test_show_and_set_name_a_missing_exiftool(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    """No ExifTool ends the command with exit 1 and says so, instead of a traceback."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    monkeypatch.setattr(cli_fields, "managed_helper", _missing_exiftool)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app([*command, "--input", str(image)])
+
+    assert exit_info.value.code == 1
+    assert "ExifTool not found" in capsys.readouterr().out
+
+
+def test_show_names_a_vanished_photo_rather_than_exiftool(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A photo deleted mid-run is reported as itself, not as a missing ExifTool."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    gone = FileNotFoundError(2, "No such file or directory", str(image))
+
+    with (
+        patch.object(cli_fields, "read_fields", side_effect=gone),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main_module.app(["show", "--input", str(image)])
+
+    out = capsys.readouterr().out
+    assert exit_info.value.code == 1
+    assert "ExifTool not found" not in out
+    assert "File not found" in out
+
+
+def test_a_configured_exiftool_that_is_not_there_counts_as_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Starting a configured binary that does not exist names that binary, not a photo."""
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", "/opt/tools/et-13")
+    exc = FileNotFoundError(2, "No such file or directory", "/opt/tools/et-13")
+
+    assert cli_fields._names_exiftool(exc) is True  # noqa: SLF001 - the rule under test.
+    assert (
+        cli_fields._names_exiftool(  # noqa: SLF001 - the rule under test.
+            FileNotFoundError(2, "No such file or directory", "/photos/a.jpg"),
+        )
+        is False
+    )
+
+
 @pytest.mark.parametrize(
     ("env", "cli_args", "expected"),
     [

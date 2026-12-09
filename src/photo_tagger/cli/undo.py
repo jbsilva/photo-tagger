@@ -5,8 +5,10 @@ from typing import Annotated
 
 from cyclopts import Parameter, validators
 from rich.console import Console
+from rich.markup import escape as escape_markup
 
 from photo_tagger import telemetry
+from photo_tagger.logging_setup import quiet_console_logging
 from photo_tagger.metadata.undo import (
     DELETED,
     RESTORED,
@@ -32,7 +34,9 @@ def _render_journal_list(console: Console) -> None:
             entries = count_targets(read_journal(path))
         except UndoError:  # pragma: no cover - listing must survive one unreadable journal
             entries = 0
-        console.print(f"  {path.name}  {entries} file(s)  {path}")
+        console.print(
+            f"  {escape_markup(path.name)}  {entries} file(s)  {escape_markup(str(path))}",
+        )
 
 
 # Undo outcomes that mean the file is back as it was. Anything else needs the user's attention,
@@ -48,8 +52,8 @@ def _render_undo_results(results: list[UndoResult], console: Console, *, dry_run
         ok = result.action in _UNDO_OK_ACTIONS
         colour = "green" if ok else "yellow"
         mark = f"[{colour}]{result.action:<9}[/{colour}]"
-        detail = f"  ({result.detail})" if result.detail else ""
-        console.print(f"  {mark}  {result.target}{detail}")
+        detail = f"  ({escape_markup(result.detail)})" if result.detail else ""
+        console.print(f"  {mark}  {escape_markup(str(result.target))}{detail}")
     skipped = [result for result in results if result.action not in _UNDO_OK_ACTIONS]
     if skipped:
         console.print(f"\n[yellow]{len(skipped)} entry/entries left alone.[/yellow]")
@@ -101,6 +105,7 @@ def undo(
     Exit status: 1 when there is nothing to undo or when any entry was left alone; 0 when every
     recorded write was put back.
     """
+    quiet_console_logging()
     console = Console()
     if show_list:
         _render_journal_list(console)
@@ -114,13 +119,14 @@ def undo(
     try:
         records = read_journal(journal_path)
     except UndoError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     if not records:
-        console.print(f"{journal_path} records no writes.")
+        console.print(f"{escape_markup(str(journal_path))} records no writes.")
         raise SystemExit(1)
 
-    console.print(f"Undoing run {journal_path.name}")
+    verb = "Would undo" if dry_run else "Undoing"
+    console.print(f"{verb} run {escape_markup(journal_path.name)}")
     results = undo_run(records, force=force, dry_run=dry_run)
     put_back = sum(result.action in _UNDO_OK_ACTIONS for result in results)
     telemetry.note(entries=len(results), put_back=put_back, left_alone=len(results) - put_back)

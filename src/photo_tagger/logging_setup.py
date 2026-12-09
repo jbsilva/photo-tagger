@@ -1,5 +1,6 @@
 """Loguru configuration shared by the CLI and any embedding caller."""
 
+import contextlib
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,6 +10,8 @@ from loguru import logger
 
 
 if TYPE_CHECKING:
+    from loguru import Record
+
     from photo_tagger.config import LogLevel
 
 
@@ -27,12 +30,45 @@ _CONSOLE_FORMAT = (
     "<yellow>{extra}</yellow>"
 )
 
+# The id of the console sink this module added last, so a command can swap that one sink alone
+# and leave every other sink (a log file, a test's capture, an embedding caller's own) in place.
+_CONSOLE_SINK: dict[str, int] = {}
+# The handler loguru installs on import: DEBUG to stderr, the console sink of a process that never
+# configured one.
+_LOGURU_DEFAULT_SINK = 0
+
 # Loguru's built-in sink prints everything, DEBUG included, to stderr. Anything logged before
 # setup_logging() runs (config loading happens at import time) would leak at DEBUG, so replace
 # that sink with an INFO console the moment this module is imported. setup_logging() then
 # reconfigures per the user's flags.
 logger.remove()
-logger.add(sys.stderr, level="INFO", colorize=True, format=_CONSOLE_FORMAT)
+_CONSOLE_SINK["id"] = logger.add(sys.stderr, level="INFO", colorize=True, format=_CONSOLE_FORMAT)
+
+
+def _format_quiet_record(record: Record) -> str:
+    """
+    Lay out a warning as its message, its context only when it has any, and its traceback.
+
+    A format given as a function gets no ``{exception}`` added by loguru, so it is added here, or a
+    ``logger.exception`` would lose the traceback that says what went wrong.
+    """
+    if record["extra"]:
+        return "{message} | {extra}\n{exception}"
+    return "{message}\n{exception}"
+
+
+def quiet_console_logging() -> None:
+    """
+    Swap the console sink for one that shows only warnings and errors, in a plain layout.
+
+    For the commands whose output is the report (``show``, ``set``, ``undo``): the usual INFO stream
+    would bury it, but a failed read must still reach the terminal. Only the console sink changes.
+    """
+    sink_id = _CONSOLE_SINK.pop("id", _LOGURU_DEFAULT_SINK)
+    # Already removed (by setup_logging, or by whoever embeds us): nothing to swap out.
+    with contextlib.suppress(ValueError):
+        logger.remove(sink_id)
+    _CONSOLE_SINK["id"] = logger.add(sys.stderr, level="WARNING", format=_format_quiet_record)
 
 
 def setup_logging(
@@ -78,7 +114,7 @@ def setup_logging(
         except OSError as exc:
             logger.warning("log_file_chmod_failed", file=str(log_file), error=str(exc))
     if console_log_level != "OFF":
-        logger.add(
+        _CONSOLE_SINK["id"] = logger.add(
             sys.stderr,
             level=console_log_level,
             colorize=True,

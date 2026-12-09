@@ -6,16 +6,17 @@ each one comes from. ``set`` writes the copyright and credit fields, or any ``--
 """
 
 import json
+import os
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
-from typing import TYPE_CHECKING, Annotated
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 from cyclopts import Parameter, validators
-from loguru import logger
 from rich import box
 from rich.console import Console
+from rich.markup import escape as escape_markup
 from rich.table import Table
 from rich.text import Text
 
@@ -33,7 +34,7 @@ from photo_tagger.cli.options import (
 )
 
 # Runtime import: cyclopts evaluates the Annotated[SidecarMode, ...] flag of the set command.
-from photo_tagger.config import SidecarMode  # noqa: TC001
+from photo_tagger.config import SidecarMode, exiftool_executable
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import resolve_image_batch
 from photo_tagger.errors import (
@@ -41,6 +42,7 @@ from photo_tagger.errors import (
     FieldError,
 )
 from photo_tagger.fields import SHOWN_FIELDS
+from photo_tagger.logging_setup import quiet_console_logging
 from photo_tagger.metadata import (
     SOURCE_SIDECAR,
     FieldSources,
@@ -72,8 +74,35 @@ def _quiet_logging() -> None:
     quiet is not the same as going silent, though: a failed ExifTool read must not come out as a
     photo with no metadata, so warnings still reach the terminal.
     """
-    logger.remove()
-    logger.add(sys.stderr, level="WARNING", format="{message}")
+    quiet_console_logging()
+
+
+def _names_exiftool(exc: FileNotFoundError) -> bool:
+    """
+    Say whether *exc* is about the ExifTool program rather than a photo.
+
+    The helper raises it with no file name when ExifTool is on no PATH, and starting a configured
+    binary that is not there names that binary. A photo that vanished mid-run names the photo, and
+    calling that a missing ExifTool would send the user reinstalling a tool that works.
+    """
+    if exc.filename is None:
+        return True
+    if not isinstance(exc.filename, str | bytes):
+        return False
+    named = Path(os.fsdecode(exc.filename))
+    configured = exiftool_executable()
+    return named.stem.casefold() == "exiftool" or (
+        configured is not None and named == Path(configured)
+    )
+
+
+def _stop_on_missing_file(console: Console, exc: FileNotFoundError) -> NoReturn:
+    """End the command with exit 1, naming what was missing: ExifTool, or a photo."""
+    if _names_exiftool(exc):
+        console.print(f"[red]ExifTool not found: {escape_markup(str(exc))}[/red]")
+    else:
+        console.print(f"[red]File not found: {escape_markup(os.fsdecode(exc.filename))}[/red]")
+    raise SystemExit(1) from exc
 
 
 def _two_column_table(first: str, second: str) -> Table:
@@ -95,7 +124,7 @@ def _render_readings(console: Console, readings: list[FieldReading]) -> None:
         tag = f"{reading.tag} (sidecar)" if reading.source == SOURCE_SIDECAR else reading.tag
         # Values come off the file, so they are printed as text: a keyword like "[b]" is a
         # keyword, not rich markup.
-        table.add_row(label, Text(reading.value), tag)
+        table.add_row(Text(label), Text(reading.value), Text(tag))
     console.print(table)
 
 
@@ -107,10 +136,10 @@ def _render_tag_dump(console: Console, by_file: dict[str, dict[str, str]]) -> No
     different values for the same tag, and ``--all`` is where somebody goes to see which is which.
     """
     for source, tags in by_file.items():
-        console.print(source, style="bold")
+        console.print(source, style="bold", markup=False)
         table = _two_column_table("Tag", "Value")
         for tag, value in sorted(tags.items()):
-            table.add_row(tag, Text(value))
+            table.add_row(Text(tag), Text(value))
         console.print(table)
 
 
@@ -140,7 +169,7 @@ def _show_one(
     if as_json:
         _emit_json_line({"file": str(image_file), "fields": [asdict(r) for r in readings]})
         return
-    console.print(str(image_file), style="bold")
+    console.print(str(image_file), style="bold", markup=False)
     if readings:
         _render_readings(console, readings)
     else:
@@ -201,14 +230,17 @@ def show(
     try:
         image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
     except DiscoveryError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     telemetry.note(photos=len(image_files))
     # One ExifTool process for the whole report: a folder of five thousand photos must not pay a
     # process spawn each.
-    with managed_helper(None) as helper:
-        for image_file in image_files:
-            _show_one(console, image_file, all_tags=all_tags, as_json=as_json, et=helper)
+    try:
+        with managed_helper(None) as helper:
+            for image_file in image_files:
+                _show_one(console, image_file, all_tags=all_tags, as_json=as_json, et=helper)
+    except FileNotFoundError as exc:
+        _stop_on_missing_file(console, exc)
 
 
 @dataclass(slots=True)
@@ -405,7 +437,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     try:
         fields = to_extra_fields(copyright_config)
     except FieldError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     if fields.is_empty:
         console.print(
@@ -417,7 +449,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     try:
         image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
     except DiscoveryError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
     output = OutputConfig(
@@ -429,22 +461,37 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     telemetry.note(photos=len(image_files))
     _refuse_fields_no_target_can_hold(console, image_files, fields, output)
     if dry_run:
-        _preview_fields(console, image_files, fields, output)
+        try:
+            _preview_fields(console, image_files, fields, output)
+        except FileNotFoundError as exc:
+            _stop_on_missing_file(console, exc)
         return
 
-    tally = _write_fields(
-        image_files,
-        fields,
-        output=output,
-        journal=open_journal(datetime.now(tz=UTC), enabled=undo_log),
-    )
+    journal = open_journal(datetime.now(tz=UTC), enabled=undo_log)
+    try:
+        tally = _write_fields(
+            image_files,
+            fields,
+            output=output,
+            journal=journal,
+        )
+    except FileNotFoundError as exc:
+        _stop_on_missing_file(console, exc)
     telemetry.note(written=tally.written, failed=len(tally.failed))
-    _report_fields(console, tally, len(image_files))
+    _report_fields(console, tally, len(image_files), journal=journal)
 
 
-def _report_fields(console: Console, tally: _FieldsTally, total: int) -> None:
+def _report_fields(
+    console: Console,
+    tally: _FieldsTally,
+    total: int,
+    *,
+    journal: UndoJournal | None = None,
+) -> None:
     """Print what a ``set`` run did, and exit 1 when any write failed."""
     console.print(f"[green]Wrote {tally.written} of {total} photo(s).[/green]")
+    if journal is not None and journal.entries:
+        console.print(f"Undo journal: {escape_markup(str(journal.path))}")
     if tally.kept:
         console.print(
             f"{tally.kept} photo(s) already carried everything asked for, and kept it. Pass "
@@ -457,7 +504,10 @@ def _report_fields(console: Console, tally: _FieldsTally, total: int) -> None:
             "anyway.[/yellow]",
         )
     if tally.failed:
-        console.print(f"[red]{len(tally.failed)} failed; see the log for what ExifTool said.[/red]")
+        console.print(
+            f"[red]{len(tally.failed)} failed; see the warnings above for what ExifTool said."
+            "[/red]",
+        )
         raise SystemExit(1)
 
 
@@ -495,10 +545,11 @@ def _preview_fields(
     output: OutputConfig,
 ) -> None:
     """Print the tags each photo would get under ``--dry-run``, without opening it for writing."""
-    sources = read_field_sources(image_files, fields.source_tags)
+    with managed_helper(None) as helper:
+        sources = read_field_sources(image_files, fields.source_tags, et=helper)
     for image_file in image_files:
-        console.print(str(image_file), style="bold")
+        console.print(str(image_file), style="bold", markup=False)
         table = _two_column_table("Tag", "Value")
         for tag, value in _resolve_for(fields, image_file, sources[image_file], output).items():
-            table.add_row(tag, Text(value))
+            table.add_row(Text(tag), Text(value))
         console.print(table)

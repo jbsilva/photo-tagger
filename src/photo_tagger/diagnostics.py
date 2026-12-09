@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from rich.console import Console
+from rich.markup import escape as escape_markup
 
 from photo_tagger import __version__
 from photo_tagger.config import exiftool_executable
@@ -134,7 +135,7 @@ def render_report(results: list[CheckResult], *, console: Console | None = None)
     console.print(f"photo-tagger {__version__} environment check\n")
     for result in results:
         mark = "[green]OK  [/green]" if result.ok else "[red]FAIL[/red]"
-        console.print(f"  {mark}  {result.name}: {result.detail}")
+        console.print(f"  {mark}  {escape_markup(result.name)}: {escape_markup(result.detail)}")
     all_ok = all(result.ok for result in results)
     summary = "[green]All checks passed.[/green]" if all_ok else "[red]Some checks failed.[/red]"
     console.print(f"\n{summary}")

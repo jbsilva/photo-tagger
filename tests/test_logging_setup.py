@@ -114,3 +114,47 @@ def test_setup_logging_adds_console_handler_without_file(tmp_path: Path) -> None
     logger.complete()
     # Console-only logging must not create the file log folder.
     assert not folder.exists()
+
+
+def test_quiet_console_shows_context_only_when_present_and_keeps_tracebacks(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No stray " | {}" on a bare warning, and logger.exception still prints its traceback."""
+    from photo_tagger import logging_setup  # noqa: PLC0415
+
+    logging_setup.quiet_console_logging()
+    try:
+        logger.info("hidden-info")
+        logger.warning("bare-warning")
+        logger.warning("with-context", file="a.jpg")
+        try:
+            msg = "boom"
+            raise ValueError(msg)  # noqa: TRY301 - the traceback under test.
+        except ValueError:
+            logger.exception("read-failed")
+    finally:
+        logger.remove(logging_setup._CONSOLE_SINK.pop("id"))  # noqa: SLF001 - test cleanup.
+
+    err = capsys.readouterr().err
+    assert "hidden-info" not in err
+    assert "bare-warning\n" in err
+    assert "bare-warning |" not in err
+    assert "with-context | {'file': 'a.jpg'}" in err
+    assert "Traceback" in err
+    assert "ValueError: boom" in err
+
+
+def test_quiet_console_leaves_other_sinks_alone() -> None:
+    """Going quiet swaps only the console sink, not a log file or a caller's own sink."""
+    from photo_tagger import logging_setup  # noqa: PLC0415
+
+    seen: list[str] = []
+    other = logger.add(lambda message: seen.append(message.record["message"]), level="DEBUG")
+    try:
+        logging_setup.quiet_console_logging()
+        logger.debug("still-recorded")
+    finally:
+        logger.remove(other)
+        logger.remove(logging_setup._CONSOLE_SINK.pop("id"))  # noqa: SLF001 - test cleanup.
+
+    assert seen == ["still-recorded"]

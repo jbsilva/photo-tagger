@@ -24,6 +24,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- `doctor`, `show`, `set`, and `undo` print file names with square brackets as they are, and `show`
+  and `set` say when ExifTool is missing.
 - `[output] dry_run` and `[display] json_output` no longer apply to `undo`, `set`, or `show`, and
   `--notify-sound=false` no longer turns off a saved `notify = true`.
 - GUI: the window no longer takes `MODEL_NAME`, `TEMPERATURE`, or the pacing variables from the
