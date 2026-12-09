@@ -1029,10 +1029,22 @@ def _write_pending(
         sidecar_overrides=options.sidecar_overrides,
         et=et,
         keep_current=options.preserve_existing_kw,
+        on_refused=lambda _target: _refused(ctx, image_path),
     )
     if ctx.journal is not None:
         ctx.journal.record_writes(image_path, targets, backup=options.backup_xmp)
     return written
+
+
+def _refused(ctx: _BatchContext, image_path: Path) -> None:
+    """
+    Mark a photo whose write ExifTool refused as failed for good.
+
+    The retry pass would write the same refused value again: it waited 5 seconds, rewrote the file,
+    and added a second history event, only to be refused once more.
+    """
+    with ctx.permanently_failed_lock:
+        ctx.permanently_failed[image_path] = FAILURE_METADATA_WRITE
 
 
 def _emit_outcome(
@@ -1147,6 +1159,10 @@ def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hook
             logger.error("retry_failed", index=index)
             # A clean False from process_photo means every step up to the write succeeded.
             ctx.usage.add_failure(FAILURE_METADATA_WRITE)
+        elif image_file in ctx.permanently_failed:
+            # ExifTool refused a value: this is the photo's final failure, as a retry's would be.
+            ctx.usage.add_failure(FAILURE_METADATA_WRITE)
+            logger.error("processing_failed", index=index, queued_for_retry=False)
         else:
             logger.error("processing_failed", index=index, queued_for_retry=True)
         _emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)

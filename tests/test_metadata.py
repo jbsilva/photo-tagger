@@ -2676,6 +2676,27 @@ def test_the_default_language_suffix_matches_in_any_case() -> None:
     assert payload == {"XMP-dc:Title-X-Default": "Foo"}
 
 
+@pytest.mark.parametrize(
+    ("line", "refused"),
+    [
+        ("Warning: Not a floating point number for XMP-xmp:Rating", True),
+        ("Warning: Tag 'XMP-dc:Heading' is not defined", True),
+        ("Warning: Sorry, EXIF:FileSize doesn't exist or isn't writable", True),
+        ("Warning: Can't convert XMP-xmpRights:Marked (not in PrintConv)", True),
+        ("Warning: Invalid tag name 'XMP-dc:Ti tle'", True),
+        # About the file, not a value: ExifTool ends those with the path.
+        ("Warning: Invalid EXIF text encoding for UserComment - /Photos for Mom/a.jpg", False),
+        ("Warning: [minor] Ignored empty rational value", False),
+        ("    1 image files updated", False),
+    ],
+)
+def test_only_a_refused_value_or_tag_is_reported(line: str, *, refused: bool) -> None:
+    """A path with " for " in it flagged every photo, and an unknown tag was never reported."""
+    from photo_tagger.metadata.exiftool_io import _is_refusal  # noqa: PLC0415
+
+    assert _is_refusal(line) is refused
+
+
 def test_one_spelling_each_keeps_the_last_of_one_tag() -> None:
     """The preview listed XMP-dc:Rights twice when --copyright and --set both named it."""
     from photo_tagger.metadata.codec import one_spelling_each  # noqa: PLC0415

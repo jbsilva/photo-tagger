@@ -205,3 +205,6 @@ class WriteResult(IntEnum):
     FAILED = 0
     WRITTEN = 1
     UNCHANGED = 2
+    # Written, but ExifTool refused a value (``--set XMP-xmp:Rating=five``). The file changed, so
+    # undo must know it; yet the photo does not hold what was asked, so it is no success either.
+    REFUSED = 3

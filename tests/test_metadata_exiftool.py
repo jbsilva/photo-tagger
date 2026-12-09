@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+from loguru import logger
 from PIL import Image
 
 from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
@@ -1033,3 +1034,33 @@ def test_a_raw_keeps_its_own_sidecar_beside_a_shared_one(tmp_path: Path) -> None
     own = tmp_path / "IMG_1.NEF.xmp"
     own.write_text("darktable's")
     assert existing_sidecar(raw) == own
+
+
+def test_a_value_exiftool_refuses_is_reported(tmp_path: Path) -> None:
+    """ExifTool exits 0 and writes the rest, so a refused value went unnoticed on every run."""
+    img = _write_jpeg(tmp_path / "rating.jpg")
+    refused: list[str] = []
+    handler = logger.add(
+        lambda message: refused.append(str(message.record["extra"].get("reason", ""))),
+        filter=lambda record: record["message"] == "metadata_value_refused",
+    )
+    try:
+        write_metadata(
+            img,
+            KeywordSet(),
+            title="Ok",
+            extra={"XMP-xmp:Rating": "five"},
+            backup=False,
+            use_sidecar=False,
+        )
+    finally:
+        logger.remove(handler)
+    assert any("XMP-xmp:Rating" in reason for reason in refused)
+
+
+def test_a_minor_warning_is_no_refusal_in_any_case() -> None:
+    """ExifTool writes "[Minor]" in some warnings, and the check only knew "[minor]"."""
+    from photo_tagger.metadata.exiftool_io import _is_refusal  # noqa: PLC0415 - private helper
+
+    assert not _is_refusal("Warning: [Minor] Bad format for XMP-xmp:Rating")
+    assert _is_refusal("Warning: Not a floating point number for XMP-xmp:Rating")

@@ -267,7 +267,7 @@ def _is_minor_error(exc: ExifToolExecuteError) -> bool:
     return _MINOR_ERROR_MARKER in streams.casefold()
 
 
-def _set_tags(helper: ExifToolHelper, set_kwargs: dict[str, Any], target: Path) -> None:
+def _set_tags(helper: ExifToolHelper, set_kwargs: dict[str, Any], target: Path) -> list[str]:
     """
     Apply the payload, retrying once with ``-m`` when exiftool refuses over a minor error.
 
@@ -291,3 +291,50 @@ def _set_tags(helper: ExifToolHelper, set_kwargs: dict[str, Any], target: Path) 
         retry_kwargs: dict[str, Any] = dict(set_kwargs)
         retry_kwargs["params"] = [*set_kwargs.get("params", []), _IGNORE_MINOR_ERRORS]
         helper.set_tags(**retry_kwargs)
+    return _report_refused_values(helper, target)
+
+
+# How ExifTool words a value or a tag it will not set (its SetNewValue warnings): a bad value
+# ("Not a floating point number for XMP-xmp:Rating"), a tag it does not know, one it cannot write.
+_REFUSALS = (
+    " for ",
+    " is not defined",
+    " not writable",
+    " isn't writable",
+    "can't convert ",
+    "invalid tag name",
+)
+
+
+def _is_refusal(line: str) -> bool:
+    """
+    Say whether one stderr line is ExifTool refusing a value or a tag it was asked to set.
+
+    A warning about the file itself is not one: ExifTool ends those with " - " and the file's path
+    (a path such as "Photos for Mom" would otherwise match " for "), and marks some "[minor]".
+    """
+    text = line.casefold()
+    # Casefolded first: ExifTool writes "[Minor]" in some warnings.
+    if not line.startswith("Warning:") or " - " in line or _MINOR_ERROR_MARKER in text:
+        return False
+    return any(marker in text for marker in _REFUSALS)
+
+
+def _report_refused_values(helper: ExifToolHelper, target: Path) -> list[str]:
+    """
+    Log, and return, each value ExifTool refused while it wrote the rest.
+
+    A value it cannot store (``--set XMP-xmp:Rating=five``: "Not a floating point number") costs a
+    warning on stderr and nothing else: the exit status says success, so the run reported the
+    value written, and every later run tried again.
+    """
+    stderr = getattr(helper, "last_stderr", "")
+    if not isinstance(stderr, str):
+        return []
+    refused: list[str] = []
+    for line in stderr.splitlines():
+        if _is_refusal(line):
+            reason = line.removeprefix("Warning:").strip()
+            refused.append(reason)
+            logger.warning("metadata_value_refused", target=str(target), reason=reason)
+    return refused

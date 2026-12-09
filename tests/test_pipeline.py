@@ -25,6 +25,7 @@ from photo_tagger.pacing import Pacer, PacingPlan
 from photo_tagger.pipeline import (
     AnalysisCallbacks,
     AnalysisConfig,
+    BatchTotals,
     ImageOutcome,
     ProcessingOptions,
     _analysis_config,
@@ -974,8 +975,6 @@ def test_run_batch_calls_on_complete_with_totals_even_on_failure(tmp_path: Path)
 
 def test_run_batch_swallows_on_complete_errors(tmp_path: Path) -> None:
     """An on_complete that raises is logged but does not change the exit semantics."""
-    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - test-local import.
-
     files = [tmp_path / "img.cr3"]
     files[0].write_text("x")
 
@@ -3073,3 +3072,35 @@ def test_analyze_photo_hands_over_the_context_before_the_model_runs(tmp_path: Pa
         )
 
     assert received == [_HASHED]
+
+
+def test_a_refused_write_is_not_written_again_by_the_retry_pass(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    ExifTool refused a value: the retry pass would refuse it again, after a second write.
+
+    It waited, rewrote the file, and added a second history event, to fail the same way.
+    """
+    image = tmp_path / "img.jpg"
+    image.write_text("x")
+    calls: list[Path] = []
+
+    def refusing_write(path: Path, *_args: object, **kwargs: Any) -> tuple[bool, list[object]]:  # noqa: ANN401
+        calls.append(path)
+        kwargs["on_refused"](path)
+        return False, []
+
+    with (
+        patch("photo_tagger.pipeline.write_metadata_everywhere", side_effect=refusing_write),
+        pytest.raises(BatchError) as error,
+    ):
+        run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions())
+
+    assert calls == [image]
+    assert patched_pipeline["analyze"].call_count == 1
+    totals = error.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert totals.retry_successes == 0
+    assert totals.failure_kinds == {"metadata-write": 1}

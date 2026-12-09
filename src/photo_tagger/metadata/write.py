@@ -36,7 +36,7 @@ from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]
@@ -56,6 +56,7 @@ def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are c
     sidecar_overrides: SidecarOverrides | None = None,
     et: ExifToolHelper | None = None,
     keep_current: bool = False,
+    on_refused: Callable[[Path], None] | None = None,
 ) -> tuple[bool, list[WriteTarget]]:
     """
     Write *image_path*'s metadata everywhere *sidecar_mode* asks for.
@@ -66,6 +67,9 @@ def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are c
     Returns whether every target was saved, and the ones that were written, for the caller's undo
     journal. A target that already carried every value counts as saved but was not touched, so it is
     left out. A partial failure under "both" still reports what landed, so undo can revert it.
+
+    *on_refused* is told of each target where ExifTool refused a tag or value: the same write would
+    be refused again, so a caller that retries failures must not retry this one.
     """
     targets = plan_writes(image_path, sidecar_mode, sidecar_overrides)
     # A --set of EXIF tags under "both": the photo takes them, and the sidecar has nothing to hold.
@@ -96,9 +100,12 @@ def write_metadata_everywhere(  # noqa: PLR0913 - distinct optional fields are c
         )
         if not result:
             continue
-        saved += 1
         if result != WriteResult.UNCHANGED:
             written.append(target)
+        if result != WriteResult.REFUSED:
+            saved += 1
+        elif on_refused is not None:
+            on_refused(target.path)
     return (saved == len(targets), written)
 
 
@@ -195,12 +202,12 @@ def _set_tags_guarded(
     target_path: Path,
     *,
     made_backup: Path | None,
-) -> None:
+) -> list[str]:
     """
     Run the write in *set_kwargs*, and clean up after a failure in the way that keeps a good copy.
 
-    The backup or the safety copy goes only when the target is still as it was: a failure that
-    changed it leaves the only good copy, and the log names it.
+    Return what :func:`_set_tags` returns. The backup or the safety copy goes only when the target
+    is still as it was: a failure that changed it leaves the only good copy, and the log names it.
 
     An interrupt (Ctrl-C) cleans up nothing. It stops the wait for ExifTool's answer, not ExifTool,
     which may still be about to copy its temporary file over the target: an unchanged file then
@@ -209,7 +216,7 @@ def _set_tags_guarded(
     guard = made_backup or _safety_copy(target_path)
     before = _file_state(target_path)
     try:
-        _set_tags(helper, set_kwargs, target_path)
+        refused = _set_tags(helper, set_kwargs, target_path)
     except Exception:
         if guard is not None and _file_state(target_path) != before:
             logger.error("write_failed_file_changed", target=str(target_path), copy=str(guard))
@@ -227,6 +234,7 @@ def _set_tags_guarded(
         raise
     if guard is not None and guard != made_backup:
         guard.unlink(missing_ok=True)
+    return refused
 
 
 def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
@@ -332,7 +340,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 "files": [safe_target],
                 "params": params,
             }
-            _set_tags_guarded(helper, set_kwargs, target_path, made_backup=made_backup)
+            refused = _set_tags_guarded(helper, set_kwargs, target_path, made_backup=made_backup)
     except _EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
         return WriteResult.FAILED
@@ -347,4 +355,4 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
         changed_tags=len(pending),
         backup_created=backup,
     )
-    return WriteResult.WRITTEN
+    return WriteResult.REFUSED if refused else WriteResult.WRITTEN
