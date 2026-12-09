@@ -25,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A folder scan skips a file it cannot inspect, and logs a folder it cannot list. Before, such a
+  file ended the scan, and an unreadable subfolder was left out without a word.
 - With `--workers`, a photo whose ExifTool could not start now fails with its reason in the reports,
   and the CSV report's `error` column is filled.
 - `vocabulary` reads Lightroom's CSV keyword export and counts a shared parent once per photo.

@@ -49,8 +49,39 @@ def _iter_directory_matches(
     Walking the directory once and comparing ``suffix.casefold()`` gives us the case-insensitive
     behavior the ``--ext`` help text has always advertised.
     """
-    iterator = directory.rglob("*") if recursive else directory.iterdir()
-    yield from (p for p in iterator if p.is_file() and p.suffix.casefold() in casefolded_exts)
+    for path in _directory_entries(directory, recursive=recursive):
+        try:
+            is_file = path.is_file()
+        except OSError as exc:
+            logger.warning("directory_entry_stat_failed", path=str(path), error=str(exc))
+            continue
+        if is_file and path.suffix.casefold() in casefolded_exts:
+            yield path
+
+
+def _log_scan_error(exc: OSError) -> None:
+    """Report a folder that could not be listed; the walk goes on with the rest of the tree."""
+    logger.warning("directory_scan_failed", directory=str(exc.filename), error=str(exc))
+
+
+def _directory_entries(directory: Path, *, recursive: bool) -> Iterator[Path]:
+    """
+    Yield the entries under *directory*, skipping any folder that cannot be listed.
+
+    An error raised inside ``rglob`` ends the whole generator, so one unreadable subfolder (or a NAS
+    share that drops for a moment) used to cut the scan short. ``Path.walk`` reports each folder's
+    error on its own and carries on.
+    """
+    if recursive:
+        for folder, _subfolders, names in directory.walk(on_error=_log_scan_error):
+            yield from (folder / name for name in names)
+        return
+    try:
+        entries = list(directory.iterdir())
+    except OSError as exc:
+        _log_scan_error(exc)
+        return
+    yield from entries
 
 
 def resolve_image_files(

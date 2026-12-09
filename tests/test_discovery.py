@@ -566,3 +566,49 @@ def test_make_skip_list_appender_survives_unreadable_and_unwritable_target(tmp_p
 
     # The write failure is swallowed; calling the appender must not raise.
     appender(tmp_path / "IMG_0001.CR3")
+
+
+def test_resolve_image_files_skips_an_unreadable_subfolder(tmp_path: Path) -> None:
+    """One folder that cannot be listed is skipped; the rest of the tree is still scanned."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    (tmp_path / "a" / "one.jpg").write_bytes(b"x")
+    second = tmp_path / "b" / "two.jpg"
+    second.write_bytes(b"x")
+    real_scandir = os.scandir
+
+    def flaky_scandir(path: str) -> object:
+        if os.path.basename(path) == "a":  # noqa: PTH119 - os.walk hands over a str.
+            raise PermissionError(13, "share dropped", path)
+        return real_scandir(path)
+
+    with patch("os.scandir", side_effect=flaky_scandir):
+        found = resolve_image_files([tmp_path], {".jpg"}, recursive=True)
+
+    assert found == [second.resolve()]
+
+
+def test_resolve_image_files_skips_a_folder_it_cannot_list(tmp_path: Path) -> None:
+    """A top folder that fails to list yields nothing instead of raising."""
+    denied = PermissionError(13, "denied", str(tmp_path))
+    with patch("pathlib.Path.iterdir", side_effect=denied):
+        assert resolve_image_files([tmp_path], {".jpg"}, recursive=False) == []
+
+
+def test_resolve_image_files_skips_an_entry_it_cannot_stat(tmp_path: Path) -> None:
+    """An entry whose stat fails is skipped while the other files in the folder are kept."""
+    (tmp_path / "bad.jpg").write_bytes(b"x")
+    good = tmp_path / "good.jpg"
+    good.write_bytes(b"x")
+    real_is_file = type(good).is_file
+
+    def flaky_is_file(path: Path) -> bool:
+        if path.name == "bad.jpg":
+            msg = "stale handle"
+            raise OSError(msg)
+        return real_is_file(path)
+
+    with patch("pathlib.Path.is_file", flaky_is_file):
+        found = resolve_image_files([tmp_path], {".jpg"}, recursive=False)
+
+    assert found == [good.resolve()]
