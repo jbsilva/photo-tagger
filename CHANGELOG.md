@@ -6,6 +6,8 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/jbsilva/photo-tagger/compare/v0.11.0...v0.11.1) - 2026-12-10
+
 ### Fixed
 
 - If the IPTC digest matched before a write, and each IPTC tag that the write changes has its XMP
