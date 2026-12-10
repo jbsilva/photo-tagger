@@ -19,6 +19,7 @@ from photo_tagger.errors import ImageDecodeError
 from photo_tagger.image_io import (
     _open_image,
     _to_rgb,
+    decodes,
     prepare_image_for_agent,
 )
 
@@ -67,6 +68,18 @@ def test_prepare_image_for_agent_resizes_when_max_size_smaller(tmp_path: Path) -
     out = prepare_image_for_agent(src, max_size=_RESIZE_TARGET)
     decoded = Image.open(BytesIO(out.data))
     assert max(decoded.size) <= _RESIZE_TARGET
+
+
+def test_decodes_tells_a_whole_jpeg_from_a_cut_one(tmp_path: Path) -> None:
+    """A JPEG cut short keeps its header but not its image: it does not decode."""
+    whole = tmp_path / "whole.jpg"
+    Image.new("RGB", (64, 64), color="red").save(whole, format="JPEG")
+    cut = tmp_path / "cut.jpg"
+    cut.write_bytes(whole.read_bytes()[:200])
+
+    assert decodes(whole) is True
+    assert decodes(cut) is False
+    assert decodes(tmp_path / "gone.jpg") is False
 
 
 def test_prepare_image_for_agent_raises_on_missing_file(tmp_path: Path) -> None:

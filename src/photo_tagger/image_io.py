@@ -314,6 +314,22 @@ def _shrink_then_convert(img: Image.Image, max_size: int) -> Image.Image:
     return img
 
 
+def decodes(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> bool:
+    """
+    Say whether *image_path* decodes, at the reduced size the model would get it.
+
+    For the JPEG of a RAW+JPEG pair: a JPEG cut short by a failed card copy keeps its EXIF, so it
+    still pairs, and the RAW must not fail with it. At the reduced size a JPEG decodes in a fraction
+    of the full time.
+    """
+    try:
+        _open_image(image_path, max_size)
+    except Exception as exc:  # noqa: BLE001 - every decoder failure means the same: it does not.
+        logger.warning("image_does_not_decode", file=image_path.name, error=str(exc))
+        return False
+    return True
+
+
 def prepare_image_for_agent(
     image_path: Path,
     jpg_quality: int = DEFAULT_JPEG_QUALITY,

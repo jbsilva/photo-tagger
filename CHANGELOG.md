@@ -16,6 +16,8 @@ This file lists all notable changes to this project. The format follows the
 
 - `--preserve-title` and `--preserve-description` keep only a caption in a file that the save
   writes. A JPEG embedded under `--sidecar-mode raw` no longer keeps the title of its RAW's sidecar.
+- A RAW whose paired JPEG does not decode (for example, a JPEG cut short by a failed card copy) is
+  analyzed from its own pixels and no longer fails with the JPEG.
 
 ## [0.11.1](https://github.com/jbsilva/photo-tagger/compare/v0.11.0...v0.11.1) - 2026-12-10
 

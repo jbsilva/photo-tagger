@@ -13,7 +13,7 @@ from photo_tagger.ai import (
     requests_per_photo,
 )
 from photo_tagger.cache import InferenceCache, content_cache_key, safe_cache_get, safe_cache_put
-from photo_tagger.image_io import prepare_image_for_agent
+from photo_tagger.image_io import decodes, prepare_image_for_agent
 from photo_tagger.keywords import limit_keyword_depth
 from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
 from photo_tagger.metadata import (
@@ -527,6 +527,25 @@ def _apply_vocabulary_and_cap(
     return keywords, mapped, dropped, unmatched
 
 
+def _usable_stand_in(
+    image_path: Path,
+    stand_in: Path | None,
+    config: AnalysisConfig,
+) -> Path | None:
+    """
+    Return *stand_in* when it decodes, else None: the RAW is then analyzed from its own pixels.
+
+    Under the write lock, as every read of a stand-in's pixels (see _load_pixels).
+    """
+    if stand_in is None:
+        return None
+    with target_lock(stand_in):
+        if decodes(stand_in, config.jpeg_dimensions):
+            return stand_in
+    logger.warning("pair_jpeg_unusable", file=image_path.name, jpeg=stand_in.name)
+    return None
+
+
 def _content_key(
     image_path: Path,
     context: ImageContext,
@@ -561,10 +580,12 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
 
     With *stand_in* (the JPEG of a RAW+JPEG pair), the model sees that file's pixels and the cache
     keys the answer by them, so the pair shares one answer and one model call. The metadata, the
-    prompt's context, and the write stay *image_path*'s own.
+    prompt's context, and the write stay *image_path*'s own. A stand-in that does not decode is left
+    out, and the photo is analyzed from its own pixels.
     """
     cb = callbacks or AnalysisCallbacks()
     use_cache = cache is not None and not config.bypass_cache_all
+    stand_in = _usable_stand_in(image_path, stand_in, config)
     pixels = stand_in or image_path
     with managed_helper(et) as helper:
         context = read_image_context(

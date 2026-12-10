@@ -124,6 +124,7 @@ def patched_pipeline(stub_image_bytes: BinaryContent) -> Any:  # noqa: ANN401
             "photo_tagger.pipeline.analysis.prepare_image_for_agent",
             return_value=stub_image_bytes,
         ),
+        patch("photo_tagger.pipeline.analysis.decodes", return_value=True),
         patch(
             "photo_tagger.pipeline.analysis.read_image_context",
             return_value=ImageContext(),
@@ -2975,6 +2976,28 @@ def test_run_batch_pays_one_call_for_a_pair_in_either_order(
 
     assert totals.success == 2  # noqa: PLR2004 - the two files of the pair
     assert patched_pipeline["analyze"].call_count == 1
+
+
+def test_a_raw_whose_jpeg_does_not_decode_is_analyzed_from_itself(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A JPEG cut short by a card copy fails alone; its RAW is still tagged, from its own pixels."""
+    raw, jpeg = _pair(tmp_path)
+
+    with (
+        patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
+        patch("photo_tagger.pipeline.analysis.decodes", return_value=False),
+        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent") as prepare,
+    ):
+        analyzer = Analyzer(
+            _FAKE_AGENT,
+            ProcessingOptions().analysis_config(""),
+            stand_ins={raw: jpeg},
+        )
+        analyzer.analyze(raw)
+
+    assert [call.args[0] for call in prepare.call_args_list] == [raw]
 
 
 def test_run_batch_keeps_a_pair_taken_at_two_times_apart(
