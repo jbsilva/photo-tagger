@@ -25,6 +25,7 @@ from loguru import logger
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
+from photo_tagger.metadata.write_plan import pairs_by_name
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
 from photo_tagger.vocabulary.matcher import _Entry, is_inflection
 
@@ -303,6 +304,19 @@ def build_session_vocabulary(
     return Vocabulary.from_entries(entries, fold_plurals=fold_plurals)
 
 
+def _one_vote_per_shot(members: list[Path], keywords: Mapping[Path, list[str]]) -> list[Path]:
+    """
+    Leave out each RAW that holds its JPEG's very keywords: the pair is one shot and one answer.
+
+    A RAW+JPEG pair gets one model answer (see photo_tagger.pipeline.pairs). Counted twice, that
+    answer outvoted a photo of its own in the shoot's tally of spellings and hierarchies.
+    """
+    pairs = pairs_by_name(members)
+    return [
+        path for path in members if path not in pairs or keywords[path] != keywords[pairs[path]]
+    ]
+
+
 def harmonize_shoot(
     keywords: Mapping[Path, list[str]],
     shoot: Iterable[Path],
@@ -320,7 +334,7 @@ def harmonize_shoot(
     """
     members = [path for path in shoot if path in keywords]
     vocabulary = build_session_vocabulary(
-        (keywords[path] for path in members),
+        (keywords[path] for path in _one_vote_per_shot(members, keywords)),
         output_language=output_language,
         user_vocabulary=user_vocabulary,
     )

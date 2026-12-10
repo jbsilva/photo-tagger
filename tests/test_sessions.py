@@ -337,6 +337,27 @@ def test_a_shoot_snaps_onto_its_majority_and_leaves_out_a_failed_photo() -> None
     assert snapped[third] == ["Seagull", "Sand"]
 
 
+def test_a_raw_jpeg_pair_counts_as_one_vote() -> None:
+    """A pair holds one model answer; counted twice, it outvoted the photo next to it."""
+    raw, jpeg, other = Path("/shoot/IMG_1.CR3"), Path("/shoot/IMG_1.JPG"), Path("/shoot/IMG_2.JPG")
+    keywords = {raw: ["seagull"], jpeg: ["seagull"], other: ["Seagull"]}
+
+    _vocabulary, snapped = harmonize_shoot(keywords, [raw, jpeg, other])
+
+    # One vote each, and a tie goes to the first spelling by code point.
+    assert snapped[raw] == snapped[jpeg] == snapped[other] == ["Seagull"]
+
+
+def test_a_pair_that_got_two_answers_counts_twice() -> None:
+    """Two answers (pairing turned off) are two votes, as two photos are."""
+    raw, jpeg, other = Path("/shoot/IMG_1.CR3"), Path("/shoot/IMG_1.JPG"), Path("/shoot/IMG_2.JPG")
+    keywords = {raw: ["seagull", "Sand"], jpeg: ["seagull"], other: ["Seagull"]}
+
+    _vocabulary, snapped = harmonize_shoot(keywords, [raw, jpeg, other])
+
+    assert snapped[other] == ["seagull"]
+
+
 @pytest.mark.parametrize(
     ("words", "kept"),
     [
