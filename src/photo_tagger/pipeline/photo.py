@@ -301,6 +301,7 @@ def write_pending(
         sidecar_overrides=options.sidecar_overrides,
         backup=options.backup_xmp,
         keep_current=options.preserve_existing_kw,
+        seed_raws=ctx.seed_raws,
     )
     # A change that keeps every field as the photo has it saves without a write: sent to the
     # writer as a failure, the empty write made the retry pass pay for a second answer.

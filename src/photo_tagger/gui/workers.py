@@ -69,7 +69,7 @@ from photo_tagger.watch import watch_batches
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping
     from pathlib import Path
 
     from photo_tagger.metadata import FieldSources
@@ -463,13 +463,20 @@ class SaveWorker(QObject):
         options: SaveOptions,
         journal: UndoJournal | None = None,
         services: GuiServices | None = None,
+        seed_raws: Mapping[Path, Path] | None = None,
     ) -> None:
-        """Store the resolved write jobs and the save options; nothing runs until run."""
+        """
+        Store the resolved write jobs and the save options; nothing runs until run.
+
+        *seed_raws* maps each JPEG in the window to the RAW of the same name (see
+        :func:`~photo_tagger.metadata.write_plan.raws_by_jpeg`).
+        """
         super().__init__()
         self._services = services or GuiServices.real()
         self._jobs = jobs
         self._options = options
         self._journal = journal
+        self._seed_raws = seed_raws
         self._emitted = 0
         self._stop = False
 
@@ -547,6 +554,7 @@ class SaveWorker(QObject):
                         self._options,
                         et=helper,
                         journal=self._journal,
+                        seed_raws=self._seed_raws,
                     )
             except Exception as exc:  # noqa: BLE001 - one photo's failure never stops the batch.
                 logger.exception("gui_save_failed", file=job.path.name, error=str(exc))

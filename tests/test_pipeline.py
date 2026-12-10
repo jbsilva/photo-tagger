@@ -3000,6 +3000,21 @@ def test_a_raw_whose_jpeg_does_not_decode_is_analyzed_from_itself(
     assert [call.args[0] for call in prepare.call_args_list] == [raw]
 
 
+def test_run_batch_tells_the_writer_which_raw_a_jpeg_shares_its_sidecar_with(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """By name alone, pairing on or off: the sidecar is shared by name either way."""
+    raw, jpeg = _pair(tmp_path)
+
+    run_batch([jpeg, raw], agent=_FAKE_AGENT, options=ProcessingOptions(pair_raw_jpeg=False))
+
+    seeds = {
+        call.args[0]: call.kwargs["seed_from"] for call in patched_pipeline["write"].call_args_list
+    }
+    assert seeds == {jpeg: raw, raw: None}
+
+
 def test_run_batch_keeps_a_pair_taken_at_two_times_apart(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

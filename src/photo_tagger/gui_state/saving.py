@@ -488,16 +488,20 @@ def writes_nothing(job: SaveJob, extra: Mapping[str, str]) -> bool:
     return _changes(job, extra).is_empty()
 
 
-def write_save_job(
+def write_save_job(  # noqa: PLR0913 - the job and its options plus three optional run helpers.
     job: SaveJob,
     extra: Mapping[str, str],
     options: SaveOptions,
     *,
     et: ExifToolLike | None = None,
     journal: UndoJournal | None = None,
+    seed_raws: Mapping[Path, Path] | None = None,
 ) -> PhotoWrite:
     """
     Write one resolved job through :func:`~photo_tagger.metadata.write_photo`, for any save.
+
+    *seed_raws* maps each JPEG of the save to the RAW of the same name, as the CLI's batch does: a
+    sidecar the JPEG makes then starts from the RAW's XMP.
 
     Each file written is recorded in *journal* as it is written, under its lock. A job with nothing
     to write (see :func:`writes_nothing`) succeeds and touches no file. ExifTool failing to start
@@ -511,6 +515,7 @@ def write_save_job(
         # RAW+JPEG pair shares one sidecar, so saving the second photo must not drop the keywords
         # the first just wrote. Edits made in another app since the read are kept the same way.
         keep_current=not options.overwrite_keywords,
+        seed_raws=seed_raws or {},
     )
     return write_photo(job.path, _changes(job, extra), policy, et=et, journal=journal)
 

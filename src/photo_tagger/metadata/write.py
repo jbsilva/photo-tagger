@@ -273,6 +273,21 @@ def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
     return found
 
 
+def _seed_source(image_path: Path, target_path: Path, seed_from: Path | None) -> Path | None:
+    """
+    Return the RAW whose XMP a new sidecar at *target_path* starts from, or None.
+
+    The photo itself, when it is a RAW. For a JPEG, the RAW of the same name (*seed_from*) whose
+    sidecar this very file is: a JPEG that wrote IMG.xmp first hid the RAW's rating and rights
+    behind it, since the RAW's own save then found the sidecar there and seeded nothing.
+    """
+    if is_raw_file(image_path):
+        return image_path
+    if seed_from is not None and write_target(seed_from, use_sidecar=True) == target_path:
+        return seed_from
+    return None
+
+
 def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a distinct input.
     helper: ExifToolLike,
     image_path: Path,
@@ -284,6 +299,7 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
     use_sidecar: bool,
     backup: bool,
     run_backups: RunBackups | None,
+    seed_from: Path | None = None,
 ) -> bool:
     """Back up, stamp, and write the *pending* tags; return True when a tag was refused."""
     # The stamp joins only a write that happens anyway. Compared like the rest, it would
@@ -292,11 +308,12 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
     # file, which dropped Finder tags and the creation date, turned a symlinked photo into
     # a separate copy, and broke hard links. The backup is made here instead, as a copy.
     made_backup = _backup_before_write(target_path, run_backups) if backup else None
+    source = _seed_source(image_path, target_path, seed_from)
     seeded = (
         use_sidecar
+        and source is not None
         and not target_path.exists()
-        and is_raw_file(image_path)
-        and _seed_sidecar_from_raw(helper, image_path, target_path)
+        and _seed_sidecar_from_raw(helper, source, target_path)
     )
     params: list[str] = ["-overwrite_original_in_place"]
     params.append(history_event_param(datetime.now().astimezone()))
@@ -331,6 +348,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
     et: ExifToolLike | None = None,
     keep_current: bool = False,
     run_backups: RunBackups | None = None,
+    seed_from: Path | None = None,
 ) -> WriteResult:
     """
     Write tags to either the image file or an XMP sidecar in Lightroom-compatible format.
@@ -356,6 +374,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             may have added some since this photo's read (see :func:`keep_current_keywords`).
         run_backups: The run's own backups, for a file whose ``*_original`` predates the run (see
             :class:`~photo_tagger.metadata.undo.RunBackups`). Only used when *backup* is set.
+        seed_from: For a JPEG, the RAW of the same name. A new sidecar that is that RAW's own
+            starts from the RAW's XMP, as it would if the RAW had written it first.
 
     Returns:
         WRITTEN on success, UNCHANGED when the target already carried every value (it is not
@@ -416,6 +436,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 use_sidecar=use_sidecar,
                 backup=backup,
                 run_backups=run_backups,
+                seed_from=seed_from,
             )
     except EXIFTOOL_ERRORS as e:
         logger.exception("xmp_write_failed", error=str(e), target=str(target_path))

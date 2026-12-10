@@ -1389,6 +1389,42 @@ def test_a_new_raw_sidecar_starts_with_the_raw_s_own_xmp(tmp_path: Path) -> None
     assert not (tmp_path / ("IMG.xmp" + BACKUP_SUFFIX)).exists()
 
 
+def test_a_jpeg_that_makes_the_shared_sidecar_starts_it_from_the_raw(tmp_path: Path) -> None:
+    """NEF sorts after JPG: the JPEG made IMG.xmp first, and the RAW's rating never got in."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+
+    ok, _ = write_photo(
+        jpeg,
+        PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+        WritePolicy(backup=False, sidecar_mode="all", seed_raws={jpeg: raw}),
+    )
+
+    assert ok
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:Rating", "XMP:Subject"])
+    assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rating the RAW carried
+    assert tags["XMP:Subject"] == "Heron"
+
+
+def test_a_jpeg_does_not_seed_from_a_raw_with_a_sidecar_of_its_own(tmp_path: Path) -> None:
+    """A RAW with IMG.orf.xmp (digiKam's name) does not read IMG.xmp, so it is not its sidecar."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
+    (tmp_path / "IMG.orf.xmp").write_bytes(b"")
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+
+    ok, _ = write_photo(
+        jpeg,
+        PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+        WritePolicy(backup=False, sidecar_mode="all", seed_raws={jpeg: raw}),
+    )
+
+    assert ok
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:Rating"])
+    assert "XMP:Rating" not in tags
+
+
 def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path: Path) -> None:
     """The RAW's own keywords are copied in first; an overwrite must still replace them."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})

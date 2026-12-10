@@ -187,6 +187,9 @@ class BatchContext:
     # Seconds to wait before the retry pass: a first-pass failure often means the server is
     # overloaded or mid-restart, and asking again at once retries into the same outage.
     retry_delay: float = 0.0
+    # Each JPEG of the batch to the RAW of the same name: a sidecar the JPEG makes starts from the
+    # RAW's XMP (see WritePolicy).
+    seed_raws: dict[Path, Path] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

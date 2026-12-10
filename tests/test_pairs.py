@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from photo_tagger.metadata import FieldSources
-from photo_tagger.metadata.write_plan import pairs_by_name
+from photo_tagger.metadata.write_plan import pairs_by_name, raws_by_jpeg
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
 
 
@@ -118,3 +118,10 @@ def test_jpegs_first_keeps_the_order_without_pairs() -> None:
     files = [Path("b.CR3"), Path("a.JPG")]
 
     assert jpegs_first(files, {}) == files
+
+
+def test_raws_by_jpeg_maps_a_jpeg_to_the_first_raw_of_its_name() -> None:
+    """A CR3 and the DNG made from it share the JPEG's sidecar; the first by name seeds it."""
+    cr3, dng, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.DNG"), Path("a/IMG_1.JPG")
+
+    assert raws_by_jpeg([jpeg, dng, cr3, Path("a/IMG_2.JPG")]) == {jpeg: cr3}

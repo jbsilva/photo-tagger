@@ -10,6 +10,7 @@ from photo_tagger.cache import open_memory_cache
 from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
+from photo_tagger.metadata.write_plan import raws_by_jpeg
 from photo_tagger.vocabulary import near_matches
 
 
@@ -382,6 +383,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         journal=journal,
         pacer=pacer,
         retry_delay=_RETRY_PASS_DELAY_SECONDS if retry_delay is None else retry_delay,
+        seed_raws=raws_by_jpeg(image_files),
     )
 
     try:

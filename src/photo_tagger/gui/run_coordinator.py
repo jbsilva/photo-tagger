@@ -67,9 +67,12 @@ from photo_tagger.gui_state.usage import (
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_summary
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata.undo import open_journal
+from photo_tagger.metadata.write_plan import raws_by_jpeg
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QWidget
 
@@ -404,6 +407,7 @@ class RunCoordinator(QObject):
             options=options,
             journal=self._single_save_journal(),
             services=self._host.services,
+            seed_raws=self._seed_raws(),
         )
         worker.file_done.connect(self._on_single_save_done)
         worker.finished.connect(self._on_single_save_finished)
@@ -520,10 +524,15 @@ class RunCoordinator(QObject):
             options=options,
             journal=self._save_journal,
             services=self._host.services,
+            seed_raws=self._seed_raws(),
         )
         worker.file_done.connect(self._on_save_done)
         worker.finished.connect(self._on_save_finished)
         self._save_job.start(worker)
+
+    def _seed_raws(self) -> dict[Path, Path]:
+        """Map each JPEG in the window to its RAW, so a sidecar the JPEG makes starts from it."""
+        return raws_by_jpeg(item.path for item in self._host.items.values())
 
     def _on_save_done(
         self,

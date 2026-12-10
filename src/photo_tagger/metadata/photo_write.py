@@ -60,13 +60,16 @@ class WritePolicy:
 
     *keep_current* also keeps the keywords a target holds at the moment of the write, read under
     its lock: a RAW+JPEG pair shares one sidecar, so the second photo's save must not drop what
-    the first just wrote.
+    the first just wrote. *seed_raws* maps a JPEG to the RAW of the same name (see
+    :func:`~photo_tagger.metadata.write_plan.raws_by_jpeg`): when the JPEG makes their sidecar,
+    it starts from the RAW's XMP.
     """
 
     sidecar_mode: SidecarMode
     sidecar_overrides: SidecarOverrides | None = None
     backup: bool = True
     keep_current: bool = False
+    seed_raws: Mapping[Path, Path] = field(default_factory=dict)
 
 
 class PhotoWrite(NamedTuple):
@@ -147,6 +150,7 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
                 et=et,
                 keep_current=policy.keep_current,
                 run_backups=journal.run_backups if journal is not None else None,
+                seed_from=policy.seed_raws.get(image_path),
             )
             if not result:
                 continue

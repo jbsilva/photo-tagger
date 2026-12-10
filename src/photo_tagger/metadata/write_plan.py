@@ -59,6 +59,19 @@ def pairs_by_name(image_files: Iterable[Path]) -> dict[Path, Path]:
     return pairs
 
 
+def raws_by_jpeg(image_files: Iterable[Path]) -> dict[Path, Path]:
+    """
+    Map each JPEG to the RAW of the same name, whose sidecar a JPEG's own sidecar save shares.
+
+    A JPEG that writes IMG.xmp first must start it from the RAW's XMP, as the RAW would have (see
+    write_metadata). With two RAWs of one name, the first by name serves.
+    """
+    found: dict[Path, Path] = {}
+    for raw, jpeg in sorted(pairs_by_name(image_files).items()):
+        found.setdefault(jpeg, raw)
+    return found
+
+
 def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:
     """
     Report whether *image_path* gets an XMP sidecar under *mode*.

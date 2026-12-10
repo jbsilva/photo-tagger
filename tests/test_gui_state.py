@@ -2955,6 +2955,16 @@ def test_write_save_job_touches_no_file_when_there_is_nothing_to_write() -> None
     write.assert_not_called()
 
 
+def test_write_save_job_passes_the_raw_a_jpeg_shares_its_sidecar_with() -> None:
+    """As in the CLI: a sidecar the JPEG makes starts from its RAW's XMP."""
+    jpeg, raw = Path("/IMG.JPG"), Path("/IMG.CR3")
+    job = SaveJob(path=jpeg, keywords=KeywordSet(), title="T", description=None)
+    with patch("photo_tagger.gui_state.saving.write_photo") as write:
+        write_save_job(job, {}, SaveOptions(), seed_raws={jpeg: raw})
+
+    assert write.call_args.args[2].seed_raws == {jpeg: raw}
+
+
 def test_write_save_job_hands_the_save_options_to_the_writer() -> None:
     """The single save and the batch write a photo the same way: through these options."""
     job = SaveJob(path=Path("/a.jpg"), keywords=KeywordSet(), title="T", description=None)
