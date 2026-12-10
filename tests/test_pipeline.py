@@ -15,7 +15,7 @@ from pydantic_ai import BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
 
 from photo_tagger.ai import _attach_partial_usage
-from photo_tagger.cache import content_cache_key
+from photo_tagger.cache import content_cache_key, open_memory_cache
 from photo_tagger.errors import BatchError, MetadataReadError
 from photo_tagger.failures import FAILURE_METADATA_WRITE, FAILURE_MODEL_API
 from photo_tagger.fields import ExtraFields
@@ -2892,6 +2892,35 @@ def test_run_batch_hashes_nothing_when_no_two_files_share_a_size(
 
     opened.assert_not_called()
     assert patched_pipeline["analyze"].call_count == len(files)
+
+
+def test_analyzer_answers_a_raw_from_its_stand_in(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """The RAW is shown the JPEG's pixels and keyed by them, so it replays the JPEG's answer."""
+    raw, jpeg = tmp_path / "IMG_1.NEF", tmp_path / "IMG_1.JPG"
+    raw.write_text("raw bytes")
+    jpeg.write_text("jpeg")
+    analyzer = Analyzer(
+        _FAKE_AGENT,
+        ProcessingOptions().analysis_config(""),
+        cache=open_memory_cache(),
+        stand_ins={raw: jpeg},
+        owned=True,
+    )
+
+    with (
+        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent") as prepare,
+        analyzer,
+    ):
+        analyzer.analyze(jpeg)
+        replayed = analyzer.analyze(raw)
+
+    assert patched_pipeline["analyze"].call_count == 1
+    assert replayed.from_cache is True
+    assert [call.args[0] for call in prepare.call_args_list] == [jpeg]
 
 
 def test_may_hold_copies_skips_a_file_it_cannot_stat(tmp_path: Path) -> None:

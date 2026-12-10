@@ -19,8 +19,10 @@ from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repa
 from photo_tagger.metadata import (
     ImageContext,
     managed_helper,
+    read_content_hash,
     read_image_context,
 )
+from photo_tagger.metadata.exiftool_io import target_lock
 from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
 from photo_tagger.providers import sent_api_key
 from photo_tagger.script_guard import find_in_result
@@ -96,6 +98,22 @@ def _mixes_as_written(inference: InferenceResult, config: AnalysisConfig, file_n
     return find_in_result(_as_written(inference, config, file_name)) is not None
 
 
+def _load_pixels(image_path: Path, config: AnalysisConfig) -> BinaryContent:
+    """
+    Load the image the model sees, while no worker of this run writes into the file.
+
+    The JPEG of a RAW+JPEG pair is read by the RAW's worker too, and the JPEG's own worker may be
+    embedding its metadata at that moment: ExifTool rewrites the file in place, and a read halfway
+    through gets a broken image.
+    """
+    with target_lock(image_path):
+        return prepare_image_for_agent(
+            image_path,
+            jpg_quality=config.jpeg_quality,
+            max_size=config.jpeg_dimensions,
+        )
+
+
 def _run_model_for_photo(
     image_path: Path,
     agent: Agent[None, GeneratedMetadata],
@@ -104,11 +122,7 @@ def _run_model_for_photo(
     callbacks: AnalysisCallbacks,
 ) -> tuple[InferenceResult, bool]:
     """Prepare JPEG bytes, call the model, and repair mixed writing systems when enabled."""
-    jpeg_bytes = prepare_image_for_agent(
-        image_path,
-        jpg_quality=config.jpeg_quality,
-        max_size=config.jpeg_dimensions,
-    )
+    jpeg_bytes = _load_pixels(image_path, config)
     inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
     if not config.repair_language or not _mixes_as_written(inference, config, image_path.name):
         return inference, False
@@ -143,11 +157,7 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
         logger.info("foreign_script_repair_skipped", file=image_path.name, reason="tried_before")
         return cached, False
     try:
-        jpeg_bytes = prepare_image_for_agent(
-            image_path,
-            jpg_quality=config.jpeg_quality,
-            max_size=config.jpeg_dimensions,
-        )
+        jpeg_bytes = _load_pixels(image_path, config)
     except Exception as exc:  # noqa: BLE001 - a failed repair keeps the cached answer.
         # The cached answer is still good; losing it to a decoder hiccup would fail a tagged photo.
         logger.warning("foreign_script_repair_failed", file=image_path.name, error=str(exc))
@@ -517,6 +527,20 @@ def _apply_vocabulary_and_cap(
     return keywords, mapped, dropped, unmatched
 
 
+def _content_key(
+    image_path: Path,
+    context: ImageContext,
+    *,
+    stand_in: Path | None,
+    et: ExifToolLike,
+) -> str | None:
+    """Return the cache key of the pixels the model sees: the stand-in's, when there is one."""
+    if stand_in is None:
+        return content_cache_key(image_path, context.content_hash)
+    with target_lock(stand_in):  # the stand-in's own worker may be writing it (see _load_pixels)
+        return content_cache_key(stand_in, read_content_hash(stand_in, et=et))
+
+
 def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.
     image_path: Path,
     agent: Agent[None, GeneratedMetadata],
@@ -526,6 +550,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     cache: InferenceCache | None = None,
     inflight: tuple[dict[str, threading.Event], threading.Lock] | None = None,
     callbacks: AnalysisCallbacks | None = None,
+    stand_in: Path | None = None,
 ) -> PhotoAnalysis:
     """
     Read metadata, run the model (or replay cache), repair scripts, and snap keywords.
@@ -533,14 +558,19 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     This is the single analysis path shared by both the CLI batch pipeline and the desktop GUI so
     prompt assembly, cache keying, mixed-script repair, vocabulary snapping, keyword caps, and
     ExifTool helper reuse stay identical across frontends.
+
+    With *stand_in* (the JPEG of a RAW+JPEG pair), the model sees that file's pixels and the cache
+    keys the answer by them, so the pair shares one answer and one model call. The metadata, the
+    prompt's context, and the write stay *image_path*'s own.
     """
     cb = callbacks or AnalysisCallbacks()
     use_cache = cache is not None and not config.bypass_cache_all
+    pixels = stand_in or image_path
     with managed_helper(et) as helper:
         context = read_image_context(
             image_path,
             et=helper,
-            include_content_hash=use_cache,
+            include_content_hash=use_cache and stand_in is None,
             field_tags=config.field_tags,
             # The write that follows replaces keywords and captions with what it was given, so
             # a photo whose metadata could not be read fails rather than lose it.
@@ -551,10 +581,14 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
         if cb.on_context is not None:
             cb.on_context(context)
 
+        if stand_in is not None:
+            logger.info("analyzing_pair_from", file=image_path.name, pixels=stand_in.name)
         contextual_prompt = _build_analysis_prompt(config, context)
-        content_key = content_cache_key(image_path, context.content_hash) if use_cache else None
+        content_key = (
+            _content_key(image_path, context, stand_in=stand_in, et=helper) if use_cache else None
+        )
         resolution = _resolve_photo_inference(
-            image_path,
+            pixels,
             agent,
             config,
             contextual_prompt=contextual_prompt,

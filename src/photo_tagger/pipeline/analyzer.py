@@ -20,7 +20,7 @@ from photo_tagger.providers import sent_api_key
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
     from types import TracebackType
 
@@ -46,9 +46,13 @@ class Analyzer:
     With *owned*, the run made *agent* and opened *cache* for this analyzer alone, so :meth:`close`
     closes them too: the agent's client on the calling thread's loop, that loop, and the cache. The
     CLI keeps both open across the batches of a watch, so its analyzers own neither.
+
+    *stand_ins* maps a RAW to the JPEG of its RAW+JPEG pair: the RAW is analyzed from the JPEG's
+    pixels, under the JPEG's cache key, so the two files share one answer (see
+    :mod:`photo_tagger.pipeline.pairs`).
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the agent and its settings plus four optional parts of a run.
         self,
         agent: PhotoAgent,
         config: AnalysisConfig,
@@ -56,11 +60,13 @@ class Analyzer:
         cache: InferenceCache | None = None,
         agent_factory: Callable[[], PhotoAgent] | None = None,
         owned: bool = False,
+        stand_ins: Mapping[Path, Path] | None = None,
     ) -> None:
         """Analyze with *agent* and *config*, through *cache* when there is one."""
         self.agent = agent
         self.config = config
         self.cache = cache
+        self.stand_ins: Mapping[Path, Path] = stand_ins or {}
         self._owned = owned
         self._owner_thread = threading.get_ident()
         self._pool = (
@@ -117,6 +123,7 @@ class Analyzer:
             cache=self.cache,
             inflight=(self.inflight, self.inflight_lock),
             callbacks=callbacks,
+            stand_in=self.stand_ins.get(image_path),
         )
 
     def close(self) -> None:
