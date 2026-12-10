@@ -7,7 +7,7 @@ The run behind ``tag`` and ``watch``: the setup a run builds once, and one batch
 
 import contextlib
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Self
 
@@ -15,7 +15,7 @@ from loguru import logger
 
 from photo_tagger import config_file
 from photo_tagger.ai import client_of_agent, close_on_current_loop, create_agent
-from photo_tagger.cache import build_cache_namespace, open_cache
+from photo_tagger.cache import build_cache_namespace, open_cache, open_memory_cache
 from photo_tagger.cli.options import (
     LogConfig,
     RunOptions,
@@ -56,6 +56,7 @@ from photo_tagger.notify import APP_NAME, notify
 from photo_tagger.observability import configure_tracing
 from photo_tagger.pacing import Pacer, build_pacer
 from photo_tagger.pipeline import BatchTotals, ImageOutcome, ProcessingOptions, run_batch
+from photo_tagger.pipeline.pairs import EarlierPhotos
 from photo_tagger.progress import batch_progress
 from photo_tagger.prompt_context import prompt_with_hint
 from photo_tagger.providers import redact_url
@@ -239,6 +240,18 @@ class RunSetup:
     journal: UndoJournal | None = None
     # Whether writes are recorded at all, so a rotated journal knows to stay switched off.
     journal_enabled: bool = True
+    # The photos of the batches before this one: a watch pairs a RAW with a JPEG that came first.
+    earlier: EarlierPhotos = field(default_factory=EarlierPhotos)
+
+    def share_answers_across_batches(self) -> None:
+        """
+        Keep the model's answers in memory for the whole watch, when there is no cache file.
+
+        A RAW that settles a batch after its JPEG replays the JPEG's answer from the cache. Each
+        batch's own in-memory cache went with it, and the RAW paid for a second, different answer.
+        """
+        if self.cache is None:
+            self.cache = open_memory_cache()
 
     def start_journal(self) -> None:
         """Open a journal for the batch about to run, reporting what the previous one recorded."""
@@ -477,23 +490,28 @@ def process_batch(image_files: list[Path], setup: RunSetup) -> None:
             ),
         )
 
-    with batch_progress(len(image_files), enabled=setup.run.display.progress_bar) as progress:
-        run_batch(
-            image_files,
-            setup.agent,
-            setup.options,
-            on_success=setup.on_success,
-            on_complete=_on_complete,
-            user_prompt=setup.user_prompt,
-            workers=setup.workers,
-            progress=progress,
-            cache=setup.cache,
-            on_image_result=combine_image_result_callbacks(setup.on_image_result, stats),
-            session_plan=plan,
-            journal=setup.journal,
-            pacer=setup.pacer,
-            agent_factory=setup.agent_factory,
-        )
+    try:
+        with batch_progress(len(image_files), enabled=setup.run.display.progress_bar) as progress:
+            run_batch(
+                image_files,
+                setup.agent,
+                setup.options,
+                on_success=setup.on_success,
+                on_complete=_on_complete,
+                user_prompt=setup.user_prompt,
+                workers=setup.workers,
+                progress=progress,
+                cache=setup.cache,
+                on_image_result=combine_image_result_callbacks(setup.on_image_result, stats),
+                session_plan=plan,
+                journal=setup.journal,
+                pacer=setup.pacer,
+                agent_factory=setup.agent_factory,
+                earlier=setup.earlier.snapshot(),
+            )
+    finally:
+        # A failed batch's photos came first all the same: their answers are in the cache.
+        setup.earlier.add(image_files)
 
 
 def write_empty_summary(run: RunOptions) -> None:

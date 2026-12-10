@@ -29,11 +29,15 @@ if TYPE_CHECKING:
 # The times the camera wrote into each file. Not the sidecar's: the RAW and the JPEG share
 # IMG.xmp, so its time would make any two files of one name look like one shot.
 _CAMERA_TIME_TAGS = (TAG_EXIF_DATE_TIME_ORIGINAL, "EXIF:CreateDate")
+# How many photos a watch remembers while their partner may still arrive. The two files of a shot
+# land seconds apart, so this only caps a long watch of a folder that holds no pairs at all.
+_EARLIER_LIMIT = 10_000
 
 
 def raw_jpeg_pairs(
     image_files: Iterable[Path],
     *,
+    earlier: Iterable[Path] = (),
     et: ExifToolLike | None = None,
 ) -> dict[Path, Path]:
     """
@@ -41,8 +45,13 @@ def raw_jpeg_pairs(
 
     The name alone is not enough: a camera's ``IMG_1234.CR3`` and a phone's ``IMG_1234.JPG`` can
     share a folder. A pair whose capture times differ, or that lacks one, stays two photos.
+
+    *earlier* are the photos of a watch's earlier batches. A photo whose partner came in one of
+    them maps to that partner, RAW or JPEG: it replays the answer its partner got (see
+    :func:`_partners_in`).
     """
-    candidates = pairs_by_name(image_files)
+    batch = list(image_files)
+    candidates = pairs_by_name(batch) | _partners_in(batch, earlier)
     if not candidates:
         return {}
     times = _camera_times({*candidates, *candidates.values()}, et=et)
@@ -53,6 +62,58 @@ def raw_jpeg_pairs(
     }
     logger.info("raw_jpeg_pairs_found", pairs=len(pairs), unmatched=len(candidates) - len(pairs))
     return pairs
+
+
+def _partners_in(batch: list[Path], earlier: Iterable[Path]) -> dict[Path, Path]:
+    """
+    Map each photo of *batch* to its partner among *earlier* photos, RAW or JPEG alike.
+
+    A watch tags each batch as it settles, and the small JPEG often settles a poll before its RAW.
+    The later file is then analyzed from the earlier one's pixels, under its cache key, so it
+    replays that answer instead of asking for a second one.
+    """
+    in_batch = set(batch)
+    before = set(earlier) - in_batch
+    if not before:
+        return {}
+    found: dict[Path, Path] = {}
+    for raw, jpeg in sorted(pairs_by_name([*batch, *before]).items()):
+        if raw in in_batch and jpeg in before:
+            found[raw] = jpeg
+        elif jpeg in in_batch and raw in before:
+            found.setdefault(jpeg, raw)
+    return found
+
+
+class EarlierPhotos:
+    """
+    The photos of a watch's earlier batches whose RAW+JPEG partner may still arrive.
+
+    Each batch pairs its own photos with these (see :func:`raw_jpeg_pairs`). Both files of a pair
+    are forgotten once both came, and the oldest photo once there are more than *limit*, so a watch
+    that runs for days does not pair each batch against every photo it ever saw.
+    """
+
+    def __init__(self, limit: int = _EARLIER_LIMIT) -> None:
+        """Start with no photos; :meth:`add` records each batch once it ran."""
+        self._limit = limit
+        # A dict, not a set: it keeps the order the photos came in, so the oldest goes first.
+        self._files: dict[Path, None] = {}
+
+    def snapshot(self) -> tuple[Path, ...]:
+        """Return the photos remembered now, oldest first."""
+        return tuple(self._files)
+
+    def add(self, batch: Iterable[Path]) -> None:
+        """Remember the photos of *batch*, then forget the pairs now complete and the oldest."""
+        for path in batch:
+            self._files.pop(path, None)
+            self._files[path] = None
+        for raw, jpeg in pairs_by_name(self._files).items():
+            self._files.pop(raw, None)
+            self._files.pop(jpeg, None)
+        while len(self._files) > self._limit:
+            del self._files[next(iter(self._files))]
 
 
 def _camera_times(paths: Iterable[Path], *, et: ExifToolLike | None) -> dict[Path, datetime]:

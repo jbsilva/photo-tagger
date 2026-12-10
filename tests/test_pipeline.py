@@ -3015,6 +3015,33 @@ def test_run_batch_tells_the_writer_which_raw_a_jpeg_shares_its_sidecar_with(
     assert seeds == {jpeg: raw, raw: None}
 
 
+def test_a_raw_in_a_later_batch_replays_the_answer_its_jpeg_got(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A watch's JPEG settles a poll before its RAW; the RAW replays the JPEG's answer."""
+    raw, jpeg = _pair(tmp_path)
+    cache = open_memory_cache()
+    assert cache is not None
+
+    with (
+        cache,
+        patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
+        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+    ):
+        run_batch([jpeg], agent=_FAKE_AGENT, options=ProcessingOptions(), cache=cache)
+        totals = run_batch(
+            [raw],
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            cache=cache,
+            earlier=[jpeg],
+        )
+
+    assert patched_pipeline["analyze"].call_count == 1
+    assert totals.cache_hits == 1
+
+
 def test_run_batch_keeps_a_pair_taken_at_two_times_apart(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

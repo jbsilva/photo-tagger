@@ -156,6 +156,7 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)
     with cli_run.build_run_setup(run, beacons, open_initial_journal=False) as setup:
+        setup.share_answers_across_batches()
         _watch_batches(run, watch_config, setup, newer_than=newer_than, older_than=older_than)
     # Reached only when the watch ended the normal way (Ctrl-C). A fatal error goes up to
     # tag_watch, whose crash or stop beacon stands for the session instead.

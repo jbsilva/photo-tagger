@@ -2289,6 +2289,34 @@ def test_watch_tags_each_batch_with_one_shared_setup(tmp_path: Path) -> None:
     assert setups[0] is setups[1]
 
 
+def test_watch_pairs_a_raw_with_a_jpeg_from_an_earlier_batch(tmp_path: Path) -> None:
+    """The RAW's batch knows the JPEG came first, and the answers outlive each batch."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    jpeg = _settled_photo(inbox / "IMG_1.jpg")
+    seen: list[tuple[list[Path], list[Path], object]] = []
+
+    def fake_run_batch(image_files: list[Path], *_args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        seen.append((list(image_files), list(kwargs["earlier"]), kwargs["cache"]))
+        if len(seen) == 1:
+            _settled_photo(inbox / "IMG_1.cr3")
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+    ):
+        _run_app(["watch", "--input", str(inbox), "--ext", "cr3,jpg"])
+
+    (first, before_first, cache), (second, before_second, same_cache) = seen
+    assert (first, before_first) == ([jpeg], [])
+    assert (second, before_second) == ([inbox / "IMG_1.cr3"], [jpeg])
+    # No --cache-file, yet one cache for the watch: the RAW replays what the JPEG got.
+    assert cache is not None
+    assert same_cache is cache
+
+
 def test_watch_records_one_undo_journal_per_batch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -15,7 +15,7 @@ from photo_tagger.vocabulary import near_matches
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from pydantic_ai import Agent
@@ -262,11 +262,15 @@ def _may_hold_copies(image_files: list[Path]) -> bool:
     return False
 
 
-def _stand_ins(image_files: list[Path], options: ProcessingOptions) -> dict[Path, Path]:
-    """Return the RAW+JPEG pairs of the batch, as RAW to JPEG, when the run pairs them."""
+def _stand_ins(
+    image_files: list[Path],
+    options: ProcessingOptions,
+    earlier: Sequence[Path],
+) -> dict[Path, Path]:
+    """Return each paired photo of the batch and the file it is analyzed from, if pairing is on."""
     if not options.pair_raw_jpeg:
         return {}
-    return raw_jpeg_pairs(image_files)
+    return raw_jpeg_pairs(image_files, earlier=earlier)
 
 
 def _rest_marks(pacer: Pacer | None) -> tuple[float, int]:
@@ -304,6 +308,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     pacer: Pacer | None = None,
     agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
     retry_delay: float | None = None,
+    earlier: Sequence[Path] = (),
 ) -> BatchTotals:
     """
     Run the initial pass plus a single retry pass and return summary totals.
@@ -329,6 +334,9 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     because they are still pending retry, so the bar reaches 100% without overshooting on flaky
     files. Photos an interrupt left untouched never tick.
 
+    *earlier* are the photos of a watch's earlier batches: a photo whose RAW+JPEG partner came in
+    one of them replays the answer that partner got (see :func:`raw_jpeg_pairs`).
+
     Before the retry pass the run waits *retry_delay* seconds (by default
     ``_RETRY_PASS_DELAY_SECONDS``), so a server that is overloaded or mid-restart gets a moment.
 
@@ -349,7 +357,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     usage = UsageAccumulator()
     successful_files: list[Path] = []
     run_cache = None
-    stand_ins = _stand_ins(image_files, options)
+    stand_ins = _stand_ins(image_files, options, earlier)
     # A pair shares its answer through the cache, as copies do.
     if cache is None and (stand_ins or _may_hold_copies(image_files)):
         # Only then: keying a photo by its pixels costs an ExifTool hash of the whole image.

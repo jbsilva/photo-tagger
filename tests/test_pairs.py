@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from photo_tagger.metadata import FieldSources
 from photo_tagger.metadata.write_plan import pairs_by_name, raws_by_jpeg
-from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
+from photo_tagger.pipeline.pairs import EarlierPhotos, jpegs_first, raw_jpeg_pairs
 
 
 _TAKEN = datetime(2026, 5, 1, 10, 30, 0)  # noqa: DTZ001 - capture times are camera-local.
@@ -125,3 +125,26 @@ def test_raws_by_jpeg_maps_a_jpeg_to_the_first_raw_of_its_name() -> None:
     cr3, dng, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.DNG"), Path("a/IMG_1.JPG")
 
     assert raws_by_jpeg([jpeg, dng, cr3, Path("a/IMG_2.JPG")]) == {jpeg: cr3}
+
+
+def test_raw_jpeg_pairs_finds_a_partner_from_an_earlier_batch() -> None:
+    """In a watch, the later file of a pair maps to the earlier one, whichever kind it is."""
+    raw, jpeg = Path("a/IMG_1.NEF"), Path("a/IMG_1.JPG")
+    same_time = {raw: _TAKEN, jpeg: _TAKEN}
+
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value=same_time):
+        assert raw_jpeg_pairs([raw], earlier=[jpeg]) == {raw: jpeg}
+        assert raw_jpeg_pairs([jpeg], earlier=[raw]) == {jpeg: raw}
+        # A pair that came whole in an earlier batch is that batch's business.
+        assert raw_jpeg_pairs([Path("a/IMG_2.JPG")], earlier=[raw, jpeg]) == {}
+
+
+def test_earlier_photos_forget_a_complete_pair_and_the_oldest() -> None:
+    """A watch's memory keeps only photos that may still pair, and no more than its limit."""
+    earlier = EarlierPhotos(limit=2)
+    earlier.add([Path("a/IMG_1.JPG"), Path("a/IMG_2.JPG")])
+    earlier.add([Path("a/IMG_1.NEF")])
+    assert earlier.snapshot() == (Path("a/IMG_2.JPG"),)
+
+    earlier.add([Path("a/IMG_3.JPG"), Path("a/IMG_4.JPG")])
+    assert earlier.snapshot() == (Path("a/IMG_3.JPG"), Path("a/IMG_4.JPG"))
