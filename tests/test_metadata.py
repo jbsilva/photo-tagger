@@ -37,6 +37,7 @@ from photo_tagger.metadata import (
     read_all_tags,
     read_caption_values,
     read_capture_times,
+    read_content_hash,
     read_fields,
     read_image_context,
     read_keyword_sets,
@@ -1296,6 +1297,36 @@ def test_read_image_context_omits_content_hash_by_default(tmp_path: Path) -> Non
     kwargs = fake_helper.get_tags.call_args.kwargs
     assert "ImageDataHash" not in kwargs["tags"]
     assert kwargs["params"] == list(READ_PARAMS)
+
+
+def test_read_content_hash_reads_the_hash_of_one_file(tmp_path: Path) -> None:
+    """A stand-in's hash comes from the file alone, with the API option its own read uses."""
+    img = tmp_path / "img.jpg"
+    img.write_text("x")
+    fake_helper = MagicMock()
+    fake_helper.__enter__.return_value = fake_helper
+    fake_helper.__exit__.return_value = False
+    fake_helper.get_tags.return_value = [{"SourceFile": str(img), "File:ImageDataHash": "cafe"}]
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
+        assert read_content_hash(img) == "cafe"
+
+    kwargs = fake_helper.get_tags.call_args.kwargs
+    assert kwargs["files"] == [str(img)]
+    assert kwargs["params"] == [*READ_PARAMS, "-api", "ImageHashType=SHA256"]
+
+
+def test_read_content_hash_is_none_when_exiftool_fails(tmp_path: Path) -> None:
+    """A failed read leaves the photo to the whole-file hash, not the run to an exception."""
+    img = tmp_path / "img.jpg"
+    img.write_text("x")
+    fake_helper = MagicMock()
+    fake_helper.__enter__.return_value = fake_helper
+    fake_helper.__exit__.return_value = False
+    fake_helper.get_tags.side_effect = OSError("exiftool is gone")
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
+        assert read_content_hash(img) is None
 
 
 def test_read_image_context_content_hash_none_when_unsupported(tmp_path: Path) -> None:

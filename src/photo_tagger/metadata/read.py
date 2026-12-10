@@ -353,6 +353,26 @@ def read_image_context(
     )
 
 
+def read_content_hash(image_path: Path, *, et: ExifToolLike | None = None) -> str | None:
+    """
+    Read the ImageDataHash of *image_path* alone, or None when ExifTool cannot hash it.
+
+    For a photo analyzed from another file's pixels (the JPEG of a RAW+JPEG pair): its cache key
+    must be the key that file's own analysis uses, which :func:`read_image_context` reads.
+    """
+    try:
+        blocks = batched_get_tags(
+            et,
+            files=[str(image_path)],
+            tags=[IMAGE_DATA_HASH_TAG],
+            params=IMAGE_HASH_API,
+        )
+    except EXIFTOOL_ERRORS as exc:
+        logger.warning("content_hash_read_failed", file=image_path.name, error=str(exc))
+        return None
+    return extract_content_hash(blocks)
+
+
 def _is_safe_path(path: Path) -> bool:
     """
     Report whether *path* can go to ExifTool, logging the ones that cannot.
