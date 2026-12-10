@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from photo_tagger.metadata import FieldSources
-from photo_tagger.pipeline.pairs import jpegs_first, pairs_by_name, raw_jpeg_pairs
+from photo_tagger.metadata.write_plan import pairs_by_name
+from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
 
 
 _TAKEN = datetime(2026, 5, 1, 10, 30, 0)  # noqa: DTZ001 - capture times are camera-local.

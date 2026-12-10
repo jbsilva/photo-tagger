@@ -8,6 +8,7 @@ checks) need no ExifTool at all.
 """
 
 import os
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,34 @@ def is_raw_file(image_path: Path) -> bool:
     sidecar mode, which then leaves the file's own bytes alone.
     """
     return image_path.suffix.lower() not in NON_RAW_EXTENSIONS
+
+
+# The JPEG of a RAW+JPEG pair, the camera's own rendering of the shot.
+_JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe"})
+
+
+def pairs_by_name(image_files: Iterable[Path]) -> dict[Path, Path]:
+    """
+    Map each RAW to the JPEG in its folder with the same name, compared without case.
+
+    A name with two JPEGs (``IMG.jpg`` and ``IMG.jpeg``) pairs with neither: which one belongs to
+    the RAW is a guess. Two RAWs of one name (``IMG.CR3`` and ``IMG.DNG``) both take the JPEG.
+
+    Examples:
+        >>> pairs = pairs_by_name([Path("a/IMG_1.NEF"), Path("a/img_1.jpg"), Path("b/IMG_1.CR3")])
+        >>> {raw.name: jpeg.name for raw, jpeg in pairs.items()}
+        {'IMG_1.NEF': 'img_1.jpg'}
+    """
+    groups: defaultdict[tuple[Path, str], list[Path]] = defaultdict(list)
+    for path in image_files:
+        groups[path.parent, path.stem.casefold()].append(path)
+    pairs: dict[Path, Path] = {}
+    for members in groups.values():
+        jpegs = [path for path in members if path.suffix.lower() in _JPEG_SUFFIXES]
+        if len(jpegs) != 1:
+            continue
+        pairs.update((path, jpegs[0]) for path in members if is_raw_file(path))
+    return pairs
 
 
 def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:

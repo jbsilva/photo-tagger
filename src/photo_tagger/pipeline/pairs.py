@@ -15,7 +15,7 @@ from loguru import logger
 from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
 from photo_tagger.metadata import read_field_sources
 from photo_tagger.metadata.codec import parse_exif_datetime
-from photo_tagger.metadata.write_plan import is_raw_file
+from photo_tagger.metadata.write_plan import pairs_by_name
 
 
 if TYPE_CHECKING:
@@ -26,34 +26,9 @@ if TYPE_CHECKING:
     from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
-_JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe"})
 # The times the camera wrote into each file. Not the sidecar's: the RAW and the JPEG share
 # IMG.xmp, so its time would make any two files of one name look like one shot.
 _CAMERA_TIME_TAGS = (TAG_EXIF_DATE_TIME_ORIGINAL, "EXIF:CreateDate")
-
-
-def pairs_by_name(image_files: Iterable[Path]) -> dict[Path, Path]:
-    """
-    Map each RAW to the JPEG in its folder with the same name, compared without case.
-
-    A name with two JPEGs (``IMG.jpg`` and ``IMG.jpeg``) pairs with neither: which one belongs to
-    the RAW is a guess. Two RAWs of one name (``IMG.CR3`` and ``IMG.DNG``) both take the JPEG.
-
-    Examples:
-        >>> pairs = pairs_by_name([Path("a/IMG_1.NEF"), Path("a/img_1.jpg"), Path("b/IMG_1.CR3")])
-        >>> {raw.name: jpeg.name for raw, jpeg in pairs.items()}
-        {'IMG_1.NEF': 'img_1.jpg'}
-    """
-    groups: defaultdict[tuple[Path, str], list[Path]] = defaultdict(list)
-    for path in image_files:
-        groups[path.parent, path.stem.casefold()].append(path)
-    pairs: dict[Path, Path] = {}
-    for members in groups.values():
-        jpegs = [path for path in members if path.suffix.lower() in _JPEG_SUFFIXES]
-        if len(jpegs) != 1:
-            continue
-        pairs.update((path, jpegs[0]) for path in members if is_raw_file(path))
-    return pairs
 
 
 def raw_jpeg_pairs(
