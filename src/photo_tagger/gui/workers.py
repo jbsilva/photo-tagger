@@ -20,7 +20,6 @@ from PySide6.QtCore import QObject, Signal
 from photo_tagger.ai import close_thread_loop
 from photo_tagger.cache import (
     InferenceCache,
-    build_cache_namespace,
     open_cache,
     open_memory_cache,
 )
@@ -31,7 +30,7 @@ from photo_tagger.gui.services import GuiServices
 from photo_tagger.gui_state.items import Proposal
 from photo_tagger.gui_state.opening import OpenNeeds, OpenReads
 from photo_tagger.gui_state.pacing import pacing_status_text
-from photo_tagger.gui_state.runs import GenerateOptions, WatchSettings
+from photo_tagger.gui_state.runs import GenerateOptions, WatchSettings, cache_namespace
 from photo_tagger.gui_state.saving import (
     SaveJob,
     SaveOptions,
@@ -148,6 +147,10 @@ class GenerateWorker(QObject):
         self._repair_language = options.repair_language
         self._refresh = options.refresh
         self._pair_raw_jpeg = options.pair_raw_jpeg
+        self._earlier = options.earlier
+        # Borrowed from the watch, which closes it: the analyzer must not (see run).
+        self._shared_cache = options.shared_cache
+        self._namespace = cache_namespace(model, options)
         # The photos whose own answer this run got (no hint), so their paired RAWs can replay it.
         self._answered: set[Path] = set()
         self._jpeg_dimensions = options.jpeg_dimensions
@@ -263,7 +266,7 @@ class GenerateWorker(QObject):
         """
         if not self._pair_raw_jpeg:
             return
-        stand_ins = raw_jpeg_pairs(self._paths, et=et)
+        stand_ins = raw_jpeg_pairs(self._paths, earlier=self._earlier, et=et)
         if not stand_ins:
             return
         analyzer.stand_ins = stand_ins
@@ -329,10 +332,12 @@ class GenerateWorker(QObject):
         analyzer = Analyzer(agent, self._config(), owned=True)
         self._start_pacer()
         try:
-            analyzer.cache = self._open_cache()
+            analyzer.cache = self._open_cache() or self._shared_cache
             self.started.emit(len(self._paths))
             self._run_batch(analyzer)
         finally:
+            if analyzer.cache is self._shared_cache:
+                analyzer.cache = None  # the watch's own, closed when the watch stops
             analyzer.close()
             if self._shared_pacer is not None:
                 # Detach this worker's callback before releasing it so the watch's pacer never
@@ -347,21 +352,9 @@ class GenerateWorker(QObject):
 
     def _open_cache(self) -> InferenceCache | None:
         """Open the result cache for this run, degrading to no cache on any failure."""
-        return open_cache(
-            self._cache_file,
-            # The same key the CLI builds, so both frontends share cached results. A photo's own
-            # hint never reaches it: a hinted photo skips the cache (see _generate_one).
-            namespace=build_cache_namespace(
-                self._model,
-                base_prompt=self._base_prompt,
-                vocabulary=self._vocabulary.cache_fingerprint() if self._vocabulary else "",
-                temperature=self._temperature,
-                frequency_penalty=self._frequency_penalty,
-                jpeg_dimensions=self._jpeg_dimensions,
-                jpeg_quality=self._jpeg_quality,
-                output_language=self._output_language,
-            ),
-        )
+        # The same key the CLI builds, so both frontends share cached results. A photo's own hint
+        # never reaches it: a hinted photo skips the cache (see _generate_one).
+        return open_cache(self._cache_file, namespace=self._namespace)
 
     def _config(self, hint: str = "", *, refresh: bool | None = None) -> AnalysisConfig:
         """

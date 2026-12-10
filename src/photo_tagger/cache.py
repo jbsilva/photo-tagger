@@ -138,14 +138,15 @@ def open_cache(db_path: Path | None, *, namespace: str) -> InferenceCache | None
 _MEMORY_NAMESPACE = "run"
 
 
-def open_memory_cache() -> InferenceCache | None:
+def open_memory_cache(namespace: str = _MEMORY_NAMESPACE) -> InferenceCache | None:
     """
     Open a cache that lives in memory for one run, or None when SQLite cannot open one.
 
     A run without ``--cache-file`` uses it when two photos may be copies of each other, so the
-    copies cost one model call. Nothing is written to disk, and the answers go with the run.
+    copies cost one model call. Nothing is written to disk, and the answers go with the run. A cache
+    that outlives one set of settings (the GUI's watch) passes their *namespace*.
     """
-    return open_cache(Path(":memory:"), namespace=_MEMORY_NAMESPACE)
+    return open_cache(Path(":memory:"), namespace=namespace)
 
 
 def safe_cache_get(

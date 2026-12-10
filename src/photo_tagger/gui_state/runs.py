@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from photo_tagger.cache import build_cache_namespace, open_memory_cache
 from photo_tagger.config import (
     DEFAULT_DIMENSIONS,
     DEFAULT_FREQUENCY_PENALTY,
@@ -28,6 +29,7 @@ from photo_tagger.gui_state.text import (
     format_duration,
 )
 from photo_tagger.i18n import _, ngettext
+from photo_tagger.pipeline.pairs import EarlierPhotos
 from photo_tagger.vocabulary import Vocabulary
 
 
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from pathlib import Path
 
+    from photo_tagger.cache import InferenceCache
     from photo_tagger.gui_state.connection import Connection
     from photo_tagger.pacing import (
         Pacer,
@@ -80,6 +83,72 @@ class GenerateOptions:
     pair_raw_jpeg: bool = True
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
+    # The photos of a watch's earlier batches: a RAW pairs with a JPEG that came first.
+    earlier: tuple[Path, ...] = ()
+    # The watch's cache in memory, for a batch without a cache file. The watch closes it.
+    shared_cache: InferenceCache | None = None
+
+
+def cache_namespace(model: str, options: GenerateOptions) -> str:
+    """Return the cache key of the settings that shape an answer, the one the CLI builds too."""
+    return build_cache_namespace(
+        model,
+        base_prompt=options.user_prompt,
+        vocabulary=options.vocabulary.cache_fingerprint() if options.vocabulary else "",
+        temperature=options.temperature,
+        frequency_penalty=options.frequency_penalty,
+        jpeg_dimensions=options.jpeg_dimensions,
+        jpeg_quality=options.jpeg_quality,
+        output_language=options.output_language,
+    )
+
+
+class WatchMemory:
+    """
+    What a folder watch carries from one batch to the next, as the CLI's watch does.
+
+    A JPEG often settles a poll before its RAW. The RAW's batch then pairs it with that JPEG (see
+    :class:`~photo_tagger.pipeline.pairs.EarlierPhotos`), and replays the JPEG's answer from a
+    cache that outlives each batch: in memory, when the window has no cache file.
+    """
+
+    def __init__(self) -> None:
+        """Start empty; nothing is opened until a batch needs it."""
+        self._earlier = EarlierPhotos()
+        self._cache: InferenceCache | None = None
+        self._namespace = ""
+
+    def lend(
+        self,
+        paths: Iterable[Path],
+        *,
+        namespace: str | None,
+    ) -> tuple[tuple[Path, ...], InferenceCache | None]:
+        """
+        Return the photos before *paths* and the cache to lend their batch, then remember *paths*.
+
+        *namespace* is None for a batch that has a cache file, or that skips the cache. Another
+        namespace than the last batch's (a new model, prompt, or vocabulary) starts a new cache.
+        """
+        earlier = self._earlier.snapshot()
+        self._earlier.add(paths)
+        if namespace is None:
+            return earlier, None
+        if self._cache is None or namespace != self._namespace:
+            self.close()
+            self._cache = open_memory_cache(namespace)
+            self._namespace = namespace
+        return earlier, self._cache
+
+    def close(self) -> None:
+        """
+        Close the cache, if one is open.
+
+        A batch still using it then just misses.
+        """
+        if self._cache is not None:
+            self._cache.close()
+            self._cache = None
 
 
 @dataclass(frozen=True, slots=True)

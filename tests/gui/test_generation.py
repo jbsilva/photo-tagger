@@ -1907,7 +1907,12 @@ def test_a_chained_harmonize_uses_the_gap_its_batch_began_with(
     window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
-    plan = window.runs._generation_plan("prompt", use_cache=True, trigger=TRIGGER_BATCH)  # noqa: SLF001
+    plan = window.runs._generation_plan(  # noqa: SLF001
+        "prompt",
+        use_cache=True,
+        trigger=TRIGGER_BATCH,
+        paths=[a, b],
+    )
     window.runs._chain.begin([], use_cache=True, plan=plan)  # noqa: SLF001
     window._keyword_rules_dialog._session_gap_box.setValue(0.0)  # noqa: SLF001 - changed mid-run
 
@@ -1931,7 +1936,12 @@ def test_a_chained_harmonize_raises_the_alert_when_it_ends(
     _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
-    plan = window.runs._generation_plan("prompt", use_cache=True, trigger=TRIGGER_BATCH)  # noqa: SLF001
+    plan = window.runs._generation_plan(  # noqa: SLF001
+        "prompt",
+        use_cache=True,
+        trigger=TRIGGER_BATCH,
+        paths=[a, b],
+    )
     window.runs._chain.begin([], use_cache=True, plan=plan)  # noqa: SLF001
 
     window.runs._on_generate_finished()  # noqa: SLF001

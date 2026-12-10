@@ -115,9 +115,12 @@ the first file's answer from the cache, or waits for it in flight. A run without
 opens an in-memory cache for this, as it does for copies. `--no-pair-raw-jpeg` turns the pairing
 off. `watch` often sees the JPEG settle a poll before its RAW. It passes the files of its earlier
 batches as `earlier`, so the RAW still pairs with its JPEG, and it keeps one cache for the whole
-watch, so the RAW replays the JPEG's answer. The GUI's Generate pairs files the same way. It
-analyzes one photo at a time, so it puts each RAW right after its JPEG (`jpegs_first`). On a
-refresh, the RAW then replays the answer its JPEG just got instead of asking again.
+watch, so the RAW replays the JPEG's answer. `EarlierPhotos` holds those files. It forgets a pair
+once both files came, and the oldest file past 10,000. The GUI's Generate pairs files the same way.
+It analyzes one photo at a time, so it puts each RAW right after its JPEG (`jpegs_first`). On a
+refresh, the RAW then replays the answer its JPEG just got instead of asking again. The GUI's watch
+lends each batch its earlier files and its in-memory cache (`WatchMemory` in `gui_state/runs.py`),
+as the CLI's watch does. A new model, prompt, or vocabulary starts a new cache.
 
 ## Session mode
 

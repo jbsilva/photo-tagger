@@ -10,6 +10,7 @@ signals, like the window's other parts.
 """
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -39,6 +40,7 @@ from photo_tagger.gui_state.runs import (
     RERUN_MIXED_SCRIPT,
     GenerateOptions,
     GenerationPlan,
+    cache_namespace,
     extra_pass_status,
     failed_generations,
     save_tally,
@@ -678,7 +680,12 @@ class RunCoordinator(QObject):
                 if extra_pass is not None:
                     self._end_run_without_pass()
                 return
-            plan = self._generation_plan(user_prompt, use_cache=use_cache, trigger=trigger)
+            plan = self._generation_plan(
+                user_prompt,
+                use_cache=use_cache,
+                trigger=trigger,
+                paths=[item.path for item in items],
+            )
         # Fold the open photo's visible edits (most importantly a just-typed hint) into its
         # state before the run reads it.
         self._host.commit_current()
@@ -739,32 +746,45 @@ class RunCoordinator(QObject):
         *,
         use_cache: bool,
         trigger: str,
+        paths: list[Path],
     ) -> GenerationPlan:
-        """Read what a new batch is asked with off the window, once, as the batch begins."""
+        """Read what a new batch of *paths* is asked with off the window, once, as it begins."""
         inference_defaults = self._host.defaults.inference
+        connection = self._host.connection_bar.connection()
+        cache_file = self._host.settings_menu.active_cache_file() if use_cache else None
+        options = GenerateOptions(
+            output_language=self._host.settings_menu.output_language,
+            vocabulary=self._host.keyword_rules_dialog.vocabulary,
+            vocabulary_strict=self._host.keyword_rules_dialog.strict,
+            repair_language=self._host.settings_menu.repair_language,
+            pacing=self._host.pacing_dialog.plan,
+            pacer=self._host.watch.pacer_for(trigger),
+            jpeg_dimensions=self._host.model_image_size,
+            jpeg_quality=inference_defaults.jpeg_quality,
+            temperature=inference_defaults.temperature,
+            max_tokens=inference_defaults.max_tokens,
+            timeout_seconds=inference_defaults.timeout_seconds,
+            frequency_penalty=inference_defaults.frequency_penalty,
+            user_prompt=user_prompt,
+            retries=self.retries(),
+            max_new_keywords=self._host.defaults.output.max_keywords,
+            max_keyword_depth=self._host.defaults.output.max_keyword_depth,
+            pair_raw_jpeg=self._host.defaults.output.pair_raw_jpeg,
+        )
+        # A watch batch without a cache file borrows the watch's, so a RAW that comes a poll after
+        # its JPEG replays the JPEG's answer.
+        lends_cache = use_cache and cache_file is None
+        earlier, shared_cache = self._host.watch.pairing_for(
+            trigger,
+            paths,
+            namespace=cache_namespace(connection.model, options) if lends_cache else None,
+        )
         return GenerationPlan(
-            connection=self._host.connection_bar.connection(),
-            cache_file=self._host.settings_menu.active_cache_file() if use_cache else None,
+            connection=connection,
+            cache_file=cache_file,
             session_gap=self._host.keyword_rules_dialog.session_gap,
-            options=GenerateOptions(
-                output_language=self._host.settings_menu.output_language,
-                vocabulary=self._host.keyword_rules_dialog.vocabulary,
-                vocabulary_strict=self._host.keyword_rules_dialog.strict,
-                repair_language=self._host.settings_menu.repair_language,
-                pacing=self._host.pacing_dialog.plan,
-                pacer=self._host.watch.pacer_for(trigger),
-                jpeg_dimensions=self._host.model_image_size,
-                jpeg_quality=inference_defaults.jpeg_quality,
-                temperature=inference_defaults.temperature,
-                max_tokens=inference_defaults.max_tokens,
-                timeout_seconds=inference_defaults.timeout_seconds,
-                frequency_penalty=inference_defaults.frequency_penalty,
-                user_prompt=user_prompt,
-                retries=self.retries(),
-                max_new_keywords=self._host.defaults.output.max_keywords,
-                max_keyword_depth=self._host.defaults.output.max_keyword_depth,
-                pair_raw_jpeg=self._host.defaults.output.pair_raw_jpeg,
-            ),
+            # dataclasses.replace returns the class it is given.
+            options=replace(options, earlier=earlier, shared_cache=shared_cache),  # NOSONAR
         )
 
     def retries(self) -> int:

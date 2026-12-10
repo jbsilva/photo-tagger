@@ -118,7 +118,10 @@ from photo_tagger.gui_state.review import (
 from photo_tagger.gui_state.runs import (
     RERUN_FAILED,
     RERUN_MIXED_SCRIPT,
+    GenerateOptions,
+    WatchMemory,
     WatchSettings,
+    cache_namespace,
     estimate_remaining,
     extra_pass_status,
     failed_generations,
@@ -3978,3 +3981,32 @@ def test_an_undo_under_a_hand_edit_is_dirty_until_the_photo_is_read() -> None:
     item = PhotoItem(path=Path("/a.jpg"), compare_on_load=True)
     assert item.is_dirty_vs_disk
     assert unsaved_count([item]) == 1
+
+
+def test_watch_memory_lends_earlier_photos_and_one_cache_per_namespace() -> None:
+    """A watch batch sees the photos before it, and shares a cache while the settings hold."""
+    memory = WatchMemory()
+    jpeg, raw = Path("a/IMG_1.JPG"), Path("a/IMG_1.NEF")
+
+    earlier, cache = memory.lend([jpeg], namespace="m1")
+    later, same = memory.lend([raw], namespace="m1")
+    _, renewed = memory.lend([Path("b.jpg")], namespace="m2")
+    _, none = memory.lend([Path("c.jpg")], namespace=None)  # a cache file, or no cache
+    memory.close()
+    memory.close()
+
+    assert (earlier, later) == ((), (jpeg,))
+    assert cache is not None
+    assert same is cache
+    assert renewed is not cache
+    assert none is None
+
+
+def test_cache_namespace_follows_only_the_settings_that_shape_an_answer() -> None:
+    """A refresh or a watch's photos keep the key; a new prompt or model starts another."""
+    base = GenerateOptions()
+    key = cache_namespace("m", base)
+
+    assert cache_namespace("m", replace(base, refresh=True, earlier=(Path("a.jpg"),))) == key
+    assert cache_namespace("m", replace(base, user_prompt="Another prompt.")) != key
+    assert cache_namespace("n", base) != key

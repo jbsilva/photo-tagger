@@ -10,8 +10,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A RAW and a JPEG with the same name, folder, and capture time count as one photo. The model sees
   the JPEG once, and both files get the same metadata. `--no-pair-raw-jpeg` (`pair_raw_jpeg` in
-  `[output]`) turns this off. `watch` pairs the two files also when they arrive in different polls
-  ([#18](https://github.com/jbsilva/photo-tagger/issues/18)).
+  `[output]`) turns this off. `watch` and the GUI's watch pair the two files also when they arrive
+  in different polls ([#18](https://github.com/jbsilva/photo-tagger/issues/18)).
 
 ### Fixed
 

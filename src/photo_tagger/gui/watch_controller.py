@@ -1,6 +1,6 @@
 # static analysis: ignore
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
-"""The folder watch behind Tools > Watch Folder: its worker, its queue, and its pacer."""
+"""The folder watch behind Tools > Watch Folder: its worker, its queue, its pacer, its memory."""
 
 from typing import TYPE_CHECKING
 
@@ -12,7 +12,7 @@ from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
 from photo_tagger.gui_state.items import PENDING
-from photo_tagger.gui_state.runs import watch_status_text
+from photo_tagger.gui_state.runs import WatchMemory, watch_status_text
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_WATCH
 from photo_tagger.i18n import _
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from PySide6.QtWidgets import QWidget
 
+    from photo_tagger.cache import InferenceCache
     from photo_tagger.gui_state.items import PhotoItem
     from photo_tagger.gui_state.runs import WatchSettings
     from photo_tagger.pacing import Pacer, PacingPlan
@@ -84,6 +85,8 @@ class WatchController(QObject):
         self._settings: WatchSettings | None = None
         # One pacer for every batch of the watch (see pacer_for), built at its first batch.
         self._pacer: Pacer | None = None
+        # The photos and answers one batch leaves to the next (see pairing_for).
+        self._memory = WatchMemory()
         self._added = 0
         # Photos the watch added while a run was already in flight, generated when it frees up.
         self._pending: list[str] = []
@@ -123,6 +126,7 @@ class WatchController(QObject):
         self._settings = settings
         self._added = 0
         self._pending = []
+        self._memory = WatchMemory()
         worker = WatchWorker(settings)
         worker.batch.connect(self._on_batch)
         worker.finished.connect(self._on_finished)
@@ -152,6 +156,24 @@ class WatchController(QObject):
         if pacer is None or pacer.cancelled or pacer.plan != plan:
             self._pacer = build_pacer(plan)
         return self._pacer
+
+    def pairing_for(
+        self,
+        trigger: str,
+        paths: list[Path],
+        *,
+        namespace: str | None,
+    ) -> tuple[tuple[Path, ...], InferenceCache | None]:
+        """
+        Return the photos of the watch's earlier batches and its cache, for a batch it started.
+
+        As in the CLI, a RAW that settles a poll after its JPEG pairs with it and replays its
+        answer. *namespace* is None for a batch with a cache file or that skips the cache. Any other
+        run gets nothing.
+        """
+        if trigger != TRIGGER_WATCH or self._settings is None:
+            return (), None
+        return self._memory.lend(paths, namespace=namespace)
 
     def _on_batch(self, paths: list[Path]) -> None:
         """Add the photos a poll found and queue them for generation when asked to."""
@@ -207,6 +229,7 @@ class WatchController(QObject):
         self.teardown()
         self._settings = None
         self._pacer = None
+        self._memory.close()
         self._pending = []
         if not self._closing():
             self.action.setText(_("Watch Folder..."))

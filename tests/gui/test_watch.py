@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import gui
+from photo_tagger.cache import open_memory_cache
 from photo_tagger.gui import (
     workers,
 )
@@ -471,3 +472,63 @@ def test_the_watch_dialog_will_not_save_without_generating(window: gui.MainWindo
     assert dialog._save.isEnabled() is False  # noqa: SLF001
     dialog._generate.setChecked(True)  # noqa: SLF001
     assert dialog._save.isEnabled() is True  # noqa: SLF001
+
+
+def test_a_watch_batch_borrows_the_watch_s_earlier_photos_and_cache(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As in the CLI's watch, a RAW a poll after its JPEG pairs with it and replays its answer."""
+    monkeypatch.setattr(window.settings_menu, "active_cache_file", lambda: None)
+    window._watch._settings = object()  # noqa: SLF001 - any running watch
+    jpeg, raw = tmp_path / "IMG_1.jpg", tmp_path / "IMG_1.cr3"
+
+    def plan(trigger: str, path: Path) -> GenerateOptions:
+        return window.runs._generation_plan(  # noqa: SLF001
+            "prompt",
+            use_cache=True,
+            trigger=trigger,
+            paths=[path],
+        ).options
+
+    first, second = plan(TRIGGER_WATCH, jpeg), plan(TRIGGER_WATCH, raw)
+    manual = plan(TRIGGER_BATCH, raw)
+    window._watch._memory.close()  # noqa: SLF001
+
+    assert (first.earlier, second.earlier) == ((), (jpeg,))
+    assert first.shared_cache is not None
+    assert second.shared_cache is first.shared_cache
+    assert (manual.earlier, manual.shared_cache) == ((), None)
+
+
+def test_a_watch_batch_pairs_with_earlier_photos_and_leaves_the_cache_open(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The batch pairs against the watch's earlier photos, and the watch closes its cache."""
+    services = _stub_generation(monkeypatch)
+    jpeg, raw = Path("/IMG_1.jpg"), Path("/IMG_1.cr3")
+    seen: list[tuple[Path, ...]] = []
+
+    def fake_pairs(_paths: list[Path], *, earlier: tuple[Path, ...], et: object) -> dict:
+        seen.append(tuple(earlier))
+        return {}
+
+    monkeypatch.setattr(workers, "raw_jpeg_pairs", fake_pairs)
+    cache = open_memory_cache()
+    assert cache is not None
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [raw],
+        options=GenerateOptions(earlier=(jpeg,), shared_cache=cache),
+        services=services,
+    )
+    worker.file_done.connect(lambda _p: None)
+    with cache:
+        worker.run()
+        cache._conn.execute("SELECT 1")  # noqa: SLF001 - raises once closed
+
+    assert seen == [(jpeg,)]
