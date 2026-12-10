@@ -2894,6 +2894,89 @@ def test_run_batch_hashes_nothing_when_no_two_files_share_a_size(
     assert patched_pipeline["analyze"].call_count == len(files)
 
 
+def _pair(tmp_path: Path) -> tuple[Path, Path]:
+    """Make a RAW and a JPEG of one name, of different sizes so they are no copies."""
+    raw, jpeg = tmp_path / "IMG_1.NEF", tmp_path / "IMG_1.JPG"
+    raw.write_text("raw bytes")
+    jpeg.write_text("jpeg")
+    return raw, jpeg
+
+
+def test_run_batch_analyzes_a_raw_jpeg_pair_once_from_the_jpeg(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """Both files get the one answer, and the model sees the JPEG, the camera's own rendering."""
+    raw, jpeg = _pair(tmp_path)
+    taken = {raw: 1, jpeg: 1}
+
+    with (
+        patch("photo_tagger.pipeline.pairs._camera_times", return_value=taken),
+        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent") as prepare,
+    ):
+        totals = run_batch([raw, jpeg], agent=_FAKE_AGENT, options=ProcessingOptions())
+
+    assert totals.success == 2  # noqa: PLR2004 - the two files of the pair
+    assert patched_pipeline["analyze"].call_count == 1
+    assert totals.cache_hits == 1
+    assert [call.args[0] for call in prepare.call_args_list] == [jpeg]
+    titles = {call.kwargs["title"] for call in patched_pipeline["write"].call_args_list}
+    assert titles == {"Title"}
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_run_batch_pays_one_call_for_a_pair_in_either_order(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    workers: int,
+) -> None:
+    """NEF sorts after JPG, so the JPEG often runs first; on two workers the two run at once."""
+    raw, jpeg = _pair(tmp_path)
+
+    with (
+        patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
+        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+    ):
+        totals = run_batch(
+            [jpeg, raw],
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            workers=workers,
+            agent_factory=lambda: _FAKE_AGENT,
+        )
+
+    assert totals.success == 2  # noqa: PLR2004 - the two files of the pair
+    assert patched_pipeline["analyze"].call_count == 1
+
+
+def test_run_batch_keeps_a_pair_taken_at_two_times_apart(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A RAW and a JPEG that only share a name are two photos, each analyzed from itself."""
+    raw, jpeg = _pair(tmp_path)
+
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 2}):
+        run_batch([raw, jpeg], agent=_FAKE_AGENT, options=ProcessingOptions())
+
+    assert patched_pipeline["analyze"].call_count == 2  # noqa: PLR2004 - one call per file
+
+
+def test_run_batch_without_pairing_analyzes_each_file(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """--no-pair-raw-jpeg reads no capture times and pays a call per file, as before."""
+    raw, jpeg = _pair(tmp_path)
+
+    with patch("photo_tagger.pipeline.pairs._camera_times") as read:
+        run_batch([raw, jpeg], agent=_FAKE_AGENT, options=ProcessingOptions(pair_raw_jpeg=False))
+
+    read.assert_not_called()
+    assert patched_pipeline["analyze"].call_count == 2  # noqa: PLR2004 - one call per file
+
+
 def test_analyzer_answers_a_raw_from_its_stand_in(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

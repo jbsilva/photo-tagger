@@ -103,6 +103,18 @@ flowchart TD
 With `--dry-run`, steps 1 through 7 still run: the model is queried and the cache is consulted. Step
 8 is replaced by a log line that previews the proposed metadata. Nothing is written.
 
+## RAW+JPEG pairs
+
+A camera set to RAW+JPEG saves each frame twice, for example as `IMG_0001.NEF` and `IMG_0001.JPG`.
+Before the first pass, `raw_jpeg_pairs` (in `pipeline/pairs.py`) finds the RAW and the JPEG in one
+folder with the same name, compared without case. It keeps a pair only when both files have the same
+capture time: a camera's `IMG_1234.CR3` and a phone's `IMG_1234.JPG` can share a folder. The
+`Analyzer` then analyzes the RAW from the JPEG's pixels, under the JPEG's cache key. The metadata
+read, the prompt's context, and the write stay the RAW's own. The second file of the pair replays
+the first file's answer from the cache, or waits for it in flight. A run without `--cache-file`
+opens an in-memory cache for this, as it does for copies. `--no-pair-raw-jpeg` turns the pairing
+off. A pair counts only when both files are in the same batch.
+
 ## Session mode
 
 With `--session-gap MINUTES`, the batch is grouped into shoots by capture time, and the write is

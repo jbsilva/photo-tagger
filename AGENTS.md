@@ -37,9 +37,10 @@ module owns one part of that pipeline:
   layers, each importing only the ones before it: `context.py` (the state a batch shares),
   `photo.py` (`_process_photo()`: analyze and write one photo), `passes.py` (one pass, serial or on
   a thread pool), `sessions.py` (shoot mode), and `batch.py` (`run_batch()`: the passes, the retry
-  pass, and the totals). The package loads all but the types lazily, so importing the types never
-  loads the model SDKs. `failures.py` names why a photo failed (a coarse bucket and the exception),
-  for the CLI, the GUI, and telemetry alike.
+  pass, and the totals). `pairs.py` finds the RAW+JPEG pairs of a batch, which the `Analyzer` then
+  analyzes once, from the JPEG. The package loads all but the types lazily, so importing the types
+  never loads the model SDKs. `failures.py` names why a photo failed (a coarse bucket and the
+  exception), for the CLI, the GUI, and telemetry alike.
 - `metadata/`: all ExifTool reads and writes, split into `tags.py` (the field table: which tags a
   read looks at and a write sets), `codec.py` (pure payload/IPTC and diff logic), `exiftool_io.py`,
   `scan.py`, `read.py`, `write.py` (one file), `write_plan.py`, `photo_write.py`, and `undo.py`.

@@ -149,6 +149,7 @@ class OutputSettings(CopyrightSettings):
     sidecar_mode: SidecarMode | None = None
     use_sidecar: bool | None = None
     sidecar_overrides: list[str] | None = None
+    pair_raw_jpeg: bool = True
     dry_run: bool = False
     max_keywords: Annotated[int | None, MAX_KEYWORDS_BOUNDS] = None
     max_keyword_depth: Annotated[int | None, MAX_KEYWORD_DEPTH_BOUNDS] = None
@@ -432,6 +433,7 @@ def to_processing_options(
         backup_xmp=output.backup_xmp,
         sidecar_mode=resolve_sidecar_mode(output),
         sidecar_overrides=resolve_sidecar_overrides(output),
+        pair_raw_jpeg=output.pair_raw_jpeg,
         dry_run=output.dry_run,
         temperature=inference.temperature,
         max_tokens=inference.max_tokens,

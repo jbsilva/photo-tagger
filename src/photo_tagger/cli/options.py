@@ -564,6 +564,18 @@ class OutputConfig(OutputSettings, CopyrightConfig):
             ),
         ),
     ] = None
+    pair_raw_jpeg: Annotated[
+        bool,
+        Parameter(
+            name=("--pair-raw-jpeg",),
+            negative="--no-pair-raw-jpeg",
+            help=(
+                "Treat a RAW and a JPEG with the same name, folder, and capture time as one "
+                "photo: the model sees the JPEG once, and both files get the same title, "
+                "description, and keywords"
+            ),
+        ),
+    ] = True
     dry_run: Annotated[
         bool,
         Parameter(

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.context import BatchContext, UsageAccumulator
+from photo_tagger.pipeline.pairs import raw_jpeg_pairs
 from photo_tagger.pipeline.passes import Crew, run_pass
 from photo_tagger.pipeline.sessions import run_session_passes
 from photo_tagger.pipeline.types import BatchTotals, ProcessingOptions
@@ -260,6 +261,13 @@ def _may_hold_copies(image_files: list[Path]) -> bool:
     return False
 
 
+def _stand_ins(image_files: list[Path], options: ProcessingOptions) -> dict[Path, Path]:
+    """Return the RAW+JPEG pairs of the batch, as RAW to JPEG, when the run pairs them."""
+    if not options.pair_raw_jpeg:
+        return {}
+    return raw_jpeg_pairs(image_files)
+
+
 def _rest_marks(pacer: Pacer | None) -> tuple[float, int]:
     """Return the seconds rested and rests taken so far, to measure one batch against."""
     if pacer is None:
@@ -340,7 +348,9 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     usage = UsageAccumulator()
     successful_files: list[Path] = []
     run_cache = None
-    if cache is None and _may_hold_copies(image_files):
+    stand_ins = _stand_ins(image_files, options)
+    # A pair shares its answer through the cache, as copies do.
+    if cache is None and (stand_ins or _may_hold_copies(image_files)):
         # Only then: keying a photo by its pixels costs an ExifTool hash of the whole image.
         cache = run_cache = open_memory_cache()
         logger.debug("duplicate_check_enabled")
@@ -361,6 +371,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
             options.analysis_config(user_prompt),
             cache=cache,
             agent_factory=agent_factory,
+            stand_ins=stand_ins,
         ),
         options=options,
         usage=usage,

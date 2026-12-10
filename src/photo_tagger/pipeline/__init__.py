@@ -14,6 +14,7 @@ The package has these parts:
 * :mod:`~photo_tagger.pipeline.sessions`: shoot mode, one harmonized session at a time.
 * :mod:`~photo_tagger.pipeline.batch`: :func:`run_batch`, the passes, the retry pass, and the
   totals.
+* :mod:`~photo_tagger.pipeline.pairs`: the RAW+JPEG pairs of a batch, analyzed once each.
 
 The types load at once. The rest load when first used: they bring in the model SDKs,
 and a command that only needs the types (``settings``, ``watch``) must start without them.

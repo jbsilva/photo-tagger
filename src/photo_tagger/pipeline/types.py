@@ -91,6 +91,8 @@ class ProcessingOptions:
     sidecar_mode: SidecarMode = DEFAULT_SIDECAR_MODE
     # Per-extension answers that win over the mode (--sidecar-override dng=photo).
     sidecar_overrides: SidecarOverrides = field(default_factory=dict)
+    # Analyze a RAW and the JPEG of the same shot once, from the JPEG (see pipeline.pairs).
+    pair_raw_jpeg: bool = True
     dry_run: bool = False
     temperature: float = DEFAULT_TEMPERATURE
     max_tokens: int = DEFAULT_MAX_TOKENS

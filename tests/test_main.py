@@ -1374,6 +1374,24 @@ def test_cli_flag_beats_a_config_key_a_command_shares_its_name_with(
     assert captured["options"].vocabulary.terms == ("Tractor",)
 
 
+def test_cli_pairs_raw_and_jpeg_unless_told_not_to(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pairing is on by default, and --no-pair-raw-jpeg reaches the pipeline."""
+    _point_config_at(tmp_path, monkeypatch, "")
+    image = _make_jpeg(tmp_path / "img.cr3")
+    seen: list[bool] = []
+    for argv in ([], ["--no-pair-raw-jpeg"]):
+        captured: dict[str, Any] = {}
+        setup, create_agent, run_batch = _patches(captured)
+        with setup, create_agent, run_batch:
+            _run_app(["--input", str(image), *argv])
+        seen.append(captured["options"].pair_raw_jpeg)
+
+    assert seen == [True, False]
+
+
 def test_cli_flag_overrides_config_file_for_the_same_field(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -163,6 +163,7 @@ write_copyright = true    # Write the [copyright] block below (false skips it).
 backup_xmp = true         # Keep a *_original copy before the first write.
 sidecar_mode = "all"      # "none" embeds; "raw" is a sidecar for RAW only; "both" writes each.
 # sidecar_overrides = ["dng=photo"]  # Per file type, wins over sidecar_mode (Lightroom: DNG).
+pair_raw_jpeg = true      # A RAW and its JPEG (same name and time) get one model call.
 dry_run = false           # Run the model and log results, but write nothing.
 # max_keywords = 10       # Cap AI keywords kept per photo (omit to keep all).
 # max_keyword_depth = 2   # Most hierarchy levels a new keyword keeps; 1 is flat.

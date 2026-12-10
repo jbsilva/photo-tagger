@@ -6,6 +6,12 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Added
+
+- A RAW and a JPEG with the same name, folder, and capture time count as one photo. The model sees
+  the JPEG once, and both files get the same metadata. `--no-pair-raw-jpeg` (`pair_raw_jpeg` in
+  `[output]`) turns this off ([#18](https://github.com/jbsilva/photo-tagger/issues/18)).
+
 ## [0.11.1](https://github.com/jbsilva/photo-tagger/compare/v0.11.0...v0.11.1) - 2026-12-10
 
 ### Fixed

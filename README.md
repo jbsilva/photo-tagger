@@ -207,6 +207,8 @@ Key options:
   - `both`: each photo *and* a sidecar beside it
 - `--sidecar-override EXT=TARGET`: send one file type elsewhere, whatever the mode. For example,
   `dng=photo` writes into each DNG, which is where Lightroom Classic keeps the metadata of a DNG
+- `--no-pair-raw-jpeg`: analyze each file of a RAW+JPEG pair apart. By default, a RAW and a JPEG
+  with the same name, folder, and capture time get one model call (on the JPEG) and one answer
 - `--dry-run`: run the model and log the proposed metadata without writing any metadata
 - `-w/--workers N`: process N photos concurrently using a thread pool (default 1)
 - `--no-progress`: hide the live rich progress bar (auto-disabled when stderr is not a terminal)
