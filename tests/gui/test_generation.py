@@ -43,6 +43,7 @@ from gui_helpers import (
     _use_services,
     _window_with_missing_prompt,
 )
+from pydantic_ai import BinaryContent
 from PySide6.QtCore import QThread
 from PySide6.QtWidgets import (
     QApplication,
@@ -1382,6 +1383,92 @@ def test_a_refresh_run_replaces_the_answer_it_read_past(
 
     assert replayed[0].title == "Ocarina"  # the refreshed answer, not the one it replaced
     assert replayed[0].from_cache is True
+
+
+def _paired_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    options: GenerateOptions | None = None,
+    cache_file: Path | None = None,
+) -> tuple[list[Proposal], list[Path], int]:
+    """Generate a RAW and its JPEG; return the proposals, the files shown, and the model calls."""
+    services = _stub_generation(monkeypatch)
+    raw, jpeg = tmp_path / "IMG_1.NEF", _jpeg(tmp_path / "IMG_1.JPG")
+    raw.write_bytes(b"raw")
+    shown: list[Path] = []
+    calls: list[int] = []
+
+    def _show(path: Path, **_k: object) -> BinaryContent:
+        shown.append(path)
+        return BinaryContent(data=b"x", media_type="image/jpeg")
+
+    def _answer(**_k: object) -> InferenceResult:
+        calls.append(1)
+        return InferenceResult(title=f"T{len(calls)}", description="D", keywords=["Eagle"])
+
+    _patch_gui(monkeypatch, "prepare_image_for_agent", _show)
+    _patch_gui(monkeypatch, "analyze_image_with_ai", _answer)
+    _patch_gui(monkeypatch, "read_content_hash", lambda _p, **_k: None)
+    _patch_gui(monkeypatch, "raw_jpeg_pairs", lambda _paths, **_k: {raw: jpeg})
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [raw, jpeg],
+        cache_file=cache_file,
+        options=options,
+        services=services,
+    )
+    done: list[Proposal] = []
+    worker.file_done.connect(done.append)
+    worker.run()
+    return done, shown, len(calls)
+
+
+def test_generate_asks_once_for_a_raw_jpeg_pair(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As in the CLI: the model sees the JPEG once, and both photos get the same proposal."""
+    done, shown, calls = _paired_run(monkeypatch, tmp_path)
+
+    assert calls == 1
+    assert [path.name for path in shown] == ["IMG_1.JPG"]
+    assert [(p.path.name, p.title) for p in done] == [("IMG_1.JPG", "T1"), ("IMG_1.NEF", "T1")]
+
+
+def test_skip_cache_asks_once_for_a_raw_jpeg_pair(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The JPEG reads past the cache, and its RAW takes that new answer instead of a second one."""
+    done, _shown, calls = _paired_run(
+        monkeypatch,
+        tmp_path,
+        options=GenerateOptions(refresh=True),
+        cache_file=tmp_path / "cache.sqlite",
+    )
+
+    assert calls == 1
+    assert {p.title for p in done} == {"T1"}
+
+
+def test_generate_without_pairing_asks_for_each_file(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pair_raw_jpeg = false keeps the two files apart, as before."""
+    _done, _shown, calls = _paired_run(
+        monkeypatch,
+        tmp_path,
+        options=GenerateOptions(pair_raw_jpeg=False),
+    )
+
+    assert calls == 2  # noqa: PLR2004 - one call per file
 
 
 def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(

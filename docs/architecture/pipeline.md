@@ -113,7 +113,9 @@ capture time: a camera's `IMG_1234.CR3` and a phone's `IMG_1234.JPG` can share a
 read, the prompt's context, and the write stay the RAW's own. The second file of the pair replays
 the first file's answer from the cache, or waits for it in flight. A run without `--cache-file`
 opens an in-memory cache for this, as it does for copies. `--no-pair-raw-jpeg` turns the pairing
-off. A pair counts only when both files are in the same batch.
+off. A pair counts only when both files are in the same batch. The GUI's Generate pairs files the
+same way. It analyzes one photo at a time, so it puts each RAW right after its JPEG (`jpegs_first`).
+On a refresh, the RAW then replays the answer its JPEG just got instead of asking again.
 
 ## Session mode
 

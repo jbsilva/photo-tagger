@@ -754,6 +754,7 @@ class RunCoordinator(QObject):
                 retries=self.retries(),
                 max_new_keywords=self._host.defaults.output.max_keywords,
                 max_keyword_depth=self._host.defaults.output.max_keyword_depth,
+                pair_raw_jpeg=self._host.defaults.output.pair_raw_jpeg,
             ),
         )
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from photo_tagger.metadata import FieldSources
-from photo_tagger.pipeline.pairs import pairs_by_name, raw_jpeg_pairs
+from photo_tagger.pipeline.pairs import jpegs_first, pairs_by_name, raw_jpeg_pairs
 
 
 _TAKEN = datetime(2026, 5, 1, 10, 30, 0)  # noqa: DTZ001 - capture times are camera-local.
@@ -100,3 +100,20 @@ def test_raw_jpeg_pairs_reads_the_time_the_camera_wrote() -> None:
 
     with patch("photo_tagger.pipeline.pairs.read_field_sources", return_value=sources):
         assert raw_jpeg_pairs([raw, jpeg]) == {raw: jpeg}
+
+
+def test_jpegs_first_puts_each_raw_right_after_its_jpeg() -> None:
+    """A RAW listed before its JPEG moves behind it, and every other photo keeps its place."""
+    cr3, dng, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.DNG"), Path("a/IMG_1.JPG")
+    other = Path("a/IMG_2.JPG")
+
+    ordered = jpegs_first([cr3, other, dng, jpeg], {cr3: jpeg, dng: jpeg})
+
+    assert ordered == [other, jpeg, cr3, dng]
+
+
+def test_jpegs_first_keeps_the_order_without_pairs() -> None:
+    """With no pairs, the order is the one the window asked for."""
+    files = [Path("b.CR3"), Path("a.JPG")]
+
+    assert jpegs_first(files, {}) == files

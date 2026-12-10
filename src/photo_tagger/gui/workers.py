@@ -18,7 +18,12 @@ from loguru import logger
 from PySide6.QtCore import QObject, Signal
 
 from photo_tagger.ai import close_thread_loop
-from photo_tagger.cache import InferenceCache, build_cache_namespace, open_cache
+from photo_tagger.cache import (
+    InferenceCache,
+    build_cache_namespace,
+    open_cache,
+    open_memory_cache,
+)
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
@@ -50,6 +55,7 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.undo import undo_run
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
+from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
 from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceback
 from photo_tagger.vocabulary import prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
@@ -141,6 +147,9 @@ class GenerateWorker(QObject):
         self._vocabulary_strict = options.vocabulary_strict
         self._repair_language = options.repair_language
         self._refresh = options.refresh
+        self._pair_raw_jpeg = options.pair_raw_jpeg
+        # The photos whose own answer this run got (no hint), so their paired RAWs can replay it.
+        self._answered: set[Path] = set()
         self._jpeg_dimensions = options.jpeg_dimensions
         self._jpeg_quality = options.jpeg_quality
         self._temperature = options.temperature
@@ -245,11 +254,29 @@ class GenerateWorker(QObject):
         for path in paths:
             self.file_failed.emit(str(path), message, kind, err_type, permanent)
 
+    def _pair(self, analyzer: Analyzer, et: ExifToolLike) -> None:
+        """
+        Give *analyzer* the RAW+JPEG pairs of the batch, and put each RAW right after its JPEG.
+
+        A pair shares its answer through the cache, as in the CLI, so a run without a cache file
+        opens one in memory. The analyzer owns it and closes it with the rest.
+        """
+        if not self._pair_raw_jpeg:
+            return
+        stand_ins = raw_jpeg_pairs(self._paths, et=et)
+        if not stand_ins:
+            return
+        analyzer.stand_ins = stand_ins
+        self._paths = jpegs_first(self._paths, stand_ins)
+        if analyzer.cache is None:
+            analyzer.cache = open_memory_cache()
+
     def _run_batch(self, analyzer: Analyzer) -> None:
         """Analyze every photo in the batch through one shared ExifTool helper."""
         emitted = 0
         try:
             with self._services.open_exiftool() as helper:
+                self._pair(analyzer, helper)
                 for path in self._paths:
                     if self._stop or not self._may_start_next():
                         break
@@ -336,8 +363,13 @@ class GenerateWorker(QObject):
             ),
         )
 
-    def _config(self, hint: str = "") -> AnalysisConfig:
-        """Return the run's analysis settings, with a photo's own *hint* when it has one."""
+    def _config(self, hint: str = "", *, refresh: bool | None = None) -> AnalysisConfig:
+        """
+        Return the run's analysis settings, with a photo's own *hint* when it has one.
+
+        *refresh* replaces the run's own for one photo: a RAW whose JPEG this run already asked
+        replays that fresh answer instead of reading past it.
+        """
         return AnalysisConfig(
             user_prompt=self._prompt,
             raw_user_prompt=self._base_prompt,
@@ -355,7 +387,7 @@ class GenerateWorker(QObject):
             max_new_keywords=self._max_new_keywords,
             max_keyword_depth=self._max_keyword_depth,
             hint=hint,
-            bypass_cache_read=self._refresh,
+            bypass_cache_read=self._refresh if refresh is None else refresh,
             bypass_cache_all=bool(hint),
         )
 
@@ -368,14 +400,19 @@ class GenerateWorker(QObject):
     ) -> Proposal:
         """Analyze *path* through the shared core pipeline and wrap the result as a Proposal."""
         hint = self._hints.get(str(path), "").strip()
+        config = self._config(hint) if hint else None
+        if analyzer.stand_ins.get(path) in self._answered:
+            config = self._config(hint, refresh=False)
         analysis = analyzer.analyze(
             path,
-            config=self._config(hint) if hint else None,
+            config=config,
             et=et,
             callbacks=AnalysisCallbacks(
                 on_failed_usage=lambda usage: self.failed_usage.emit(*usage),
             ),
         )
+        if not hint:
+            self._answered.add(path)
         context = analysis.context
         inference = analysis.inference
         return Proposal(

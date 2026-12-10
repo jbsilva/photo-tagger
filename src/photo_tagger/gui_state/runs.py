@@ -76,6 +76,8 @@ class GenerateOptions:
     retries: int | None = None
     max_new_keywords: int | None = None
     max_keyword_depth: int | None = None
+    # Analyze a RAW and the JPEG of the same shot once, from the JPEG (see pipeline.pairs).
+    pair_raw_jpeg: bool = True
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
 

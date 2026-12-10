@@ -19,7 +19,7 @@ from photo_tagger.metadata.write_plan import is_raw_file
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from datetime import datetime
     from pathlib import Path
 
@@ -88,3 +88,30 @@ def _camera_times(paths: Iterable[Path], *, et: ExifToolLike | None) -> dict[Pat
         if (found := next((time for time in parsed if time is not None), None)) is not None:
             times[path] = found
     return times
+
+
+def jpegs_first(paths: Iterable[Path], stand_ins: Mapping[Path, Path]) -> list[Path]:
+    """
+    Order *paths* so that each paired RAW comes right after its JPEG, the rest as they were.
+
+    For a run that analyzes one photo at a time (the GUI's Generate): the JPEG's answer is then
+    ready when its RAW asks, even on a refresh, which reads past the cache answers from before.
+
+    Examples:
+        >>> raw, jpeg = Path("IMG_1.CR3"), Path("IMG_1.JPG")
+        >>> [path.name for path in jpegs_first([raw, Path("b.jpg"), jpeg], {raw: jpeg})]
+        ['b.jpg', 'IMG_1.JPG', 'IMG_1.CR3']
+    """
+    listed = list(paths)
+    raws_of: defaultdict[Path, list[Path]] = defaultdict(list)
+    for path in listed:
+        if path in stand_ins:
+            raws_of[stand_ins[path]].append(path)
+    present = set(listed)
+    ordered: list[Path] = []
+    for path in listed:
+        if stand_ins.get(path) in present:
+            continue  # it follows its JPEG
+        ordered.append(path)
+        ordered.extend(raws_of.get(path, ()))
+    return ordered
