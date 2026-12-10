@@ -18,9 +18,11 @@ from photo_tagger.metadata.tags import (
     EXIF_FAMILY_ONE,
     IMAGE_DATA_HASH_KEY,
     IPTC_CHARSET_TAG,
+    IPTC_DIGEST_NEW,
     IPTC_LIMITS_BY_NAME,
     IPTC_STRUCTURAL,
     IPTC_UTF8_VALUES,
+    IPTC_XMP_MIRRORS,
     KEYWORD_TAG_TO_FIELD,
     KEYWORD_VIEWS,
     READ_FAMILIES,
@@ -29,7 +31,9 @@ from photo_tagger.metadata.tags import (
     SOFTWARE_AGENT,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
+    TAG_CURRENT_IPTC_DIGEST,
     TAG_EXIF_PROCESSING_SOFTWARE,
+    TAG_IPTC_DIGEST,
     TAGGED_INDICATOR_TAGS,
     TITLE_FIELD,
     UNWRITABLE_GROUPS,
@@ -680,6 +684,45 @@ def iptc_recoding(
     return {IPTC_CHARSET_TAG: "UTF8", **fitted}
 
 
+def _mirrored(tag: str, written: set[str]) -> bool:
+    """Say whether IPTC *tag* has its XMP partner among the *written* read keys (casefolded)."""
+    partner = IPTC_XMP_MIRRORS.get((_read_key(tag) or tag).casefold())
+    return partner is not None and partner in written
+
+
+def iptc_digest_refresh(
+    payload: Mapping[str, str | list[str]],
+    pending: Mapping[str, str | list[str]],
+    current: Mapping[str, Any] | None,
+) -> dict[str, str]:
+    """
+    Return the tag that keeps *current*'s IPTC digest current, or nothing when it must stay.
+
+    ExifTool leaves the stored digest as it is, so a write that changed IPTC made Lightroom take the
+    block as edited by another program. A refresh tells Lightroom that IPTC and XMP agree, so it is
+    done only when that holds: the digest matched before the write, and each IPTC tag the write
+    changes has its XMP partner in *payload*. A ``--set IPTC:City`` alone keeps the digest stale,
+    so Lightroom still reads the new city from IPTC. A stale digest also stays stale: it says that
+    another program changed the IPTC. A file with no digest gets none, and a digest that *payload*
+    names (a ``--set`` by hand) wins.
+    """
+    if current is None:
+        return {}
+    iptc = [tag for tag in pending if _tag_family(tag) == "IPTC"]
+    written = {key.casefold() for tag in payload if (key := _read_key(tag))}
+    name = TAG_IPTC_DIGEST.rpartition(":")[2].casefold()
+    if (
+        not iptc
+        or not all(_mirrored(tag, written) for tag in iptc)
+        or any(tag.casefold().rpartition(":")[2] == name for tag in payload)
+    ):
+        return {}
+    stored = current.get(TAG_IPTC_DIGEST)
+    if not stored or stored != current.get(TAG_CURRENT_IPTC_DIGEST):
+        return {}
+    return {TAG_IPTC_DIGEST: IPTC_DIGEST_NEW}
+
+
 def software_stamp(
     payload: Mapping[str, str | list[str]],
     *,
@@ -818,6 +861,8 @@ def read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     """
     Name what to read before a write: the payload's comparable tags, plus IPTC:all if writing IPTC.
 
+    A write of IPTC also reads the stored and the real digest (see :func:`iptc_digest_refresh`).
+
     Only tags with a recognized metadata family are queried (see :func:`_read_key`). Passing an
     ungrouped ``--set`` name directly to ``get_tags`` as ``-<name>`` would let ExifTool interpret an
     option name (such as ``restore_original``) as a CLI flag during the read pass.
@@ -825,7 +870,7 @@ def read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     # A read names a lang-alt tag without its language: "XMP-dc:Title-x-default" finds nothing.
     tags = [_without_lang_default(tag) for tag in payload if _read_key(tag) is not None]
     if any(_tag_family(tag) == "IPTC" for tag in tags):
-        tags.append("IPTC:all")
+        tags.extend(("IPTC:all", TAG_IPTC_DIGEST, TAG_CURRENT_IPTC_DIGEST))
     return tags
 
 

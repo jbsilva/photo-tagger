@@ -19,7 +19,13 @@ from photo_tagger.config import (
     TAG_XMP_TITLE,
     TAG_XMP_WEIGHTED_FLAT_SUBJECT,
 )
-from photo_tagger.fields import COPYRIGHT_READ_TAGS
+from photo_tagger.fields import (
+    COPYRIGHT_READ_TAGS,
+    READ_XMP_CREATOR,
+    READ_XMP_RIGHTS,
+    TAG_IPTC_BY_LINE,
+    TAG_IPTC_COPYRIGHT_NOTICE,
+)
 
 
 if TYPE_CHECKING:
@@ -291,6 +297,26 @@ IPTC_STRUCTURAL = frozenset(
     {"CodedCharacterSet", "EnvelopeRecordVersion", "ApplicationRecordVersion"},
 )
 IPTC_LIMITS_BY_NAME = {name.casefold(): limit for name, limit in _IPTC_MAX_BYTES.items()}
+# The MD5 of the IPTC block that the last XMP-aware editor (Lightroom, Photoshop) saw. When it no
+# longer matches the block, those editors take the IPTC as changed by another program, and ExifTool
+# warns that the XMP may be out of sync. ExifTool reports the block's real digest as File:Current.
+TAG_IPTC_DIGEST = "Photoshop:IPTCDigest"
+TAG_CURRENT_IPTC_DIGEST = "File:CurrentIPTCDigest"
+# ExifTool's special value that stores the digest of the IPTC block as the write leaves it.
+IPTC_DIGEST_NEW = "new"
+# Each IPTC tag that photo-tagger writes with an XMP partner, by the keys a read reports, casefolded
+# as ExifTool matches names. Only a write whose IPTC changes all have their partner beside them
+# leaves IPTC and XMP in step.
+IPTC_XMP_MIRRORS = {
+    iptc.casefold(): xmp.casefold()
+    for iptc, xmp in (
+        (TAG_IPTC_KEYWORDS, TAG_XMP_SUBJECT),
+        (TAG_IPTC_OBJECT_NAME, TAG_XMP_TITLE),
+        (TAG_IPTC_CAPTION, TAG_XMP_DESCRIPTION),
+        (TAG_IPTC_BY_LINE, READ_XMP_CREATOR),
+        (TAG_IPTC_COPYRIGHT_NOTICE, READ_XMP_RIGHTS),
+    )
+}
 
 # The name every save stamps into the files it changes, as digiKam and Lightroom do.
 SOFTWARE_AGENT = f"photo-tagger {__version__}"

@@ -138,6 +138,75 @@ def _iptc(path: Path) -> dict[str, object]:
         return dict(helper.get_tags(files=[str(path)], tags=["IPTC:all"])[0])
 
 
+def _iptc_digests(path: Path) -> tuple[object, object, object]:
+    """Return the stored IPTC digest of *path*, the digest of its IPTC block, and the warning."""
+    with ExifToolHelper(encoding="utf-8") as helper:
+        tags = helper.get_tags(
+            files=[str(path)],
+            tags=["Photoshop:IPTCDigest", "File:CurrentIPTCDigest", "ExifTool:Warning"],
+        )[0]
+    return (
+        tags.get("Photoshop:IPTCDigest"),
+        tags.get("File:CurrentIPTCDigest"),
+        tags.get("ExifTool:Warning"),
+    )
+
+
+def _jpeg_with_iptc_digest(path: Path, *, current: bool) -> Path:
+    """Write keywords to IPTC and XMP and a digest, as Lightroom saves them (GitHub issue #17)."""
+    img = _write_jpeg(path)
+    args = ["-IPTC:Keywords=Old", "-XMP-dc:Subject=Old", "-Photoshop:IPTCDigest=new"]
+    with ExifToolHelper(encoding="utf-8") as helper:
+        helper.execute("-overwrite_original", *args, str(img))
+        if not current:
+            # Another program changes the IPTC block and leaves the digest as it was.
+            helper.execute("-overwrite_original", "-IPTC:City=Bern", str(img))
+    return img
+
+
+def test_a_write_of_iptc_keeps_a_current_digest_current(tmp_path: Path) -> None:
+    """Lightroom and ExifTool must not take photo-tagger's IPTC write for an outside edit."""
+    img = _jpeg_with_iptc_digest(tmp_path / "img.jpg", current=True)
+    keywords = KeywordSet(subject=["Frog"], hierarchical=["Animal|Frog"])
+
+    stored_before, _, _ = _iptc_digests(img)
+
+    assert write_metadata(img, keywords, backup=False, use_sidecar=False)
+
+    stored, actual, warning = _iptc_digests(img)
+    assert stored is not None
+    assert stored != stored_before
+    assert stored == actual
+    assert warning is None
+    again = write_metadata(img, keywords, backup=False, use_sidecar=False)
+    assert again == WriteResult.UNCHANGED
+
+
+def test_a_write_of_iptc_leaves_a_stale_digest_stale(tmp_path: Path) -> None:
+    """A digest another program left stale still tells Lightroom that the IPTC changed."""
+    img = _jpeg_with_iptc_digest(tmp_path / "img.jpg", current=False)
+    stored_before, _, _ = _iptc_digests(img)
+
+    assert write_metadata(img, KeywordSet(subject=["Frog"]), backup=False, use_sidecar=False)
+
+    stored, actual, _ = _iptc_digests(img)
+    assert stored == stored_before
+    assert stored != actual
+
+
+def test_a_set_of_iptc_with_no_xmp_partner_leaves_the_digest_stale(tmp_path: Path) -> None:
+    """Lightroom must keep reading a --set IPTC:City from IPTC, not the old XMP city."""
+    img = _jpeg_with_iptc_digest(tmp_path / "img.jpg", current=True)
+    stored_before, _, _ = _iptc_digests(img)
+    extra = {"IPTC:City": "Bern"}
+
+    assert write_metadata(img, KeywordSet(), extra=extra, backup=False, use_sidecar=False)
+
+    stored, actual, _ = _iptc_digests(img)
+    assert stored == stored_before
+    assert stored != actual
+
+
 def test_a_non_latin_name_reaches_iptc_intact_and_a_rerun_leaves_it(tmp_path: Path) -> None:
     """
     IPTC gets UTF-8, cut to its byte limit on a character boundary, and a rerun writes nothing.

@@ -16,6 +16,7 @@ from photo_tagger.metadata.codec import (
     dedup_keyword_set,
     fit_iptc,
     history_event_param,
+    iptc_digest_refresh,
     iptc_recoding,
     read_list,
     software_stamp,
@@ -301,8 +302,9 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
     params.append(history_event_param(datetime.now().astimezone()))
     stamp = writable_in(target_path, software_stamp(payload, use_sidecar=use_sidecar))
     recoding = {} if use_sidecar else iptc_recoding(pending, current)
+    digest = {} if use_sidecar else iptc_digest_refresh(payload, pending, current)
     set_kwargs: dict[str, Any] = {
-        "tags": pending | stamp | recoding,
+        "tags": pending | stamp | recoding | digest,
         "files": [safe_exiftool_path(target_path)],
         "params": params,
     }

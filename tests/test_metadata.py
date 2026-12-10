@@ -2453,6 +2453,77 @@ def test_iptc_recoding_is_case_insensitive_and_skips_an_unread_block() -> None:
     assert iptc_recoding({"IPTC:City": "Łódź"}, None) == {}
 
 
+_CURRENT_DIGEST = {"Photoshop:IPTCDigest": "abc", "File:CurrentIPTCDigest": "abc"}
+_KEYWORDS = {"IPTC:Keywords": ["Frog"]}
+_MIRRORED = {**_KEYWORDS, "XMP-dc:Subject": ["Frog"], "XMP-dc:Creator": "Ada"}
+_REFRESH = {"Photoshop:IPTCDigest": "new"}
+
+
+@pytest.mark.parametrize(
+    ("payload", "pending", "current", "expected"),
+    [
+        (_MIRRORED, _KEYWORDS, _CURRENT_DIGEST, _REFRESH),
+        # Case-insensitive, as ExifTool is, and only the IPTC that changes needs its partner.
+        (
+            {"iptc:by-line": "Ada", "xmp-dc:creator": "Ada", "IPTC:City": "Bern"},
+            {"iptc:by-line": "Ada"},
+            _CURRENT_DIGEST,
+            _REFRESH,
+        ),
+        # A --set of IPTC with no XMP partner: Lightroom must still read the new value from IPTC.
+        ({**_MIRRORED, "IPTC:City": "Bern"}, {"IPTC:City": "Bern"}, _CURRENT_DIGEST, {}),
+        (
+            {**_MIRRORED, "IPTC:City": "Bern"},
+            {**_KEYWORDS, "IPTC:City": "Bern"},
+            _CURRENT_DIGEST,
+            {},
+        ),
+        (_KEYWORDS, _KEYWORDS, _CURRENT_DIGEST, {}),
+        # No IPTC changes: the digest still matches.
+        (_MIRRORED, {"XMP-dc:Subject": ["Frog"]}, _CURRENT_DIGEST, {}),
+        # Stale before the write: another program changed the IPTC, which a refresh would hide.
+        (
+            _MIRRORED,
+            _KEYWORDS,
+            {"Photoshop:IPTCDigest": "abc", "File:CurrentIPTCDigest": "def"},
+            {},
+        ),
+        # No digest at all, or a failed read.
+        (_MIRRORED, _KEYWORDS, {"File:CurrentIPTCDigest": "abc"}, {}),
+        (_MIRRORED, _KEYWORDS, None, {}),
+    ],
+)
+def test_iptc_digest_refresh_only_when_iptc_and_xmp_still_agree(
+    payload: dict[str, str | list[str]],
+    pending: dict[str, str | list[str]],
+    current: dict[str, str] | None,
+    expected: dict[str, str],
+) -> None:
+    """A mirrored IPTC write refreshes a digest that matched, so Lightroom sees no outside edit."""
+    from photo_tagger.metadata.codec import iptc_digest_refresh  # noqa: PLC0415
+
+    assert iptc_digest_refresh(payload, pending, current) == expected
+
+
+def test_a_set_of_the_iptc_digest_wins_over_the_refresh() -> None:
+    """A --set of the digest by hand is the user's choice, even when its value is unchanged."""
+    from photo_tagger.metadata.codec import iptc_digest_refresh  # noqa: PLC0415
+
+    payload = {**_MIRRORED, "IPTCDigest": "abc"}
+    assert iptc_digest_refresh(payload, _KEYWORDS, _CURRENT_DIGEST) == {}
+
+
+def test_read_list_reads_the_iptc_digests_only_for_an_iptc_write() -> None:
+    """The digest check needs both digests, and an XMP-only write costs no extra tags."""
+    from photo_tagger.metadata.codec import read_list  # noqa: PLC0415
+
+    assert read_list({"IPTC:Keywords": ["Frog"]})[-2:] == [
+        "Photoshop:IPTCDigest",
+        "File:CurrentIPTCDigest",
+    ]
+    assert read_list({"XMP-dc:Title": "Frog"}) == ["XMP-dc:Title"]
+
+
 def test_a_set_of_processing_software_wins_over_the_stamp_in_any_spelling() -> None:
     """A --set of the tag, with or without a group, is the user's choice and is not overwritten."""
     from photo_tagger.metadata.codec import software_stamp  # noqa: PLC0415

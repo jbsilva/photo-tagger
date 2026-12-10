@@ -6,6 +6,12 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Fixed
+
+- If the IPTC digest matched before a write, and each IPTC tag that the write changes has its XMP
+  partner, photo-tagger now updates `Photoshop:IPTCDigest`. ExifTool and Lightroom then no longer
+  report the XMP as out of sync ([#17](https://github.com/jbsilva/photo-tagger/issues/17)).
+
 ## [0.11.0](https://github.com/jbsilva/photo-tagger/compare/v0.10.1...v0.11.0) - 2026-12-09
 
 ### Added
