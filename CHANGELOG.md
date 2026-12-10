@@ -12,6 +12,11 @@ This file lists all notable changes to this project. The format follows the
   the JPEG once, and both files get the same metadata. `--no-pair-raw-jpeg` (`pair_raw_jpeg` in
   `[output]`) turns this off ([#18](https://github.com/jbsilva/photo-tagger/issues/18)).
 
+### Fixed
+
+- `--preserve-title` and `--preserve-description` keep only a caption in a file that the save
+  writes. A JPEG embedded under `--sidecar-mode raw` no longer keeps the title of its RAW's sidecar.
+
 ## [0.11.1](https://github.com/jbsilva/photo-tagger/compare/v0.11.0...v0.11.1) - 2026-12-10
 
 ### Fixed

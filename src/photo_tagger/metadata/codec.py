@@ -141,6 +141,9 @@ class ImageContext:
     # The pipeline needs them to honor --preserve-title / --preserve-description.
     existing_title: str | None = None
     existing_description: str | None = None
+    # Every title and description, one per file that carries it (see read_caption_values). A save
+    # decides what it keeps from the files it writes (see caption_in_targets).
+    captions: Mapping[str, list[CaptionValue]] = field(default_factory=dict)
     # The copyright notice already on the photo. The GUI shows it next to the one a save writes.
     existing_copyright: str | None = None
     # What the copyright templates read (see ExtraFields.source_tags), keyed by the spelling asked
@@ -349,6 +352,38 @@ def winner_first(values: list[CaptionValue], winner: str | None) -> list[Caption
 def first_caption(values: list[CaptionValue]) -> str | None:
     """Return the value in use for a caption field, or None when no file carries it."""
     return values[0].value if values else None
+
+
+def caption_values(blocks: list[dict[str, Any]], tags: tuple[str, ...]) -> list[CaptionValue]:
+    """Return one caption per file of *blocks* that carries one of *tags*, the one in use first."""
+    ordered = sidecar_first(blocks)
+    # One block is one file, so what is left inside it is the tag priority.
+    per_file = [
+        CaptionValue(
+            value=value,
+            source=SOURCE_SIDECAR if is_sidecar_block(block) else SOURCE_IMAGE,
+        )
+        for block in ordered
+        if (value := first_tag_value([block], tags)) is not None
+    ]
+    return winner_first(per_file, first_tag_value(ordered, tags))
+
+
+def caption_in_targets(
+    values: Sequence[CaptionValue],
+    targets: Iterable[WriteTarget],
+) -> str | None:
+    """
+    Return the caption a save to *targets* finds already there, or None.
+
+    A save into a sidecar counts the photo too, as --preserve-copyright does (see
+    :meth:`FieldSources.written`). A save into the photo counts the photo alone: a JPEG of a
+    RAW+JPEG pair shares IMG.xmp with its RAW, and the RAW's caption there is not on the JPEG.
+    """
+    sources: set[str] = set()
+    for target in targets:
+        sources |= {SOURCE_SIDECAR, SOURCE_IMAGE} if target.use_sidecar else {SOURCE_IMAGE}
+    return next((entry.value for entry in values if entry.source in sources), None)
 
 
 def extract_gps(blocks: list[dict[str, Any]]) -> str | None:

@@ -14,6 +14,8 @@ from photo_tagger.metadata import (
     managed_helper,
     write_photo,
 )
+from photo_tagger.metadata.codec import caption_in_targets
+from photo_tagger.metadata.tags import FIELD_DESCRIPTION, FIELD_TITLE
 from photo_tagger.metadata.write_plan import plan_writes
 from photo_tagger.models import KeywordSet
 from photo_tagger.providers import redact_urls_in, scrubbed_traceback
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from photo_tagger.metadata.exiftool_io import ExifToolLike
+    from photo_tagger.metadata.write_plan import WriteTarget
 
 
 from photo_tagger.pipeline.context import BatchContext, PendingWrite, PhotoRecord, emit_outcome
@@ -48,6 +51,22 @@ def _apply_session_vocabulary(
     if not vocabulary:
         return keywords
     return vocabulary.snap(keywords).keywords
+
+
+def _existing_caption(
+    context: ImageContext,
+    field_name: str,
+    fallback: str | None,
+    targets: list[WriteTarget],
+) -> str | None:
+    """
+    Return the title or description that --preserve-title or --preserve-description keeps.
+
+    Only a caption in a file the save writes counts (see caption_in_targets). A context built
+    without the per-file captions keeps *fallback*, the caption in use.
+    """
+    values = context.captions.get(field_name)
+    return fallback if values is None else caption_in_targets(values, targets)
 
 
 def _resolve_extra_tags(
@@ -140,14 +159,25 @@ def _process_photo(
 
         keywords = _apply_session_vocabulary(analysis.keywords, ctx, image_path)
         context = analysis.context
+        targets = plan_writes(image_path, options.sidecar_mode, options.sidecar_overrides)
         pending = PendingWrite(
             keywords=keywords,
             title=analysis.inference.title,
             description=analysis.inference.description,
             existing=context.existing_keywords if options.preserve_existing_kw else KeywordSet(),
             record=record,
-            existing_title=context.existing_title,
-            existing_description=context.existing_description,
+            existing_title=_existing_caption(
+                context,
+                FIELD_TITLE,
+                context.existing_title,
+                targets,
+            ),
+            existing_description=_existing_caption(
+                context,
+                FIELD_DESCRIPTION,
+                context.existing_description,
+                targets,
+            ),
             extra_tags=_resolve_extra_tags(image_path, context, options),
         )
         if ctx.pending is not None:

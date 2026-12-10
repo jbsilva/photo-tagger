@@ -2055,6 +2055,34 @@ def test_build_save_job_keeps_a_caption_the_photo_already_has() -> None:
     assert sorted(job.keywords.subject) == ["Duck", "Old"]
 
 
+def test_build_save_job_ignores_a_caption_only_in_a_sidecar_it_does_not_write() -> None:
+    """A JPEG saved into itself fills its title even when the IMG.xmp of its RAW has one."""
+    item = _proposed_item()
+    item.disk = replace(item.disk, title="RAW Title")
+    item.existing_caption_sources = {
+        FIELD_TITLE: [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)],
+    }
+    item.caption_sources_read = True
+    options = SaveOptions(overwrite_title=False, sidecar_mode="raw")
+
+    assert build_save_job(item, options).title == "New Title"
+    # A save into the sidecar finds the title there and keeps it.
+    assert build_save_job(item, replace(options, sidecar_mode="all")).title is None
+
+
+def test_build_save_job_trusts_the_disk_value_after_a_save_changed_it() -> None:
+    """The per-file read is from before the save, so the value the save left wins."""
+    item = _proposed_item()
+    item.disk = replace(item.disk, title="Saved Title")
+    item.existing_caption_sources = {
+        FIELD_TITLE: [CaptionValue(value="Older Title", source=SOURCE_SIDECAR)],
+    }
+    item.caption_sources_read = True
+    options = SaveOptions(overwrite_title=False, sidecar_mode="raw")
+
+    assert build_save_job(item, options).title is None
+
+
 def test_build_save_job_fills_an_empty_caption_even_when_preserving() -> None:
     """Keeping what a photo has is not the same as writing nothing: an empty field is filled."""
     options = SaveOptions(overwrite_title=False, overwrite_description=False)

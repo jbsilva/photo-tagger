@@ -37,6 +37,8 @@ from photo_tagger.metadata import (
     PhotoChanges,
     PhotoWrite,
     WritePolicy,
+    caption_in_targets,
+    first_caption,
     write_photo,
 )
 from photo_tagger.metadata.write_plan import WriteTarget, parse_sidecar_overrides, plan_writes
@@ -180,6 +182,25 @@ def _caption_to_save(
     return "" if cleared and existing else None
 
 
+def _caption_on_targets(
+    item: PhotoItem,
+    field_name: str,
+    on_disk: str | None,
+    targets: list[WriteTarget],
+) -> str | None:
+    """
+    Return the caption an Overwrite toggle that is off keeps, as the CLI decides it.
+
+    Only a caption in a file the save writes counts (see caption_in_targets): a JPEG saved into
+    itself does not keep the title its RAW put in the IMG.xmp the two share. The per-file read is
+    only used while it still says what *on_disk* says; a save since then changed the file.
+    """
+    values = item.existing_caption_sources.get(field_name, [])
+    if not item.caption_sources_read or first_caption(values) != on_disk:
+        return on_disk
+    return caption_in_targets(values, targets)
+
+
 def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     """
     Resolve what saving *item* writes: only the checked fields, the unchecked ones left untouched.
@@ -198,20 +219,21 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
         if options.write_keywords
         else KeywordSet()
     )
+    targets = save_targets(options, item.path)
     return SaveJob(
         path=item.path,
         edit_revision=item.edit_revision,
         keywords=keywords,
         title=_caption_to_save(
             item.title,
-            item.disk.title,
+            _caption_on_targets(item, FIELD_TITLE, item.disk.title, targets),
             write=options.write_title,
             overwrite=options.overwrite_title,
             cleared=FIELD_TITLE in item.edited_fields,
         ),
         description=_caption_to_save(
             item.description,
-            item.disk.description,
+            _caption_on_targets(item, FIELD_DESCRIPTION, item.disk.description, targets),
             write=options.write_description,
             overwrite=options.overwrite_description,
             cleared=FIELD_DESCRIPTION in item.edited_fields,

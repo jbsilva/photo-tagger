@@ -22,6 +22,7 @@ from photo_tagger.metadata import (
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     TAG_EXIF_PROCESSING_SOFTWARE,
+    CaptionValue,
     PhotoChanges,
     WritePolicy,
     WriteResult,
@@ -50,6 +51,7 @@ from photo_tagger.metadata.codec import (
     _read_key,
     block_has_indicator,
     build_write_payload,
+    caption_in_targets,
     unkept_tags,
     value_is_present,
 )
@@ -67,6 +69,7 @@ from photo_tagger.metadata.tags import (
 )
 from photo_tagger.metadata.write import write_metadata
 from photo_tagger.metadata.write_plan import (
+    WriteTarget,
     parse_sidecar_overrides,
     plan_writes,
     use_sidecar_for,
@@ -3158,3 +3161,49 @@ def test_a_run_copy_no_write_needed_goes_back_to_the_run(tmp_path: Path) -> None
     _drop_guard(safety, backups)
     assert not safety.exists()
     assert backups.discard.call_count == 1
+
+
+def _target(path: Path, *, use_sidecar: bool) -> WriteTarget:
+    """Describe one file a save writes, as plan_writes would."""
+    return WriteTarget(path=path, use_sidecar=use_sidecar, existed=True)
+
+
+def test_caption_in_targets_counts_only_the_files_a_save_writes(tmp_path: Path) -> None:
+    """A save into the photo ignores a sidecar caption; a save into the sidecar counts both."""
+    in_sidecar = [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)]
+    in_photo = [CaptionValue(value="Own Title", source=SOURCE_IMAGE)]
+    photo = [_target(tmp_path / "IMG.JPG", use_sidecar=False)]
+    sidecar = [_target(tmp_path / "IMG.xmp", use_sidecar=True)]
+
+    assert caption_in_targets(in_sidecar, photo) is None
+    assert caption_in_targets(in_sidecar, sidecar) == "RAW Title"
+    assert caption_in_targets(in_photo, photo) == "Own Title"
+    assert caption_in_targets(in_photo, sidecar) == "Own Title"
+
+
+def test_read_image_context_keeps_each_files_caption(tmp_path: Path) -> None:
+    """The context names the file each caption is in, so a save can tell its own from a RAW's."""
+    img = tmp_path / "IMG.jpg"
+    img.write_text("x")
+    sidecar = tmp_path / "IMG.xmp"
+    sidecar.write_text("x")
+    fake_helper = _fake_helper(
+        [
+            {"SourceFile": str(img), "XMP:Title": "Own Title"},
+            {"SourceFile": str(sidecar), "XMP:Title": "RAW Title"},
+        ],
+    )
+
+    with (
+        patch(
+            "photo_tagger.metadata.exiftool_io.metadata_targets",
+            return_value=[str(img), str(sidecar)],
+        ),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
+    ):
+        context = read_image_context(img)
+
+    assert context.captions[FIELD_TITLE] == [
+        CaptionValue(value="RAW Title", source=SOURCE_SIDECAR),
+        CaptionValue(value="Own Title", source=SOURCE_IMAGE),
+    ]

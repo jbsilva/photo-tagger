@@ -22,6 +22,7 @@ from photo_tagger.metadata.codec import (
     ImageContext,
     accumulate_keyword_blocks,
     block_has_indicator,
+    caption_values,
     dedup_keyword_set,
     extract_content_hash,
     extract_gps,
@@ -34,7 +35,6 @@ from photo_tagger.metadata.codec import (
     printable_tags,
     readings_for_field,
     sidecar_first,
-    winner_first,
 )
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_ERRORS,
@@ -163,18 +163,8 @@ def read_caption_values(
         logger.exception("failed_to_read_caption", error=str(e))
         return fields
 
-    ordered = sidecar_first(blocks)
-    for field_name, tags in ((FIELD_TITLE, TITLE_TAGS), (FIELD_DESCRIPTION, DESCRIPTION_TAGS)):
-        # One block is one file, so what is left inside it is the tag priority.
-        per_file = [
-            CaptionValue(
-                value=value,
-                source=SOURCE_SIDECAR if is_sidecar_block(block) else SOURCE_IMAGE,
-            )
-            for block in ordered
-            if (value := first_tag_value([block], tags)) is not None
-        ]
-        fields[field_name] = winner_first(per_file, first_tag_value(ordered, tags))
+    fields[FIELD_TITLE] = caption_values(blocks, TITLE_TAGS)
+    fields[FIELD_DESCRIPTION] = caption_values(blocks, DESCRIPTION_TAGS)
     return fields
 
 
@@ -344,6 +334,10 @@ def read_image_context(
         existing_keywords=existing_keywords,
         existing_title=first_tag_value(blocks, TITLE_TAGS),
         existing_description=first_tag_value(blocks, DESCRIPTION_TAGS),
+        captions={
+            FIELD_TITLE: caption_values(blocks, TITLE_TAGS),
+            FIELD_DESCRIPTION: caption_values(blocks, DESCRIPTION_TAGS),
+        },
         existing_copyright=first_tag_value(blocks, COPYRIGHT_READ_TAGS),
         location_tags=location_tags,
         gps_position=gps_position,

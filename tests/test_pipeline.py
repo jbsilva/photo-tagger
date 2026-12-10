@@ -19,7 +19,13 @@ from photo_tagger.cache import content_cache_key, open_memory_cache
 from photo_tagger.errors import BatchError, MetadataReadError
 from photo_tagger.failures import FAILURE_METADATA_WRITE, FAILURE_MODEL_API
 from photo_tagger.fields import ExtraFields
-from photo_tagger.metadata import FieldSources, ImageContext
+from photo_tagger.metadata import (
+    FIELD_TITLE,
+    SOURCE_SIDECAR,
+    CaptionValue,
+    FieldSources,
+    ImageContext,
+)
 from photo_tagger.metadata.undo import UndoJournal
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import Pacer, PacingPlan
@@ -242,6 +248,27 @@ def test_process_photo_keeps_a_preserved_caption_the_photo_already_has(
 
     kwargs = patched_pipeline["write"].call_args.kwargs
     assert (kwargs["title"], kwargs["description"]) == written  # NOSONAR S3415
+
+
+@pytest.mark.parametrize(("mode", "written"), [("raw", "Title"), ("all", None)])
+def test_process_photo_keeps_only_a_caption_in_a_file_it_writes(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    mode: str,
+    written: str | None,
+) -> None:
+    """In raw mode a JPEG writes into itself, so its RAW's title in IMG.xmp is not its own."""
+    image = tmp_path / "img.jpg"
+    image.write_text("x")
+    options = ProcessingOptions(preserve_existing_title=True, sidecar_mode=mode)  # type: ignore[arg-type]
+    context = ImageContext(
+        existing_title="RAW Title",
+        captions={FIELD_TITLE: [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)]},
+    )
+    with patch("photo_tagger.pipeline.analysis.read_image_context", return_value=context):
+        _process_photo(image, _ctx(options=options))
+
+    assert patched_pipeline["write"].call_args.kwargs["title"] == written
 
 
 def test_process_photo_replaces_an_existing_caption_by_default(
