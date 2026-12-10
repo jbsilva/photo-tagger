@@ -1,0 +1,102 @@
+"""Tests for finding the RAW+JPEG pairs of a batch."""
+
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+from photo_tagger.metadata import FieldSources
+from photo_tagger.pipeline.pairs import pairs_by_name, raw_jpeg_pairs
+
+
+_TAKEN = datetime(2026, 5, 1, 10, 30, 0)  # noqa: DTZ001 - capture times are camera-local.
+_LATER = datetime(2026, 5, 1, 10, 31, 0)  # noqa: DTZ001 - capture times are camera-local.
+
+
+def test_pairs_by_name_matches_a_raw_and_a_jpeg_in_one_folder() -> None:
+    """The name is compared without case, so a camera's IMG.NEF and img.jpg are one shot."""
+    raw, jpeg = Path("a/IMG_1.NEF"), Path("a/img_1.jpg")
+
+    assert pairs_by_name([raw, jpeg]) == {raw: jpeg}
+
+
+def test_pairs_by_name_keeps_folders_apart() -> None:
+    """Two folders can each hold an IMG_1: they are different shots."""
+    assert pairs_by_name([Path("a/IMG_1.CR3"), Path("b/IMG_1.JPG")]) == {}
+
+
+def test_pairs_by_name_leaves_two_jpegs_of_one_name_unpaired() -> None:
+    """Which JPEG belongs to the RAW is a guess, so neither pairs with it."""
+    files = [Path("a/IMG_1.CR3"), Path("a/IMG_1.jpg"), Path("a/IMG_1.jpeg")]
+
+    assert pairs_by_name(files) == {}
+
+
+def test_pairs_by_name_gives_two_raws_the_same_jpeg() -> None:
+    """A CR3 and the DNG made from it both take the camera's JPEG."""
+    cr3, dng, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.dng"), Path("a/IMG_1.JPG")
+
+    assert pairs_by_name([cr3, dng, jpeg]) == {cr3: jpeg, dng: jpeg}
+
+
+def test_pairs_by_name_ignores_photo_formats_that_are_not_raw() -> None:
+    """A TIFF export next to the JPEG is a photo of its own, not a RAW to stand in for."""
+    assert pairs_by_name([Path("a/IMG_1.tif"), Path("a/IMG_1.jpg")]) == {}
+
+
+def test_raw_jpeg_pairs_keeps_a_pair_with_one_capture_time() -> None:
+    """The same frame saved twice carries one capture time in both files."""
+    raw, jpeg = Path("a/IMG_1.NEF"), Path("a/IMG_1.JPG")
+    times = {raw: _TAKEN, jpeg: _TAKEN}
+
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value=times):
+        assert raw_jpeg_pairs([raw, jpeg]) == {raw: jpeg}
+
+
+def test_raw_jpeg_pairs_drops_a_pair_taken_at_different_times() -> None:
+    """A camera's IMG_1234.CR3 and a phone's IMG_1234.JPG share a name, not a shot."""
+    raw, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG")
+    times = {raw: _TAKEN, jpeg: _LATER}
+
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value=times):
+        assert raw_jpeg_pairs([raw, jpeg]) == {}
+
+
+def test_raw_jpeg_pairs_drops_a_pair_without_capture_times() -> None:
+    """Without a time on either file, nothing shows that the two are one shot."""
+    raw, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG")
+
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value={}):
+        assert raw_jpeg_pairs([raw, jpeg]) == {}
+
+
+def test_raw_jpeg_pairs_reads_nothing_without_a_pair_by_name() -> None:
+    """A batch with no shared names costs no ExifTool call."""
+    with patch("photo_tagger.pipeline.pairs._camera_times") as read:
+        assert raw_jpeg_pairs([Path("a/IMG_1.CR3"), Path("a/IMG_2.JPG")]) == {}
+
+    read.assert_not_called()
+
+
+def test_raw_jpeg_pairs_ignores_the_time_in_the_shared_sidecar() -> None:
+    """IMG.xmp belongs to both files, so its time says nothing about whether they are one shot."""
+    raw, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG")
+    sidecar_time = {"EXIF:DateTimeOriginal": "2024:06:01 10:00:00"}
+    sources = {
+        raw: FieldSources(image={"EXIF:DateTimeOriginal": "2024:06:01 10:00:00"}),
+        jpeg: FieldSources(image={"EXIF:CreateDate": "2026:05:01 09:00:00"}, sidecar=sidecar_time),
+    }
+
+    with patch("photo_tagger.pipeline.pairs.read_field_sources", return_value=sources):
+        assert raw_jpeg_pairs([raw, jpeg]) == {}
+
+
+def test_raw_jpeg_pairs_reads_the_time_the_camera_wrote() -> None:
+    """A JPEG without DateTimeOriginal still pairs by the CreateDate the camera wrote."""
+    raw, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG")
+    sources = {
+        raw: FieldSources(image={"EXIF:DateTimeOriginal": "2026:05:01 10:30:00"}),
+        jpeg: FieldSources(image={"EXIF:CreateDate": "2026:05:01 10:30:00"}),
+    }
+
+    with patch("photo_tagger.pipeline.pairs.read_field_sources", return_value=sources):
+        assert raw_jpeg_pairs([raw, jpeg]) == {raw: jpeg}
