@@ -104,3 +104,13 @@ Run the local checks before you push, so that CI finds nothing that you can catc
 
 Never push secrets. Keep API keys and other credentials out of commits and pull requests. Pass them
 through environment variables instead, for example `OLLAMA_API_KEY` or `LM_STUDIO_API_KEY`.
+
+## AI-assisted contributions
+
+You can use AI tools to write code, tests, or docs. You are the author, so you are responsible for
+the result:
+
+- Read and understand every line before you open the pull request.
+- Run the code and the checks yourself.
+- Keep each pull request small and focused. A large one takes a long time to review.
+- For a new feature, open an issue first and agree on a design before you write code.
