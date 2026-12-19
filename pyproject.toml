@@ -706,6 +706,9 @@ addopts = [
     "-m",
     "not gui",
 ]
+# A test that runs for 5 minutes has hung. This prints the stack of every thread, which a CI job
+# that only hits its own timeout never shows.
+faulthandler_timeout = 300
 markers = [
     "integration: drives the real ExifTool binary; part of the default run, `-m integration` alone",
     "gui: the Qt window tests; the default run leaves them out, `poe test-gui` runs them",

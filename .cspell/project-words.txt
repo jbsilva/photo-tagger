@@ -84,6 +84,7 @@ exif
 EXIFIFD
 Exiftool
 exiftool
+faulthandler
 filelock
 filterwarnings
 flatmap
