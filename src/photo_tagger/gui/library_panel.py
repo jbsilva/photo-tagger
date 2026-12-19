@@ -73,9 +73,10 @@ from photo_tagger.gui_state.selection import (
     keys_by_check,
     matches_name_pattern,
 )
-from photo_tagger.gui_state.text import tooltip
+from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.metadata import FIELD_KEYWORDS
+from photo_tagger.video.support import install_hint, videos_available
 
 
 if TYPE_CHECKING:
@@ -331,9 +332,12 @@ class LibraryPanel(QWidget):
         video = self._host.raw_config.get("video")
         video = video if isinstance(video, dict) else {}
         self._video_ext = str(video.get("video_ext", DEFAULT_VIDEO_EXTENSIONS))
+        # Kept apart from the box: a box greyed out for want of PyAV must not save over the CLI's
+        # setting in the config file.
+        self._configured_videos = bool(video.get("videos", False))
         self.live_photos = bool(video.get("video_live_photos", False))
         self.videos = QCheckBox(_("Include videos"))
-        self.videos.setChecked(bool(video.get("videos", False)))
+        self.videos.setChecked(self._configured_videos)
         self.videos.setToolTip(
             tooltip(
                 "Also add the videos in a folder ({types}). A video is described from one sheet of "
@@ -341,11 +345,20 @@ class LibraryPanel(QWidget):
                 types=self._video_ext,
             ),
         )
+        if not videos_available():
+            # Without PyAV a video can be neither previewed nor tagged (the macOS app has none).
+            self.videos.setChecked(False)
+            self.videos.setEnabled(False)
+            self.videos.setToolTip(wrap_tooltip(install_hint()))
         form.addRow("", self.videos)
         host = QWidgetAction(menu)
         host.setDefaultWidget(panel)
         menu.addAction(host)
         return menu
+
+    def videos_to_save(self) -> bool:
+        """Return the Include videos value for Save Defaults: the config's own when greyed out."""
+        return self.videos.isChecked() if self.videos.isEnabled() else self._configured_videos
 
     def scan_extensions(self) -> str:
         """Return the types a folder scan takes: the File types box, and the videos when on."""

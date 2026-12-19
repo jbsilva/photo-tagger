@@ -7,6 +7,7 @@ It owns the photo list and wires the widgets, the dialogs, and the background wo
 """
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -190,7 +191,7 @@ class MainWindow(QMainWindow):
         )
         self._config_saver = ConfigSaver(
             self,
-            values=self._current_config_values,
+            values=self._values_to_save,
             templates_usable=lambda: self._copyright_dialog.fields is not None,
         )
         self._config_saver.status.connect(self._status.setText)
@@ -510,6 +511,10 @@ class MainWindow(QMainWindow):
             # The language decides whether plurals fold onto their singular, and that shapes the
             # vocabulary's lookup index, so it has to be built again for the new one.
             rules.load_vocabulary(rules.vocabulary_path, announce=False)
+
+    def _values_to_save(self) -> GuiConfigValues:
+        """Return what Save Defaults writes: a greyed-out video box keeps the file's own value."""
+        return replace(self._current_config_values(), videos=self._library.videos_to_save())
 
     def _current_config_values(self) -> GuiConfigValues:
         """Collect the GUI's current choices that persist to the config file (never the API key)."""

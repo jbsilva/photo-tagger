@@ -1,5 +1,6 @@
 """Tests for the video extra's availability check and its doctor line."""
 
+import importlib.util
 import subprocess
 import sys
 from types import ModuleType
@@ -9,7 +10,13 @@ import pytest
 
 from photo_tagger import diagnostics
 from photo_tagger.errors import VideoSupportError
-from photo_tagger.video import INSTALL_HINT, VideoSupport, video_support
+from photo_tagger.video import (
+    INSTALL_HINT,
+    VideoSupport,
+    install_hint,
+    video_support,
+)
+from photo_tagger.video.support import FROZEN_HINT, videos_available
 
 
 def _without_pyav(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -129,3 +136,32 @@ def test_the_video_package_has_no_other_names() -> None:
 
     with pytest.raises(AttributeError, match="no_such_name"):
         _ = video.no_such_name  # type: ignore[attr-defined]
+
+
+def test_the_app_says_it_has_no_video_support(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The frozen app cannot take the extra: its hint points to the installed package instead."""
+    _without_pyav(monkeypatch)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    with pytest.raises(VideoSupportError, match="does not tag videos"):
+        video_support()
+    assert install_hint() == FROZEN_HINT
+
+
+def test_a_normal_install_says_how_to_add_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Outside the app, the hint names pip, uv, and conda."""
+    monkeypatch.delattr(sys, "frozen", raising=False)
+
+    assert install_hint() == INSTALL_HINT
+
+
+@pytest.mark.parametrize(("spec", "expected"), [(object(), True), (None, False)])
+def test_videos_available_asks_for_pyav_without_importing_it(
+    monkeypatch: pytest.MonkeyPatch,
+    spec: object,
+    expected: bool,  # noqa: FBT001 - a parametrized expectation.
+) -> None:
+    """The window asks at start; a find_spec costs nothing next to the import."""
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: spec)
+
+    assert videos_available() is expected

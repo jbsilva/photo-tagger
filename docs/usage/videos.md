@@ -31,6 +31,9 @@ the frames. See [Installation](../getting-started/installation.md#optional-video
 `photo-tagger doctor` to make sure that PyAV loads and that it reads the usual codecs (H.264, HEVC,
 AV1, ProRes, VP9).
 
+The standalone macOS app does not tag videos. The FFmpeg in the PyAV wheels is a GPL build, and the
+app does not ship it.
+
 ## Tag videos
 
 A video that you name with `--input` is always taken. A folder scan takes videos only with

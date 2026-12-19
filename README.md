@@ -518,10 +518,13 @@ For a double-clickable `Photo Tagger.app` that needs no Python install to run:
 ```
 
 This bundles Python, PySide6, and everything else into `dist/Photo Tagger.app` with PyInstaller (its
-source and spec live in [`packaging/`](packaging/)). Two things to know:
+source and spec live in [`packaging/`](packaging/)). Three things to know:
 
 - It is unsigned, so the first launch needs a right-click > **Open** (Gatekeeper asks once). It
   opens normally after that.
+- It does not tag videos. PyAV wheels carry a GPL build of FFmpeg, so the spec leaves PyAV out, even
+  if your environment has it. To tag videos in the window, install the `gui` and `video` extras and
+  run `photo-tagger gui`.
 - ExifTool is not bundled: install it however you like (`brew install exiftool`, Nix, MacPorts,
   ...). A Finder launch gives apps a minimal `PATH`. On startup, the app inherits the `PATH` that
   your login shell sets, so it finds ExifTool wherever your package manager put it. If ExifTool is

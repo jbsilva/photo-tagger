@@ -99,6 +99,16 @@ when the sidecar is newer than the DNG. To fix it, write into the DNG with
 [Tag DNG files for Lightroom Classic](usage/recipes.md#tag-dng-files-for-lightroom-classic), which
 also shows how to move old sidecars into their DNG files.
 
+## "Video tagging needs the video extra"
+
+Symptom: `tag` or `watch` stops before the first model call and names the video extra.
+
+PyAV is not installed. Install the `video` extra, as
+[Installation](getting-started/installation.md#optional-video-tagging) shows, then run
+`photo-tagger doctor` to make sure that PyAV loads. The standalone macOS app cannot tag videos: run
+`photo-tagger gui` from an install with the `gui` and `video` extras instead. `show`, `set`, and
+`vocabulary` do not need the extra.
+
 ## A video fails with "not a video photo-tagger can read"
 
 Symptom: one video fails, and the log shows `not a video photo-tagger can read`. `--json`,

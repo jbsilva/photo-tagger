@@ -29,7 +29,7 @@ from gui_helpers import (
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from photo_tagger import gui
-from photo_tagger.gui import detail_pane, viewer, workers
+from photo_tagger.gui import detail_pane, library_panel, viewer, workers
 from photo_tagger.gui_state.items import READY, SAVED
 from photo_tagger.gui_state.runs import WatchSettings
 
@@ -128,6 +128,22 @@ def test_a_video_is_generated_with_a_video_agent_and_saved_to_a_sidecar(
     assert item.status == SAVED
     assert (card / "CLIP.mp4.xmp").exists()
     assert hashlib.sha256(clip.read_bytes()).hexdigest() == before
+
+
+def test_the_box_is_greyed_out_without_pyav(qapp: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without PyAV (the macOS app) a video can be neither shown nor tagged: say why."""
+    monkeypatch.setattr(library_panel, "videos_available", lambda: False)
+    window = gui.MainWindow(raw_config={"video": {"videos": True}})
+    try:
+        box = window.library.videos
+        assert (box.isEnabled(), box.isChecked()) == (False, False)
+        assert "video extra" in box.toolTip()
+        # Save Defaults keeps the CLI's setting rather than the greyed-out box; telemetry reports
+        # what the window does.
+        assert window._values_to_save().videos is True  # noqa: SLF001
+        assert window._telemetry.telemetry_settings().videos is False  # noqa: SLF001
+    finally:
+        window.close()
 
 
 _LIVE = Path(__file__).resolve().parent.parent / "data" / "video" / "live_photo"

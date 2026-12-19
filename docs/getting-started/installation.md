@@ -123,7 +123,9 @@ conda-forge, install the `av` package next to photo-tagger. The conda-forge buil
     pipx install 'photo-tagger[video]'             # or 'photo-tagger[gui,video]'
     ```
 
-Run `photo-tagger doctor` to check that PyAV loads and that its FFmpeg reads the usual codecs.
+Run `photo-tagger doctor` to check that PyAV loads and that its FFmpeg reads the usual codecs. The
+standalone macOS app does not tag videos: the FFmpeg in the PyAV wheels is a GPL build, and the app
+does not ship it. In the app, the Include videos box is gray.
 
 ## From source
 

@@ -30,7 +30,13 @@ if TYPE_CHECKING:
     )
     from photo_tagger.video.fingerprint import video_fingerprint
     from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
-    from photo_tagger.video.support import INSTALL_HINT, VideoSupport, video_support
+    from photo_tagger.video.support import (
+        INSTALL_HINT,
+        VideoSupport,
+        install_hint,
+        video_support,
+        videos_available,
+    )
 
 
 _LAZY_EXPORTS: dict[str, str] = {
@@ -46,6 +52,8 @@ _LAZY_EXPORTS: dict[str, str] = {
     "INSTALL_HINT": "photo_tagger.video.support",
     "VideoSupport": "photo_tagger.video.support",
     "video_support": "photo_tagger.video.support",
+    "install_hint": "photo_tagger.video.support",
+    "videos_available": "photo_tagger.video.support",
     "video_fingerprint": "photo_tagger.video.fingerprint",
 }
 
@@ -67,10 +75,12 @@ __all__ = [
     "VideoInfo",
     "VideoReader",
     "VideoSupport",
+    "install_hint",
     "open_video",
     "prepare_video_for_agent",
     "probe",
     "ready_for_watch",
     "video_fingerprint",
     "video_support",
+    "videos_available",
 ]

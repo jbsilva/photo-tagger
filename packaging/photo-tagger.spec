@@ -33,8 +33,14 @@ _datas = [
 ]
 _datas += copy_metadata("pydantic_ai", recursive=True)
 _datas += copy_metadata("photo-tagger")
+# PyAV stays out even when the build environment has it: its wheels bundle a GPL FFmpeg (x264,
+# x265), and the app is MIT. The import analysis finds the lazy `import av` inside functions, so
+# only this exclude keeps it out. The window greys out its video box without it, and
+# its metadata stays out too, or crash reports would name a PyAV the app lacks.
+_EXCLUDES = ["av"]
+
 # Crash reports name the versions of these libraries; without their metadata they say "unknown".
-for _dist in CRASH_LIBRARIES:
+for _dist in (name for name in CRASH_LIBRARIES if name not in _EXCLUDES):
     with contextlib.suppress(importlib.metadata.PackageNotFoundError):
         _datas += copy_metadata(_dist)
 
@@ -54,6 +60,7 @@ a = Analysis(  # noqa: F821
     pathex=[str(_ROOT / "src")],
     datas=_datas,
     hiddenimports=_HIDDEN,
+    excludes=_EXCLUDES,
     noarchive=False,
 )
 pyz = PYZ(a.pure)  # noqa: F821
