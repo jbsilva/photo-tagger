@@ -68,8 +68,8 @@ if TYPE_CHECKING:
     from photo_tagger.cli.run import RunSetup
 
 
-def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group. NOSONAR
-    inputs: WatchInputsFlag = None,
+def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag group.
+    inputs: WatchInputsFlag = None,  # NOSONAR S107
     *,
     image_extensions: ImageExtensionsFlag = DEFAULT_EXTENSIONS,
     recursive: WatchRecursiveFlag = DEFAULT_RECURSIVE,
@@ -192,7 +192,7 @@ def _without_videos(run: RunOptions) -> RunOptions:
     """Return *run* with a scan of photos only: no --videos, and no video type left in --ext."""
     scanned = sorted(parse_extensions(run.extensions))
     photos = [ext.lstrip(".") for ext in scanned if ext.casefold() not in VIDEO_EXTENSIONS]
-    return replace(
+    return replace(  # NOSONAR S5886 - replace() returns the type of run
         run,
         extensions=",".join(photos),
         video=replace(run.video, videos=False),

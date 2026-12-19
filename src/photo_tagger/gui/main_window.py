@@ -514,7 +514,8 @@ class MainWindow(QMainWindow):
 
     def _values_to_save(self) -> GuiConfigValues:
         """Return what Save Defaults writes: a greyed-out video box keeps the file's own value."""
-        return replace(self._current_config_values(), videos=self._library.videos_to_save())
+        values = self._current_config_values()
+        return replace(values, videos=self._library.videos_to_save())  # NOSONAR S5886 - same type
 
     def _current_config_values(self) -> GuiConfigValues:
         """Collect the GUI's current choices that persist to the config file (never the API key)."""

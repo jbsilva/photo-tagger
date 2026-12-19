@@ -200,7 +200,7 @@ def _best_of(scored: list[list[Candidate]]) -> list[Candidate]:
     return [max(every, key=lambda candidate: candidate.sharpness)] if every else []
 
 
-def _tiles(  # noqa: PLR0913 - the parts of one sheet, passed on from the caller's scope.
+def _tiles(  # noqa: PLR0913 - the parts of one sheet passed on from the caller's scope.
     reader: VideoReader,
     *,
     info: VideoInfo,

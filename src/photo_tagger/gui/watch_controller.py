@@ -137,7 +137,7 @@ class WatchController(QObject):
         worker.finished.connect(self._on_finished)
         self._job.start(worker)
         self.action.setText(_("Stop Watching"))
-        self.status.emit(watch_status_text(settings, added=0))
+        self.status.emit(watch_status_text(settings, added=0))  # NOSONAR S5655 - same type
         logger.info(
             "gui_watch_started",
             folders=[str(folder) for folder in settings.folders],

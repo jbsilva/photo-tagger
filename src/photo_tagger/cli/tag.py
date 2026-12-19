@@ -56,8 +56,8 @@ from photo_tagger.errors import BatchError, PhotoTaggerError
 from photo_tagger.settings import resolve_sidecar_mode
 
 
-def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group. NOSONAR
-    inputs: InputsFlag = None,
+def tag(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag group.
+    inputs: InputsFlag = None,  # NOSONAR S107
     *,
     image_extensions: ImageExtensionsFlag = DEFAULT_EXTENSIONS,
     recursive: TagRecursiveFlag = DEFAULT_RECURSIVE,

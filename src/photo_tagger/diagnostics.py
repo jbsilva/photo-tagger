@@ -194,7 +194,7 @@ def check_video() -> CheckResult:
     Never a failure: video tagging is optional, and doctor exits 1 on any failed check. A missing
     extra is a plain line, not a note, so a photo-only install still reads as all clear.
     """
-    from photo_tagger.video import video_support  # noqa: PLC0415 - loads PyAV, doctor only.
+    from photo_tagger.video import video_support  # noqa: PLC0415 - loads PyAV for doctor only.
 
     try:
         support = video_support()

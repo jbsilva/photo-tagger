@@ -1019,7 +1019,7 @@ class LivePhotoWorker(QObject):
             live = find_live_photo_videos(self._paths)
             if live:
                 self.found.emit(sorted(live))
-        except Exception as exc:  # noqa: BLE001 - finished must come, or Generate waits forever.
+        except Exception as exc:  # noqa: BLE001 - finished must come or Generate waits forever.
             logger.warning("gui_live_photo_check_failed", error=str(exc))
         finally:
             self.finished.emit()

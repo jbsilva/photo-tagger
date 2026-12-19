@@ -701,7 +701,7 @@ class _VideoPixels:
         self,
         context: ImageContext,  # noqa: ARG002 - the PixelSource signature; a sheet needs no read.
         *,
-        et: ExifToolLike,  # noqa: ARG002 - as above.
+        et: ExifToolLike,  # NOSONAR S1172 - PixelSource passes it  # noqa: ARG002
     ) -> str | None:
         """
         Return the sheet's hash: it changes with the frames and every sheet setting.

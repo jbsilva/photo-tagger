@@ -59,7 +59,7 @@ def video_support() -> VideoSupport:
     says how to install the extra) or its native libraries will not load (its message says why).
     """
     try:
-        import av  # noqa: PLC0415 - the optional video extra, loaded only when asked for.
+        import av  # noqa: PLC0415 - the optional video extra loads only when asked for.
         from av.codec.codec import UnknownCodecError  # noqa: PLC0415 - as above.
     except ImportError as exc:
         raise VideoSupportError(install_hint()) from exc
