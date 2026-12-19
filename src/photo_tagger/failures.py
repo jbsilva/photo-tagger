@@ -16,7 +16,12 @@ from pydantic_ai.exceptions import (
     UnexpectedModelBehavior,
 )
 
-from photo_tagger.errors import DngDecodeError, ImageDecodeError, MetadataReadError
+from photo_tagger.errors import (
+    DngDecodeError,
+    ImageDecodeError,
+    MetadataReadError,
+    VideoDecodeError,
+)
 from photo_tagger.telemetry.facts import exception_name
 
 
@@ -26,6 +31,7 @@ FAILURE_CONNECTION = "connection"
 FAILURE_MODEL_VALIDATION = "model-validation"
 FAILURE_MODEL_API = "model-api"
 FAILURE_IMAGE_READ = "image-read"
+FAILURE_VIDEO_READ = "video-read"
 FAILURE_METADATA_READ = "metadata-read"
 FAILURE_METADATA_WRITE = "metadata-write"
 FAILURE_OTHER = "other"
@@ -44,6 +50,7 @@ _BUCKETS: tuple[tuple[tuple[type[BaseException], ...], str], ...] = (
     ((UnexpectedModelBehavior,), FAILURE_MODEL_VALIDATION),
     ((ModelAPIError,), FAILURE_MODEL_API),
     ((DngDecodeError, ImageDecodeError), FAILURE_IMAGE_READ),
+    ((VideoDecodeError,), FAILURE_VIDEO_READ),
     ((MetadataReadError,), FAILURE_METADATA_READ),
 )
 
@@ -58,8 +65,11 @@ def classify_failure(exc: BaseException) -> str:
     for classes, bucket in _BUCKETS:
         if isinstance(exc, classes):
             return bucket
-    if (type(exc).__module__ or "").startswith(("rawpy", "PIL")):
+    module = type(exc).__module__ or ""
+    if module.startswith(("rawpy", "PIL")):
         return FAILURE_IMAGE_READ
+    if module.startswith("av"):
+        return FAILURE_VIDEO_READ
     name = type(exc).__name__
     for words, bucket in _NAME_RULES:
         if any(word in name for word in words):
@@ -119,7 +129,13 @@ _NON_RETRYABLE_STATUS_CODES = frozenset({401, 403, 422})
 # Local failures a second attempt meets again: the file is not an image the decoders read, or it is
 # gone, or it may not be opened. A NAS that drops for a moment is a ConnectionError or a
 # MetadataReadError, and those stay retryable.
-_PERMANENT_LOCAL = (DngDecodeError, ImageDecodeError, FileNotFoundError, PermissionError)
+_PERMANENT_LOCAL = (
+    DngDecodeError,
+    ImageDecodeError,
+    VideoDecodeError,
+    FileNotFoundError,
+    PermissionError,
+)
 # Pillow's errors, by name so this module does not import Pillow: a file it cannot identify, and
 # one over its pixel limit.
 _PERMANENT_PILLOW = frozenset({"UnidentifiedImageError", "DecompressionBombError"})

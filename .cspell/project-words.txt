@@ -405,3 +405,5 @@ pyav
 quicktime
 xmpdm
 libavformat
+fltp
+ascontiguousarray

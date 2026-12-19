@@ -112,3 +112,7 @@ class ImageDecodeError(PhotoTaggerError):
 
 class VideoSupportError(PhotoTaggerError):
     """A batch holds a video, but PyAV (the ``video`` extra) is missing or will not load."""
+
+
+class VideoDecodeError(PhotoTaggerError):
+    """A video cannot be read: not a video, no video stream, or cut short (a half-copied file)."""
