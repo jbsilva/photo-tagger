@@ -18,7 +18,14 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from photo_tagger.video.decode import DecodedFrame, VideoInfo, VideoReader, open_video, probe
+    from photo_tagger.video.decode import (
+        DecodedFrame,
+        VideoInfo,
+        VideoReader,
+        open_video,
+        probe,
+        ready_for_watch,
+    )
     from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
     from photo_tagger.video.support import INSTALL_HINT, VideoSupport, video_support
 
@@ -32,6 +39,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "SheetSettings": "photo_tagger.video.prepare",
     "prepare_video_for_agent": "photo_tagger.video.prepare",
     "probe": "photo_tagger.video.decode",
+    "ready_for_watch": "photo_tagger.video.decode",
     "INSTALL_HINT": "photo_tagger.video.support",
     "VideoSupport": "photo_tagger.video.support",
     "video_support": "photo_tagger.video.support",
@@ -58,5 +66,6 @@ __all__ = [
     "open_video",
     "prepare_video_for_agent",
     "probe",
+    "ready_for_watch",
     "video_support",
 ]

@@ -61,6 +61,7 @@ from photo_tagger.watch import watch_batches
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy): cli.run loads the model libraries (module docstring).
+    from collections.abc import Callable
     from datetime import datetime
     from pathlib import Path
 
@@ -176,6 +177,15 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     beacons.emit(beacons.session())
 
 
+def _readiness_check(run: RunOptions) -> Callable[[Path], bool] | None:
+    """Return the check that a settled video opens, for a watch that takes videos."""
+    if not _scans_videos(run):
+        return None
+    from photo_tagger.video import ready_for_watch  # noqa: PLC0415 - numpy only when needed.
+
+    return ready_for_watch
+
+
 def _scans_videos(run: RunOptions) -> bool:
     """Say whether the watch takes videos: --videos, a video type in --ext, or a video by name."""
     scanned = parse_extensions(run.scan_extensions())
@@ -260,6 +270,7 @@ def _watch_batches(
             recursive=run.recursive,
             interval_seconds=watch_config.interval,
             settle_seconds=watch_config.settle,
+            is_ready=_readiness_check(run),
         )
         named = _named_files(inputs)
         for batch in watcher:

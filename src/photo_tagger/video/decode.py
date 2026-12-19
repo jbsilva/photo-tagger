@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from photo_tagger.errors import VideoDecodeError
+from photo_tagger.config import is_video
+from photo_tagger.errors import VideoDecodeError, VideoSupportError
 from photo_tagger.video.support import video_support
 
 
@@ -104,6 +105,24 @@ def probe(path: Path) -> VideoInfo:
     """
     with open_video(path) as reader:
         return reader.info
+
+
+def ready_for_watch(path: Path) -> bool:
+    """
+    Say whether the watcher may hand *path* to a batch: a photo always, a video once it opens.
+
+    A half-copied MP4 has no index yet, so it fails the header read until the copy ends. Without
+    PyAV every file passes: the batch says what is missing, once.
+    """
+    if not is_video(path):
+        return True
+    try:
+        probe(path)
+    except VideoSupportError:
+        return True
+    except VideoDecodeError, OSError:
+        return False
+    return True
 
 
 class VideoReader:

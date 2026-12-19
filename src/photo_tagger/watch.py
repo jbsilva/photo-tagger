@@ -57,6 +57,8 @@ class _PollState:
     fingerprints: dict[Path, _TrackedFile] = field(default_factory=dict)
     # How many polls have run: only the first meets the files that were there before the watch.
     polls: int = 0
+    # Settled files the readiness check turned down, and when (monotonic) it first did.
+    unready: dict[Path, float] = field(default_factory=dict)
 
 
 def _fingerprint(path: Path) -> _Fingerprint | None:
@@ -91,20 +93,52 @@ def _has_settled(
     return unchanged
 
 
-def _settled_files(
+# How long a settled file may fail the readiness check before the watch yields it all the same. A
+# copy that stalls this long is not coming back, and a file that is broken for good must fail in the
+# batch, where the reports name it, rather than wait unseen for as long as the watch runs.
+UNREADY_GIVE_UP_SECONDS = 600.0
+
+
+def _is_ready(
+    path: Path,
+    state: _PollState,
+    clock: float,
+    is_ready: Callable[[Path], bool] | None,
+) -> bool:
+    """
+    Say whether a settled file may go to a batch, as *is_ready* says, within a time limit.
+
+    An MP4 copy writes its index last, so a video can hold still between two slow writes and still
+    not open. It stays tracked and is checked again at the next poll, with one log line.
+    """
+    if is_ready is None or is_ready(path):
+        state.unready.pop(path, None)
+        return True
+    since = state.unready.setdefault(path, clock)
+    if since == clock:
+        logger.info("watch_file_not_ready", file=str(path))
+    if clock - since >= UNREADY_GIVE_UP_SECONDS:
+        logger.warning("watch_file_never_ready", file=str(path), seconds=round(clock - since))
+        del state.unready[path]
+        return True
+    return False
+
+
+def _settled_files(  # noqa: PLR0913 - the poll state and both clocks and the check.
     candidates: list[Path],
     state: _PollState,
     *,
     settle_seconds: float,
     now: float,
     clock: float | None = None,
+    is_ready: Callable[[Path], bool] | None = None,
 ) -> list[Path]:
     """
     Return the candidates that have finished being written, updating *state*.
 
     A file qualifies when this poll sees exactly what the previous poll saw and either its mtime is
     at least *settle_seconds* old or (for future-stamped clocks) its fingerprint has stayed
-    unchanged for at least *settle_seconds*.
+    unchanged for at least *settle_seconds*, and *is_ready* (when given) accepts it.
     """
     clock = now if clock is None else clock
     first_poll = state.polls == 0
@@ -118,18 +152,27 @@ def _settled_files(
         previous = state.fingerprints.get(path)
         if previous is not None and previous.fingerprint == fingerprint:
             tracked = previous
-            if _has_settled(tracked, now, clock, settle_seconds):
+            if _has_settled(tracked, now, clock, settle_seconds) and _is_ready(
+                path,
+                state,
+                clock,
+                is_ready,
+            ):
                 ready.append(path)
         else:
             # A file first met in a later poll arrived during the watch, and one seen changing
             # is being written: either waits out settle_seconds.
             preexisting = first_poll and previous is None
             tracked = _TrackedFile(fingerprint, unchanged_since=clock, preexisting=preexisting)
+            # A copy that stalled and then went on is not the file the check turned down: its
+            # wait for the give-up starts again at the next stall.
+            state.unready.pop(path, None)
         current[path] = tracked
     # Keep only what is still pending: anything yielded is now the caller's problem, and anything
     # that vanished between polls should not be remembered either.
     yielded = set(ready)
     state.fingerprints = {path: tracked for path, tracked in current.items() if path not in yielded}
+    state.unready = {path: since for path, since in state.unready.items() if path in current}
     state.seen.update(ready)
     return ready
 
@@ -166,6 +209,9 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
 
     *should_stop* ends the watch at the next poll boundary, and is checked while waiting too, so a
     caller with a Stop button does not have to wait out an interval. The CLI leaves it None.
+
+    *is_ready* has the last word on a settled file (see :func:`_is_ready`). The watcher knows no
+    video: the caller passes a check that can open one.
     """
 
     def __init__(  # noqa: PLR0913 - every kwarg is one independent knob.
@@ -179,9 +225,11 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
         max_polls: int | None = None,
         should_stop: Callable[[], bool] | None = None,
         retry_delay_seconds: float = RETRY_DELAY_SECONDS,
+        is_ready: Callable[[Path], bool] | None = None,
     ) -> None:
         """Set up the watch; nothing is read until the first batch is asked for."""
         self._state = _PollState()
+        self._is_ready = is_ready
         self._retry_at: dict[Path, float] = {}
         self._retry_delay = retry_delay_seconds
         self._batches = self._poll(
@@ -254,6 +302,7 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
                 settle_seconds=settle_seconds,
                 now=time.time(),
                 clock=time.monotonic(),
+                is_ready=self._is_ready,
             )
             if ready:
                 logger.info("watch_batch_ready", files=len(ready), waiting=len(state.fingerprints))

@@ -829,12 +829,15 @@ rewrites it. Stop the watch with Ctrl-C.
 | `--interval` SEC | `5.0`   | Seconds between folder scans.                          |
 | `--settle` SEC   | `2.0`   | Seconds a file must sit unchanged before it is tagged. |
 
-Two behaviors worth knowing:
+Three behaviors worth knowing:
 
 - A file is only tagged once it stops changing. It must be unchanged across two scans *and* its last
     modification must be at least `--settle` seconds old, so a photo still being copied is left
     alone until the copy finishes. This also means the first batch appears one `--interval` after
     the watch starts, not instantly.
+- A video must also open before it is tagged. A copy writes the index of an MP4 last, so a video can
+    stop changing for a moment before its copy is complete. The watch checks the video again at each
+    scan. After 10 minutes, it tags the video anyway, and the run reports a broken file.
 - A failing batch does not stop the watch. The failure is logged and the next photo to land gets its
     turn. Scanning is a plain directory listing rather than a filesystem-event API, so it behaves
     the same on every platform and over network shares.
