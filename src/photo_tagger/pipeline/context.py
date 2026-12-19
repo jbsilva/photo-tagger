@@ -209,6 +209,8 @@ class PhotoRecord:
     foreign_terms: list[str] = field(default_factory=list)
     error: str = ""
     frame_timestamps: tuple[float, ...] = ()
+    video_seconds: float = 0.0
+    decode_seconds: float = 0.0
 
     def outcome(self, image_file: Path, *, success: bool, retry: bool) -> ImageOutcome:
         """Build the outcome of *image_file* from what is known."""
@@ -221,6 +223,8 @@ class PhotoRecord:
             error="" if success else self.error,
             media=media_kind(image_file),
             frame_timestamps=list(self.frame_timestamps),
+            video_seconds=self.video_seconds,
+            decode_seconds=self.decode_seconds,
             **self._inference_fields(),
             **self._keyword_fields(),
             **self._context_fields(),

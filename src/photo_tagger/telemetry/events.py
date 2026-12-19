@@ -24,10 +24,14 @@ from photo_tagger.config import (
     DEFAULT_SIDECAR_MODE,
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
+    DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_SHEET_SIZE,
     DEFAULT_WORK_MINUTES,
 )
 from photo_tagger.telemetry.facts import (
     ENDPOINT_LOCALHOST,
+    clip_length_bucket,
+    decode_time_bucket,
     extension_list,
     mean,
     quantile,
@@ -251,6 +255,11 @@ class Settings:
     # Folder watching.
     watch_interval: float = DEFAULT_INTERVAL_SECONDS
     watch_settle: float = DEFAULT_SETTLE_SECONDS
+    # Videos.
+    videos: bool = False
+    video_live_photos: bool = False
+    video_frames: int = DEFAULT_VIDEO_FRAMES
+    video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
     # GUI only.
     autosave: bool = False
 
@@ -305,6 +314,18 @@ class ReviewStats:
     copyright_only: int = 0  # copyright fields stamped on a photo that was never generated
     review_seconds_median: float = 0.0  # from proposal to save
     review_seconds_max: float = 0.0
+
+
+@dataclass(slots=True, frozen=True)
+class VideoStats:
+    """The videos of a run: counts and coarse buckets, never a name or an exact length."""
+
+    videos: int = 0  # videos in the batch
+    tagged: int = 0
+    failed: int = 0
+    live_photos_skipped: int = 0  # Live Photo clips the folder scan left out
+    duration: str = ""  # the median clip length, bucketed, e.g. "10s-1m"
+    decode: str = ""  # the median time to build a sheet, bucketed, e.g. "1-5s"
 
 
 @dataclass(slots=True, frozen=True)
@@ -371,6 +392,7 @@ class RunInfo:
     setup: Setup | None = None
     gui: GuiJob | None = None
     review: ReviewStats | None = None
+    video: VideoStats | None = None  # only for a run with a video, or a Live Photo it skipped
 
     EVENT: ClassVar[str] = EVENT_RUN
 
@@ -394,6 +416,16 @@ class PhotoFigures:
     keywords: list[float] = field(default_factory=list)
     titles: list[float] = field(default_factory=list)
     descriptions: list[float] = field(default_factory=list)
+    video_lengths: list[float] = field(default_factory=list)
+    decode_times: list[float] = field(default_factory=list)
+
+    def add_video(self, *, length: float, decode: float) -> None:
+        """Keep one video's length and the time its sheet took; *decode* is 0 with no decode."""
+        self.video_lengths.append(length)
+        # A rerun that found the video by its fingerprint decoded nothing: counted, it would pull
+        # the median down to "under a second" for every cached clip.
+        if decode > 0:
+            self.decode_times.append(decode)
 
     def add(self, *, seconds: float, keywords: int, title: str, description: str) -> None:
         """Keep one photo's figures; *seconds* is 0 for an answer that made no model call."""
@@ -404,9 +436,17 @@ class PhotoFigures:
         self.descriptions.append(len(description))
 
     def apply(self, run: RunInfo) -> RunInfo:
-        """Return *run* with the per-photo figures filled in."""
+        """Return *run* with the per-photo figures filled in, and its videos' buckets."""
+        video = run.video
+        if video is not None:
+            video = replace(
+                video,
+                duration=clip_length_bucket(self.video_lengths),
+                decode=decode_time_bucket(self.decode_times),
+            )
         return replace(  # NOSONAR S5886 - replace() returns the type of run
             run,
+            video=video,
             photo_seconds_median=quantile(self.seconds, 0.5),
             photo_seconds_p90=quantile(self.seconds, 0.9),
             keywords_mean=mean(self.keywords),

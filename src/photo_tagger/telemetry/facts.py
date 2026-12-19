@@ -248,6 +248,7 @@ MAX_STACK_FRAMES = 40
 MAX_CHAINED_EXCEPTIONS = 5
 # The libraries a crash most often comes from. A crash beacon reports the versions installed.
 CRASH_LIBRARIES = (
+    "av",
     "cyclopts",
     "httpx",
     "httpx2",
@@ -603,6 +604,45 @@ def quantile(values: Sequence[float], q: float) -> float:
     lower = int(position)
     upper = min(lower + 1, len(ordered) - 1)
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
+# Upper bounds (exclusive, in seconds) and the label of each bucket; past the last, the top label.
+_CLIP_LENGTHS = ((10.0, "<10s"), (60.0, "10s-1m"), (300.0, "1-5m"), (1800.0, "5-30m"))
+_DECODE_TIMES = ((1.0, "<1s"), (5.0, "1-5s"), (20.0, "5-20s"))
+
+
+def clip_length_bucket(seconds: Sequence[float]) -> str:
+    """
+    Bucket the median length of a run's videos, or "" for a run without one.
+
+    Coarse on purpose: an exact length, next to a model and a time of day, could single out a clip.
+
+    Examples:
+        >>> clip_length_bucket([4.0, 30.0, 45.0])
+        '10s-1m'
+        >>> clip_length_bucket([3600.0])
+        '30m+'
+    """
+    return _bucket(seconds, _CLIP_LENGTHS, "30m+")
+
+
+def decode_time_bucket(seconds: Sequence[float]) -> str:
+    """
+    Bucket the median time a run took to build a video's contact sheet, or "".
+
+    Examples:
+        >>> decode_time_bucket([0.4, 2.5])
+        '1-5s'
+    """
+    return _bucket(seconds, _DECODE_TIMES, "20s+")
+
+
+def _bucket(values: Sequence[float], bounds: tuple[tuple[float, str], ...], top: str) -> str:
+    """Return the label of the bucket the median of *values* falls in; "" without values."""
+    if not values:
+        return ""
+    middle = quantile(values, 0.5)
+    return next((label for bound, label in bounds if middle < bound), top)
 
 
 def mean(values: Sequence[float]) -> float:

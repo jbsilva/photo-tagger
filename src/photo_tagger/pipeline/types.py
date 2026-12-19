@@ -81,6 +81,9 @@ class ImageOutcome:
     # "photo" or "video", and for a video the times (in seconds) of the frames its sheet showed.
     media: str = "photo"
     frame_timestamps: list[float] = field(default_factory=list)
+    # For a video, its length and how long its sheet took to build, in seconds (telemetry only).
+    video_seconds: float = 0.0
+    decode_seconds: float = 0.0
 
 
 @dataclass(slots=True)
@@ -260,6 +263,9 @@ class PhotoAnalysis:
     vocabulary_unmatched: list[str] = field(default_factory=list)
     # For a video, the times of the frames its sheet showed, in seconds; empty for a photo.
     frame_timestamps: tuple[float, ...] = ()
+    # For a video, its length and how long its sheet took to build, in seconds, for telemetry.
+    video_seconds: float = 0.0
+    decode_seconds: float = 0.0
 
 
 @dataclass(slots=True)

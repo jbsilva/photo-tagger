@@ -966,6 +966,7 @@ def _documented_names() -> set[str]:
         telemetry.Setup,
         telemetry.GuiJob,
         telemetry.ReviewStats,
+        telemetry.VideoStats,
         telemetry.Display,
         telemetry.RunInfo,
         telemetry.SessionInfo,

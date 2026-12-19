@@ -7,7 +7,7 @@ the line that opens its prompt differ, behind the :class:`PixelSource` seam.
 
 import threading
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
@@ -610,6 +610,18 @@ class _PhotoPixels:
         return self._loaded
 
 
+def _video_fields(source: PixelSource) -> dict[str, Any]:
+    """Return what a video's analysis reports about the video itself; nothing for a photo."""
+    if not isinstance(source, _VideoPixels):
+        return {}
+    prepared = source.prepared()
+    return {
+        "frame_timestamps": prepared.times,
+        "video_seconds": prepared.info.duration,
+        "decode_seconds": prepared.seconds,
+    }
+
+
 @dataclass(slots=True)
 class _VideoPixels:
     """
@@ -769,5 +781,5 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             vocabulary_dropped=dropped,
             foreign_terms=foreign_terms,
             vocabulary_unmatched=unmatched,
-            frame_timestamps=source.prepared().times if isinstance(source, _VideoPixels) else (),
+            **_video_fields(source),
         )

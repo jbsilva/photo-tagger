@@ -1360,6 +1360,10 @@ def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
         file_log_level=log.file_log_level,
         watch_interval=watching.interval,
         watch_settle=watching.settle,
+        videos=options.video.videos,
+        video_live_photos=options.video.video_live_photos,
+        video_frames=options.video.video_frames,
+        video_sheet_size=options.video.video_sheet_size,
     )
 
 

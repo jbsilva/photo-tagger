@@ -51,14 +51,16 @@ class PreparedVideo:
     # The times of the tiles, in seconds, in the order the sheet shows them.
     times: tuple[float, ...]
     sheet_hash: str
+    # How long the decode and the sheet took, for telemetry's coarse bucket.
+    seconds: float = 0.0
 
 
 def prepare_video_for_agent(path: Path, settings: SheetSettings | None = None) -> PreparedVideo:
     """
     Build the contact sheet of *path*.
 
-    The video is only read.     Raises :class:`~photo_tagger.errors.VideoDecodeError` when no frame
-    of it decodes.
+    The video is only read. Raises :class:`~photo_tagger.errors.VideoDecodeError` when no frame of
+    it decodes.
     """
     settings = settings or SheetSettings()
     started = time.perf_counter()
@@ -82,18 +84,20 @@ def prepare_video_for_agent(path: Path, settings: SheetSettings | None = None) -
         )
     jpeg = compose(tiles, layout, settings.jpeg_quality)
     digest = hashlib.blake2b(jpeg, digest_size=_SHEET_DIGEST_BYTES).hexdigest()
+    seconds = round(time.perf_counter() - started, 3)
     logger.debug(
         "video_sheet_built",
         file=path.name,
         frames=len(chosen),
         candidates=len(frames),
-        seconds=round(time.perf_counter() - started, 3),
+        seconds=seconds,
     )
     return PreparedVideo(
         content=BinaryContent(data=jpeg, media_type="image/jpeg"),
         info=info,
         times=tuple(candidate.time for candidate in chosen),
         sheet_hash=digest,
+        seconds=seconds,
     )
 
 

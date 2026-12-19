@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -21,6 +22,7 @@ from photo_tagger.cli.options import (
     known_config_keys,
     to_telemetry_settings,
 )
+from photo_tagger.config import is_video
 from photo_tagger.config_file import (
     config_file_kind,
     config_file_problem,
@@ -38,8 +40,6 @@ from photo_tagger.telemetry.facts import (
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from photo_tagger.cli.config_source import ConfigFileSource, Invocation
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
     from photo_tagger.vocabulary.sessions import SessionPlan
@@ -77,6 +77,7 @@ def environment_baseline() -> telemetry.Settings:
             workers=defaults.workers,
             extensions=defaults.extensions,
             recursive=defaults.recursive,
+            video=defaults.video,
         ),
     )
 
@@ -251,6 +252,8 @@ class PhotoStats:
         if not outcome.success:
             return
         with self._lock:
+            if outcome.media == "video":
+                self._figures.add_video(length=outcome.video_seconds, decode=outcome.decode_seconds)
             self._figures.add(
                 seconds=0.0 if outcome.from_cache else outcome.seconds,
                 keywords=len(outcome.keywords),
@@ -304,8 +307,22 @@ def run_from_totals(  # noqa: PLR0913 - the batch and its beacons and what the r
         rested_seconds=totals.rested_seconds,
         rests_taken=totals.rests_taken,
         shoots=len(plan.sessions) if plan is not None else 0,
+        video=_video_stats(totals),
     )
     return stats.apply(run)
+
+
+def _video_stats(totals: BatchTotals) -> telemetry.VideoStats | None:
+    """Count the videos of a batch, or None for a batch of photos (the group stays out)."""
+    if not totals.videos and not totals.live_photos_skipped:
+        return None
+    failed = sum(1 for name in totals.failed_files if is_video(Path(name)))
+    return telemetry.VideoStats(
+        videos=totals.videos,
+        tagged=sum(1 for name in totals.successful_files if is_video(Path(name))),
+        failed=failed,
+        live_photos_skipped=totals.live_photos_skipped,
+    )
 
 
 def exit_status(exc: SystemExit) -> int:

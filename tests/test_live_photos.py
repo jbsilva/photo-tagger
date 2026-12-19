@@ -11,11 +11,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from photo_tagger import discovery
+from photo_tagger import discovery, telemetry
 from photo_tagger.cli import (
     app as main_module,
     fields as cli_fields,
     run as cli_run,
+    telemetry as cli_telemetry,
     watch as cli_watch,
 )
 from photo_tagger.discovery import discover_batch, resolve_image_files, skip_live_photos
@@ -212,6 +213,19 @@ def test_watch_leaves_the_clip_out_of_a_settled_batch(card: Path) -> None:
     [(files, kwargs)] = built
     assert _names(files) == ["IMG_0001.JPG", "IMG_0002.MOV"]
     assert kwargs == {"live_photos_skipped": 1}
+
+
+def test_a_clips_only_run_still_reports_the_skipped_clips(card: Path) -> None:
+    """The empty-run beacon carries the video group, or the skip would never be counted."""
+    for name in ("IMG_0001.JPG", "IMG_0002.MOV"):
+        (card / name).unlink()
+    sent: list[Any] = []
+
+    with patch.object(cli_telemetry.Beacons, "emit", lambda _self, event: sent.append(event)):
+        assert _run_tag(["--input", str(card), "--videos"], []) == 0
+
+    [run] = [event for event in sent if getattr(event, "outcome", "") == "empty"]
+    assert run.video == telemetry.VideoStats(live_photos_skipped=1)
 
 
 @pytest.mark.parametrize("command", [["show"], ["set", "--artist", "Ada"]])

@@ -19,6 +19,7 @@ def sample_events() -> list[telemetry.Event]:
             setup=telemetry.Setup(),
             gui=telemetry.GuiJob(),
             review=telemetry.ReviewStats(),
+            video=telemetry.VideoStats(),
         ),
         telemetry.SessionInfo(
             interface="gui",

@@ -44,13 +44,14 @@ const MAX_BLOBS_BYTES = 16384;
 const MAX_INDEX_BYTES = 96;
 const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
-// Top-level keys that may hold one-level nested objects (settings, setup, gui, review, display,
-// features, details). Any other top-level key must be a scalar.
+// Top-level keys that may hold one-level nested objects (settings, setup, gui, review, video,
+// display, features, details). Any other top-level key must be a scalar.
 export const ALLOWED_NESTED_KEYS = new Set([
   "settings",
   "setup",
   "gui",
   "review",
+  "video",
   "display",
   "features",
   "details",

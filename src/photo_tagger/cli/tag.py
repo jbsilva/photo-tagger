@@ -219,7 +219,8 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     if not image_files:
         logger.info("no_files_to_process_after_skipping")
         cli_run.write_empty_summary(run, live_photos_skipped=skipped)
-        beacons.emit(replace(beacons.base_run(), outcome=telemetry.OUTCOME_EMPTY))
+        video = telemetry.VideoStats(live_photos_skipped=skipped) if skipped else None
+        beacons.emit(replace(beacons.base_run(), outcome=telemetry.OUTCOME_EMPTY, video=video))
         return
     # Before the run is built: that asks the server for its models and truncates the CSV report,
     # and a batch it cannot finish should cost neither.
