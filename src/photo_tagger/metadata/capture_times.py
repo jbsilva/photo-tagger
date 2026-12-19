@@ -109,9 +109,9 @@ class CaptureTimes:
         """
         times = dict(self.local)
         for path, utc in self.utc_only.items():
-            nearest = min(self.anchors, key=lambda anchor: abs(anchor[0] - utc), default=None)
-            if nearest is not None and abs(nearest[0] - utc) <= NEIGHBOR_WINDOW:
-                local = _shifted(utc, nearest[1])
+            offset = self._neighbor_offset(utc)
+            if offset is not None:
+                local = _shifted(utc, offset)
             else:
                 local = _host_local(utc)
                 if local is not None:
@@ -121,6 +121,13 @@ class CaptureTimes:
                 continue
             times[path] = local
         return times
+
+    def _neighbor_offset(self, utc: datetime) -> timedelta | None:
+        """Return the offset of the anchor nearest *utc*, or None when none is within the window."""
+        nearest = min(self.anchors, key=lambda anchor: abs(anchor[0] - utc), default=None)
+        if nearest is None or abs(nearest[0] - utc) > NEIGHBOR_WINDOW:
+            return None
+        return nearest[1]
 
 
 def _shifted(when: datetime, offset: timedelta) -> datetime | None:
