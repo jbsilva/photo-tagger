@@ -39,22 +39,27 @@ if TYPE_CHECKING:
     )
 
 
+_LAZY_MODULES: dict[str, tuple[str, ...]] = {
+    "photo_tagger.video.decode": (
+        "DecodedFrame",
+        "VideoInfo",
+        "VideoReader",
+        "open_video",
+        "probe",
+        "ready_for_watch",
+    ),
+    "photo_tagger.video.prepare": ("PreparedVideo", "SheetSettings", "prepare_video_for_agent"),
+    "photo_tagger.video.support": (
+        "INSTALL_HINT",
+        "VideoSupport",
+        "install_hint",
+        "video_support",
+        "videos_available",
+    ),
+    "photo_tagger.video.fingerprint": ("video_fingerprint",),
+}
 _LAZY_EXPORTS: dict[str, str] = {
-    "DecodedFrame": "photo_tagger.video.decode",
-    "VideoInfo": "photo_tagger.video.decode",
-    "VideoReader": "photo_tagger.video.decode",
-    "open_video": "photo_tagger.video.decode",
-    "PreparedVideo": "photo_tagger.video.prepare",
-    "SheetSettings": "photo_tagger.video.prepare",
-    "prepare_video_for_agent": "photo_tagger.video.prepare",
-    "probe": "photo_tagger.video.decode",
-    "ready_for_watch": "photo_tagger.video.decode",
-    "INSTALL_HINT": "photo_tagger.video.support",
-    "VideoSupport": "photo_tagger.video.support",
-    "video_support": "photo_tagger.video.support",
-    "install_hint": "photo_tagger.video.support",
-    "videos_available": "photo_tagger.video.support",
-    "video_fingerprint": "photo_tagger.video.fingerprint",
+    name: module for module, names in _LAZY_MODULES.items() for name in names
 }
 
 
