@@ -15,6 +15,7 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
+      "QuickTime:Keywords",
       "XMP:Title",
       "IPTC:ObjectName",
       "XMP:Description",
@@ -31,6 +32,9 @@
       "EXIF:Model",
       "EXIF:LensModel",
       "EXIF:DateTimeOriginal",
+      "QuickTime:Model",
+      "QuickTime:CreationDate",
+      "QuickTime:CreateDate",
       "Composite:GPSPosition",
       "XMP-dc:Creator",
       "ImageDataHash"
@@ -73,7 +77,8 @@
       "XMP:Subject",
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
-      "IPTC:Keywords"
+      "IPTC:Keywords",
+      "QuickTime:Keywords"
      ],
      "params": [
       "-api",
@@ -127,6 +132,7 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
+      "QuickTime:Keywords",
       "XMP:Description",
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
@@ -187,6 +193,7 @@
       "IPTC:CopyrightNotice",
       "IPTC:Keywords",
       "IPTC:ObjectName",
+      "QuickTime:Keywords",
       "XMP:Description",
       "XMP:HierarchicalSubject",
       "XMP:ImageDescription",
@@ -312,6 +319,7 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
+      "QuickTime:Keywords",
       "XMP:Title",
       "IPTC:ObjectName",
       "XMP:Description",
@@ -328,6 +336,9 @@
       "EXIF:Model",
       "EXIF:LensModel",
       "EXIF:DateTimeOriginal",
+      "QuickTime:Model",
+      "QuickTime:CreationDate",
+      "QuickTime:CreateDate",
       "Composite:GPSPosition",
       "XMP-dc:Creator",
       "ImageDataHash"
@@ -356,7 +367,8 @@
       "XMP:Subject",
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
-      "IPTC:Keywords"
+      "IPTC:Keywords",
+      "QuickTime:Keywords"
      ],
      "params": [
       "-api",
@@ -402,6 +414,7 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
+      "QuickTime:Keywords",
       "XMP:Description",
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
@@ -453,6 +466,7 @@
       "IPTC:CopyrightNotice",
       "IPTC:Keywords",
       "IPTC:ObjectName",
+      "QuickTime:Keywords",
       "XMP:Description",
       "XMP:HierarchicalSubject",
       "XMP:ImageDescription",
@@ -556,6 +570,7 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
+      "QuickTime:Keywords",
       "XMP:Title",
       "IPTC:ObjectName",
       "XMP:Description",
@@ -572,6 +587,9 @@
       "EXIF:Model",
       "EXIF:LensModel",
       "EXIF:DateTimeOriginal",
+      "QuickTime:Model",
+      "QuickTime:CreationDate",
+      "QuickTime:CreateDate",
       "Composite:GPSPosition",
       "XMP-dc:Creator",
       "ImageDataHash"
@@ -608,7 +626,8 @@
       "XMP:Subject",
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
-      "IPTC:Keywords"
+      "IPTC:Keywords",
+      "QuickTime:Keywords"
      ],
      "params": [
       "-api",
@@ -666,6 +685,7 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
+      "QuickTime:Keywords",
       "XMP:Description",
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
@@ -729,6 +749,7 @@
       "IPTC:CopyrightNotice",
       "IPTC:Keywords",
       "IPTC:ObjectName",
+      "QuickTime:Keywords",
       "XMP:Description",
       "XMP:HierarchicalSubject",
       "XMP:ImageDescription",
@@ -835,5 +856,5 @@
    ]
   }
  },
- "exiftool_version": "13.60"
+ "exiftool_version": "13.68"
 }

@@ -309,6 +309,8 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
     retry_delay: float | None = None,
     earlier: Sequence[Path] = (),
+    video_agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
+    video_cache: InferenceCache | None = None,
 ) -> BatchTotals:
     """
     Run the initial pass plus a single retry pass and return summary totals.
@@ -333,6 +335,9 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     success or failure, or, in session mode, at the write. Other first-pass failures are silent
     because they are still pending retry, so the bar reaches 100% without overshooting on flaky
     files. Photos an interrupt left untouched never tick.
+
+    A video is analyzed by an agent from *video_agent_factory* (its system prompt speaks of a
+    video), and its answer is cached in *video_cache* when there is one (see :class:`Analyzer`).
 
     *earlier* are the photos of a watch's earlier batches: a photo whose RAW+JPEG partner came in
     one of them replays the answer that partner got (see :func:`raw_jpeg_pairs`).
@@ -381,6 +386,8 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
             cache=cache,
             agent_factory=agent_factory,
             stand_ins=stand_ins,
+            video_agent_factory=video_agent_factory,
+            video_cache=video_cache,
         ),
         options=options,
         usage=usage,

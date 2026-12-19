@@ -12,6 +12,9 @@ from photo_tagger.config import (
     TAG_EXIF_DATE_TIME_ORIGINAL,
     TAG_EXIF_LENS_MODEL,
     TAG_EXIF_MODEL,
+    TAG_QUICKTIME_CREATE_DATE,
+    TAG_QUICKTIME_CREATION_DATE,
+    TAG_QUICKTIME_MODEL,
     one_line,
 )
 
@@ -53,15 +56,41 @@ def _first_present(values: dict[str, str], *tags: str) -> str | None:
     return None
 
 
+# Where each camera field is read from, the first present winning: a photo's EXIF, else a video's.
+_MODEL_TAGS = (TAG_EXIF_MODEL, TAG_QUICKTIME_MODEL)
+_CAPTURE_TAGS = (
+    TAG_EXIF_DATE_TIME_ORIGINAL,
+    TAG_QUICKTIME_CREATION_DATE,
+    TAG_QUICKTIME_CREATE_DATE,
+)
+
+
 def select_camera_fields(
     camera_info: dict[str, str],
 ) -> tuple[str | None, str | None, str | None]:
     """Return ``(model, lens, capture_date)`` from a :data:`CAMERA_TAGS` mapping."""
+    dated = {tag: value for tag, value in camera_info.items() if not _is_unset_date(value)}
     return (
-        camera_info.get(TAG_EXIF_MODEL),
-        camera_info.get(TAG_EXIF_LENS_MODEL),
-        camera_info.get(TAG_EXIF_DATE_TIME_ORIGINAL),
+        _first_present(camera_info, *_MODEL_TAGS),
+        _first_present(camera_info, TAG_EXIF_LENS_MODEL),
+        _first_present(dated, *_CAPTURE_TAGS),
     )
+
+
+def _is_unset_date(value: str) -> bool:
+    """
+    Say whether *value* is the zero date a clock never set writes, which is no date at all.
+
+    FFmpeg writes it into QuickTime:CreateDate of every file it makes, so a video converted with it
+    would tell the model it was shot in the year 0.
+
+    Examples:
+        >>> _is_unset_date("0000:00:00 00:00:00")
+        True
+        >>> _is_unset_date("2024:05:01 10:00:00+02:00")
+        False
+    """
+    return value.strip().startswith("0000:00:00")
 
 
 def select_location(location_tags: dict[str, str]) -> tuple[str | None, str | None]:
@@ -79,21 +108,43 @@ def select_location(location_tags: dict[str, str]) -> tuple[str | None, str | No
 
 
 def _camera_lines(camera_info: dict[str, str]) -> list[str]:
-    """Render ``EXIF:Model`` / ``EXIF:LensModel`` / ``EXIF:DateTimeOriginal`` lines."""
-    fields = (
-        ("Camera", TAG_EXIF_MODEL),
-        ("Lens", TAG_EXIF_LENS_MODEL),
-        ("Captured", TAG_EXIF_DATE_TIME_ORIGINAL),
-    )
+    """Render the Camera, Lens, and Captured lines, from a photo's EXIF or a video's QuickTime."""
     lines: list[str] = []
-    for label, tag in fields:
-        raw = camera_info.get(tag)
-        if not raw:
-            continue
-        clean = _sanitize_field(raw)
+    labels = ("Camera", "Lens", "Captured")
+    for label, raw in zip(labels, select_camera_fields(camera_info), strict=True):
+        clean = _sanitize_field(raw) if raw else ""
         if clean:
             lines.append(f"- {label}: {clean}")
     return lines
+
+
+def video_preface(frame_count: int, duration: float) -> str:
+    """
+    Tell the model what the image is, before the rest of the prompt: a sheet of frames from a video.
+
+    Written by the code, not the user, so it stays out of the cache namespace. The frames carry no
+    timestamps (text in the image leaks into keywords), so the order and the length are said here.
+    """
+    length = _spoken_duration(duration)
+    if frame_count == 1:
+        return f"The image is one frame from a video {length} long."
+    return (
+        f"The image is a contact sheet of {frame_count} frames from one video {length} long, in "
+        "time order: left to right, then top to bottom. Describe the video as a whole, not the "
+        "sheet."
+    )
+
+
+def _spoken_duration(seconds: float) -> str:
+    """Say a duration as a person would: ``8 seconds``, ``2 min 05 s``, ``1 h 02 min``."""
+    total = max(1, round(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours} h {minutes:02d} min"
+    if minutes:
+        return f"{minutes} min {secs:02d} s"
+    return f"{secs} second{'s' if secs != 1 else ''}"
 
 
 def prompt_with_hint(base_prompt: str, hint: str | None) -> str:

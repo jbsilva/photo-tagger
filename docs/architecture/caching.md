@@ -48,6 +48,16 @@ the file cannot be read for the hash, the photo runs without the cache.
 When the photo and all of these inputs stay the same, the run reuses the cached result. Change any
 of them, and the run writes fresh entries. The old ones are never looked up again.
 
+### Videos
+
+A video's answer is keyed by the hash of its contact sheet (`video-sheet:` and a BLAKE2b digest of
+the sheet's JPEG). The sheet holds every sheet setting (the frame count, the sheet size, and
+`--jpeg-quality`), so a change to one of them changes the key. Videos use a namespace of their own,
+built by `build_video_cache_namespace()`. It holds the same inputs as the photo namespace, but not
+`--jpeg-dimensions` or `--jpeg-quality`. The first does not shape a sheet, so a change to it keeps
+every video answer. The second changes the sheet's bytes, so it changes the key through the sheet
+and not through the namespace.
+
 ### What the key leaves out
 
 - `--max-tokens`, on purpose. The cap can only stop an answer: an answer that reaches it fails

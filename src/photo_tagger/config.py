@@ -474,6 +474,16 @@ TAG_EXIF_LENS_MODEL = "EXIF:LensModel"
 # ExifTool computes it from the GPS latitude and longitude tags, so it is read and never written.
 TAG_GPS_POSITION = "Composite:GPSPosition"
 
+# A video's camera and capture date. ExifTool's -G names a tag by its family-0 group, so the Keys,
+# ItemList, and UserData atoms all come back as QuickTime:X (one value, by ExifTool's priority).
+# CreationDate carries the local offset; CreateDate is UTC by the spec, so it is the fallback.
+TAG_QUICKTIME_MODEL = "QuickTime:Model"
+TAG_QUICKTIME_CREATION_DATE = "QuickTime:CreationDate"
+TAG_QUICKTIME_CREATE_DATE = "QuickTime:CreateDate"
+# Keywords a phone or an editor wrote into the video. Read only: a write goes to the sidecar's XMP.
+TAG_QUICKTIME_KEYWORDS = "QuickTime:Keywords"
+VIDEO_CAMERA_TAGS = (TAG_QUICKTIME_MODEL, TAG_QUICKTIME_CREATION_DATE, TAG_QUICKTIME_CREATE_DATE)
+
 # Camera/capture tags surfaced to the model as corroborative evidence. The prompt instructs the
 # model to use them only to specify or disambiguate what is visible in the image, never to assert
 # content the image doesn't show.
@@ -481,6 +491,7 @@ CAMERA_TAGS = (
     TAG_EXIF_MODEL,
     TAG_EXIF_LENS_MODEL,
     TAG_EXIF_DATE_TIME_ORIGINAL,
+    *VIDEO_CAMERA_TAGS,
 )
 
 # ExifTool tag names referenced from multiple modules. Keeping them centralized avoids the
@@ -514,7 +525,7 @@ DEFAULT_OUTPUT_LANGUAGE = "English"
 # model's chat template (e.g. <|im_start|>system ... <|im_end|> for Qwen), so embedding
 # template tokens here would cause them to be applied twice and corrupt the prompt.
 _SYSTEM_PROMPT_TEMPLATE = (
-    "You generate structured metadata for a single photograph. Output must conform to the schema "
+    "{opening} Output must conform to the schema "
     "provided by the user.\n"
     "\n"
     "**Fields**:\n"
@@ -555,15 +566,33 @@ _SYSTEM_PROMPT_TEMPLATE = (
 )
 
 
-def build_system_prompt(output_language: str = DEFAULT_OUTPUT_LANGUAGE) -> str:
+# What the model looks at. A video reaches it as one contact sheet, and a model told it sees "a
+# single photograph" describes the grid ("a collage of nine shots"): a video gets its own opening.
+type MediaKind = Literal["photo", "video"]
+_OPENINGS: dict[MediaKind, str] = {
+    "photo": "You generate structured metadata for a single photograph.",
+    "video": (
+        "You generate structured metadata for a single video. You see it as a contact sheet: a "
+        "grid of frames sampled from the video in time order. Describe the video as a whole: what "
+        "happens, where, and who or what appears. Never describe the sheet itself: no field may "
+        "mention a grid, collage, contact sheet, split screen, panels, or frames."
+    ),
+}
+
+
+def build_system_prompt(
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    media: MediaKind = "photo",
+) -> str:
     """
-    Render the system prompt for *output_language*.
+    Render the system prompt for *output_language* and the kind of *media* the model sees.
 
     The language name lands in the prompt verbatim, so any name the model understands works. The
     examples stay in English on purpose: they illustrate structure (hierarchy chains, no mixed
-    scripts), which models transfer to the target language.
+    scripts), which models transfer to the target language. The photo prompt never changes with
+    the video work: a reworded prompt would shift every photo's answers.
     """
-    return _SYSTEM_PROMPT_TEMPLATE.format(language=output_language)
+    return _SYSTEM_PROMPT_TEMPLATE.format(language=output_language, opening=_OPENINGS[media])
 
 
 # How often to list the watched folders, and how long a file must be unchanged before it counts as
@@ -581,7 +610,7 @@ DEFAULT_USER_PROMPT = (
 # and the offending words are named so it does not have to find them again. The image goes along
 # because the one question that decides the right fix ("is that text in the photo?") needs it.
 _REPAIR_PROMPT_TEMPLATE = (
-    "Your previous answer for this photo mixes writing systems. Every field must be written in "
+    "Your previous answer for this {media} mixes writing systems. Every field must be written in "
     "{language}.\n"
     "\n"
     "Previous answer:\n"
@@ -592,7 +621,7 @@ _REPAIR_PROMPT_TEMPLATE = (
     "Not in {language}: {terms}\n"
     "\n"
     "Return the same metadata with each of those replaced by its ordinary {language} name (write "
-    "'Ocarina' for '陶笛'). Leave everything else exactly as it was. If the photo actually shows "
+    "'Ocarina' for '陶笛'). Leave everything else exactly as it was. If the {media} actually shows "
     "that text (a sign, a book cover, a printed character), write how it sounds in {language} "
     "letters, with its meaning, instead of copying the original characters. Never leave one word "
     "written half in one script and half in another."
@@ -609,17 +638,19 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def build_repair_prompt(
+def build_repair_prompt(  # noqa: PLR0913 - the answer's three fields and three settings.
     *,
     title: str,
     description: str,
     keywords: Iterable[str],
     terms: Iterable[str],
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    media: MediaKind = "photo",
 ) -> str:
     """Render the follow-up prompt that asks the model to redo an answer in *output_language*."""
     return _REPAIR_PROMPT_TEMPLATE.format(
         language=output_language,
+        media=media,
         title=one_line(title),
         description=one_line(description),
         keywords=", ".join(map(one_line, keywords)),

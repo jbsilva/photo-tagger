@@ -1,4 +1,9 @@
-"""Analyze one photo: its prompt, the model call, the cache, the repair, and the vocabulary."""
+"""
+Analyze one photo or video: its prompt, the model call, the cache, the repair, and the vocabulary.
+
+A video goes the same way as a photo: only what the model sees (a contact sheet), its cache key, and
+the line that opens its prompt differ, behind the :class:`PixelSource` seam.
+"""
 
 import threading
 from dataclasses import dataclass, field, replace
@@ -12,7 +17,14 @@ from photo_tagger.ai import (
     partial_usage_from,
     requests_per_photo,
 )
-from photo_tagger.cache import InferenceCache, content_cache_key, safe_cache_get, safe_cache_put
+from photo_tagger.cache import (
+    InferenceCache,
+    content_cache_key,
+    safe_cache_get,
+    safe_cache_put,
+    video_cache_key,
+)
+from photo_tagger.config import is_video
 from photo_tagger.image_io import decodes, prepare_image_for_agent
 from photo_tagger.keywords import limit_keyword_depth
 from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
@@ -23,7 +35,7 @@ from photo_tagger.metadata import (
     read_image_context,
 )
 from photo_tagger.metadata.exiftool_io import target_lock
-from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
+from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint, video_preface
 from photo_tagger.providers import sent_api_key
 from photo_tagger.script_guard import find_in_result
 from photo_tagger.vocabulary import prompt_with_vocabulary
@@ -34,8 +46,10 @@ if TYPE_CHECKING:
 
     from pydantic_ai import Agent, BinaryContent
 
+    from photo_tagger.config import MediaKind
     from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import GeneratedMetadata, InferenceResult
+    from photo_tagger.video.prepare import PreparedVideo
 
 
 from photo_tagger.pipeline.types import (
@@ -138,6 +152,7 @@ def _run_model_for_photo(
         file_name=source.path.name,
         as_written=lambda answer: _as_written(answer, config, source.path.name),
         api_key=sent_api_key(client_of_agent(agent)),
+        media=source.media,
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
@@ -174,6 +189,7 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
         file_name=source.path.name,
         as_written=lambda answer: _as_written(answer, config, source.path.name),
         api_key=sent_api_key(client_of_agent(agent)),
+        media=source.media,
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
@@ -570,6 +586,11 @@ class _PhotoPixels:
         return self.stand_in or self.image_path
 
     @property
+    def media(self) -> MediaKind:
+        """A photo, which the repair prompt names as such."""
+        return "photo"
+
+    @property
     def reads_content_hash(self) -> bool:
         """The photo's own read carries its hash; a stand-in's is read apart (see cache_key)."""
         return self.stand_in is None
@@ -587,6 +608,81 @@ class _PhotoPixels:
         if self._loaded is None:
             self._loaded = _load_pixels(self.path, self.config)
         return self._loaded
+
+
+@dataclass(slots=True)
+class _VideoPixels:
+    """
+    A video as the model sees it: one contact sheet of its frames.
+
+    The sheet is built on first use and kept: the prompt's preface needs its frame count and the
+    cache its hash before the model gets its bytes. The video is only read, so no write lock.
+    """
+
+    video_path: Path
+    config: AnalysisConfig
+    _prepared: PreparedVideo | None = field(default=None, init=False)
+
+    @property
+    def path(self) -> Path:
+        """The video."""
+        return self.video_path
+
+    @property
+    def media(self) -> MediaKind:
+        """A video, which the repair prompt names as such."""
+        return "video"
+
+    @property
+    def reads_content_hash(self) -> bool:
+        """Never: ExifTool's ImageDataHash reads every byte of a video, minutes on a NAS."""
+        return False
+
+    def prepared(self) -> PreparedVideo:
+        """Decode the frames and build the sheet, once."""
+        if self._prepared is None:
+            # Here, not at the top: a photo run never loads the video modules.
+            from photo_tagger.video.prepare import (  # noqa: PLC0415 - see above.
+                SheetSettings,
+                prepare_video_for_agent,
+            )
+
+            settings = SheetSettings(
+                max_frames=self.config.video_frames,
+                sheet_size=self.config.video_sheet_size,
+                jpeg_quality=self.config.jpeg_quality,
+            )
+            self._prepared = prepare_video_for_agent(self.video_path, settings)
+        return self._prepared
+
+    def cache_key(
+        self,
+        context: ImageContext,  # noqa: ARG002 - the PixelSource signature; a sheet needs no read.
+        *,
+        et: ExifToolLike,  # noqa: ARG002 - as above.
+    ) -> str | None:
+        """Return the sheet's hash: it changes with the frames and every sheet setting."""
+        return video_cache_key(self.prepared().sheet_hash)
+
+    def load(self) -> BinaryContent:
+        """Return the sheet's JPEG."""
+        return self.prepared().content
+
+
+def _source_for(image_path: Path, stand_in: Path | None, config: AnalysisConfig) -> PixelSource:
+    """Return what the model sees of *image_path*: a video's sheet, or a photo's (or stand-in's)."""
+    if is_video(image_path):
+        return _VideoPixels(image_path, config)
+    return _PhotoPixels(image_path, _usable_stand_in(image_path, stand_in, config), config)
+
+
+def _prompt_for(source: PixelSource, config: AnalysisConfig, context: ImageContext) -> str:
+    """Build the prompt, opened for a video by a line that says what the sheet is."""
+    prompt = _build_analysis_prompt(config, context)
+    if not isinstance(source, _VideoPixels):
+        return prompt
+    prepared = source.prepared()
+    return f"{video_preface(len(prepared.times), prepared.info.duration)}\n\n{prompt}"
 
 
 def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.
@@ -614,7 +710,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     """
     cb = callbacks or AnalysisCallbacks()
     use_cache = cache is not None and not config.bypass_cache_all
-    source = _PhotoPixels(image_path, _usable_stand_in(image_path, stand_in, config), config)
+    source = _source_for(image_path, stand_in, config)
     with managed_helper(et) as helper:
         context = read_image_context(
             image_path,
@@ -632,7 +728,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
 
         if source.path != image_path:
             logger.info("analyzing_pair_from", file=image_path.name, pixels=source.path.name)
-        contextual_prompt = _build_analysis_prompt(config, context)
+        contextual_prompt = _prompt_for(source, config, context)
         content_key = source.cache_key(context, et=helper) if use_cache else None
         resolution = _resolve_photo_inference(
             source,
@@ -673,4 +769,5 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             vocabulary_dropped=dropped,
             foreign_terms=foreign_terms,
             vocabulary_unmatched=unmatched,
+            frame_timestamps=source.prepared().times if isinstance(source, _VideoPixels) else (),
         )

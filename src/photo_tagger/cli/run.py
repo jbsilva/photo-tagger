@@ -15,7 +15,12 @@ from loguru import logger
 
 from photo_tagger import config_file
 from photo_tagger.ai import client_of_agent, close_on_current_loop, create_agent
-from photo_tagger.cache import build_cache_namespace, open_cache, open_memory_cache
+from photo_tagger.cache import (
+    build_cache_namespace,
+    build_video_cache_namespace,
+    open_cache,
+    open_memory_cache,
+)
 from photo_tagger.cli.options import (
     LogConfig,
     RunOptions,
@@ -72,6 +77,7 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
 
     from photo_tagger.cache import InferenceCache
+    from photo_tagger.config import MediaKind
     from photo_tagger.csv_report import CsvReportWriter
     from photo_tagger.metadata.undo import UndoJournal
     from photo_tagger.models import GeneratedMetadata
@@ -230,7 +236,11 @@ class RunSetup:
     # and the batch runner should not have to know that.
     notify_enabled: bool
     notify_sound: bool
+    # Builds an agent whose system prompt speaks of a video: one per thread, on the first video.
+    video_agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None
     cache: InferenceCache | None = None
+    # The cache file in the namespace videos file their answers under; None without a cache file.
+    video_cache: InferenceCache | None = None
     csv_writer: CsvReportWriter | None = None
     # None unless the run was asked to slow down. Shared by every batch a watch processes, so the
     # work window carries across batches instead of restarting with each one.
@@ -333,6 +343,15 @@ def build_run_setup(
         jpeg_quality=inference.jpeg_quality,
         output_language=inference.output_language,
     )
+    video_namespace = build_video_cache_namespace(
+        provider.model_name,
+        base_prompt=base_prompt,
+        hint=inference.hint or "",
+        vocabulary=vocabulary.cache_fingerprint() if vocabulary else "",
+        temperature=inference.temperature,
+        frequency_penalty=inference.frequency_penalty,
+        output_language=inference.output_language,
+    )
     # A dry run writes nothing, so there is nothing for undo to put back.
     journal_enabled = artifacts.undo_log and not output.dry_run
     notify_enabled, notify_sound = resolve_notify(run.display)
@@ -340,7 +359,11 @@ def build_run_setup(
     # close everything cleanly on any BaseException (including KeyboardInterrupt).
     with contextlib.ExitStack() as cleanup:
 
-        def build_agent(*, validate: bool = False) -> Agent[None, GeneratedMetadata]:
+        def build_agent(
+            *,
+            validate: bool = False,
+            media: MediaKind = "photo",
+        ) -> Agent[None, GeneratedMetadata]:
             # Only the first build checks the model: the worker threads' copies reuse that check.
             return create_agent(
                 provider.provider_name,
@@ -350,6 +373,7 @@ def build_run_setup(
                 retries=provider.retries,
                 output_language=inference.output_language,
                 validate=validate,
+                media=media,
             )
 
         agent = build_agent(validate=True)
@@ -373,12 +397,14 @@ def build_run_setup(
             # Each --workers thread builds its own agent: one HTTP connection pool shared between
             # the threads' event loops fails a third of the photos.
             agent_factory=build_agent if run.workers > 1 else None,
+            video_agent_factory=lambda: build_agent(media="video"),
             user_prompt=user_prompt,
             workers=max(1, run.workers),
             beacons=beacons,
             notify_enabled=notify_enabled,
             notify_sound=notify_sound,
             cache=cache,
+            video_cache=cache.in_namespace(video_namespace) if cache is not None else None,
             csv_writer=csv_writer,
             pacer=build_pacer(to_pacing_plan(run.pacing)),
             on_image_result=combine_image_result_callbacks(ndjson_emitter, csv_sink),
@@ -508,6 +534,8 @@ def process_batch(image_files: list[Path], setup: RunSetup) -> None:
                 pacer=setup.pacer,
                 agent_factory=setup.agent_factory,
                 earlier=setup.earlier.snapshot(),
+                video_agent_factory=setup.video_agent_factory,
+                video_cache=setup.video_cache,
             )
     finally:
         # A failed batch's photos came first all the same: their answers are in the cache.

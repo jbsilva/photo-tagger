@@ -14,6 +14,8 @@ from photo_tagger.config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
+    DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_SHEET_SIZE,
     SidecarMode,
     SidecarOverrides,
 )
@@ -25,6 +27,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai import BinaryContent
 
+    from photo_tagger.config import MediaKind
     from photo_tagger.fields import ExtraFields
     from photo_tagger.metadata import (
         ImageContext,
@@ -172,6 +175,9 @@ class AnalysisConfig:
     frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
     jpeg_dimensions: int = DEFAULT_DIMENSIONS
     jpeg_quality: int = DEFAULT_JPEG_QUALITY
+    # A video's contact sheet: at most this many frames, on a sheet with this long side.
+    video_frames: int = DEFAULT_VIDEO_FRAMES
+    video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
     retries: int = DEFAULT_RETRIES
     repair_language: bool = False
     vocabulary: Vocabulary | None = None
@@ -198,6 +204,11 @@ class PixelSource(Protocol):
     @property
     def path(self) -> Path:
         """The file the pixels come from, the one log lines name."""
+        ...
+
+    @property
+    def media(self) -> MediaKind:
+        """Say what the model looks at, so a follow-up prompt names it right."""
         ...
 
     @property
@@ -240,6 +251,8 @@ class PhotoAnalysis:
     foreign_terms: list[str]
     # The keywords no vocabulary term matched, kept or dropped, for the run's near-match report.
     vocabulary_unmatched: list[str] = field(default_factory=list)
+    # For a video, the times of the frames its sheet showed, in seconds; empty for a photo.
+    frame_timestamps: tuple[float, ...] = ()
 
 
 @dataclass(slots=True)

@@ -97,6 +97,41 @@ def build_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct input to 
     return f"{model_name}#{h.hexdigest()}"
 
 
+def build_video_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct input to the digest.
+    model_name: str,
+    *,
+    base_prompt: str,
+    temperature: float,
+    frequency_penalty: float,
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    hint: str = "",
+    vocabulary: str = "",
+) -> str:
+    """
+    Return the namespace videos file their answers under, apart from the photos'.
+
+    The same inputs as :func:`build_cache_namespace` but the JPEG size and quality: those shape a
+    photo, while a video's key is the hash of its contact sheet, whose bytes already hold every
+    sheet setting. So changing --jpeg-dimensions keeps every video answer.
+    """
+    h = hashlib.blake2b(digest_size=_CONFIG_DIGEST_BYTES)
+    payload = (
+        f"video\0{base_prompt}\0t={float(temperature)}\0fp={float(frequency_penalty)}"
+        f"\0l={output_language}"
+    )
+    if hint := hint.strip():
+        payload += f"\0h={hint}"
+    if vocabulary:
+        payload += f"\0v={vocabulary}"
+    h.update(payload.encode("utf-8"))
+    return f"{model_name}#{h.hexdigest()}"
+
+
+def video_cache_key(sheet_hash: str) -> str:
+    """Return the cache key of a video's answer: its sheet's hash, marked apart from photo keys."""
+    return f"video-sheet:{sheet_hash}"
+
+
 def content_cache_key(image_path: Path, content_hash: str | None) -> str | None:
     """
     Return the cache key for *image_path*'s pixel content, or None if it cannot be hashed.
@@ -205,11 +240,12 @@ _CREATED_AT_INDEX = "CREATE INDEX IF NOT EXISTS inference_created_at ON inferenc
 class InferenceCache:
     """Sqlite-backed lookup table for InferenceResult by (image hash, model)."""
 
-    __slots__ = ("_conn", "_lock", "_model", "_path")
+    __slots__ = ("_conn", "_lock", "_model", "_owns_connection", "_path")
 
     _conn: sqlite3.Connection
     _lock: threading.Lock
     _model: str
+    _owns_connection: bool
     _path: Path
 
     def __init__(self, db_path: Path, *, model_name: str) -> None:
@@ -224,6 +260,7 @@ class InferenceCache:
         self._lock = threading.Lock()
         self._model = model_name
         self._path = db_path
+        self._owns_connection = True
         try:
             # WAL keeps other processes (a concurrent CLI run, the GUI) from blocking behind this
             # one's writes. Within this process the lock above serializes everything anyway.
@@ -348,6 +385,21 @@ class InferenceCache:
             )
             self._conn.commit()
 
+    def in_namespace(self, namespace: str) -> InferenceCache:
+        """
+        Return a view of this cache file that files answers under *namespace*.
+
+        Videos keep their answers apart from photos (their settings differ), in the same file and on
+        the same connection and lock. Closing the view leaves this cache open.
+        """
+        view = object.__new__(InferenceCache)
+        view._conn = self._conn
+        view._lock = self._lock
+        view._model = namespace
+        view._path = self._path
+        view._owns_connection = False
+        return view
+
     def __enter__(self) -> Self:
         """Return the cache for use in a ``with`` block."""
         return self
@@ -368,6 +420,8 @@ class InferenceCache:
         Storage errors during close are logged and swallowed so that the close path can never mask
         the run's actual exit reason.
         """
+        if not self._owns_connection:
+            return
         with self._lock:
             try:
                 self._conn.close()

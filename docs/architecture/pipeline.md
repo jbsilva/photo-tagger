@@ -103,6 +103,24 @@ flowchart TD
 With `--dry-run`, steps 1 through 7 still run: the model is queried and the cache is consulted. Step
 8 is replaced by a log line that previews the proposed metadata. Nothing is written.
 
+## Videos
+
+A video goes through the same steps as a photo. Only what the model sees differs, behind the
+`PixelSource` seam (in `pipeline/types.py`). `_VideoPixels` in `pipeline/analysis.py` builds the
+contact sheet with `prepare_video_for_agent()` (in `video/prepare.py`):
+
+1. `video/decode.py` reads the header and decodes single frames by time: a keyframe seek first, and
+    an exact seek when the keyframes are too far apart.
+2. `video/sampling.py` splits the clip into equal parts and keeps the sharpest exposed frame of each
+    part. It drops a frame that looks almost the same as the one before (`video/quality.py`).
+3. `video/sheet.py` lays the frames out in a grid with gray gutters and encodes one JPEG.
+
+The prompt opens with a line that gives the frame count, the clip length, and the order of the
+frames. A video has its own system prompt, on a second agent that the `Analyzer` builds only when a
+batch holds a video. The metadata read uses the QuickTime tags (camera, dates, GPS, and keywords).
+The write never goes into the video. A new sidecar is `NAME.EXT.xmp`. An existing `NAME.xmp` that no
+other media file shares is updated where it is.
+
 ## RAW+JPEG pairs
 
 A camera set to RAW+JPEG saves each frame twice, for example as `IMG_0001.NEF` and `IMG_0001.JPG`.

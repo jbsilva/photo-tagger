@@ -9,6 +9,7 @@ the photo then costs, lives here once.
 
 from collections.abc import Callable
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -16,6 +17,10 @@ from photo_tagger.config import build_repair_prompt
 from photo_tagger.models import InferenceResult
 from photo_tagger.providers import redact_urls_in
 from photo_tagger.script_guard import find_in_result, scripts_in
+
+
+if TYPE_CHECKING:
+    from photo_tagger.config import MediaKind
 
 
 # Two writing systems in one answer make it mixed, tied or not.
@@ -55,6 +60,7 @@ def repair_mixed_script(  # noqa: PLR0913 - the answer and the call and four ind
     file_name: str,
     as_written: Projection = _as_is,
     api_key: str | None = None,
+    media: MediaKind = "photo",
 ) -> tuple[InferenceResult, RepairStatus]:
     """
     Ask once more, in place, when *inference* mixes writing systems, and keep the better answer.
@@ -78,6 +84,7 @@ def repair_mixed_script(  # noqa: PLR0913 - the answer and the call and four ind
         keywords=inference.keywords,
         terms=finding.terms,
         output_language=output_language,
+        media=media,
     )
     try:
         repaired = ask(prompt)
@@ -125,6 +132,7 @@ def repair_replay(  # noqa: PLR0913 - the answer and the call and four independe
     file_name: str,
     as_written: Projection = _as_is,
     api_key: str | None = None,
+    media: MediaKind = "photo",
 ) -> tuple[InferenceResult, RepairStatus]:
     """
     Repair an answer replayed from the cache, which a run without the setting stored mixed.
@@ -140,5 +148,6 @@ def repair_replay(  # noqa: PLR0913 - the answer and the call and four independe
         file_name=file_name,
         as_written=as_written,
         api_key=api_key,
+        media=media,
     )
     return (result, status) if status.answered else (cached, status)

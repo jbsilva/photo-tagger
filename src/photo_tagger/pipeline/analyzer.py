@@ -15,6 +15,8 @@ from photo_tagger.ai import (
     close_on_current_loop,
     close_thread_loop,
 )
+from photo_tagger.config import is_video
+from photo_tagger.errors import VideoSupportError
 from photo_tagger.pipeline.analysis import analyze_photo
 from photo_tagger.providers import sent_api_key
 
@@ -50,6 +52,11 @@ class Analyzer:
     *stand_ins* maps a RAW to the JPEG of its RAW+JPEG pair: the RAW is analyzed from the JPEG's
     pixels, under the JPEG's cache key, so the two files share one answer (see
     :mod:`photo_tagger.pipeline.pairs`).
+
+    A video needs an agent whose system prompt speaks of a video: *video_agent_factory* builds one
+    per thread, on the first video, so a batch of photos builds none. Its answers go to
+    *video_cache* (the run cache in the video namespace), else to *cache*. The analyzer closes the
+    video agents it made, whatever *owned* says.
     """
 
     def __init__(  # noqa: PLR0913 - the agent and its settings plus four optional parts of a run.
@@ -61,11 +68,24 @@ class Analyzer:
         agent_factory: Callable[[], PhotoAgent] | None = None,
         owned: bool = False,
         stand_ins: Mapping[Path, Path] | None = None,
+        video_agent_factory: Callable[[], PhotoAgent] | None = None,
+        video_cache: InferenceCache | None = None,
     ) -> None:
         """Analyze with *agent* and *config*, through *cache* when there is one."""
         self.agent = agent
         self.config = config
         self.cache = cache
+        self.video_cache = video_cache
+        self._video_factory = video_agent_factory
+        # The building thread's video agent runs on that thread's loop, as *agent* does; a pool
+        # would give that thread a new loop and strand *agent*'s client on the old one.
+        self._video_agent: PhotoAgent | None = None
+        self._video_lock = threading.Lock()
+        self._video_pool = (
+            ThreadLocalPool(video_agent_factory, client_of_agent)
+            if video_agent_factory is not None
+            else None
+        )
         self.stand_ins: Mapping[Path, Path] = stand_ins or {}
         self._owned = owned
         self._owner_thread = threading.get_ident()
@@ -97,6 +117,23 @@ class Analyzer:
             return self.agent
         return self._pool.get()
 
+    def thread_video_agent(self) -> PhotoAgent:
+        """
+        Return the calling thread's video agent, built on first use.
+
+        Raises :class:`~photo_tagger.errors.VideoSupportError` when this analyzer was given no way
+        to build one: a frontend that does not take videos yet.
+        """
+        if self._video_factory is None or self._video_pool is None:
+            msg = "This run cannot analyze videos"
+            raise VideoSupportError(msg)
+        if threading.get_ident() != self._owner_thread:
+            return self._video_pool.get()
+        with self._video_lock:
+            if self._video_agent is None:
+                self._video_agent = self._video_factory()
+            return self._video_agent
+
     def api_key(self) -> str | None:
         """Return the API key the agent sends, so an error message can be scrubbed of it."""
         return sent_api_key(client_of_agent(self.agent))
@@ -115,12 +152,13 @@ class Analyzer:
         *config* replaces the run's settings for this photo alone: the GUI sends a photo's own hint
         this way, and a hinted photo skips the cache.
         """
+        video = is_video(image_path)
         return analyze_photo(
             image_path,
-            self.thread_agent(),
+            self.thread_video_agent() if video else self.thread_agent(),
             config or self.config,
             et=et,
-            cache=self.cache,
+            cache=(self.video_cache or self.cache) if video else self.cache,
             inflight=(self.inflight, self.inflight_lock),
             callbacks=callbacks,
             stand_in=self.stand_ins.get(image_path),
@@ -135,6 +173,12 @@ class Analyzer:
         """
         if self._pool is not None:
             self._pool.close()
+        if self._video_pool is not None:
+            self._video_pool.close()
+        with self._video_lock:
+            video_agent, self._video_agent = self._video_agent, None
+        if video_agent is not None:
+            close_on_current_loop(client_of_agent(video_agent))
         if not self._owned:
             return
         self._owned = False

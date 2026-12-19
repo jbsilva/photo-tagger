@@ -27,6 +27,7 @@ from photo_tagger.config import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
     PROVIDER_API_KEY_ENV,
+    MediaKind,
     build_system_prompt,
 )
 from photo_tagger.errors import ProviderError
@@ -242,12 +243,15 @@ def create_agent(  # noqa: PLR0913 - each kwarg is an independent provider/agent
     retries: int,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     validate: bool = True,
+    media: MediaKind = "photo",
 ) -> Agent[None, GeneratedMetadata]:
     """
     Build a configured pydantic-ai Agent backed by the requested provider.
 
     *output_language* is the language the system prompt asks for in every generated field (title,
     description, keywords, hierarchy segments). *validate* is passed to :func:`build_chat_model`.
+    *media* picks the system prompt's wording: the agent bakes it in, so a video needs an agent of
+    its own.
     """
     chat_model = build_chat_model(
         provider_name,
@@ -266,7 +270,7 @@ def create_agent(  # noqa: PLR0913 - each kwarg is an independent provider/agent
         chat_model,
         output_type=GeneratedMetadata,  # type: ignore[arg-type]
         retries=retries,
-        system_prompt=build_system_prompt(output_language),
+        system_prompt=build_system_prompt(output_language, media),
     )
 
 

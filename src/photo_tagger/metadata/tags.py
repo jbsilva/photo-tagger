@@ -12,6 +12,7 @@ from photo_tagger.config import (
     TAG_IPTC_CAPTION,
     TAG_IPTC_KEYWORDS,
     TAG_IPTC_OBJECT_NAME,
+    TAG_QUICKTIME_KEYWORDS,
     TAG_XMP_DESCRIPTION,
     TAG_XMP_HIERARCHICAL_SUBJECT,
     TAG_XMP_IMAGE_DESCRIPTION,
@@ -93,7 +94,8 @@ CAPTION_FIELDS: tuple[MetadataField, ...] = (TITLE_FIELD, DESCRIPTION_FIELD)
 KEYWORD_VIEWS: tuple[MetadataField, ...] = (
     MetadataField(
         name="subject",
-        read_tags=(TAG_XMP_SUBJECT, TAG_IPTC_KEYWORDS),
+        # A video's own keywords count too, so --skip-tagged and the census see them.
+        read_tags=(TAG_XMP_SUBJECT, TAG_IPTC_KEYWORDS, TAG_QUICKTIME_KEYWORDS),
         xmp_tags=("XMP-dc:Subject",),
         embedded_tags=(TAG_IPTC_KEYWORDS,),
     ),
