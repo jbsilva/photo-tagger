@@ -18,8 +18,8 @@ photo-tagger picks the frames with care:
 
 - It splits the clip into equal parts and takes the sharpest frame of each part.
 - It skips frames that are almost black or almost white, such as a lens cap or a flash.
-- It drops a frame that looks almost the same as the one before. A clip that barely changes gets
-    fewer frames, and a short clip gets fewer frames too.
+- It drops a frame that looks almost the same as a frame it already took. A clip that barely changes
+    gets fewer frames, and a short clip gets fewer frames too.
 
 The prompt tells the model the length of the clip and the order of the frames. No text goes on the
 sheet, because words in the image end up in the keywords.
