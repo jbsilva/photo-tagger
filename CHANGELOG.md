@@ -29,6 +29,8 @@ This file lists all notable changes to this project. The format follows the
   analyzed from its own pixels and no longer fails with the JPEG.
 - A JPEG that creates the `IMG.xmp` it shares with its RAW starts it from the RAW's own XMP, as the
   RAW does. The rating and rights the camera wrote into the RAW are no longer hidden.
+- On Linux, two threads that started ExifTool at the same moment hung a run with `--workers`,
+  `watch`, or the desktop app. This no longer occurs.
 
 ## [0.11.1](https://github.com/jbsilva/photo-tagger/compare/v0.11.0...v0.11.1) - 2026-12-10
 

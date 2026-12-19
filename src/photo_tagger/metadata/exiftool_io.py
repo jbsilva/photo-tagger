@@ -9,7 +9,10 @@ from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+from exiftool import (
+    ExifToolHelper,  # type: ignore[attr-defined]
+    exiftool as pyexiftool_process,
+)
 from exiftool.exceptions import ExifToolException, ExifToolExecuteError, ExifToolVersionError
 from loguru import logger
 
@@ -22,7 +25,19 @@ from photo_tagger.programs import find_program
 
 if TYPE_CHECKING:
     import _thread
-    from collections.abc import Generator, Sequence
+    from collections.abc import Callable, Generator, Sequence
+
+
+def _no_death_signal(sig: object) -> Callable[..., Any] | None:  # noqa: ARG001 - pyexiftool's name
+    """Give pyexiftool no preexec_fn to start ExifTool with (see the assignment below)."""
+    return None
+
+
+# On Linux, pyexiftool starts ExifTool with a preexec_fn that sets PR_SET_PDEATHSIG through ctypes.
+# Python code between fork and exec can block for good when other threads run: two workers that
+# started ExifTool at once hung, and so did their parents. ExifTool needs no signal to stop. It
+# exits when its stdin closes, and the death of this process closes it.
+pyexiftool_process._set_pdeathsig = _no_death_signal  # noqa: SLF001 - the hook has no public API.
 
 
 class ExifToolLike(Protocol):

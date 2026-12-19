@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import subprocess
 import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -183,6 +184,28 @@ def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.M
         encoding="utf-8",
         common_args=list(EXIFTOOL_COMMON_ARGS),
     )
+
+
+def test_exiftool_starts_with_no_python_between_fork_and_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    On Linux pyexiftool passed a preexec_fn, and two threads starting ExifTool at once hung.
+
+    The forked child ran Python before exec and blocked for good, and so did its parent.
+    """
+    import exiftool.constants  # noqa: PLC0415 - patched for this test only.
+    from exiftool import ExifToolHelper  # type: ignore[attr-defined]  # noqa: PLC0415
+
+    monkeypatch.setattr(exiftool.constants, "PLATFORM_LINUX", True)
+    monkeypatch.setattr(exiftool.constants, "PLATFORM_WINDOWS", False)
+    popen = MagicMock(side_effect=OSError("stop before a process starts"))
+    monkeypatch.setattr(subprocess, "Popen", popen)
+
+    with pytest.raises(OSError, match="stop before"):
+        ExifToolHelper(executable=sys.executable).run()
+
+    assert popen.call_args.kwargs.get("preexec_fn") is None
 
 
 def test_managed_helper_refuses_an_exiftool_found_nowhere_on_path(

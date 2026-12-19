@@ -227,6 +227,7 @@ pacman
 palavras
 paplay
 parentless
+pdeathsig
 PhotoPrism
 pinentry
 pipx
@@ -241,6 +242,7 @@ poethepoet
 pofile
 pointerover
 Português
+preexec
 prek
 primarysplit
 processingsoftware
