@@ -24,6 +24,7 @@ from photo_tagger.cli.options import (
     DEFAULT_PROVIDER_OPTIONS,
     DEFAULT_RECURSIVE,
     DEFAULT_TELEMETRY_OPTIONS,
+    DEFAULT_VIDEO_OPTIONS,
     DEFAULT_WATCH_OPTIONS,
     ArtifactConfig,
     DisplayConfig,
@@ -36,6 +37,7 @@ from photo_tagger.cli.options import (
     ProviderConfig,
     RunOptions,
     TelemetryConfig,
+    VideoConfig,
     WatchConfig,
     WatchInputsFlag,
     WatchRecursiveFlag,
@@ -45,6 +47,7 @@ from photo_tagger.cli.telemetry import (
     Beacons,
     show_notice_if_due,
 )
+from photo_tagger.config import VIDEO_EXTENSIONS, is_video
 from photo_tagger.discovery import parse_extensions
 from photo_tagger.errors import (
     BatchError,
@@ -79,6 +82,7 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
         PacingConfig,
         Parameter(name="*", validator=validate_pacing),
     ] = DEFAULT_PACING_OPTIONS,
+    video: Annotated[VideoConfig, Parameter(name="*")] = DEFAULT_VIDEO_OPTIONS,
 ) -> None:
     """
     Watch folders and tag photos as they arrive, until you stop it with Ctrl-C.
@@ -119,6 +123,7 @@ def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group
         recursive=recursive,
         inputs=inputs,
         watch=watch_config,
+        video=video,
     )
     beacons = Beacons.for_invocation("watch", run, CONFIG_SOURCE.invocation)
     try:
@@ -149,9 +154,13 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
 
     show_notice_if_due(enabled=beacons.enabled)
-    if not parse_extensions(run.extensions):
-        logger.error("no_valid_extensions_provided", raw_input=run.extensions)
+    if not parse_extensions(run.scan_extensions()):
+        logger.error("no_valid_extensions_provided", raw_input=run.scan_extensions())
         raise SystemExit(1)
+    # At the start, not at the first video: a watch left running overnight must not stop hours in
+    # for an extra that was never installed. --videos takes videos, and so does a video in --ext.
+    if _scans_videos(run):
+        cli_run.require_video_support()
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)
@@ -161,6 +170,14 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     # Reached only when the watch ended the normal way (Ctrl-C). A fatal error goes up to
     # tag_watch, whose crash or stop beacon stands for the session instead.
     beacons.emit(beacons.session())
+
+
+def _scans_videos(run: RunOptions) -> bool:
+    """Say whether the watch takes videos: --videos, a video type in --ext, or a video by name."""
+    scanned = parse_extensions(run.scan_extensions())
+    return any(ext.casefold() in VIDEO_EXTENSIONS for ext in scanned) or any(
+        is_video(path) for path in run.inputs or ()
+    )
 
 
 def _tag_watch_batch(image_files: list[Path], setup: RunSetup, watcher: watch_batches) -> int:
@@ -206,7 +223,7 @@ def _watch_batches(
     logger.info(
         "watching_for_new_photos",
         inputs=[str(path) for path in inputs],
-        extensions=run.extensions,
+        extensions=run.scan_extensions(),
         recursive=run.recursive,
         interval=watch_config.interval,
         settle=watch_config.settle,
@@ -216,7 +233,7 @@ def _watch_batches(
     try:
         watcher = watch_batches(
             inputs,
-            run.extensions,
+            run.scan_extensions(),
             recursive=run.recursive,
             interval_seconds=watch_config.interval,
             settle_seconds=watch_config.settle,

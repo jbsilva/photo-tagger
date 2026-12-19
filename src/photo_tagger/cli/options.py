@@ -22,7 +22,7 @@ command line (the GUI).
 """
 
 import typing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -52,6 +52,9 @@ from photo_tagger.config import (
     DEFAULT_SETTLE_SECONDS,
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
+    DEFAULT_VIDEO_EXTENSIONS,
+    DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_SHEET_SIZE,
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
     FREQUENCY_PENALTY_BOUNDS,
@@ -69,6 +72,8 @@ from photo_tagger.config import (
     SETTLE_BOUNDS,
     TEMPERATURE_BOUNDS,
     TIMEOUT_SECONDS_BOUNDS,
+    VIDEO_FRAMES_BOUNDS,
+    VIDEO_SHEET_SIZE_BOUNDS,
     WORK_MINUTES_BOUNDS,
     WORKERS_BOUNDS,
     LogLevel,
@@ -92,6 +97,8 @@ from photo_tagger.settings import (
     PacingSettings,
     ProviderSettings,
     TelemetrySettings,
+    VideoScanSettings,
+    VideoSettings,
     VocabularyBuildSettings,
     WatchSettingsConfig,
     known_config_keys,
@@ -99,6 +106,7 @@ from photo_tagger.settings import (
     resolve_notify,
     resolve_sidecar_mode,
     resolve_sidecar_overrides,
+    scan_extensions,
     to_extra_fields,
     to_pacing_plan,
     to_processing_options,
@@ -124,6 +132,8 @@ __all__ = [
     "DEFAULT_PROVIDER_OPTIONS",
     "DEFAULT_RECURSIVE",
     "DEFAULT_TELEMETRY_OPTIONS",
+    "DEFAULT_VIDEO_OPTIONS",
+    "DEFAULT_VIDEO_SCAN_OPTIONS",
     "DEFAULT_WATCH_OPTIONS",
     "DEFAULT_WORKERS",
     "ArtifactConfig",
@@ -160,6 +170,8 @@ __all__ = [
     "UndoForceFlag",
     "UndoRunFlag",
     "UndoShowListFlag",
+    "VideoConfig",
+    "VideoScanConfig",
     "VocabularyBuildConfig",
     "VocabularyFromExportFlag",
     "VocabularyInputsFlag",
@@ -173,6 +185,7 @@ __all__ = [
     "resolve_notify",
     "resolve_sidecar_mode",
     "resolve_sidecar_overrides",
+    "scan_extensions",
     "to_extra_fields",
     "to_pacing_plan",
     "to_processing_options",
@@ -1173,6 +1186,59 @@ class PacingConfig(PacingSettings):
     ] = DEFAULT_MAX_PAUSE_MINUTES
 
 
+@dataclass(frozen=True)
+class VideoScanConfig(VideoScanSettings):
+    """The video flags of the commands that only scan: ``show``, ``set``, and ``vocabulary``."""
+
+    videos: Annotated[
+        bool,
+        Parameter(
+            name=("--videos",),
+            help=(
+                "Also take the videos in a folder (the extensions in --video-ext). Each video is "
+                "tagged from one contact sheet of its frames, into an XMP sidecar named like "
+                "clip.mp4.xmp; the video file itself is never written. A video named with --input "
+                "is taken without this flag. Tagging needs the video extra"
+            ),
+        ),
+    ] = False
+    video_ext: Annotated[
+        str,
+        Parameter(
+            name=("--video-ext",),
+            help="Comma-separated video extensions a folder scan takes with --videos",
+        ),
+    ] = DEFAULT_VIDEO_EXTENSIONS
+
+
+@dataclass(frozen=True)
+class VideoConfig(VideoSettings, VideoScanConfig):
+    """Videos in a ``tag`` or ``watch`` run: what a scan takes, and the sheet each one becomes."""
+
+    video_frames: Annotated[
+        int,
+        Parameter(
+            name=("--video-frames",),
+            validator=validators.Number(**VIDEO_FRAMES_BOUNDS.validator_kwargs()),
+            help=(
+                "Most frames on a video's contact sheet. A short clip gets fewer, and a clip that "
+                "barely changes gets fewer still"
+            ),
+        ),
+    ] = DEFAULT_VIDEO_FRAMES
+    video_sheet_size: Annotated[
+        int,
+        Parameter(
+            name=("--video-sheet-size",),
+            validator=validators.Number(**VIDEO_SHEET_SIZE_BOUNDS.validator_kwargs()),
+            help=(
+                "Long side of a video's contact sheet, in pixels. The default gives each of 9 "
+                "frames 512 px; a larger sheet costs the model more time"
+            ),
+        ),
+    ] = DEFAULT_VIDEO_SHEET_SIZE
+
+
 @dataclass(slots=True, frozen=True)
 class RunOptions:
     """
@@ -1196,6 +1262,11 @@ class RunOptions:
     recursive: bool
     inputs: list[Path] | None = None
     watch: WatchSettingsConfig | None = None
+    video: VideoSettings = field(default_factory=VideoSettings)
+
+    def scan_extensions(self) -> str:
+        """Return the extensions a folder scan of this run takes: videos too with --videos."""
+        return scan_extensions(self.extensions, self.video)
 
 
 def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
@@ -1314,6 +1385,8 @@ DEFAULT_ARTIFACTS_OPTIONS = ArtifactConfig()
 DEFAULT_FILTER_OPTIONS = FilterConfig()
 DEFAULT_TELEMETRY_OPTIONS = TelemetryConfig()
 DEFAULT_PACING_OPTIONS = PacingConfig()
+DEFAULT_VIDEO_OPTIONS = VideoConfig()
+DEFAULT_VIDEO_SCAN_OPTIONS = VideoScanConfig()
 DEFAULT_WATCH_OPTIONS = WatchConfig()
 # The `set` command's own group. `tag` and `watch` get these flags through OutputConfig, which
 # inherits them; only a command that takes them *without* the rest of the output group needs this.

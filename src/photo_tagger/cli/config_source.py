@@ -26,6 +26,7 @@ from photo_tagger.cli.options import (
     PacingConfig,
     ProviderConfig,
     TelemetryConfig,
+    VideoConfig,
 )
 from photo_tagger.config_file import find_config_file, load_config, telemetry_allowed
 from photo_tagger.settings import (
@@ -54,6 +55,7 @@ _CONFIG_TABLES: dict[str, type] = {
     "filter": FilterConfig,
     "telemetry": TelemetryConfig,
     "pacing": PacingConfig,
+    "video": VideoConfig,
 }
 
 
@@ -76,9 +78,11 @@ def _cli_option_names(cls: type) -> dict[str, str]:
 # tables). Scoping prevents tagging defaults like ``[output] dry_run = true`` or ``[display]
 # json_output = true`` from silently hijacking ``undo``, ``set``, or ``show``. A test checks each
 # list against the command's real flags, so a new flag must be added here or excluded on purpose.
+# The video flags of a scan, which the commands that only call ExifTool take as well.
+_VIDEO_SCAN_OPTIONS = ("videos", "video-ext")
 _COMMAND_ALLOWED_OPTIONS: dict[str, frozenset[str]] = {
     "doctor": frozenset({"model", "provider", "url", "api-key"}),
-    "show": frozenset({"extensions", "recursive"}),
+    "show": frozenset({"extensions", "recursive", *_VIDEO_SCAN_OPTIONS}),
     "set": frozenset(
         {
             "extensions",
@@ -95,6 +99,7 @@ _COMMAND_ALLOWED_OPTIONS: dict[str, frozenset[str]] = {
             "write-sidecar",
             "sidecar-override",
             "undo-log",
+            *_VIDEO_SCAN_OPTIONS,
         },
     ),
     "undo": frozenset(),
@@ -108,6 +113,7 @@ _COMMAND_ALLOWED_OPTIONS: dict[str, frozenset[str]] = {
             "api-key",
             "retries",
             "output-language",
+            *_VIDEO_SCAN_OPTIONS,
         },
     ),
     "gui": frozenset(),

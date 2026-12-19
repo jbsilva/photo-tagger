@@ -256,6 +256,11 @@ DEFAULT_DIMENSIONS = 640
 DEFAULT_VIDEO_FRAMES = 9
 MAX_VIDEO_FRAMES = 16
 DEFAULT_VIDEO_SHEET_SIZE = 1536
+VIDEO_FRAMES_BOUNDS = Bounds(1, MAX_VIDEO_FRAMES)
+VIDEO_SHEET_SIZE_BOUNDS = Bounds(256, 4096)
+# The video containers a folder scan takes with --videos: what phones, cameras, and editors write.
+# VIDEO_EXTENSIONS is wider: it only keeps any video from counting as a RAW.
+DEFAULT_VIDEO_EXTENSIONS = "mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm"
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TOKENS = 1200
 DEFAULT_RETRIES = 5
@@ -299,6 +304,8 @@ _INT_ENV_SPECS: tuple[tuple[str, str, str, Bounds], ...] = (
     ("PHOTO_TAGGER_DUTY_PERCENT", "pacing", "duty", DUTY_PERCENT_BOUNDS),
     ("PHOTO_TAGGER_BATTERY_FLOOR", "pacing", "battery_floor", BATTERY_FLOOR_BOUNDS),
     ("PHOTO_TAGGER_BATTERY_RESUME", "pacing", "battery_resume", BATTERY_RESUME_BOUNDS),
+    ("PHOTO_TAGGER_VIDEO_FRAMES", "video", "video_frames", VIDEO_FRAMES_BOUNDS),
+    ("PHOTO_TAGGER_VIDEO_SHEET_SIZE", "video", "video_sheet_size", VIDEO_SHEET_SIZE_BOUNDS),
 )
 _FLOAT_ENV_SPECS: tuple[tuple[str, str, str, Bounds], ...] = (
     ("PHOTO_TAGGER_TEMPERATURE", "inference", "temperature", TEMPERATURE_BOUNDS),
@@ -318,13 +325,28 @@ SETTING_ENV_VARS: tuple[str, ...] = (
 )
 
 
-# The names the settings variables had before the PHOTO_TAGGER_ prefix, mapped to the new ones.
-# Never read: `doctor` names the ones still set, since a run silently ignores them.
+# The names the settings variables had before the PHOTO_TAGGER_ prefix (0.11), mapped to the new
+# ones. Never read: `doctor` names the ones still set, since a run silently ignores them. A fixed
+# list: a variable added later never had a bare name, and VIDEO_FRAMES set for another tool is no
+# leftover of ours.
 LEGACY_SETTING_ENV_VARS: dict[str, str] = {
     "MODEL_NAME": MODEL_NAME_ENV,
     **{
-        spec[0].removeprefix("PHOTO_TAGGER_"): spec[0]
-        for spec in (*_INT_ENV_SPECS, *_FLOAT_ENV_SPECS)
+        name: f"PHOTO_TAGGER_{name}"
+        for name in (
+            "RETRIES",
+            "MAX_TOKENS",
+            "JPEG_DIMENSIONS",
+            "JPEG_QUALITY",
+            "DUTY_PERCENT",
+            "BATTERY_FLOOR",
+            "BATTERY_RESUME",
+            "TEMPERATURE",
+            "TIMEOUT_SECONDS",
+            "FREQUENCY_PENALTY",
+            "WORK_MINUTES",
+            "MAX_PAUSE_MINUTES",
+        )
     },
 }
 

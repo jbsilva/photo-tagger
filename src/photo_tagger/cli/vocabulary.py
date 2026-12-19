@@ -13,13 +13,16 @@ from photo_tagger.cli.options import (
     DEFAULT_EXTENSIONS,
     DEFAULT_PROVIDER_OPTIONS,
     DEFAULT_RECURSIVE,
+    DEFAULT_VIDEO_SCAN_OPTIONS,
     ProviderConfig,
     ScanExtensionsFlag,
     ScanRecursiveFlag,
+    VideoScanConfig,
     VocabularyBuildConfig,
     VocabularyFromExportFlag,
     VocabularyInputsFlag,
     VocabularyOutputFlag,
+    scan_extensions,
     to_trim_rules,
 )
 from photo_tagger.config_file import export_exiftool_path
@@ -73,6 +76,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     recursive: ScanRecursiveFlag = DEFAULT_RECURSIVE,
     build: Annotated[VocabularyBuildConfig, Parameter(name="*")] = VocabularyBuildConfig(),  # noqa: B008
     provider: Annotated[ProviderConfig, Parameter(name="*")] = DEFAULT_PROVIDER_OPTIONS,
+    video: Annotated[VideoScanConfig, Parameter(name="*")] = DEFAULT_VIDEO_SCAN_OPTIONS,
 ) -> None:
     """
     Build a controlled vocabulary from the keywords a library already uses.
@@ -105,7 +109,13 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     rules = to_trim_rules(build)
     try:
         photo_paths = (
-            tuple(resolve_image_batch(inputs, image_extensions, recursive=recursive))
+            tuple(
+                resolve_image_batch(
+                    inputs,
+                    scan_extensions(image_extensions, video),
+                    recursive=recursive,
+                ),
+            )
             if inputs
             else ()
         )

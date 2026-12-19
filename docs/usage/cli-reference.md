@@ -386,6 +386,27 @@ $ photo-tagger show -i IMG_0001.jpg
 `show` also takes `-i/--input`, `--ext`, and `-r/--recursive`. With `--json` each photo is one line,
 so the output pipes straight into `jq`.
 
+## Videos
+
+A folder scan takes videos only with `--videos`. A video you name with `--input` is taken without
+the flag. Each video becomes one contact sheet: a grid of frames from the whole clip, in time order.
+The model describes the video from it in one call. The tags go to an XMP sidecar named like
+`clip.mp4.xmp`, whatever `--sidecar-mode` says: photo-tagger never writes into a video file.
+
+Tagging videos needs the video extra (`pip install 'photo-tagger[video]'`). If a video needs the
+extra and it is missing, `tag` and `watch` stop before the first model call. `show`, `set`, and
+`vocabulary` only read and write metadata, so they take videos without the extra.
+
+| Flag                   | Default                                 | Env var                         | Description                                                                                                         |
+| ---------------------- | --------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--videos`             | off                                     |                                 | Also take the videos in a folder. `show`, `set`, and `vocabulary` take it too.                                      |
+| `--video-ext` EXTS     | `mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm` |                                 | Comma-separated video extensions a folder scan takes with `--videos`.                                               |
+| `--video-frames` N     | `9`                                     | `PHOTO_TAGGER_VIDEO_FRAMES`     | Most frames on a contact sheet, from 1 to 16. A short clip gets fewer. A clip that barely changes gets fewer still. |
+| `--video-sheet-size` N | `1536`                                  | `PHOTO_TAGGER_VIDEO_SHEET_SIZE` | Long side of the contact sheet in pixels, from 256 to 4096. The default gives each of 9 frames 512 px.              |
+
+In the config file, these keys go in a `[video]` table: `videos`, `video_ext`, `video_frames`, and
+`video_sheet_size`.
+
 ## Pacing
 
 A vision model at full tilt can draw more power than a laptop charger supplies. So a run over a

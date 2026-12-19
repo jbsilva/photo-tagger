@@ -35,6 +35,9 @@ from photo_tagger.config import (
     DEFAULT_SIDECAR_MODE,
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
+    DEFAULT_VIDEO_EXTENSIONS,
+    DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_SHEET_SIZE,
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
     FREQUENCY_PENALTY_BOUNDS,
@@ -52,6 +55,8 @@ from photo_tagger.config import (
     SETTLE_BOUNDS,
     TEMPERATURE_BOUNDS,
     TIMEOUT_SECONDS_BOUNDS,
+    VIDEO_FRAMES_BOUNDS,
+    VIDEO_SHEET_SIZE_BOUNDS,
     WORK_MINUTES_BOUNDS,
     WORKERS_BOUNDS,
     FileTypeTarget,
@@ -236,6 +241,39 @@ class TelemetrySettings:
 
 
 @dataclass(frozen=True)
+class VideoScanSettings:
+    """
+    Whether a folder scan takes videos, and which.
+
+    The part of the video group that ``show``, ``set``, and ``vocabulary`` take: they only call
+    ExifTool on what a scan finds, so they need no decoder and no sheet settings.
+    """
+
+    videos: bool = False
+    video_ext: str = DEFAULT_VIDEO_EXTENSIONS
+
+
+@dataclass(frozen=True)
+class VideoSettings(VideoScanSettings):
+    """Videos in a run: what a scan takes, and the contact sheet each one becomes."""
+
+    video_frames: Annotated[int, VIDEO_FRAMES_BOUNDS] = DEFAULT_VIDEO_FRAMES
+    video_sheet_size: Annotated[int, VIDEO_SHEET_SIZE_BOUNDS] = DEFAULT_VIDEO_SHEET_SIZE
+
+
+def scan_extensions(extensions: str, video: VideoScanSettings) -> str:
+    """
+    Return the extensions a folder scan takes: the photo ones, and the video ones with --videos.
+
+    A file named on the command line is taken whatever its extension, so a video named there is a
+    video with or without the flag.
+    """
+    if not video.videos or not video.video_ext.strip():
+        return extensions
+    return f"{extensions},{video.video_ext}"
+
+
+@dataclass(frozen=True)
 class PacingSettings:
     """How hard a run is allowed to push the machine (see :mod:`photo_tagger.pacing`)."""
 
@@ -261,6 +299,7 @@ CONFIG_TABLES: dict[str, type] = {
     "filter": FilterSettings,
     "telemetry": TelemetrySettings,
     "pacing": PacingSettings,
+    "video": VideoSettings,
 }
 
 # Top-level config keys that are plain flags on `tag` (their config key equals the CLI name).
@@ -413,6 +452,7 @@ def to_processing_options(
     *,
     vocabulary: Vocabulary | None = None,
     retries: int = DEFAULT_RETRIES,
+    video: VideoSettings | None = None,
 ) -> ProcessingOptions:
     """
     Combine output and inference settings into the pipeline's :class:`ProcessingOptions`.
@@ -423,6 +463,7 @@ def to_processing_options(
     # Here, not at the top: the pipeline loads the model SDKs, and most commands never need them.
     from photo_tagger.pipeline import ProcessingOptions  # noqa: PLC0415
 
+    video = video or VideoSettings()
     return ProcessingOptions(
         preserve_existing_kw=output.preserve_keywords,
         preserve_existing_title=output.preserve_title,
@@ -442,6 +483,8 @@ def to_processing_options(
         frequency_penalty=inference.frequency_penalty,
         jpeg_dimensions=inference.jpeg_dimensions,
         jpeg_quality=inference.jpeg_quality,
+        video_frames=video.video_frames,
+        video_sheet_size=video.video_sheet_size,
         max_new_keywords=output.max_keywords,
         max_keyword_depth=output.max_keyword_depth,
         vocabulary=vocabulary,
@@ -504,6 +547,7 @@ class Defaults:
     filter: FilterSettings
     telemetry: TelemetrySettings
     pacing: PacingSettings
+    video: VideoSettings
     extensions: str
     workers: int
     recursive: bool
@@ -540,6 +584,7 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
             enabled=telemetry_allowed(merged) and config_file_problem() is None,
         ),
         pacing=apply_overrides(PacingSettings(), table_entries(merged, "pacing")),
+        video=apply_overrides(VideoSettings(), table_entries(merged, "video")),
         extensions=fitting_value(
             "extensions",
             str,
@@ -588,6 +633,7 @@ _SHOWN_TABLES = (
     "filter",
     "telemetry",
     "pacing",
+    "video",
 )
 _COPYRIGHT_FIELDS = tuple(typing.get_type_hints(CopyrightSettings))
 

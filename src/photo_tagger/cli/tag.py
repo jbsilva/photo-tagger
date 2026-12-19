@@ -25,6 +25,7 @@ from photo_tagger.cli.options import (
     DEFAULT_PROVIDER_OPTIONS,
     DEFAULT_RECURSIVE,
     DEFAULT_TELEMETRY_OPTIONS,
+    DEFAULT_VIDEO_OPTIONS,
     DEFAULT_WORKERS,
     ArtifactConfig,
     DisplayConfig,
@@ -40,6 +41,7 @@ from photo_tagger.cli.options import (
     TagRecursiveFlag,
     TagWorkersFlag,
     TelemetryConfig,
+    VideoConfig,
     validate_pacing,
 )
 from photo_tagger.cli.telemetry import (
@@ -69,6 +71,7 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
         PacingConfig,
         Parameter(name="*", validator=validate_pacing),
     ] = DEFAULT_PACING_OPTIONS,
+    video: Annotated[VideoConfig, Parameter(name="*")] = DEFAULT_VIDEO_OPTIONS,
 ) -> None:
     """
     Tag images with AI and write Lightroom-compatible metadata (sidecar or embedded).
@@ -117,6 +120,11 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
     - --work-minutes / --max-pause-minutes: how long a work window runs, and the longest a
         single rest may last.
 
+    Videos:
+    - --videos: also tag the videos in a folder. Each becomes one contact sheet of its frames
+        for the model, and its tags go to an XMP sidecar (clip.mp4.xmp); the video itself is
+        never written. Needs the video extra: pip install 'photo-tagger[video]'.
+
     Customization:
     - --prompt-file PATH: replace the default user prompt with the file's contents.
         Existing photo metadata (keywords, GPS, location) is still appended automatically.
@@ -156,6 +164,7 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
         extensions=image_extensions,
         recursive=recursive,
         inputs=inputs,
+        video=video,
     )
     beacons = Beacons.for_invocation("tag", run, CONFIG_SOURCE.invocation)
     try:
@@ -192,7 +201,7 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     # model against the server. A batch that turns out to be empty should cost none of that, and
     # least of all last run's report.
     image_files = cli_run.filter_batch(
-        resolve_image_batch(run.inputs, run.extensions, recursive=run.recursive),
+        resolve_image_batch(run.inputs, run.scan_extensions(), recursive=run.recursive),
         run,
         newer_than=newer_than,
         older_than=older_than,
@@ -202,6 +211,9 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
         cli_run.write_empty_summary(run)
         beacons.emit(replace(beacons.base_run(), outcome=telemetry.OUTCOME_EMPTY))
         return
+    # Before the run is built: that asks the server for its models and truncates the CSV report,
+    # and a batch it cannot finish should cost neither.
+    cli_run.require_video_support(image_files)
     with cli_run.build_run_setup(run, beacons) as setup:
         cli_run.log_startup(setup)
         cli_run.process_batch(image_files, setup)

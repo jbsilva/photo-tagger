@@ -108,6 +108,8 @@ class ProcessingOptions:
     frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
     jpeg_dimensions: int = DEFAULT_DIMENSIONS
     jpeg_quality: int = DEFAULT_JPEG_QUALITY
+    video_frames: int = DEFAULT_VIDEO_FRAMES
+    video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
     max_new_keywords: int | None = None
     # The most levels a written keyword hierarchy keeps; 1 writes flat keywords, None any depth.
     max_keyword_depth: int | None = None
@@ -144,6 +146,8 @@ class ProcessingOptions:
             frequency_penalty=self.frequency_penalty,
             jpeg_dimensions=self.jpeg_dimensions,
             jpeg_quality=self.jpeg_quality,
+            video_frames=self.video_frames,
+            video_sheet_size=self.video_sheet_size,
             retries=self.retries,
             repair_language=self.repair_language,
             vocabulary=self.vocabulary,

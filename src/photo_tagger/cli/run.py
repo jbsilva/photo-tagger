@@ -41,7 +41,7 @@ from photo_tagger.cli.telemetry import (
     PhotoStats,
     run_from_totals,
 )
-from photo_tagger.config import CONFIG_PATH_HINT, default_log_folder
+from photo_tagger.config import CONFIG_PATH_HINT, default_log_folder, is_video
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -70,7 +70,7 @@ from photo_tagger.vocabulary.sessions import plan_sessions
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
     from types import TracebackType
 
@@ -302,6 +302,21 @@ class RunSetup:
                 stack.callback(self.cache.close)
 
 
+def require_video_support(image_files: Sequence[Path] | None = None) -> None:
+    """
+    Stop with the install hint when PyAV is missing and the run needs it.
+
+    With *image_files*, only when one of them is a video: a photo run never needs the extra. Raises
+    :class:`~photo_tagger.errors.VideoSupportError`, a PhotoTaggerError, which the commands turn
+    into a clean exit 1.
+    """
+    if image_files is not None and not any(is_video(path) for path in image_files):
+        return
+    from photo_tagger.video import video_support  # noqa: PLC0415 - only a video run needs it.
+
+    video_support()
+
+
 def build_run_setup(
     run: RunOptions,
     beacons: Beacons,
@@ -326,6 +341,7 @@ def build_run_setup(
         inference,
         vocabulary=vocabulary,
         retries=provider.retries,
+        video=run.video,
     )
     base_prompt = read_prompt_file(artifacts.prompt_file)
     user_prompt = prompt_with_vocabulary(prompt_with_hint(base_prompt, inference.hint), vocabulary)

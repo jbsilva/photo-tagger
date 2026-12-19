@@ -1,0 +1,261 @@
+"""Tests for the video settings: the flags, the config table, the scan, and the PyAV checks."""
+
+import contextlib
+import sys
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from photo_tagger.cli import (
+    app as main_module,
+    fields as cli_fields,
+    run as cli_run,
+)
+from photo_tagger.cli.config_source import cli_config_overrides
+from photo_tagger.config import LEGACY_SETTING_ENV_VARS, env_config_overrides
+from photo_tagger.discovery import resolve_image_batch
+from photo_tagger.settings import VideoScanSettings, VideoSettings, load_defaults, scan_extensions
+
+
+# MODEL_NAME and the twelve numeric settings that had bare names before 0.11.
+_PRE_0_11_VARIABLES = 13
+_USAGE_ERROR = 2
+
+
+@pytest.fixture
+def mixed_folder(tmp_path: Path) -> Path:
+    """Return a folder with a photo, two videos, and a text file."""
+    folder = tmp_path / "card"
+    folder.mkdir()
+    for name in ("IMG_1.jpg", "CLIP_1.MP4", "CLIP_2.mov", "notes.txt"):
+        (folder / name).write_bytes(b"x")
+    return folder
+
+
+@pytest.fixture
+def without_pyav(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``import av`` fail, as on an install without the video extra."""
+    monkeypatch.setitem(sys.modules, "av", None)
+
+
+def _run_app(args: list[str]) -> int:
+    """Run the app and return its exit code; cyclopts always raises SystemExit."""
+    try:
+        main_module.app(args)
+    except SystemExit as exc:
+        return int(exc.code or 0)
+    return 0
+
+
+def _names(paths: list[Path]) -> list[str]:
+    return sorted(path.name for path in paths)
+
+
+def test_a_folder_scan_takes_videos_only_with_the_flag(mixed_folder: Path) -> None:
+    """The video extensions join the photo ones, case and all, only when --videos is on."""
+    off = scan_extensions("jpg", VideoScanSettings())
+    on = scan_extensions("jpg", VideoScanSettings(videos=True))
+
+    assert _names(resolve_image_batch([mixed_folder], off, recursive=False)) == ["IMG_1.jpg"]
+    assert _names(resolve_image_batch([mixed_folder], on, recursive=False)) == [
+        "CLIP_1.MP4",
+        "CLIP_2.mov",
+        "IMG_1.jpg",
+    ]
+
+
+def test_an_empty_video_ext_adds_nothing() -> None:
+    """--video-ext "" with --videos takes no video, rather than a stray comma."""
+    assert scan_extensions("jpg", VideoScanSettings(videos=True, video_ext=" ")) == "jpg"
+
+
+def test_a_video_named_on_the_command_line_is_taken_without_the_flag(mixed_folder: Path) -> None:
+    """An explicit file skips the extension filter, as for photos."""
+    clip = mixed_folder / "CLIP_1.MP4"
+
+    assert resolve_image_batch([clip], "jpg", recursive=False) == [clip.resolve()]
+
+
+def _tag_patches() -> contextlib.ExitStack:
+    """Patch tag so that building the run fails the test and every file passes the filters."""
+    stack = contextlib.ExitStack()
+    stack.enter_context(patch.object(cli_run, "setup_logging"))
+    stack.enter_context(
+        patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")),
+    )
+    stack.enter_context(
+        patch.object(cli_run, "filter_batch", side_effect=lambda files, *_a, **_k: files),
+    )
+    return stack
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_tag_stops_on_a_video_without_the_extra_before_building_the_run(tmp_path: Path) -> None:
+    """No GET /models, no truncated CSV report: the run stops before it is built."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+    report = tmp_path / "report.csv"
+    report.write_text("last run\n")
+
+    with _tag_patches():
+        code = _run_app(["--input", str(clip), "--csv-file", str(report)])
+
+    assert code == 1
+    assert report.read_text() == "last run\n"
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_a_batch_of_photos_needs_no_extra(tmp_path: Path) -> None:
+    """The check looks at the batch: no video, no PyAV needed."""
+    cli_run.require_video_support([tmp_path / "IMG.jpg", tmp_path / "IMG.CR3"])
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_watch_with_videos_stops_at_the_start_without_the_extra(tmp_path: Path) -> None:
+    """A watch must not run all night and stop at its first MP4."""
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")),
+    ):
+        code = _run_app(["watch", "--input", str(tmp_path), "--videos"])
+
+    assert code == 1
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_watch_with_a_video_extension_in_ext_stops_too(tmp_path: Path) -> None:
+    """A video extension named in --ext asks for PyAV even without --videos."""
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")),
+    ):
+        code = _run_app(["watch", "--input", str(tmp_path), "--ext", "jpg,MOV"])
+
+    assert code == 1
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_watch_of_a_named_video_stops_too(tmp_path: Path) -> None:
+    """A video named with --input asks for PyAV even without --videos."""
+    clip = tmp_path / "CLIP.MP4"
+    clip.write_bytes(b"")
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")),
+    ):
+        code = _run_app(["watch", "--input", str(clip)])
+
+    assert code == 1
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_show_scans_videos_without_the_extra(
+    mixed_folder: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Show only calls ExifTool, so --videos needs no decoder."""
+    seen: list[Path] = []
+
+    def show_one(_console: object, image_file: Path, **_kwargs: object) -> None:
+        seen.append(image_file)
+
+    with (
+        patch.object(cli_fields, "managed_helper", lambda _et: contextlib.nullcontext(MagicMock())),
+        patch.object(cli_fields, "_show_one", side_effect=show_one),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.app(["show", "--input", str(mixed_folder), "--ext", "jpg", "--videos"])
+
+    capsys.readouterr()
+    assert _names(seen) == ["CLIP_1.MP4", "CLIP_2.mov", "IMG_1.jpg"]
+
+
+def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
+    """The [video] table reaches the settings the GUI loads and the flags the CLI parses."""
+    table = {
+        "videos": True,
+        "video_ext": "mp4",
+        "video_frames": 4,
+        "video_sheet_size": 1024,
+    }
+
+    defaults = load_defaults({"video": table})
+    flags = cli_config_overrides({"video": table})
+
+    assert defaults.video == VideoSettings(
+        videos=True,
+        video_ext="mp4",
+        video_frames=4,
+        video_sheet_size=1024,
+    )
+    assert flags == {
+        "videos": True,
+        "video-ext": "mp4",
+        "video-frames": 4,
+        "video-sheet-size": 1024,
+    }
+
+
+@pytest.mark.parametrize("command", ["show", "set", "vocabulary"])
+def test_the_scan_only_commands_take_the_video_scan_keys(command: str) -> None:
+    """They scan with videos too, but the sheet settings are not theirs."""
+    table = {"videos": True, "video_ext": "mov", "video_frames": 4}
+
+    flags = cli_config_overrides({"video": table}, command=command)
+
+    assert flags == {"videos": True, "video-ext": "mov"}
+
+
+def test_the_config_file_reaches_a_tag_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[video] video_frames ends up in the options the batch analyzes with."""
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("[video]\nvideo_frames = 4\nvideo_sheet_size = 768\n", encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(cfg))
+    photo = tmp_path / "IMG.jpg"
+    photo.write_bytes(b"\xff\xd8stub")
+    captured: dict[str, Any] = {}
+
+    def fake_run_batch(_files: object, _agent: object, options: object, **_kw: object) -> None:
+        captured["options"] = options
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+    ):
+        _run_app(["--input", str(photo)])
+
+    assert (captured["options"].video_frames, captured["options"].video_sheet_size) == (4, 768)
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [["--video-frames", "0"], ["--video-frames", "17"], ["--video-sheet-size", "100"]],
+)
+def test_the_sheet_settings_are_bounded(tmp_path: Path, flag: list[str]) -> None:
+    """A frame count or sheet size out of bounds is refused."""
+    photo = tmp_path / "IMG.jpg"
+    photo.write_bytes(b"x")
+    with patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")):
+        # Cyclopts refuses the value before the command runs, with its usage exit code.
+        assert _run_app(["--input", str(photo), *flag]) == _USAGE_ERROR
+
+
+def test_the_video_env_vars_are_read_and_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In range, they set the [video] table; out of range, they are ignored with a warning."""
+    monkeypatch.setenv("PHOTO_TAGGER_VIDEO_FRAMES", "6")
+    monkeypatch.setenv("PHOTO_TAGGER_VIDEO_SHEET_SIZE", "99999")
+
+    with pytest.warns(RuntimeWarning, match="PHOTO_TAGGER_VIDEO_SHEET_SIZE"):
+        tables = env_config_overrides()
+
+    assert tables["video"] == {"video_frames": 6}
+
+
+def test_a_new_variable_is_no_leftover_of_an_old_release() -> None:
+    """VIDEO_FRAMES never was a photo-tagger name: doctor must not call it one."""
+    assert "VIDEO_FRAMES" not in LEGACY_SETTING_ENV_VARS
+    assert LEGACY_SETTING_ENV_VARS["TEMPERATURE"] == "PHOTO_TAGGER_TEMPERATURE"
+    assert len(LEGACY_SETTING_ENV_VARS) == _PRE_0_11_VARIABLES

@@ -61,6 +61,8 @@ These variables set defaults. Any matching CLI flag still overrides them. See
 | `PHOTO_TAGGER_BATTERY_RESUME`    | `0`                         | Default of `--battery-resume` (0-100).                                             |
 | `PHOTO_TAGGER_WORK_MINUTES`      | `10`                        | Default of `--work-minutes`.                                                       |
 | `PHOTO_TAGGER_MAX_PAUSE_MINUTES` | `15`                        | Default of `--max-pause-minutes`.                                                  |
+| `PHOTO_TAGGER_VIDEO_FRAMES`      | `9`                         | Default of `--video-frames` (1-16).                                                |
+| `PHOTO_TAGGER_VIDEO_SHEET_SIZE`  | `1536`                      | Default of `--video-sheet-size` (256-4096).                                        |
 | `PHOTO_TAGGER_EXIFTOOL`          | none                        | Path to the ExifTool program. Beats the `exiftool_path` key.                       |
 | `PHOTO_TAGGER_LANG`              | none                        | Language of the desktop window (`en` or `pt_BR`). Beats `interface_language`.      |
 | `PHOTO_TAGGER_TELEMETRY`         | none                        | `0` turns telemetry off. `1` sends even when `DO_NOT_TRACK` is set.                |
@@ -202,6 +204,12 @@ skip_tagged = false   # Skip files that already have keywords, a title, or a des
 
 [telemetry]
 enabled = true         # Anonymous usage stats. false turns them off.
+
+[video]
+videos = false         # A folder scan also takes videos (needs the video extra to tag them).
+video_ext = "mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm"  # The video types a scan takes.
+video_frames = 9       # Most frames on a video's contact sheet, 1 to 16.
+video_sheet_size = 1536  # Long side of the sheet in pixels.
 
 [pacing]
 duty = 100             # Percent of the time the run may work; it rests for the remainder.

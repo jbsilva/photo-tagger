@@ -26,6 +26,7 @@ from photo_tagger.cli.options import (
     DEFAULT_COPYRIGHT_OPTIONS,
     DEFAULT_EXTENSIONS,
     DEFAULT_RECURSIVE,
+    DEFAULT_VIDEO_SCAN_OPTIONS,
     CopyrightConfig,
     InputsFlag,
     OutputConfig,
@@ -39,8 +40,10 @@ from photo_tagger.cli.options import (
     SetUseSidecarFlag,
     ShowAllTagsFlag,
     ShowAsJsonFlag,
+    VideoScanConfig,
     resolve_sidecar_mode,
     resolve_sidecar_overrides,
+    scan_extensions,
     to_extra_fields,
 )
 from photo_tagger.cli.telemetry import INTERRUPTED_EXIT
@@ -191,13 +194,14 @@ def _show_one(
         console.print("  no metadata", style="dim")
 
 
-def show(
+def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     inputs: InputsFlag = None,
     *,
     image_extensions: ScanExtensionsFlag = DEFAULT_EXTENSIONS,
     recursive: ScanRecursiveFlag = DEFAULT_RECURSIVE,
     all_tags: ShowAllTagsFlag = False,
     as_json: ShowAsJsonFlag = False,
+    video: Annotated[VideoScanConfig, Parameter(name="*")] = DEFAULT_VIDEO_SCAN_OPTIONS,
 ) -> None:
     """
     Print the metadata a photo already carries, without changing anything.
@@ -223,7 +227,11 @@ def show(
     # resolve_image_batch raises rather than returning an empty batch, so "nothing matched" and
     # "that path is unusable" arrive here as the same clean error.
     try:
-        image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
+        image_files = resolve_image_batch(
+            inputs,
+            scan_extensions(image_extensions, video),
+            recursive=recursive,
+        )
     except DiscoveryError as exc:
         errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
@@ -363,6 +371,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     undo_log: SetUndoLogFlag = True,
     dry_run: SetDryRunFlag = False,
     copyright_config: Annotated[CopyrightConfig, Parameter(name="*")] = DEFAULT_COPYRIGHT_OPTIONS,
+    video: Annotated[VideoScanConfig, Parameter(name="*")] = DEFAULT_VIDEO_SCAN_OPTIONS,
 ) -> None:
     """
     Write copyright, creator, and any other tag, without calling a model.
@@ -407,7 +416,11 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
         raise SystemExit(1)
 
     try:
-        image_files = resolve_image_batch(inputs, image_extensions, recursive=recursive)
+        image_files = resolve_image_batch(
+            inputs,
+            scan_extensions(image_extensions, video),
+            recursive=recursive,
+        )
     except DiscoveryError as exc:
         errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
