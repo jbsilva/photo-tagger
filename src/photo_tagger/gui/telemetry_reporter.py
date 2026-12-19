@@ -207,6 +207,9 @@ class GuiTelemetryReporter:
                 custom_prompt=self._defaults.artifacts.prompt_file is not None,
                 otel=self._defaults.log.otel,
                 otel_content=self._defaults.log.otel_content,
+                video_live_photos=self._defaults.video.video_live_photos,
+                video_frames=self._defaults.video.video_frames,
+                video_sheet_size=self._defaults.video.video_sheet_size,
             ),
         )
 

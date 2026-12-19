@@ -8,6 +8,7 @@ from photo_tagger.config import (
     FileTypeTarget,
     SidecarMode,
     SidecarOverrides,
+    media_kind,
 )
 from photo_tagger.csv_report import ReportRow
 from photo_tagger.fields import (
@@ -610,6 +611,7 @@ def photo_item_to_report_row(
         seconds=item.seconds,
         from_cache=item.from_cache if item.has_proposal else None,
         foreign_terms=list(item.foreign_terms),
+        media=media_kind(item.path),
     )
 
 

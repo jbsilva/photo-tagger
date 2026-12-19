@@ -102,6 +102,8 @@ class GuiConfigValues:
     battery_resume: int = DEFAULT_BATTERY_RESUME
     work_minutes: float = DEFAULT_WORK_MINUTES
     max_pause_minutes: float = DEFAULT_MAX_PAUSE_MINUTES
+    # The library's Include videos box, under [video] as the CLI's --videos.
+    videos: bool = False
 
 
 def config_toml_text(values: GuiConfigValues) -> str:
@@ -277,6 +279,8 @@ def merged_config_text(
 
     window = _config_table(document, "gui")
     window["save_after_generating"] = values.save_after_generating
+
+    _config_table(document, "video")["videos"] = values.videos
 
     telemetry = _config_table(document, "telemetry")
     telemetry["enabled"] = values.telemetry_enabled

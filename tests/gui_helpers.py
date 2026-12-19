@@ -39,6 +39,7 @@ from photo_tagger.gui import (
 )
 from photo_tagger.gui.scan_controller import ScanController
 from photo_tagger.gui.services import GuiServices
+from photo_tagger.gui_state import previews as gui_previews
 from photo_tagger.gui_state.items import (
     READY,
     ProposalSnapshot,
@@ -89,6 +90,8 @@ def _patch_gui(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> Non
     """
     targets = [
         *_gui_modules(),
+        # The window's previews go through it: a photo's to the image loader, a video's to PyAV.
+        gui_previews,
         pipeline_analysis,
         pipeline_analyzer,
         pipeline_batch,

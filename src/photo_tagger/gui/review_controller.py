@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from photo_tagger.gui.save_options import SaveOptionsMenu
     from photo_tagger.gui.services import GuiServices
     from photo_tagger.gui_state.saving import SaveOptions
+    from photo_tagger.settings import Defaults
 
 
 _PAGE_EMPTY = 0  # right-pane stack index for the idle "add or pick a photo" placeholder
@@ -116,6 +117,11 @@ class ReviewHost(Protocol):
     @property
     def services(self) -> GuiServices:
         """ExifTool, which the reads of an opened photo reach."""
+        ...
+
+    @property
+    def defaults(self) -> Defaults:
+        """The settings the window started with: the preview's sheet takes their video_frames."""
         ...
 
     def save_options(self) -> SaveOptions:
@@ -275,6 +281,7 @@ class ReviewController(QWidget):
             save_options_menu=self._host.save_options_menu,
             autosave_action=self._host.autosave_action,
             save_options=self._host.save_options,
+            video_frames=lambda: self._host.defaults.video.video_frames,
             # Looked up on each call, so a test that patches busy on the runs reaches here too.
             busy=lambda: self._host.runs.busy(),  # noqa: PLW0108 - a bound method would pin it.
         )

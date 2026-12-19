@@ -44,6 +44,7 @@ from photo_tagger.gui_state.runs import (
     extra_pass_status,
     failed_generations,
     save_tally,
+    video_sidecar_note,
 )
 from photo_tagger.gui_state.saving import (
     SaveJob,
@@ -81,6 +82,7 @@ if TYPE_CHECKING:
     from photo_tagger.gui.connection import ConnectionBar
     from photo_tagger.gui.detail_pane import DetailPane
     from photo_tagger.gui.keyword_rules import KeywordRulesDialog
+    from photo_tagger.gui.library_panel import LibraryPanel
     from photo_tagger.gui.pacing import PacingDialog
     from photo_tagger.gui.photo_tree import PhotoTree
     from photo_tagger.gui.run_bar import RunBar
@@ -117,6 +119,11 @@ class RunHost(Protocol):
     @property
     def current(self) -> PhotoItem | None:
         """The photo the right pane has open, if any."""
+        ...
+
+    @property
+    def library(self) -> LibraryPanel:
+        """The photo list: a run leaves out the clips its Live Photo check has yet to clear."""
         ...
 
     @property
@@ -282,6 +289,8 @@ class RunCoordinator(QObject):
         self._edits_at_start: dict[str, int] = {}
         # Qt-free state machine for generate -> extra passes -> harmonize -> auto-save chains.
         self._chain = BatchChainState()
+        # A Generate held until the Live Photo check is over: its keys and run_generation's knobs.
+        self._waiting: tuple[list[str], bool, bool, str] | None = None
         # One timer for that pause, so ending the chain can stop it: a stray one-shot left from a
         # cancelled chain would otherwise start the pass of the next run before its own pause.
         self._pass_timer = QTimer(self)
@@ -291,6 +300,8 @@ class RunCoordinator(QObject):
         # What a chained save adds to its closing line: the vocabulary and review counts the
         # generation reported, which nobody read if the run was left alone.
         self._save_note = ""
+        # The line a batch save adds when a video in it got a sidecar the mode did not ask for.
+        self._video_note = ""
         # The undo journal the batch in flight is recording into. None while idle, or when
         # recording is switched off in Settings.
         self._save_journal: UndoJournal | None = None
@@ -448,12 +459,13 @@ class RunCoordinator(QObject):
                     "image file.",
                 ).format(name=name),
             )
-        else:
+        elif ok:
+            note = video_sidecar_note([item.path], self._host.save_options().sidecar_mode)
             self.status.emit(
-                _("Saved {name}.").format(name=name)
-                if ok
-                else _("Failed to save {name}.").format(name=name),
+                " ".join(part for part in (_("Saved {name}.").format(name=name), note) if part),
             )
+        else:
+            self.status.emit(_("Failed to save {name}.").format(name=name))
 
     def _on_single_save_finished(self) -> None:
         """Free the finished save of one photo and give the window back."""
@@ -462,7 +474,7 @@ class RunCoordinator(QObject):
         self._teardown_single_save()
         self.set_running(running=False)
         # A watch batch found while the photo was written waited for it.
-        self._host.watch.take_queued()
+        self._after_run()
 
     def _teardown_single_save(self) -> None:
         """Wait for the save of one photo to end, and free its thread and worker."""
@@ -507,6 +519,7 @@ class RunCoordinator(QObject):
         options = self._host.save_options()
         jobs = [build_save_job(item, save_options_for(item, options)) for item in items]
         self._save_jobs = {str(job.path): job for job in jobs}
+        self._video_note = video_sidecar_note((job.path for job in jobs), options.sidecar_mode)
         self._saved_ok = 0
         for item in items:
             # A stamp on a photo that was never generated keeps its status (see reports_status),
@@ -580,6 +593,8 @@ class RunCoordinator(QObject):
         # Whatever the generation that chained this save had to report, consumed either way so a
         # later manual save never repeats it.
         note, self._save_note = self._save_note, ""
+        note = " ".join(part for part in (note, self._video_note) if part)
+        self._video_note = ""
         cancelled = self._cancelling
         # Last, so the tally is not overwritten by the per-file status refresh above.
         self.status.emit(save_tally(self._saved_ok, total, cancelled=cancelled, note=note))
@@ -591,7 +606,7 @@ class RunCoordinator(QObject):
             # meanwhile goes ahead, as after a Cancel between the steps of a chain.
             self._chain.finish()
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self._host.watch.take_queued()
+            self._after_run()
             return
         # Same as a finished generation: the alert is for the run nobody was watching. The save's
         # tally is the one to raise, for the generation that chained it too.
@@ -671,6 +686,13 @@ class RunCoordinator(QObject):
         settings the batch began with. *refresh* reads past the cache.
         """
         if self.busy() or not items:
+            return
+        if extra_pass is None and self._waits_for_live_check(
+            items,
+            use_cache=use_cache,
+            refresh=refresh,
+            trigger=trigger,
+        ):
             return
         # An extra pass asks what its batch asked: the window's settings may have changed since.
         plan = self._chain.plan if extra_pass is not None else None
@@ -770,6 +792,8 @@ class RunCoordinator(QObject):
             max_new_keywords=self._host.defaults.output.max_keywords,
             max_keyword_depth=self._host.defaults.output.max_keyword_depth,
             pair_raw_jpeg=self._host.defaults.output.pair_raw_jpeg,
+            video_frames=self._host.defaults.video.video_frames,
+            video_sheet_size=self._host.defaults.video.video_sheet_size,
         )
         # A watch batch without a cache file borrows the watch's, so a RAW that comes a poll after
         # its JPEG replays the JPEG's answer.
@@ -802,7 +826,7 @@ class RunCoordinator(QObject):
         self._chain.finish()
         self.set_running(running=False)
         self._host.finish_run()
-        self._host.watch.take_queued()
+        self._after_run()
 
     def _configured_user_prompt(self, trigger: str = TRIGGER_BATCH) -> str | None:
         """
@@ -954,7 +978,7 @@ class RunCoordinator(QObject):
             # more work on the batch the user just stopped. What the watch queued meanwhile is not.
             self._chain.finish()
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self._host.watch.take_queued()
+            self._after_run()
             return
         self._after_generation()
 
@@ -1014,7 +1038,7 @@ class RunCoordinator(QObject):
         self.set_running(running=False)
         self.status.emit(_("Cancelled. Nothing else was generated or saved."))
         self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-        self._host.watch.take_queued()
+        self._after_run()
 
     def _next_pass(self) -> str | None:
         """Name the next extra pass this batch owes, in order, or None when it owes none."""
@@ -1102,7 +1126,7 @@ class RunCoordinator(QObject):
         self._chain.finish()
         self.set_running(running=False)
         self._host.finish_run()
-        self._host.watch.take_queued()
+        self._after_run()
 
     def _reset_working(self) -> int:
         """
@@ -1120,6 +1144,43 @@ class RunCoordinator(QObject):
                     self._host.detail.update_error(item)
                 reset += 1
         return reset
+
+    def _waits_for_live_check(
+        self,
+        items: list[PhotoItem],
+        *,
+        use_cache: bool,
+        refresh: bool,
+        trigger: str,
+    ) -> bool:
+        """
+        Hold a Generate that names a clip the Live Photo check is still reading; True if held.
+
+        The check may take the clip out (a model call on it would be for nothing), and it is a
+        quick read: the run starts when it is over, on the photos still in the list.
+        """
+        checking = self._host.library.in_live_photo_check()
+        if not any(str(item.path) in checking for item in items):
+            return False
+        keys = [str(item.path) for item in items]
+        self._waiting = (keys, use_cache, refresh, trigger)
+        self.status.emit(_("Generating once the Live Photo check is over..."))
+        return True
+
+    def resume_after_live_check(self) -> None:
+        """Start the Generate that waited for the Live Photo check, on what is left of it."""
+        if self._waiting is None or self.busy():
+            return
+        keys, use_cache, refresh, trigger = self._waiting
+        self._waiting = None
+        items = [self._host.items[key] for key in keys if key in self._host.items]
+        self.run_generation(items, use_cache=use_cache, refresh=refresh, trigger=trigger)
+
+    def _after_run(self) -> None:
+        """Hand the idle window on: held Live Photo clips go, then a waiting Generate or watch."""
+        self._host.library.take_held_clips()
+        self.resume_after_live_check()
+        self._host.watch.take_queued()
 
     def busy(self) -> bool:
         """
@@ -1270,7 +1331,7 @@ class RunCoordinator(QObject):
                 self.status.emit(_("Cancelled. No keywords were changed."))
             self._chain_cancelled = False
             self.set_running(running=False)
-            self._host.watch.take_queued()
+            self._after_run()
             return
         if self._chain_cancelled:
             self._end_chain()

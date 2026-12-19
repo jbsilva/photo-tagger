@@ -255,6 +255,7 @@ class MainWindow(QMainWindow):
         self._review.used.connect(self._count)
         self._library.used.connect(self._count)
         self._runs.used.connect(self._count)
+        self._library.live_check_idle.connect(self._runs.resume_after_live_check)
 
     def _build_dialogs(self) -> None:
         """
@@ -292,13 +293,14 @@ class MainWindow(QMainWindow):
         self._watch: WatchController = WatchController(
             self,
             recursive=self._library.recursive.isChecked(),
-            extensions=lambda: self._library.extensions.text().strip(),
+            extensions=self._library.scan_extensions,
             add_photos=self._library.add_inputs,
             photo=self._items.get,
             # Looked up on each call, so a test that patches _busy on the window reaches here too.
             busy=lambda: self._runs.busy(),  # noqa: PLW0108 - a bound method would pin the original.
             closing=lambda: self._closing,
             pacing_plan=lambda: self._pacing_dialog.plan,
+            live_photos=lambda: self._library.live_photos,
         )
         self._watch.status.connect(self._status.setText)
         self._watch.used.connect(self._count)
@@ -519,6 +521,7 @@ class MainWindow(QMainWindow):
             api_base_url=connection.api_base_url,
             extensions=self._library.extensions.text().strip(),
             recursive=self._library.recursive.isChecked(),
+            videos=self._library.videos.isChecked(),
             **self._save_options_menu.config_values(),
             **self._settings_menu.config_values(),
             vocabulary=self._keyword_rules_dialog.vocabulary_path,
@@ -777,6 +780,7 @@ class MainWindow(QMainWindow):
         self._watch.stop_worker()
         self._review.stop()
         self._scan.stop()
+        self._library.stop_live_check()
         self._runs.shutdown()
         self._watch.teardown()
         self._builder_dialog.shutdown()

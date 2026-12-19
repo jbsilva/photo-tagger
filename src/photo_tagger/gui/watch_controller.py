@@ -2,6 +2,7 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The folder watch behind Tools > Watch Folder: its worker, its queue, its pacer, its memory."""
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -63,6 +64,7 @@ class WatchController(QObject):
         busy: Callable[[], bool],
         closing: Callable[[], bool],
         pacing_plan: Callable[[], PacingPlan],
+        live_photos: Callable[[], bool],
     ) -> None:
         """
         Build the watch and its dialog; nothing polls until :meth:`start`.
@@ -70,7 +72,8 @@ class WatchController(QObject):
         *recursive* seeds the dialog's subfolder toggle. *extensions* reads the folder-scan file
         types, *add_photos* adds paths of the given types to the list and returns the new ones,
         *photo* looks one up by key, *busy* says whether a run holds the window, *closing* whether
-        the window is going away, and *pacing_plan* reads the plan a watch batch rests by.
+        the window is going away, *pacing_plan* reads the plan a watch batch rests by, and
+        *live_photos* says whether the clips of Live Photos are taken too.
         """
         super().__init__(parent)
         self._extensions = extensions
@@ -79,6 +82,7 @@ class WatchController(QObject):
         self._busy = busy
         self._closing = closing
         self._pacing_plan = pacing_plan
+        self._live_photos = live_photos
         self._dialog = WatchDialog(parent, recursive=recursive)
         self._job = WorkerRunner[WatchWorker](self)
         # What the running watch was started with, and what it has picked up. None while idle.
@@ -123,6 +127,7 @@ class WatchController(QObject):
         if self._job.running:
             return
         self.used.emit("watch_start")
+        settings = replace(settings, live_photos=self._live_photos())
         self._settings = settings
         self._added = 0
         self._pending = []

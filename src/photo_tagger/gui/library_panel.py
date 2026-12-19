@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from photo_tagger.config import DEFAULT_VIDEO_EXTENSIONS
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
 from photo_tagger.errors import DiscoveryError
@@ -42,13 +43,17 @@ from photo_tagger.gui.photo_tree import PhotoTree
 from photo_tagger.gui.scan_controller import ScanController
 from photo_tagger.gui.select_menu import SelectMenu
 from photo_tagger.gui.style import svg_icon
+from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import hint_label
+from photo_tagger.gui.workers import LivePhotoWorker
 from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
     expand_inputs,
     file_dialog_name_filters,
+    live_photo_candidates,
     new_paths,
     reveal_command,
+    with_videos,
 )
 from photo_tagger.gui_state.items import (
     PENDING,
@@ -90,6 +95,8 @@ _TOOLBAR_ICON = 14
 # How long the search box waits after a keystroke before it re-filters the list. Long enough that
 # typing a word rebuilds the tree once rather than once per letter, short enough to feel live.
 _SEARCH_DEBOUNCE_MS = 150
+# How long closing the window waits for a Live Photo check: one batched ExifTool read of videos.
+_LIVE_CHECK_STOP_TIMEOUT_MS = 2000
 
 # How the photo list is laid out, picked from the small view button above it. Each entry is
 # (mode, menu label, tooltip). The wording follows what file browsers call these, rather than
@@ -208,6 +215,8 @@ class LibraryPanel(QWidget):
 
     status = Signal(str)
     used = Signal(str)
+    # The Live Photo check is over, with nothing left to check: a Generate that waited can start.
+    live_check_idle = Signal()
 
     def __init__(self, window: QWidget, host: LibraryHost) -> None:
         """Build the panel's widgets; the scan starts when photos are added."""
@@ -216,6 +225,13 @@ class LibraryPanel(QWidget):
         self.syncing = False
         # The Select menu's last name pattern, so refining one is a small edit, not a retype.
         self._last_name_pattern = ""
+        # The check for Live Photo clips among the videos a folder scan added, and the videos that
+        # arrived while it ran, checked next.
+        self._live_check = WorkerRunner[LivePhotoWorker](self)
+        self._live_queue: list[Path] = []
+        self._live_batch: list[Path] = []
+        # Clips the check named while a run held the window: they leave the list when it ends.
+        self._live_held: list[str] = []
         self._build()
 
     def _build(self) -> None:
@@ -312,10 +328,32 @@ class LibraryPanel(QWidget):
         self.recursive.setChecked(bool(self._host.raw_config.get("recursive", True)))
         self.recursive.setToolTip(tooltip("Descend into subfolders when adding a folder."))
         form.addRow("", self.recursive)
+        video = self._host.raw_config.get("video")
+        video = video if isinstance(video, dict) else {}
+        self._video_ext = str(video.get("video_ext", DEFAULT_VIDEO_EXTENSIONS))
+        self.live_photos = bool(video.get("video_live_photos", False))
+        self.videos = QCheckBox(_("Include videos"))
+        self.videos.setChecked(bool(video.get("videos", False)))
+        self.videos.setToolTip(
+            tooltip(
+                "Also add the videos in a folder ({types}). A video is described from one sheet of "
+                "its frames, and its tags go to an XMP sidecar: the video file is never written.",
+                types=self._video_ext,
+            ),
+        )
+        form.addRow("", self.videos)
         host = QWidgetAction(menu)
         host.setDefaultWidget(panel)
         menu.addAction(host)
         return menu
+
+    def scan_extensions(self) -> str:
+        """Return the types a folder scan takes: the File types box, and the videos when on."""
+        return with_videos(
+            self.extensions.text().strip(),
+            self._video_ext,
+            videos=self.videos.isChecked(),
+        )
 
     def _build_remove_menu(self) -> QMenu:
         """Build the Remove button's arrow menu: drop photos by their checkbox, not by selection."""
@@ -740,7 +778,7 @@ class LibraryPanel(QWidget):
     def choose_files(self) -> None:
         """Pick photos in the file dialog and add them: the Add Photos click."""
         self.used.emit("add_photos")
-        filters = file_dialog_name_filters(self.extensions.text().strip())
+        filters = file_dialog_name_filters(self.scan_extensions())
         files, _filter = QFileDialog.getOpenFileNames(self, _("Add Photos"), "", ";;".join(filters))
         if files:
             self.add_inputs([Path(f) for f in files], picked=True)
@@ -768,7 +806,7 @@ class LibraryPanel(QWidget):
         """
         found = expand_inputs(
             paths,
-            self.extensions.text().strip() if extensions is None else extensions,
+            self.scan_extensions() if extensions is None else extensions,
             recursive=self.recursive.isChecked(),
             filter_files=not picked,
         )
@@ -787,7 +825,88 @@ class LibraryPanel(QWidget):
         self.rebuild_tree()
         self._host.update_status()
         self.scan.start()
+        if not self.live_photos:
+            self._check_live_photos(live_photo_candidates(fresh, [p for p in paths if p.is_file()]))
         return fresh
+
+    def _check_live_photos(self, videos: list[Path]) -> None:
+        """Look for Live Photo clips among *videos* off the UI thread; one check at a time."""
+        self._live_queue += videos
+        if self._live_check.running or not self._live_queue:
+            return
+        batch, self._live_queue = self._live_queue, []
+        self._live_batch = batch
+        worker = LivePhotoWorker(batch)
+        worker.found.connect(self._on_live_photos_found)
+        worker.finished.connect(self._on_live_check_finished)
+        self._live_check.start(worker, quit_when_done=True)
+
+    def _on_live_photos_found(self, clips: list[Path]) -> None:
+        """Take the clips back out of the list, as a CLI folder scan leaves them out."""
+        # A clip removed during the check left the batch: if the user added it back by hand, it
+        # was asked for, so the late answer must not remove it.
+        checked = {str(path) for path in self._live_batch}
+        keys = [
+            str(clip) for clip in clips if str(clip) in checked and str(clip) in self._host.items
+        ]
+        if not keys:
+            return
+        if self._host.runs.busy():
+            # No run holds them (a Generate that names one waits for the check), but a removal
+            # under a run would skew its tally: they go when it ends.
+            self._live_held += keys
+            return
+        self._remove_live_clips(keys)
+
+    def take_held_clips(self) -> None:
+        """Remove the Live Photo clips the check named while a run held the window."""
+        keys = [key for key in self._live_held if key in self._host.items]
+        self._live_held = []
+        if keys and not self._host.runs.busy():
+            self._remove_live_clips(keys)
+
+    def _remove_live_clips(self, keys: list[str]) -> None:
+        """Remove *keys*, and say so for the ones that went (an unsaved edit can keep one)."""
+        self.remove_items(keys)
+        if not (gone := sum(key not in self._host.items for key in keys)):
+            return
+        self.status.emit(
+            ngettext(
+                "Left out {n} Live Photo clip: its photo already shows the moment.",
+                "Left out {n} Live Photo clips: their photos already show the moment.",
+                gone,
+            ).format(n=gone),
+        )
+
+    def _on_live_check_finished(self) -> None:
+        """Free the check, then run the next one if more videos arrived meanwhile."""
+        self._live_batch = []
+        self._live_check.release(
+            timeout_ms=_LIVE_CHECK_STOP_TIMEOUT_MS,
+            detached_event="gui_live_photo_check_stop_timed_out",
+        )
+        if self._host.closing:
+            return
+        self._check_live_photos([])
+        if not self._live_check.running:
+            self.live_check_idle.emit()
+
+    def stop_live_check(self) -> None:
+        """Let go of the check at close or a cleared list: it only reads, so drop a late result."""
+        self._live_queue = []
+        self._live_batch = []
+        self._live_held = []
+        self._live_check.release(
+            timeout_ms=_LIVE_CHECK_STOP_TIMEOUT_MS,
+            detached_event="gui_live_photo_check_stop_timed_out",
+        )
+        if not self._host.closing:
+            # A Generate that waited on a cleared list has nothing left to run: let it go.
+            self.live_check_idle.emit()
+
+    def in_live_photo_check(self) -> frozenset[str]:
+        """Return the keys of the clips the Live Photo check may still take out of the list."""
+        return frozenset(str(path) for path in (*self._live_batch, *self._live_queue))
 
     def item_paths(self) -> list[Path]:
         """Return the path of every photo currently in the list."""
@@ -873,6 +992,10 @@ class LibraryPanel(QWidget):
 
     def _forget_items(self, keys: list[str]) -> None:
         """Drop each key from the list, from every cache holding its pixels, and from the view."""
+        gone = set(keys)
+        self._live_queue = [path for path in self._live_queue if str(path) not in gone]
+        self._live_batch = [path for path in self._live_batch if str(path) not in gone]
+        self._live_held = [key for key in self._live_held if key not in gone]
         for key in keys:
             self._host.items.pop(key, None)
             self.scan.forget(key)
@@ -893,6 +1016,8 @@ class LibraryPanel(QWidget):
             return
         self._host.folder_grid.clear()
         self.scan.reset()
+        # A late result would remove a clip the user adds by hand after the clear.
+        self.stop_live_check()
         self._host.items.clear()
         self._host.detail.forget_all()
         # Closed before the rebuild, which would otherwise look for the open photo's row.

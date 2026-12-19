@@ -2,10 +2,12 @@
 
 from typing import TYPE_CHECKING
 
+from photo_tagger.config import VIDEO_EXTENSIONS
 from photo_tagger.discovery import parse_extensions, resolve_image_files
 from photo_tagger.i18n import _
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
+from photo_tagger.settings import VideoScanSettings, scan_extensions
 
 
 if TYPE_CHECKING:
@@ -53,6 +55,43 @@ def expand_inputs(
         if path.suffix.casefold() != ".xmp"
         and (path.suffix.casefold() in wanted or (not filter_files and path.is_file()))
     ]
+
+
+def with_videos(image_extensions: str, video_ext: str, *, videos: bool) -> str:
+    """
+    Return the folder-scan types: the File types box, plus *video_ext* when *videos* is on.
+
+    The same rule as the CLI's --videos (see :func:`photo_tagger.settings.scan_extensions`).
+    """
+    return scan_extensions(image_extensions, VideoScanSettings(videos=videos, video_ext=video_ext))
+
+
+def live_photo_candidates(added: Iterable[Path], named: Iterable[Path]) -> list[Path]:
+    """
+    Return the videos among *added* that a folder scan found, the ones to check for Live Photos.
+
+    A file the user *named* (dropped or picked one by one) stays, whatever it is: the CLI keeps a
+    clip named with --input too.
+    """
+    kept = {_resolved(path) for path in named}
+    return [
+        path
+        for path in added
+        if path.suffix.casefold() in VIDEO_EXTENSIONS and _resolved(path) not in kept
+    ]
+
+
+def _resolved(path: Path) -> Path:
+    """Return *path* resolved, or as it is when it cannot be (a broken link, a gone share)."""
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def takes_videos(image_extensions: str) -> bool:
+    """Say whether a scan of *image_extensions* finds videos, which a watch must let finish."""
+    return any(ext.casefold() in VIDEO_EXTENSIONS for ext in parse_extensions(image_extensions))
 
 
 def new_paths(existing: Iterable[Path], found: Iterable[Path]) -> list[Path]:

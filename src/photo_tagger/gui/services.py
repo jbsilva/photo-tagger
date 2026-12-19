@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai import Agent
 
-    from photo_tagger.config import ProviderName
+    from photo_tagger.config import MediaKind, ProviderName
     from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import GeneratedMetadata
 
@@ -40,8 +40,9 @@ class AgentFactory(Protocol):
         api_key: str | None,
         retries: int,
         output_language: str,
+        media: MediaKind = "photo",
     ) -> Agent[None, GeneratedMetadata]:
-        """Return a ready agent for *model* at *provider*."""
+        """Return a ready agent for *model* at *provider*, told about a photo or a video."""
         ...
 
 

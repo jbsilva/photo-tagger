@@ -42,7 +42,8 @@ photo-tagger --input ~/Movies/2026-trip --videos --recursive
 
 `--video-ext` sets the file types that the scan takes. The default is
 `mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm`. The [CLI reference](cli-reference.md#videos) lists every
-video flag.
+video flag. In the desktop window, turn on **Include videos** in the arrow menu of the **Add
+Photos...** button.
 
 `watch --videos` waits until a copied video opens before it tags it. A half-copied MP4 has no index
 yet, so the watcher tries again at the next poll.

@@ -3,7 +3,11 @@
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from photo_tagger.cache import build_cache_namespace, open_memory_cache
+from photo_tagger.cache import (
+    build_cache_namespace,
+    build_video_cache_namespace,
+    open_memory_cache,
+)
 from photo_tagger.config import (
     DEFAULT_DIMENSIONS,
     DEFAULT_FREQUENCY_PENALTY,
@@ -15,6 +19,9 @@ from photo_tagger.config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
+    DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_SHEET_SIZE,
+    is_video,
 )
 from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
@@ -29,6 +36,7 @@ from photo_tagger.gui_state.text import (
     format_duration,
 )
 from photo_tagger.i18n import _, ngettext
+from photo_tagger.metadata.write_plan import mode_skips_videos
 from photo_tagger.pipeline.pairs import EarlierPhotos
 from photo_tagger.vocabulary import Vocabulary
 
@@ -38,6 +46,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from photo_tagger.cache import InferenceCache
+    from photo_tagger.config import SidecarMode
     from photo_tagger.gui_state.connection import Connection
     from photo_tagger.pacing import (
         Pacer,
@@ -87,6 +96,9 @@ class GenerateOptions:
     earlier: tuple[Path, ...] = ()
     # The watch's cache in memory, for a batch without a cache file. The watch closes it.
     shared_cache: InferenceCache | None = None
+    # A video's contact sheet: the most frames on it, and its long side in pixels.
+    video_frames: int = DEFAULT_VIDEO_FRAMES
+    video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
 
 
 def cache_namespace(model: str, options: GenerateOptions) -> str:
@@ -99,6 +111,23 @@ def cache_namespace(model: str, options: GenerateOptions) -> str:
         frequency_penalty=options.frequency_penalty,
         jpeg_dimensions=options.jpeg_dimensions,
         jpeg_quality=options.jpeg_quality,
+        output_language=options.output_language,
+    )
+
+
+def video_cache_namespace(model: str, options: GenerateOptions) -> str:
+    """
+    Return the cache key of a video's answers, the one the CLI builds too.
+
+    Apart from the photos': a sheet's size and quality are in its hash already, and a photo setting
+    changed must not throw the videos' answers away.
+    """
+    return build_video_cache_namespace(
+        model,
+        base_prompt=options.user_prompt,
+        vocabulary=options.vocabulary.cache_fingerprint() if options.vocabulary else "",
+        temperature=options.temperature,
+        frequency_penalty=options.frequency_penalty,
         output_language=options.output_language,
     )
 
@@ -237,6 +266,18 @@ def save_tally(saved: int, total: int, *, cancelled: bool, note: str = "") -> st
     return " ".join(part for part in (tally, note) if part)
 
 
+def video_sidecar_note(paths: Iterable[Path], mode: SidecarMode) -> str:
+    """
+    Return the line that says a video got a sidecar, when *mode* asked to write into files.
+
+    Empty when the mode writes sidecars anyway, or when no video is among *paths*: the user asked
+    for one thing and got another only then.
+    """
+    if not mode_skips_videos(mode) or not any(is_video(path) for path in paths):
+        return ""
+    return _("Videos got an XMP sidecar: photo-tagger never writes into a video file.")
+
+
 @dataclass(frozen=True, slots=True)
 class WatchSettings:
     """
@@ -254,6 +295,8 @@ class WatchSettings:
     settle: float = DEFAULT_SETTLE_SECONDS
     generate: bool = True
     save: bool = False
+    # Take the clips of iPhone Live Photos too, as [video] video_live_photos asks.
+    live_photos: bool = False
 
 
 def watch_status_text(settings: WatchSettings, *, added: int) -> str:

@@ -101,8 +101,8 @@ also shows how to move old sidecars into their DNG files.
 
 ## A video fails with "not a video photo-tagger can read"
 
-Symptom: one video fails, and the log shows `not a video photo-tagger can read`. `--json` and
-`--csv-file` show it too. `--summary-file` counts it under `video-read`.
+Symptom: one video fails, and the log shows `not a video photo-tagger can read`. `--json`,
+`--csv-file`, and the window show it too. `--summary-file` counts it under `video-read`.
 
 The FFmpeg in PyAV cannot decode the file. Either the file is cut short, or its codec is missing.
 Run `photo-tagger doctor`: it names the usual codecs (H.264, HEVC, AV1, ProRes, VP9) that this

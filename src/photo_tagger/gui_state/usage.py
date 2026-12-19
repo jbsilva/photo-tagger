@@ -690,6 +690,10 @@ class WindowFacts:
     # these two say anything.
     otel: bool = False
     otel_content: bool = False
+    # [video] settings: the window has no control for them.
+    video_live_photos: bool = GUI_BASELINE.video_live_photos
+    video_frames: int = GUI_BASELINE.video_frames
+    video_sheet_size: int = GUI_BASELINE.video_sheet_size
 
 
 def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Settings:
@@ -748,4 +752,8 @@ def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Se
         watch_interval=facts.watch_interval,
         watch_settle=facts.watch_settle,
         autosave=values.save_after_generating,
+        videos=values.videos,
+        video_live_photos=facts.video_live_photos,
+        video_frames=facts.video_frames,
+        video_sheet_size=facts.video_sheet_size,
     )

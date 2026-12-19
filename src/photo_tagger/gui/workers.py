@@ -24,13 +24,21 @@ from photo_tagger.cache import (
     open_memory_cache,
 )
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
+from photo_tagger.discovery import skip_live_photos
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 from photo_tagger.gui.services import GuiServices
+from photo_tagger.gui_state.files import takes_videos
 from photo_tagger.gui_state.items import Proposal
 from photo_tagger.gui_state.opening import OpenNeeds, OpenReads
 from photo_tagger.gui_state.pacing import pacing_status_text
-from photo_tagger.gui_state.runs import GenerateOptions, WatchSettings, cache_namespace
+from photo_tagger.gui_state.previews import preview_jpeg
+from photo_tagger.gui_state.runs import (
+    GenerateOptions,
+    WatchSettings,
+    cache_namespace,
+    video_cache_namespace,
+)
 from photo_tagger.gui_state.saving import (
     SaveJob,
     SaveOptions,
@@ -43,8 +51,8 @@ from photo_tagger.gui_state.saving import (
 from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_sessions
 from photo_tagger.i18n import _, ngettext
-from photo_tagger.image_io import prepare_image_for_agent
 from photo_tagger.metadata import (
+    find_live_photo_videos,
     iter_field_presence,
     read_caption_values,
     read_field_sources,
@@ -68,12 +76,16 @@ from photo_tagger.watch import watch_batches
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path
 
+    from pydantic_ai import Agent
+
+    from photo_tagger.config import MediaKind
     from photo_tagger.metadata import FieldSources
     from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.metadata.undo import UndoJournal, WriteRecord
+    from photo_tagger.models import GeneratedMetadata
     from photo_tagger.providers import ProviderName
     from photo_tagger.vocabulary import Vocabulary
     from photo_tagger.vocabulary.trim import TrimRules
@@ -151,6 +163,9 @@ class GenerateWorker(QObject):
         # Borrowed from the watch, which closes it: the analyzer must not (see run).
         self._shared_cache = options.shared_cache
         self._namespace = cache_namespace(model, options)
+        self._video_namespace = video_cache_namespace(model, options)
+        self._video_frames = options.video_frames
+        self._video_sheet_size = options.video_sheet_size
         # The photos whose own answer this run got (no hint), so their paired RAWs can replay it.
         self._answered: set[Path] = set()
         self._jpeg_dimensions = options.jpeg_dimensions
@@ -304,17 +319,22 @@ class GenerateWorker(QObject):
             )
             self._fail_paths(self._paths[emitted:], exc, permanent=True)
 
+    def _build_agent(self, media: MediaKind = "photo") -> Agent[None, GeneratedMetadata]:
+        """Build an agent for this run's model, told about a photo or a video."""
+        return self._services.create_agent(
+            self._provider,
+            self._model,
+            api_base_url=self._api_base_url,
+            api_key=self._api_key,
+            retries=self._retries,
+            output_language=self._output_language,
+            media=media,
+        )
+
     def run(self) -> None:
         """Build the agent once, then generate a proposal per photo through one shared ExifTool."""
         try:
-            agent = self._services.create_agent(
-                self._provider,
-                self._model,
-                api_base_url=self._api_base_url,
-                api_key=self._api_key,
-                retries=self._retries,
-                output_language=self._output_language,
-            )
+            agent = self._build_agent()
         except Exception as exc:  # noqa: BLE001
             # Not just PhotoTaggerError: an exception escaping this slot on the worker thread
             # means `finished` never fires, so the window stays in the "running" state (buttons
@@ -329,10 +349,19 @@ class GenerateWorker(QObject):
             return
 
         # Owned: the analyzer closes the cache, the agent's client, and this thread's loop.
-        analyzer = Analyzer(agent, self._config(), owned=True)
+        analyzer = Analyzer(
+            agent,
+            self._config(),
+            owned=True,
+            # Built on the first video only: a batch of photos asks for no second agent.
+            video_agent_factory=lambda: self._build_agent("video"),
+        )
         self._start_pacer()
         try:
             analyzer.cache = self._open_cache() or self._shared_cache
+            if analyzer.cache is not None:
+                # A view on the same file or memory: closing it closes nothing.
+                analyzer.video_cache = analyzer.cache.in_namespace(self._video_namespace)
             self.started.emit(len(self._paths))
             self._run_batch(analyzer)
         finally:
@@ -382,6 +411,8 @@ class GenerateWorker(QObject):
             hint=hint,
             bypass_cache_read=self._refresh if refresh is None else refresh,
             bypass_cache_all=bool(hint),
+            video_frames=self._video_frames,
+            video_sheet_size=self._video_sheet_size,
         )
 
     def _generate_one(
@@ -583,11 +614,22 @@ class ThumbnailWorker(QObject):
     ready = Signal(str, bytes)  # path, JPEG bytes
     finished = Signal()
 
-    def __init__(self, paths: list[Path], *, max_size: int = _THUMB_MAX) -> None:
-        """Store the paths to decode, and the longest edge; nothing runs until :meth:`run`."""
+    def __init__(
+        self,
+        paths: list[Path],
+        *,
+        max_size: int = _THUMB_MAX,
+        sheet_frames: int | None = None,
+    ) -> None:
+        """
+        Store the paths to decode, and the longest edge; nothing runs until :meth:`run`.
+
+        A video shows one frame, or with *sheet_frames* (the detail pane) its contact sheet.
+        """
         super().__init__()
         self._paths = paths
         self._max_size = max_size
+        self._sheet_frames = sheet_frames
         self._stop = False
 
     def stop(self) -> None:
@@ -600,11 +642,11 @@ class ThumbnailWorker(QObject):
             if self._stop:
                 break
             try:
-                content = prepare_image_for_agent(path, max_size=self._max_size)
+                data = preview_jpeg(path, max_size=self._max_size, sheet_frames=self._sheet_frames)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("gui_thumbnail_failed", file=path.name, error=str(exc))
                 continue
-            self.ready.emit(str(path), bytes(content.data))
+            self.ready.emit(str(path), data)
         self.finished.emit()
 
 
@@ -943,6 +985,44 @@ class VocabularyBuildWorker(QObject):
             self.finished.emit()
 
 
+def _readiness_check(extensions: str) -> Callable[[Path], bool] | None:
+    """Return the check that a settled video opens, for a watch that takes videos."""
+    if not takes_videos(extensions):
+        return None
+    from photo_tagger.video import ready_for_watch  # noqa: PLC0415 - numpy only when needed.
+
+    return ready_for_watch
+
+
+class LivePhotoWorker(QObject):
+    """
+    Finds the clips of iPhone Live Photos among videos a folder scan added, off the UI thread.
+
+    The scan itself runs on the UI thread and reads no metadata, so the clips join the list first
+    and leave it once this batched ExifTool read has named them.
+    """
+
+    found = Signal(object)  # list[Path]: the Live Photo clips
+    finished = Signal()
+
+    def __init__(self, paths: list[Path]) -> None:
+        """Store the videos to check; nothing runs until :meth:`run`."""
+        super().__init__()
+        self._paths = paths
+
+    def run(self) -> None:
+        """Emit the Live Photo clips among the videos, then finish."""
+        try:
+            # A read that fails finds none: a broken ExifTool keeps the clips rather than failing.
+            live = find_live_photo_videos(self._paths)
+            if live:
+                self.found.emit(sorted(live))
+        except Exception as exc:  # noqa: BLE001 - finished must come, or Generate waits forever.
+            logger.warning("gui_live_photo_check_failed", error=str(exc))
+        finally:
+            self.finished.emit()
+
+
 class WatchWorker(QObject):
     """
     Polls the watched folders for new photos, off the UI thread.
@@ -976,8 +1056,13 @@ class WatchWorker(QObject):
                 interval_seconds=settings.interval,
                 settle_seconds=settings.settle,
                 should_stop=lambda: self._stop,
+                is_ready=_readiness_check(settings.extensions),
             ):
-                self.batch.emit(list(batch))
+                files = list(batch)
+                if not settings.live_photos:
+                    files, _skipped = skip_live_photos(files)
+                if files:
+                    self.batch.emit(files)
         except Exception as exc:  # noqa: BLE001
             # A watch that dies must not take the window with it; the user can start another.
             logger.exception("gui_watch_failed", error=str(exc))
