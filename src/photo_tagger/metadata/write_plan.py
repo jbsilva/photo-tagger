@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from photo_tagger.config import (
     NON_RAW_EXTENSIONS,
+    VIDEO_EXTENSIONS,
     FileTypeTarget,
     SidecarMode,
     SidecarOverrides,
@@ -87,21 +88,92 @@ def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:
     Report whether *image_path* gets an XMP sidecar under *mode*.
 
     True for "both", which also writes the photo: ask :func:`plan_writes` for the full answer.
+    True for a video under every mode: a video file is never written into.
 
     Examples:
         >>> use_sidecar_for(Path("/photos/image.dng"), "raw")
         True
         >>> use_sidecar_for(Path("/photos/image.jpg"), "raw")
         False
+        >>> use_sidecar_for(Path("/photos/clip.mp4"), "none")
+        True
     """
+    if is_video(image_path):
+        return True
     match mode:
         case "none":
             return False
         case "raw":
-            # A video keeps its bytes as a RAW does: it is never written into.
-            return is_raw_file(image_path) or is_video(image_path)
+            return is_raw_file(image_path)
         case _:
             return True
+
+
+def mode_skips_videos(mode: SidecarMode) -> bool:
+    """
+    Say whether *mode* asks for a write into the file, which a video never gets.
+
+    For the callers' one log line a run: a video still gets its sidecar under these modes.
+    """
+    return mode in {"none", "both"}
+
+
+# Files beside a video that share its stem but are not media: a camera's subtitles (.srt), clip
+# details (.xml), proxies and thumbnails (.lrv, .lrf, .thm), and Apple's edit files (.aae).
+_COMPANION_SUFFIXES = frozenset({".aae", ".lrf", ".lrv", ".srt", ".thm", ".xml", ".xmp"})
+
+
+def _shares_stem_with_media(video: Path) -> bool:
+    """
+    Say whether another media file in *video*'s folder has its stem, compared without case.
+
+    Then ``NAME.xmp`` belongs to that file, as with the HEIC of an iPhone Live Photo. Companion
+    files and photo-tagger's own backups (``clip.xmp_original``, whose stem is ``clip``) do not
+    count. A folder that cannot be listed counts as shared: the video then gets a sidecar of its own
+    rather than one that may be another file's.
+    """
+    stem = video.stem.casefold()
+    try:
+        entries = list(video.parent.iterdir())
+    except OSError:
+        return True
+    return any(
+        entry.stem.casefold() == stem
+        and entry.suffix.lower() not in _COMPANION_SUFFIXES
+        and not entry.name.endswith("_original")
+        and _is_another_file(entry, video)
+        for entry in entries
+    )
+
+
+def _is_another_file(entry: Path, video: Path) -> bool:
+    """
+    Say whether *entry*, from a listing of *video*'s folder, is a file other than *video*.
+
+    The listing spells a name as the disk does, and *video* as the user typed it: on macOS and
+    Windows, ``CLIP.MP4`` and ``clip.mp4`` are the same file, so the names alone cannot tell. A
+    folder named like the video is no media file either.
+    """
+    try:
+        return entry.is_file() and not entry.samefile(video)
+    except OSError:
+        return entry.name != video.name
+
+
+def _existing_video_sidecar(video: Path) -> Path | None:
+    """
+    Return the existing sidecar of *video*: ``NAME.EXT.xmp``, else a ``NAME.xmp`` no other has.
+
+    The folder is listed only when ``NAME.xmp`` exists: this runs on every read and write, and a
+    listing per video on a network share would cost a pass over the folder each time.
+    """
+    for own in (video.with_name(video.name + ".xmp"), video.with_name(video.name + ".XMP")):
+        if own.exists():
+            return own
+    for stem_sidecar in (video.with_suffix(".xmp"), video.with_suffix(".XMP")):
+        if stem_sidecar.exists():
+            return None if _shares_stem_with_media(video) else stem_sidecar
+    return None
 
 
 def existing_sidecar(image_path: Path) -> Path | None:
@@ -112,9 +184,15 @@ def existing_sidecar(image_path: Path) -> Path | None:
     name was never looked for, so their keywords went unread and a save made a second sidecar beside
     theirs. The full name wins when both exist: it belongs to this file alone, where ``IMG.xmp`` is
     shared by a RAW+JPEG pair, and the JPEG's write would otherwise hide the RAW's own sidecar.
+
+    A video takes ``IMG.xmp`` only when no other media file has its stem (see
+    :func:`_existing_video_sidecar`): an iPhone Live Photo's ``IMG.MOV`` must not read or write the
+    sidecar of ``IMG.HEIC``.
     """
     if image_path.suffix.casefold() == ".xmp":
         return None
+    if is_video(image_path):
+        return _existing_video_sidecar(image_path)
     candidates = (
         image_path.with_name(image_path.name + ".xmp"),
         image_path.with_name(image_path.name + ".XMP"),
@@ -139,16 +217,29 @@ def write_target(image_path: Path, *, use_sidecar: bool) -> Path:
     its undo entry belong there too. Keyed by the link, undo refused the entry, as it never
     reverts through a symlink.
 
+    A new sidecar of a video is ``NAME.EXT.xmp``, the name digiKam writes and Immich reads first:
+    ``NAME.xmp`` may belong to a photo of the same name. A video itself is never a target, and
+    asking for it raises :class:`ValueError`.
+
     Examples:
         >>> write_target(Path("/photos/image.cr3"), use_sidecar=True).name
         'image.xmp'
         >>> write_target(Path("/photos/image.cr3"), use_sidecar=False).name
         'image.cr3'
+        >>> write_target(Path("/photos/IMG_1.MOV"), use_sidecar=True).name
+        'IMG_1.MOV.xmp'
     """
+    video = is_video(image_path)
+    if video and not use_sidecar:
+        msg = f"{image_path.name} is a video, and photo-tagger never writes into a video file"
+        raise ValueError(msg)
     target = image_path
     if use_sidecar:
         sidecar = existing_sidecar(image_path)
         if sidecar is None:
+            # A video's sidecar keeps its extension, so IMG_1.MOV never takes IMG_1.HEIC's.
+            if video:
+                return image_path.with_name(image_path.name + ".xmp")
             return image_path.with_suffix(".xmp")
         target = sidecar
     return target.resolve() if target.is_symlink() else target
@@ -225,6 +316,12 @@ def parse_sidecar_overrides(entries: Iterable[str] | None) -> dict[str, FileType
         if suffix == ".xmp":
             msg = f"--sidecar-override {entry!r}: an XMP sidecar cannot get a sidecar of its own"
             raise ValueError(msg)
+        if suffix in VIDEO_EXTENSIONS and target != "sidecar":
+            msg = (
+                f"--sidecar-override {entry!r}: a video only ever gets a sidecar; photo-tagger "
+                "never writes into a video file"
+            )
+            raise ValueError(msg)
         overrides[suffix] = target
     return overrides
 
@@ -235,6 +332,8 @@ def _sidecar_choices(
     overrides: SidecarOverrides | None,
 ) -> tuple[bool, ...]:
     """Return the use_sidecar value of each file a save writes, photo first."""
+    if is_video(image_path):
+        return (True,)
     if overrides and (target := overrides.get(image_path.suffix.lower())) is not None:
         return _TARGET_SIDECARS[target]
     return (False, True) if mode == "both" else (use_sidecar_for(image_path, mode),)

@@ -402,4 +402,6 @@ setsar
 MJPEG
 prores
 pyav
+quicktime
+xmpdm
 libavformat

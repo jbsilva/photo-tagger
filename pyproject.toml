@@ -356,6 +356,9 @@ Alle = "Alle"
 alle = "alle"
 # German for photographer, kept apart from Fotografie by the shoot harmonization (sessions.py).
 Fotograf = "Fotograf"
+# The thumbnail file (.THM) that some cameras save beside a video clip.
+thm = "thm"
+THM = "THM"
 # POSIX os.O_WRONLY constant name.
 WRONLY = "WRONLY"
 # Misspelled config keys in the tests of the warning about keys photo-tagger does not read.

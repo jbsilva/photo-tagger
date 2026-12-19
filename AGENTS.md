@@ -72,9 +72,10 @@ module owns one part of that pipeline:
   dataclasses (`events.py`), consent logic (`consent.py`), install state (`state.py`), privacy
   reducers (`facts.py`), and cached hardware probing (`hardware.py`). A new field needs a line in
   `docs/telemetry.md`.
-- `video/`: optional video tagging, in the `[video]` extra. Only this package imports PyAV, and
-  only inside a function (an import-linter contract). `support.py` says whether PyAV loads and which
-  decoders its FFmpeg lacks, for `doctor`.
+- `video/`: optional video tagging, in the `[video]` extra. A video's tags go to an XMP sidecar,
+  never into the video file. Only this package imports PyAV, and only inside a function (an
+  import-linter contract). `support.py` says whether PyAV loads and which decoders its FFmpeg lacks,
+  for `doctor`.
 - `deflate_dng.py`: decodes the DNG files that LibRaw rejects (integer samples under Deflate, as the
   Insta360 X6 writes them). If rawpy fails on a DNG, `image_io.py` calls it. It is a workaround. If
   a rawpy update brings a LibRaw that decodes these files, the test

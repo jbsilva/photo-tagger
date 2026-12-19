@@ -256,8 +256,11 @@ extension. TARGET is `sidecar`, `photo`, or `both`, the per-file forms of `all`,
 A mode name reads wrong there: `dng=none` does not say "into the DNG". `plan_writes` checks the
 override before the mode, so every writer (`tag`, `watch`, `set`, and the GUI) agrees.
 `parse_sidecar_overrides` makes the extension lowercase and adds the dot. It refuses an unknown
-target, and it refuses `xmp`, because a sidecar has no sidecar. The CLI checks the entries at parse
-time, so a typo stops the run before the first photo. The GUI logs a bad entry and follows the mode.
+target, and it refuses `xmp`, because a sidecar has no sidecar. For a video extension, it accepts
+only `sidecar`: a video gets an XMP sidecar under every mode (`NAME.EXT.xmp`, or a `NAME.xmp` that
+no other media file shares), because photo-tagger never writes into a video file. The CLI checks the
+entries at parse time, so a typo stops the run before the first photo. The GUI logs a bad entry and
+follows the mode.
 
 ### Cameras ExifTool will not write to on the first try
 

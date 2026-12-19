@@ -13,6 +13,7 @@ import sys
 import threading
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -61,8 +62,6 @@ from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from photo_tagger.config import SidecarMode
 
 
@@ -1518,8 +1517,6 @@ def test_a_raw_without_xmp_starts_a_plain_sidecar_without_a_warning(tmp_path: Pa
 
 def test_a_sidecar_seed_that_fails_halfway_leaves_no_partial_file(tmp_path: Path) -> None:
     """A full disk left a truncated sidecar that the write then took for a good start."""
-    from pathlib import Path as RealPath  # noqa: PLC0415 - Path is a type-only import here
-
     from photo_tagger.metadata import write as write_module  # noqa: PLC0415 - private helper
 
     class _Helper:
@@ -1527,7 +1524,7 @@ def test_a_sidecar_seed_that_fails_halfway_leaves_no_partial_file(tmp_path: Path
             assert raw_bytes
             return b"<x:xmpmeta/>"
 
-    class _FullDiskPath(RealPath):
+    class _FullDiskPath(Path):
         """A path whose file takes three bytes and then runs out of space."""
 
         def open(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - mirrors Path.open
@@ -1687,3 +1684,81 @@ def test_set_writes_the_tags_it_names_and_leaves_every_other_alone(tmp_path: Pat
         "XMP:XMPToolkit",
         "EXIF:ModifyDate",
     }, moved
+
+
+_VIDEO_DATA = Path(__file__).parent / "data" / "video"
+# The rating make_video_fixtures.py embeds in embedded_xmp.mp4.
+_EMBEDDED_RATING = 3
+
+
+def _write_video(source: str, folder: Path) -> tuple[Path, bytes]:
+    """Copy a fixture clip to *folder*, write a keyword to it, and give back its old bytes."""
+    clip = Path(shutil.copy2(_VIDEO_DATA / source, folder / source))
+    original = clip.read_bytes()
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        ok, _ = write_photo(
+            clip,
+            PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+            WritePolicy(sidecar_mode="none"),
+            et=et,
+        )
+    assert ok
+    return clip, original
+
+
+def test_a_video_is_tagged_through_a_sidecar_and_never_written_into(tmp_path: Path) -> None:
+    """Even under "none", the clip keeps its bytes; its sidecar starts from its embedded XMP."""
+    clip, original = _write_video("embedded_xmp.mp4", tmp_path)
+
+    sidecar = tmp_path / "embedded_xmp.mp4.xmp"
+    assert clip.read_bytes() == original
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        block = et.get_tags(files=[str(sidecar)], tags=["XMP:Subject", "XMP:Rating"])[0]
+    assert block["XMP:Rating"] == _EMBEDDED_RATING
+    assert "Heron" in block["XMP:Subject"]
+
+
+def test_a_video_sidecar_carries_no_tags_converted_from_quicktime(tmp_path: Path) -> None:
+    """Only the clip's own XMP seeds the sidecar, so its QuickTime tags stay where they are."""
+    _write_video("context.mp4", tmp_path)
+
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        block = et.get_tags(files=[str(tmp_path / "context.mp4.xmp")], tags=["XMP:all"])[0]
+    names = [name.lower() for name in block]
+    assert not [name for name in names if "gps" in name or "tiff" in name or "xmpdm" in name]
+
+
+def test_an_undone_video_write_deletes_the_sidecar_it_made(tmp_path: Path) -> None:
+    """The run made the sidecar, and undo takes it away again; the clip was never touched."""
+    clip = Path(shutil.copy2(_VIDEO_DATA / "landscape.mp4", tmp_path / "landscape.mp4"))
+    original = clip.read_bytes()
+
+    _save_and_undo([clip], tmp_path / "run.jsonl", sidecar_mode="none")
+
+    assert clip.read_bytes() == original
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["landscape.mp4", "run.jsonl"]
+
+
+def test_an_undone_write_into_a_lone_stem_sidecar_gives_back_its_old_bytes(tmp_path: Path) -> None:
+    """clip.xmp from another program is the clip's; undo restores it, and its backup is no media."""
+    clip = Path(shutil.copy2(_VIDEO_DATA / "landscape.mp4", tmp_path / "clip.mp4"))
+    sidecar = tmp_path / "clip.xmp"
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute("-o", str(sidecar), "-XMP-dc:Subject=Pier", str(clip))
+    before = sidecar.read_bytes()
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        for _ in range(2):
+            ok, _ = write_photo(
+                clip,
+                PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+                WritePolicy(backup=True, sidecar_mode="all"),
+                et=et,
+                journal=journal,
+            )
+            assert ok
+    assert not (tmp_path / "clip.mp4.xmp").exists()
+
+    undo_run(read_journal(journal.path))
+
+    assert sidecar.read_bytes() == before

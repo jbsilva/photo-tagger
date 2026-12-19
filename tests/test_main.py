@@ -2982,6 +2982,49 @@ def test_set_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixtur
     write.assert_not_called()
 
 
+@pytest.mark.parametrize(("flags", "noted"), [([], False), (["--embed-in-photo"], True)])
+def test_set_says_that_videos_get_sidecars_when_photos_are_written(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    noted: bool,  # noqa: FBT001 - a parametrized expectation.
+) -> None:
+    """A mode that writes into files still leaves videos alone, and the console says so once."""
+    clips = [tmp_path / "a.mp4", tmp_path / "b.mov"]
+    for clip in clips:
+        clip.write_bytes(b"clip")
+    with (
+        patch.object(
+            cli_fields,
+            "read_field_sources",
+            return_value={clip.resolve(): _taken(2025) for clip in clips},
+        ),
+        patch.object(cli_fields, "write_photo", return_value=(True, [object()])) as write,
+    ):
+        _run_app(["set", *[f"--input={clip}" for clip in clips], *flags, "--artist", "Ada"])
+
+    assert write.call_count == len(clips)
+    assert capsys.readouterr().err.count("Videos get an XMP sidecar") == int(noted)
+
+
+def test_set_does_not_ask_for_a_flag_the_user_passed_when_only_videos_are_given(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """--embed-in-photo cannot put EXIF in a video, so the refusal says what can."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app(
+            ["set", "--input", str(clip), "--embed-in-photo", "--set", "EXIF:Artist=Ada"],
+        )
+
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "only ever gets a sidecar" in err
+    assert "--embed-in-photo" not in err
+
+
 def test_set_exits_1_when_no_field_was_asked_for(tmp_path: Path) -> None:
     """A `set` with nothing to set is a mistake worth reporting, not a silent no-op."""
     image = _make_jpeg(tmp_path / "img.cr3")
