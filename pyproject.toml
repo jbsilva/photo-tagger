@@ -583,6 +583,7 @@ type = "forbidden"
 source_modules = [
     "photo_tagger.fields",
     "photo_tagger.keywords",
+    "photo_tagger.metadata.capture_times",
     "photo_tagger.metadata.codec",
     "photo_tagger.metadata.tags",
     "photo_tagger.metadata.write_plan",

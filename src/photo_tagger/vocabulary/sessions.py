@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, is_video
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
 from photo_tagger.metadata.write_plan import pairs_by_name
@@ -69,17 +69,20 @@ class SessionPlan:
 
 def _timestamps(paths: list[Path], *, et: ExifToolLike | None) -> dict[Path, datetime]:
     """
-    Return a capture time for every path, falling back to file mtime.
+    Return a capture time for every path that has one, falling back to file mtime for a photo.
 
     EXIF DateTimeOriginal is the camera's own local time and mtime is converted to local time too,
     so the two are comparable: only the gaps between them matter here. A path we cannot stat at all
-    gets :data:`_UNKNOWN_TIME`.
+    gets :data:`_UNKNOWN_TIME`. A video with no time is left out: its mtime is when it was copied,
+    which would pull it into the wrong shoot.
     """
     times = read_capture_times(paths, et=et)
     resolved: dict[Path, datetime] = {}
     for path in paths:
         if (captured := times.get(path)) is not None:
             resolved[path] = captured
+            continue
+        if is_video(path):
             continue
         try:
             # Naive local time on purpose, to stay comparable with EXIF's camera-local stamps.
@@ -88,6 +91,27 @@ def _timestamps(paths: list[Path], *, et: ExifToolLike | None) -> dict[Path, dat
             logger.warning("session_timestamp_failed", file=str(path), error=str(exc))
             resolved[path] = _UNKNOWN_TIME
     return resolved
+
+
+def _split_at_gaps(
+    ordered: list[Path],
+    times: dict[Path, datetime],
+    gap_seconds: float,
+) -> list[list[Path]]:
+    """Cut *ordered* wherever the capture time jumps by more than *gap_seconds*."""
+    sessions: list[list[Path]] = []
+    current: list[Path] = []
+    previous: datetime | None = None
+    for path in ordered:
+        captured = times[path]
+        if previous is not None and (captured - previous).total_seconds() > gap_seconds:
+            sessions.append(current)
+            current = []
+        current.append(path)
+        previous = captured
+    if current:
+        sessions.append(current)
+    return sessions
 
 
 def plan_sessions(
@@ -101,28 +125,16 @@ def plan_sessions(
 
     Returns None when *gap_minutes* is zero or negative (the feature is off) or when there is
     nothing to group, so callers can treat "no plan" as "run the batch as usual". Photos are
-    reordered into capture order, which is the order a session's vocabulary is built from.
+    reordered into capture order, which is the order a session's vocabulary is built from. A video
+    with no capture time gets a session of its own at the end: it is still tagged, alone.
     """
     if gap_minutes <= 0 or not image_files:
         return None
 
     times = _timestamps(image_files, et=et)
-    ordered = sorted(image_files, key=lambda path: (times[path], str(path)))
-    gap_seconds = gap_minutes * 60.0
-
-    sessions: list[list[Path]] = []
-    current: list[Path] = []
-    previous: datetime | None = None
-    for path in ordered:
-        captured = times[path]
-        if previous is not None and (captured - previous).total_seconds() > gap_seconds:
-            sessions.append(current)
-            current = []
-        current.append(path)
-        previous = captured
-    # `ordered` is never empty here (an empty batch returned None above), so there is always a
-    # final session to close.
-    sessions.append(current)
+    ordered = sorted(times, key=lambda path: (times[path], str(path)))
+    sessions = _split_at_gaps(ordered, times, gap_minutes * 60.0)
+    sessions += [[path] for path in image_files if path not in times]
 
     plan = SessionPlan(
         sessions=sessions,
@@ -131,7 +143,7 @@ def plan_sessions(
     logger.info(
         "sessions_planned",
         sessions=len(sessions),
-        photos=len(ordered),
+        photos=len(image_files),
         gap_minutes=gap_minutes,
         largest=max((len(s) for s in sessions), default=0),
     )

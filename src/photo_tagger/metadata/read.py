@@ -11,10 +11,14 @@ from photo_tagger.config import (
     LOCATION_TAGS,
     TAG_EXIF_DATE_TIME_ORIGINAL,
     TAG_GPS_POSITION,
+    TAG_QUICKTIME_CREATE_DATE,
+    TAG_QUICKTIME_CREATION_DATE,
+    is_video,
 )
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import COPYRIGHT_READ_TAGS
 from photo_tagger.metadata import exiftool_io
+from photo_tagger.metadata.capture_times import CaptureTimes
 from photo_tagger.metadata.codec import (
     CaptionValue,
     FieldReading,
@@ -31,7 +35,6 @@ from photo_tagger.metadata.codec import (
     first_tag_value,
     is_sidecar_block,
     keyword_blocks,
-    parse_exif_datetime,
     printable_tags,
     readings_for_field,
     sidecar_first,
@@ -66,7 +69,7 @@ from photo_tagger.models import KeywordSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from datetime import datetime
 
     from photo_tagger.fields import FieldSpec
@@ -393,29 +396,54 @@ _CAPTURE_TIME_TAGS = (
 )
 
 
+# EXIF's offset of DateTimeOriginal: what lets a photo lend its zone to a clip in UTC.
+_OFFSET_TIME_TAG = "EXIF:OffsetTimeOriginal"
+_VIDEO_TIME_TAGS = (TAG_QUICKTIME_CREATION_DATE, TAG_QUICKTIME_CREATE_DATE)
+
+
+def _fallback_offset(tag: str, values: Mapping[str, str]) -> str:
+    """
+    Return EXIF's OffsetTimeOriginal for the one tag it belongs to, DateTimeOriginal.
+
+    Paired with another tag (a sidecar's corrected time), the file's offset would be stale.
+    """
+    return values.get(_OFFSET_TIME_TAG, "") if tag == TAG_EXIF_DATE_TIME_ORIGINAL else ""
+
+
 def read_capture_times(
     image_paths: Iterable[Path],
     *,
     et: ExifToolLike | None = None,
 ) -> dict[Path, datetime]:
     """
-    Read the capture time of every path, from the photo and its sidecar, in one exiftool call.
+    Read the capture time of every path, from the file and its sidecar, in one exiftool call.
 
     Returns naive datetimes in the camera's own local time, which is what a capture timestamp means
-    and what makes gaps between frames comparable. Paths with no usable time in any of
-    :data:`_CAPTURE_TIME_TAGS` are absent from the result, leaving the caller free to fall back to
-    the file mtime. Reading ``EXIF:DateTimeOriginal`` alone, shoot mode missed a time corrected in
-    the sidecar and dated a scan without one by its file.
+    and what makes gaps between frames comparable. A video's QuickTime time is put on the same clock
+    (see :mod:`~photo_tagger.metadata.capture_times`). Paths with no usable time are absent from the
+    result, leaving the caller free to fall back to the file mtime. Reading
+    ``EXIF:DateTimeOriginal`` alone, shoot mode missed a time corrected in the sidecar and dated a
+    scan without one by its file.
     """
     paths = [path for path in image_paths if path.is_file() and _is_safe_path(path)]
     if not paths:
         return {}
-    times: dict[Path, datetime] = {}
-    for path, sources in read_field_sources(paths, _CAPTURE_TIME_TAGS, et=et).items():
+    found = CaptureTimes()
+    tags = (*_CAPTURE_TIME_TAGS, _OFFSET_TIME_TAG, *_VIDEO_TIME_TAGS)
+    for path, sources in read_field_sources(paths, tags, et=et).items():
         values = sources.values  # the sidecar's answer first
-        parsed = (parse_exif_datetime(values.get(tag, "")) for tag in _CAPTURE_TIME_TAGS)
-        if (found := next((time for time in parsed if time is not None), None)) is not None:
-            times[path] = found
+        if any(
+            found.add_local(path, values.get(tag, ""), _fallback_offset(tag, values))
+            for tag in _CAPTURE_TIME_TAGS
+        ):
+            continue
+        if is_video(path):
+            found.add_video(
+                path,
+                creation_date=values.get(TAG_QUICKTIME_CREATION_DATE, ""),
+                create_date=values.get(TAG_QUICKTIME_CREATE_DATE, ""),
+            )
+    times = found.resolve()
     logger.debug("capture_times_read", requested=len(paths), found=len(times))
     return times
 

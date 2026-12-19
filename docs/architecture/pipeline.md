@@ -121,7 +121,8 @@ frames. A video has its own system prompt, on a second agent that the `Analyzer`
 batch holds a video. The metadata read uses the QuickTime tags (camera, dates, GPS, and keywords).
 The write never goes into the video. A new sidecar is `NAME.EXT.xmp`. An existing `NAME.xmp` that no
 other media file shares is updated where it is. `discovery.py` leaves out the MOV clip of an iPhone
-Live Photo (`find_live_photo_videos` in `metadata/scan.py`).
+Live Photo (`find_live_photo_videos` in `metadata/scan.py`). In session mode,
+`metadata/capture_times.py` puts a clip's QuickTime time on the clock of the photos.
 
 ## RAW+JPEG pairs
 

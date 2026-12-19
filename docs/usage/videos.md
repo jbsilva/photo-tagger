@@ -75,6 +75,15 @@ carries a content identifier that links it to its photo. The scan reads that ide
 works even if the photo is in another folder. `--video-live-photos` takes the clips too. A clip that
 you name with `--input` is always taken.
 
+## Shoots
+
+With `--session-gap`, videos join shoots by capture time, as photos do. A phone clip carries its
+local time and its time zone, so it lands between the photos that you took before and after it. A
+clip that carries only a UTC time takes the time zone of the nearest photo in the batch, if that
+photo is at most 6 hours away. Otherwise, the clip takes the time zone of your computer, and the log
+says so. A clip with no time at all gets a session of its own: it is tagged, but not harmonized with
+a shoot.
+
 ## Rerun a folder
 
 With `--cache-file`, a rerun does not ask the model about a video again. It also does not decode the

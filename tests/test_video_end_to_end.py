@@ -151,3 +151,16 @@ def test_show_set_and_undo_work_on_the_video(
 
     assert _sidecars(library) == []
     assert _digest(clip) == before
+
+
+def test_shoot_mode_tags_a_video_in_its_own_session(
+    library: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A clip with no capture time is still tagged when shoots harmonize the batch."""
+    code = _run(["--input", str(library), "--videos", "--session-gap", "30", "--json"])
+
+    names = sorted(Path(line["file"]).name for line in _lines(capsys.readouterr().out))
+    assert code == 0
+    assert names == ["CLIP.mp4", "IMG_0001.JPG", "IMG_1.jpg"]
+    assert "CLIP.mp4.xmp" in _sidecars(library)
