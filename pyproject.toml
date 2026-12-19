@@ -171,6 +171,10 @@ executor = { extra = "gui", group = "test" }
 help = "Record the real ExifTool's answers to every metadata read, for test_recorded_exiftool.py"
 cmd = "python scripts/record_exiftool_fixtures.py"
 
+[tool.poe.tasks.make-video-fixtures]
+help = "Make the small video clips in tests/data/video with ffmpeg and ExifTool"
+cmd = "python scripts/make_video_fixtures.py"
+
 [tool.poe.tasks.mutate]
 help = "Mutation-test the suite with mutmut (slow; extra arguments name the mutants to run)"
 cmd = "mutmut run"

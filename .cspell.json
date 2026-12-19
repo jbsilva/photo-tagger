@@ -18,6 +18,7 @@
     "src/photo_tagger/locale",
     ".beads",
     ".cursor",
-    ".agents"
+    ".agents",
+    "tests/data/video/*.mts"
   ]
 }
