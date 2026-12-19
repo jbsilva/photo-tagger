@@ -18,6 +18,7 @@ import json
 import sqlite3
 import threading
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
@@ -132,6 +133,20 @@ def video_cache_key(sheet_hash: str) -> str:
     return f"video-sheet:{sheet_hash}"
 
 
+@dataclass(frozen=True, slots=True)
+class KnownSheet:
+    """
+    What the cache remembers of a video's sheet, found by the video file's fingerprint.
+
+    With it, a rerun finds the answer and builds the prompt with no decode: the key of the answer,
+    the times of the sheet's frames, and the clip's length.
+    """
+
+    sheet_key: str
+    times: tuple[float, ...]
+    duration: float
+
+
 def content_cache_key(image_path: Path, content_hash: str | None) -> str | None:
     """
     Return the cache key for *image_path*'s pixel content, or None if it cannot be hashed.
@@ -235,6 +250,17 @@ CREATE TABLE IF NOT EXISTS inference (
 _REPAIR_TRIED_COLUMN = "repair_tried"
 # The prune at every open deletes by age; without this it read the whole table to find old rows.
 _CREATED_AT_INDEX = "CREATE INDEX IF NOT EXISTS inference_created_at ON inference (created_at)"
+# A video file's fingerprint (see photo_tagger.video.fingerprint) to its sheet's key. It holds no
+# answer, so it has no namespace: one decode serves every model and prompt. Same retention.
+_VIDEO_SHEET_SCHEMA = """
+CREATE TABLE IF NOT EXISTS video_sheet (
+    fingerprint TEXT PRIMARY KEY,
+    sheet_key   TEXT NOT NULL,
+    times_json  TEXT NOT NULL,
+    duration    REAL NOT NULL,
+    created_at  TEXT NOT NULL
+)
+"""
 
 
 class InferenceCache:
@@ -268,6 +294,7 @@ class InferenceCache:
             self._conn.execute(_SCHEMA)
             self._add_repair_tried_column()
             self._conn.execute(_CREATED_AT_INDEX)
+            self._conn.execute(_VIDEO_SHEET_SCHEMA)
             self._conn.commit()
             self._prune_stale_rows()
         except BaseException:
@@ -301,6 +328,7 @@ class InferenceCache:
                     "DELETE FROM inference WHERE created_at < ?",
                     (cutoff,),
                 ).rowcount
+                self._conn.execute("DELETE FROM video_sheet WHERE created_at < ?", (cutoff,))
         except sqlite3.Error as exc:
             logger.warning("inference_cache_prune_failed", error=str(exc))
             return
@@ -384,6 +412,40 @@ class InferenceCache:
                 (image_hash, self._model),
             )
             self._conn.commit()
+
+    def known_sheet(self, fingerprint: str) -> KnownSheet | None:
+        """Return what the cache remembers of the sheet of the video with *fingerprint*."""
+        with (
+            self._lock,
+            closing(
+                self._conn.execute(
+                    "SELECT sheet_key, times_json, duration FROM video_sheet WHERE fingerprint = ?",
+                    (fingerprint,),
+                ),
+            ) as cur,
+        ):
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return KnownSheet(sheet_key=row[0], times=tuple(json.loads(row[1])), duration=row[2])
+
+    def remember_sheet(self, fingerprint: str, sheet: KnownSheet) -> None:
+        """Remember *sheet* as the one of the video with *fingerprint*."""
+        # The connection's own block rolls a failed write back: the error is swallowed upstream,
+        # and an open transaction would hold every other worker's write.
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO video_sheet"
+                " (fingerprint, sheet_key, times_json, duration, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    fingerprint,
+                    sheet.sheet_key,
+                    json.dumps(sheet.times),
+                    sheet.duration,
+                    datetime.now(tz=UTC).isoformat(),
+                ),
+            )
 
     def in_namespace(self, namespace: str) -> InferenceCache:
         """

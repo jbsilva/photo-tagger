@@ -58,6 +58,16 @@ built by `build_video_cache_namespace()`. It holds the same inputs as the photo 
 every video answer. The second changes the sheet's bytes, so it changes the key through the sheet
 and not through the namespace.
 
+The sheet's hash needs the sheet, and the sheet needs about 27 decoded frames. That is slow for
+hundreds of 4K clips on a NAS. So the cache has a second table, `video_sheet`, that maps a
+fingerprint of the video file to its sheet key, the frame times, and the clip length. The
+fingerprint hashes the file size, the first and last 64 KB, the header (codec, length, size,
+rotation), the sheet settings, and `SHEET_VERSION`. A rerun that finds the fingerprint, and an
+answer under its sheet key, replays with no decode. A miss decodes, looks up the sheet key, and
+records the fingerprint. A tool that rewrites the index of the file misses the fingerprint but still
+hits the sheet key, so it costs a decode, not a model call. The table holds no answer, so it has no
+namespace, and its rows age out with the cache's retention.
+
 ### What the key leaves out
 
 - `--max-tokens`, on purpose. The cap can only stop an answer: an answer that reaches it fails

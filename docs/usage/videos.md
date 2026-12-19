@@ -77,8 +77,9 @@ you name with `--input` is always taken.
 
 ## Rerun a folder
 
-With `--cache-file`, a rerun does not ask the model about a video again. See
-[Caching](../architecture/caching.md).
+With `--cache-file`, a rerun does not ask the model about a video again. It also does not decode the
+video again: photo-tagger finds the cached answer by a fingerprint of the file (its size, its first
+and last 64 KB, its header, and the sheet settings). See [Caching](../architecture/caching.md).
 
 ## Tune the sheet
 

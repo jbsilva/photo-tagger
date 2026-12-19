@@ -11,6 +11,8 @@ nothing heavy, so a pure submodule can be imported without pulling in a decoder.
   the pure policy that plans and chooses the frames.
 * :mod:`~photo_tagger.video.sheet`: the grid, and the JPEG of it.
 * :mod:`~photo_tagger.video.prepare`: :func:`prepare_video_for_agent`, all of the above in order.
+* :mod:`~photo_tagger.video.fingerprint`: a cheap fingerprint of the file, so a rerun skips the
+  decode.
 """
 
 import importlib
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
         probe,
         ready_for_watch,
     )
+    from photo_tagger.video.fingerprint import video_fingerprint
     from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
     from photo_tagger.video.support import INSTALL_HINT, VideoSupport, video_support
 
@@ -43,6 +46,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "INSTALL_HINT": "photo_tagger.video.support",
     "VideoSupport": "photo_tagger.video.support",
     "video_support": "photo_tagger.video.support",
+    "video_fingerprint": "photo_tagger.video.fingerprint",
 }
 
 
@@ -67,5 +71,6 @@ __all__ = [
     "prepare_video_for_agent",
     "probe",
     "ready_for_watch",
+    "video_fingerprint",
     "video_support",
 ]

@@ -19,6 +19,7 @@ from photo_tagger.ai import (
 )
 from photo_tagger.cache import (
     InferenceCache,
+    KnownSheet,
     content_cache_key,
     safe_cache_get,
     safe_cache_put,
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
     from photo_tagger.config import MediaKind
     from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import GeneratedMetadata, InferenceResult
-    from photo_tagger.video.prepare import PreparedVideo
+    from photo_tagger.video.prepare import PreparedVideo, SheetSettings
 
 
 from photo_tagger.pipeline.types import (
@@ -614,11 +615,11 @@ def _video_fields(source: PixelSource) -> dict[str, Any]:
     """Return what a video's analysis reports about the video itself; nothing for a photo."""
     if not isinstance(source, _VideoPixels):
         return {}
-    prepared = source.prepared()
+    times, duration = source.summary()
     return {
-        "frame_timestamps": prepared.times,
-        "video_seconds": prepared.info.duration,
-        "decode_seconds": prepared.seconds,
+        "frame_timestamps": times,
+        "video_seconds": duration,
+        "decode_seconds": source.decode_seconds,
     }
 
 
@@ -628,12 +629,16 @@ class _VideoPixels:
     A video as the model sees it: one contact sheet of its frames.
 
     The sheet is built on first use and kept: the prompt's preface needs its frame count and the
-    cache its hash before the model gets its bytes. The video is only read, so no write lock.
+    cache its hash before the model gets its bytes. With a *cache*, the file's fingerprint comes
+    first: a video seen before replays its answer and builds its prompt with no decode. The video
+    is only read, so no write lock.
     """
 
     video_path: Path
     config: AnalysisConfig
+    cache: InferenceCache | None = None
     _prepared: PreparedVideo | None = field(default=None, init=False)
+    _known: KnownSheet | None = field(default=None, init=False)
 
     @property
     def path(self) -> Path:
@@ -650,22 +655,37 @@ class _VideoPixels:
         """Never: ExifTool's ImageDataHash reads every byte of a video, minutes on a NAS."""
         return False
 
+    @property
+    def decode_seconds(self) -> float:
+        """How long the sheet took; nothing when the fingerprint spared the decode."""
+        return self._prepared.seconds if self._prepared is not None else 0.0
+
+    def _settings(self) -> SheetSettings:
+        # Here, not at the top: a photo run never loads the video modules.
+        from photo_tagger.video.prepare import SheetSettings  # noqa: PLC0415 - see above.
+
+        return SheetSettings(
+            max_frames=self.config.video_frames,
+            sheet_size=self.config.video_sheet_size,
+            jpeg_quality=self.config.jpeg_quality,
+        )
+
     def prepared(self) -> PreparedVideo:
         """Decode the frames and build the sheet, once."""
         if self._prepared is None:
-            # Here, not at the top: a photo run never loads the video modules.
-            from photo_tagger.video.prepare import (  # noqa: PLC0415 - see above.
-                SheetSettings,
+            from photo_tagger.video.prepare import (  # noqa: PLC0415 - see _settings.
                 prepare_video_for_agent,
             )
 
-            settings = SheetSettings(
-                max_frames=self.config.video_frames,
-                sheet_size=self.config.video_sheet_size,
-                jpeg_quality=self.config.jpeg_quality,
-            )
-            self._prepared = prepare_video_for_agent(self.video_path, settings)
+            self._prepared = prepare_video_for_agent(self.video_path, self._settings())
         return self._prepared
+
+    def summary(self) -> tuple[tuple[float, ...], float]:
+        """Return the times of the sheet's frames and the clip's length; decode only if unknown."""
+        if self._prepared is None and self._known is not None:
+            return self._known.times, self._known.duration
+        prepared = self.prepared()
+        return prepared.times, prepared.info.duration
 
     def cache_key(
         self,
@@ -673,18 +693,79 @@ class _VideoPixels:
         *,
         et: ExifToolLike,  # noqa: ARG002 - as above.
     ) -> str | None:
-        """Return the sheet's hash: it changes with the frames and every sheet setting."""
-        return video_cache_key(self.prepared().sheet_hash)
+        """
+        Return the sheet's hash: it changes with the frames and every sheet setting.
+
+        A fingerprint the cache knows gives the hash with no decode. A miss decodes and records the
+        fingerprint, so the next run takes the fast way.
+        """
+        if self.cache is None:
+            return video_cache_key(self.prepared().sheet_hash)
+        from photo_tagger.video.fingerprint import video_fingerprint  # noqa: PLC0415 - see above.
+
+        fingerprint = video_fingerprint(self.video_path, self._settings())
+        if not self.config.bypass_cache_read and (
+            known := _answered(self.cache, fingerprint, self.video_path.name)
+        ):
+            self._known = known
+            logger.debug("video_fingerprint_hit", file=self.video_path.name)
+            return known.sheet_key
+        prepared = self.prepared()
+        key = video_cache_key(prepared.sheet_hash)
+        sheet = KnownSheet(sheet_key=key, times=prepared.times, duration=prepared.info.duration)
+        _remember_sheet(self.cache, fingerprint, sheet, file_name=self.video_path.name)
+        return key
 
     def load(self) -> BinaryContent:
         """Return the sheet's JPEG."""
         return self.prepared().content
 
 
-def _source_for(image_path: Path, stand_in: Path | None, config: AnalysisConfig) -> PixelSource:
+def _answered(cache: InferenceCache, fingerprint: str, name: str) -> KnownSheet | None:
+    """
+    Return the sheet *fingerprint* names, if *cache*'s namespace holds an answer for it.
+
+    A known sheet with no answer here (another model, another prompt) is no shortcut: the model
+    needs the sheet anyway, and its decode then checks the key the fingerprint gave.
+    """
+    known = _known_sheet(cache, fingerprint, file_name=name)
+    if known is None or safe_cache_get(cache, known.sheet_key, file_name=name) is None:
+        return None
+    return known
+
+
+def _known_sheet(cache: InferenceCache, fingerprint: str, *, file_name: str) -> KnownSheet | None:
+    """Look *fingerprint* up, treating a read error as a miss: the decode then finds the key."""
+    try:
+        return cache.known_sheet(fingerprint)
+    except Exception as exc:  # noqa: BLE001 - sqlite errors must not abort the video.
+        logger.warning("inference_cache_get_failed", file=file_name, error=str(exc))
+        return None
+
+
+def _remember_sheet(
+    cache: InferenceCache,
+    fingerprint: str,
+    sheet: KnownSheet,
+    *,
+    file_name: str,
+) -> None:
+    """Record *sheet* under *fingerprint*, logging and swallowing a storage error."""
+    try:
+        cache.remember_sheet(fingerprint, sheet)
+    except Exception as exc:  # noqa: BLE001 - sqlite errors must not abort the video.
+        logger.warning("inference_cache_put_failed", file=file_name, error=str(exc))
+
+
+def _source_for(
+    image_path: Path,
+    stand_in: Path | None,
+    config: AnalysisConfig,
+    cache: InferenceCache | None,
+) -> PixelSource:
     """Return what the model sees of *image_path*: a video's sheet, or a photo's (or stand-in's)."""
     if is_video(image_path):
-        return _VideoPixels(image_path, config)
+        return _VideoPixels(image_path, config, cache)
     return _PhotoPixels(image_path, _usable_stand_in(image_path, stand_in, config), config)
 
 
@@ -693,8 +774,8 @@ def _prompt_for(source: PixelSource, config: AnalysisConfig, context: ImageConte
     prompt = _build_analysis_prompt(config, context)
     if not isinstance(source, _VideoPixels):
         return prompt
-    prepared = source.prepared()
-    return f"{video_preface(len(prepared.times), prepared.info.duration)}\n\n{prompt}"
+    times, duration = source.summary()
+    return f"{video_preface(len(times), duration)}\n\n{prompt}"
 
 
 def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.
@@ -722,7 +803,7 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     """
     cb = callbacks or AnalysisCallbacks()
     use_cache = cache is not None and not config.bypass_cache_all
-    source = _source_for(image_path, stand_in, config)
+    source = _source_for(image_path, stand_in, config, cache if use_cache else None)
     with managed_helper(et) as helper:
         context = read_image_context(
             image_path,
@@ -740,8 +821,9 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
 
         if source.path != image_path:
             logger.info("analyzing_pair_from", file=image_path.name, pixels=source.path.name)
-        contextual_prompt = _prompt_for(source, config, context)
+        # The key first: a video's fingerprint hit gives the prompt its frame times with no decode.
         content_key = source.cache_key(context, et=helper) if use_cache else None
+        contextual_prompt = _prompt_for(source, config, context)
         resolution = _resolve_photo_inference(
             source,
             agent,
