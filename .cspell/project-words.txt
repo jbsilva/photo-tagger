@@ -408,3 +408,7 @@ libavformat
 fltp
 ascontiguousarray
 dhash
+luma
+tonemap
+zscale
+colr

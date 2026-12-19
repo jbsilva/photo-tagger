@@ -110,7 +110,8 @@ A video goes through the same steps as a photo. Only what the model sees differs
 contact sheet with `prepare_video_for_agent()` (in `video/prepare.py`):
 
 1. `video/decode.py` reads the header and decodes single frames by time: a keyframe seek first, and
-    an exact seek when the keyframes are too far apart.
+    an exact seek when the keyframes are too far apart. HLG and PQ frames are tone-mapped to BT.709
+    (`video/tonemap.py`).
 2. `video/sampling.py` splits the clip into equal parts and keeps the sharpest exposed frame of each
     part. It drops a frame that looks almost the same as the one before (`video/quality.py`).
 3. `video/sheet.py` lays the frames out in a grid with gray gutters and encodes one JPEG.

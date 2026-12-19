@@ -77,8 +77,8 @@ module owns one part of that pipeline:
   package imports PyAV, and only inside a function (an import-linter contract). `support.py` says
   whether PyAV loads and which decoders its FFmpeg lacks, for `doctor`. `fingerprint.py` lets a
   rerun find a video's cached answer with no decode. Bump `SHEET_VERSION` in `prepare.py` with any
-  change to how a sheet is made (decode, frame choice, layout): the fingerprint would otherwise
-  replay answers about the old sheet.
+  change to how a sheet is made (decode, `tonemap.py`, frame choice, layout): the fingerprint would
+  otherwise replay answers about the old sheet.
 - `deflate_dng.py`: decodes the DNG files that LibRaw rejects (integer samples under Deflate, as the
   Insta360 X6 writes them). If rawpy fails on a DNG, `image_io.py` calls it. It is a workaround. If
   a rawpy update brings a LibRaw that decodes these files, the test

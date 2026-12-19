@@ -20,6 +20,7 @@ import numpy as np
 from photo_tagger.config import is_video
 from photo_tagger.errors import VideoDecodeError, VideoSupportError
 from photo_tagger.video.support import video_support
+from photo_tagger.video.tonemap import hdr_transfer, luma, source_gamut, tone_map
 
 
 if TYPE_CHECKING:
@@ -221,10 +222,17 @@ class VideoReader:
     def _arrays(self, frame: av.video.frame.VideoFrame, tile_side: int) -> DecodedFrame:
         """Scale *frame* to the two small copies and turn them upright."""
         quarter_turns = (self.info.rotation // 90) % 4
-        score_size = _fit(frame, SCORE_SIDE, self._pixel_shape)
-        tile_size = _fit(frame, tile_side, self._pixel_shape)
-        gray = frame.reformat(*score_size, format="gray").to_ndarray()
-        rgb = frame.reformat(*tile_size, format="rgb24").to_ndarray()
+        stream = self._stream.codec_context
+        if (transfer := hdr_transfer(frame.color_trc, stream.color_trc)) is not None:
+            gamut = source_gamut(frame.color_primaries, stream.color_primaries)
+            # Scaled first, so the tone map runs on a tile, never on a 4K frame.
+            rgb = tone_map(_rgb48(frame, tile_side, self._pixel_shape), transfer, gamut)
+            gray = luma(tone_map(_rgb48(frame, SCORE_SIDE, self._pixel_shape), transfer, gamut))
+        else:
+            score_size = _fit(frame, SCORE_SIDE, self._pixel_shape)
+            tile_size = _fit(frame, tile_side, self._pixel_shape)
+            gray = frame.reformat(*score_size, format="gray").to_ndarray()
+            rgb = frame.reformat(*tile_size, format="rgb24").to_ndarray()
         return DecodedFrame(
             time=frame_time(frame.pts, self._origin, self._time_base),
             gray=np.ascontiguousarray(np.rot90(gray, quarter_turns)),
@@ -239,6 +247,11 @@ def frame_time(pts: int | None, origin: int, time_base: Fraction | av.rational.A
     *pts* 0 is a real time: a clip with B-frames can start at -1001 ticks, and 0 comes after it.
     """
     return float(((origin if pts is None else pts) - origin) * time_base)
+
+
+def _rgb48(frame: av.video.frame.VideoFrame, long_side: int, pixel_shape: float) -> np.ndarray:
+    """Return *frame* scaled to *long_side* as 16-bit RGB, still under its HDR curve."""
+    return frame.reformat(*_fit(frame, long_side, pixel_shape), format="rgb48le").to_ndarray()
 
 
 def _fit(frame: av.video.frame.VideoFrame, long_side: int, pixel_shape: float) -> tuple[int, int]:

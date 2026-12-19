@@ -92,5 +92,7 @@ and last 64 KB, its header, and the sheet settings). See [Caching](../architectu
 
 - The model sees frames only. It does not hear the audio.
 - A 360-degree video is shown as its flat projection, which the model can misread.
+- HDR video (HLG and PQ, as phones record it) is tone-mapped to normal colors first. A clip with
+    unusual color tags can still look flat on the sheet.
 - photo-tagger reads the metadata inside a video but never writes it. Apps that read only the
     metadata inside the video, such as Lightroom Classic, do not see the tags.
