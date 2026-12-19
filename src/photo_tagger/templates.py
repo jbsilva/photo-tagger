@@ -38,6 +38,9 @@ YEAR_TAGS: tuple[str, ...] = (
     "XMP-photoshop:DateCreated",
     "IPTC:DateCreated",
     "EXIF:CreateDate",
+    # A video's dates: CreationDate is local time, CreateDate UTC (a year off on New Year's Eve).
+    "QuickTime:CreationDate",
+    "QuickTime:CreateDate",
 )
 # The name already on a photo, after the --artist setting.
 ARTIST_TAGS: tuple[str, ...] = ("EXIF:Artist", "XMP-dc:Creator", "IPTC:By-line")

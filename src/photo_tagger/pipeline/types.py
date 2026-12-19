@@ -78,6 +78,9 @@ class ImageOutcome:
     gps_position: str | None = None
     foreign_terms: list[str] = field(default_factory=list)
     error: str = ""
+    # "photo" or "video", and for a video the times (in seconds) of the frames its sheet showed.
+    media: str = "photo"
+    frame_timestamps: list[float] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -268,6 +271,8 @@ class BatchTotals:
     """
 
     total_files: int = 0
+    # How many of total_files are videos.
+    videos: int = 0
     success: int = 0
     initial_failures: int = 0
     retry_successes: int = 0

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import Parameter
 from loguru import logger
+from rich.console import Console
 
 from photo_tagger.cli.config_source import CONFIG_SOURCE
 from photo_tagger.cli.options import (
@@ -43,6 +44,7 @@ from photo_tagger.cli.options import (
     WatchRecursiveFlag,
     validate_pacing,
 )
+from photo_tagger.cli.reports import note_sidecar_mode_spares_videos
 from photo_tagger.cli.telemetry import (
     Beacons,
     show_notice_if_due,
@@ -53,6 +55,7 @@ from photo_tagger.errors import (
     BatchError,
     PhotoTaggerError,
 )
+from photo_tagger.settings import resolve_sidecar_mode
 from photo_tagger.watch import watch_batches
 
 
@@ -161,6 +164,7 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     # for an extra that was never installed. --videos takes videos, and so does a video in --ext.
     if _scans_videos(run):
         cli_run.require_video_support()
+        note_sidecar_mode_spares_videos(Console(stderr=True), resolve_sidecar_mode(run.output))
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)

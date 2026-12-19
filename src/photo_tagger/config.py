@@ -82,6 +82,11 @@ VIDEO_EXTENSIONS = frozenset(
 )
 
 
+def media_kind(path: Path) -> MediaKind:
+    """Say whether *path* is a photo or a video, by its extension, for the reports."""
+    return "video" if is_video(path) else "photo"
+
+
 def is_video(path: Path) -> bool:
     """
     Say whether *path* is a video, by its extension in any case.

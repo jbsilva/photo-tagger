@@ -517,12 +517,12 @@ window still opens.
 The display group controls how a run makes itself visible: the progress bar, machine-readable
 output, and the desktop alert at the end of the batch.
 
-| Flag                                   | Default           | Env var | Description                                                                                                                                                                                                                                                                                                  |
-| -------------------------------------- | ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--progress` / `--no-progress`         | progress (`true`) | `-`     | Live, rich progress bar. When stderr is not a TTY, it turns off automatically.                                                                                                                                                                                                                               |
-| `--json`                               | `false`           | `-`     | Emit one NDJSON line per processed photo to stdout, with these fields: `file`, `status`, `from_cache`, `retry`, `title`, `description`, `keywords`, `written_keywords`, input/output/total tokens, `seconds`, `foreign_terms`, `error`. Logs and progress stay on stderr, so stdout pipes cleanly into `jq`. |
-| `--notify` / `--no-notify`             | `false`           | `-`     | When the batch ends, raise a desktop notification with the run's tally, such as `38 of 42 photos tagged, 4 failed.`.                                                                                                                                                                                         |
-| `--notify-sound` / `--no-notify-sound` | `false`           | `-`     | Play a sound with the notification. Implies `--notify`, unless `--no-notify` is set.                                                                                                                                                                                                                         |
+| Flag                                   | Default           | Env var | Description                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------- | ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--progress` / `--no-progress`         | progress (`true`) | `-`     | Live, rich progress bar. When stderr is not a TTY, it turns off automatically.                                                                                                                                                                                                                                                            |
+| `--json`                               | `false`           | `-`     | Emit one NDJSON line per processed photo to stdout, with these fields: `file`, `status`, `from_cache`, `retry`, `title`, `description`, `keywords`, `written_keywords`, input/output/total tokens, `seconds`, `foreign_terms`, `error`, `media`, `frame_timestamps`. Logs and progress stay on stderr, so stdout pipes cleanly into `jq`. |
+| `--notify` / `--no-notify`             | `false`           | `-`     | When the batch ends, raise a desktop notification with the run's tally, such as `38 of 42 photos tagged, 4 failed.`.                                                                                                                                                                                                                      |
+| `--notify-sound` / `--no-notify-sound` | `false`           | `-`     | Play a sound with the notification. Implies `--notify`, unless `--no-notify` is set.                                                                                                                                                                                                                                                      |
 
 ### End-of-batch notification
 
@@ -593,6 +593,8 @@ gathers everything extracted and computed for each image:
 - `foreign_terms`: the words in the odd script, for output that mixes writing systems (see
     [Mixed-language output](#mixed-language-output))
 - `error`: why the photo failed, empty for a photo that did not fail
+- `media`: `photo` or `video`
+- `frame_timestamps`: for a video, the time in seconds of each frame on its contact sheet
 
 Multi-value cells (the keyword lists) are joined with a semicolon and a space. Rows are flushed as
 each photo completes, so interrupting the run with Ctrl-C still leaves a complete, openable CSV of

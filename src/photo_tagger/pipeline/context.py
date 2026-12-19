@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from photo_tagger.config import media_kind
 from photo_tagger.failures import failure_type
 from photo_tagger.vocabulary import record_dropped_terms
 
@@ -207,6 +208,7 @@ class PhotoRecord:
     merged_keywords: KeywordSet | None = None
     foreign_terms: list[str] = field(default_factory=list)
     error: str = ""
+    frame_timestamps: tuple[float, ...] = ()
 
     def outcome(self, image_file: Path, *, success: bool, retry: bool) -> ImageOutcome:
         """Build the outcome of *image_file* from what is known."""
@@ -217,6 +219,8 @@ class PhotoRecord:
             retry=retry,
             foreign_terms=list(self.foreign_terms),
             error="" if success else self.error,
+            media=media_kind(image_file),
+            frame_timestamps=list(self.frame_timestamps),
             **self._inference_fields(),
             **self._keyword_fields(),
             **self._context_fields(),

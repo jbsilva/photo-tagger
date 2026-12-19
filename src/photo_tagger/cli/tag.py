@@ -10,6 +10,7 @@ from typing import Annotated
 
 from cyclopts import Parameter
 from loguru import logger
+from rich.console import Console
 
 from photo_tagger import telemetry
 from photo_tagger.cli.config_source import CONFIG_SOURCE
@@ -44,6 +45,7 @@ from photo_tagger.cli.options import (
     VideoConfig,
     validate_pacing,
 )
+from photo_tagger.cli.reports import note_videos_get_sidecars
 from photo_tagger.cli.telemetry import (
     INTERRUPTED_EXIT,
     Beacons,
@@ -51,6 +53,7 @@ from photo_tagger.cli.telemetry import (
 )
 from photo_tagger.discovery import discover_batch
 from photo_tagger.errors import BatchError, PhotoTaggerError
+from photo_tagger.settings import resolve_sidecar_mode
 
 
 def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group. NOSONAR
@@ -221,6 +224,11 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     # Before the run is built: that asks the server for its models and truncates the CSV report,
     # and a batch it cannot finish should cost neither.
     cli_run.require_video_support(image_files)
+    note_videos_get_sidecars(
+        Console(stderr=True),
+        image_files,
+        resolve_sidecar_mode(run.output),
+    )
     with cli_run.build_run_setup(run, beacons) as setup:
         cli_run.log_startup(setup)
         cli_run.process_batch(image_files, setup, live_photos_skipped=skipped)

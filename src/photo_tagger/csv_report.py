@@ -106,6 +106,10 @@ class ReportRow:
     # column rather than a bare flag, so the cell says what to look at without opening the photo.
     foreign_terms: list[str] = field(default_factory=list)
     error: str = ""
+    # Last, so a reader of the older columns finds them where they were. The frame times are the
+    # seconds into a video of each frame on its contact sheet.
+    media: str = ""
+    frame_timestamps: list[float] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, str]:
         """Render this row as a ``column -> cell`` mapping ready for :class:`csv.DictWriter`."""
@@ -136,6 +140,8 @@ class ReportRow:
             "retry": _format_bool(value=self.retry),
             "foreign_terms": neutralize_formula(_LIST_SEP.join(self.foreign_terms)),
             "error": neutralize_formula(self.error),
+            "media": self.media,
+            "frame_timestamps": _LIST_SEP.join(f"{time:.2f}" for time in self.frame_timestamps),
         }
 
 

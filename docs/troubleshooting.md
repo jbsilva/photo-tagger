@@ -4,10 +4,10 @@ icon: lucide/wrench
 
 # Troubleshooting
 
-The first three failures below are the cause of almost every run that will not start. The last one
-is about Lightroom Classic. Each entry shows the symptom first, then the fix. If you are not sure of
-the cause, run the built-in pre-flight check. It tests exactly the two external parts (ExifTool and
-the model server) that cause these failures:
+The first three failures below are the cause of almost every run that will not start. The others are
+about Lightroom Classic and videos. Each entry shows the symptom first, then the fix. If you are not
+sure of the cause, run the built-in pre-flight check. It tests the two external parts (ExifTool and
+the model server) that cause these failures. It also reports whether video tagging is available:
 
 ```bash
 photo-tagger doctor
@@ -98,3 +98,12 @@ when the sidecar is newer than the DNG. To fix it, write into the DNG with
 `--sidecar-override dng=photo`, then choose _Metadata > Read Metadata from Files_ in Lightroom. See
 [Tag DNG files for Lightroom Classic](usage/recipes.md#tag-dng-files-for-lightroom-classic), which
 also shows how to move old sidecars into their DNG files.
+
+## A video fails with "not a video photo-tagger can read"
+
+Symptom: one video fails, and the log shows `not a video photo-tagger can read`. `--json` and
+`--csv-file` show it too. `--summary-file` counts it under `video-read`.
+
+The FFmpeg in PyAV cannot decode the file. Either the file is cut short, or its codec is missing.
+Run `photo-tagger doctor`: it names the usual codecs (H.264, HEVC, AV1, ProRes, VP9) that this
+FFmpeg lacks. A file cut short by a failed copy has no index: copy it again.

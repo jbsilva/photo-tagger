@@ -46,6 +46,7 @@ from photo_tagger.cli.options import (
     scan_extensions,
     to_extra_fields,
 )
+from photo_tagger.cli.reports import note_videos_get_sidecars
 from photo_tagger.cli.telemetry import INTERRUPTED_EXIT
 
 # Runtime import: cyclopts evaluates the Annotated[SidecarMode, ...] flag of the set command.
@@ -74,7 +75,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.codec import one_spelling_each
 from photo_tagger.metadata.undo import open_journal
-from photo_tagger.metadata.write_plan import mode_skips_videos, plan_writes
+from photo_tagger.metadata.write_plan import plan_writes
 
 
 if TYPE_CHECKING:
@@ -414,7 +415,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     )
     telemetry.note(photos=len(image_files))
     _refuse_fields_no_target_can_hold(errors, image_files, fields, output)
-    _note_videos_get_sidecars(errors, image_files, output)
+    note_videos_get_sidecars(errors, image_files, resolve_sidecar_mode(output))
     if dry_run:
         try:
             _preview_fields(console, image_files, fields, output)
@@ -474,21 +475,6 @@ def _report_fields(  # noqa: PLR0913 - two consoles and the counts and how the r
         )
         if not stopped:
             raise SystemExit(1)
-
-
-def _note_videos_get_sidecars(
-    console: Console,
-    image_files: list[Path],
-    output: OutputConfig,
-) -> None:
-    """Say once that the videos get sidecars, when the sidecar mode asks to write into files."""
-    mode = resolve_sidecar_mode(output)
-    if mode_skips_videos(mode) and any(is_video(path) for path in image_files):
-        # On the console: set logs only warnings there, and the user asked for something else.
-        console.print(
-            "[yellow]Videos get an XMP sidecar whatever the sidecar mode: photo-tagger never "
-            "writes into a video file.[/yellow]",
-        )
 
 
 def _discover(

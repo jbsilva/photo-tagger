@@ -28,6 +28,8 @@ Full documentation: <https://docs.tagger.photo/>
 ## Highlights
 
 - Works with RAW and standard image formats (CR3, CR2, NEF, JPG, PNG, and more)
+- Tags videos too, from one contact sheet of their frames, into an XMP sidecar next to each video
+  (`--videos`, with the `video` extra)
 - Generates a title, a concise description, and hierarchical keywords, in any language you ask for
   (`--output-language`)
 - Merges with existing keywords unless you opt-in to overwrite, and decides per field (title,

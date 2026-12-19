@@ -147,6 +147,7 @@ def _process_photo(
         )
         record.inference = analysis.inference
         record.from_cache = analysis.from_cache
+        record.frame_timestamps = analysis.frame_timestamps
         if analysis.foreign_terms:
             ctx.usage.add_review(image_path)
             record.foreign_terms = list(analysis.foreign_terms)
@@ -211,7 +212,7 @@ def _retry_write(
     logger.info("retrying_the_write_only")
     old = pending.record
     record.context, record.inference, record.from_cache = old.context, old.inference, old.from_cache
-    record.foreign_terms = old.foreign_terms
+    record.foreign_terms, record.frame_timestamps = old.foreign_terms, old.frame_timestamps
     with managed_helper(et) as helper:
         # replace() returns a PendingWrite, which SonarQube types as any dataclass.
         retried = replace(pending, record=record)

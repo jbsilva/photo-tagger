@@ -14,7 +14,9 @@ from typing import TYPE_CHECKING, Protocol
 from loguru import logger
 
 from photo_tagger.atomic import write_text_atomic
+from photo_tagger.config import is_video
 from photo_tagger.csv_report import CsvReportWriter, ReportRow
+from photo_tagger.metadata.write_plan import mode_skips_videos
 from photo_tagger.prompt_context import select_camera_fields, select_location
 
 
@@ -22,6 +24,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from rich.console import Console
+
+    from photo_tagger.config import SidecarMode
     from photo_tagger.pipeline import BatchTotals, ImageOutcome
 
 
@@ -78,6 +83,8 @@ class NDJSONEmitter:
             "seconds": outcome.seconds,
             "foreign_terms": outcome.foreign_terms,
             "error": outcome.error,
+            "media": outcome.media,
+            "frame_timestamps": outcome.frame_timestamps,
         }
         line = json.dumps(payload, ensure_ascii=False) + "\n"
         with self._lock:
@@ -133,6 +140,8 @@ def outcome_to_report_row(outcome: ImageOutcome) -> ReportRow:
         retry=outcome.retry,
         foreign_terms=list(outcome.foreign_terms),
         error=outcome.error,
+        media=outcome.media,
+        frame_timestamps=list(outcome.frame_timestamps),
     )
 
 
@@ -223,6 +232,9 @@ def alert_message(totals: BatchTotals) -> str:
     the summary file, and the CSV report are all still there for anyone who wants the detail.
     """
     photos = "photo" if totals.total_files == 1 else "photos"
+    if totals.videos:
+        # "photos" would be wrong for a batch with a video, and "photos and videos" too long.
+        photos = "file" if totals.total_files == 1 else "files"
     verb = "checked" if totals.dry_run else "tagged"
     line = f"{totals.success} of {totals.total_files} {photos} {verb}"
     if totals.interrupted:
@@ -231,3 +243,20 @@ def alert_message(totals: BatchTotals) -> str:
     elif failed := len(totals.failed_files):
         line = f"{line}, {failed} failed"
     return f"Dry run: {line}." if totals.dry_run else f"{line}."
+
+
+def note_videos_get_sidecars(console: Console, files: list[Path], mode: SidecarMode) -> None:
+    """Say once that the videos get sidecars, when the sidecar *mode* asks to write into files."""
+    if any(is_video(path) for path in files):
+        note_sidecar_mode_spares_videos(console, mode)
+
+
+def note_sidecar_mode_spares_videos(console: Console, mode: SidecarMode) -> None:
+    """Say that videos get sidecars, when *mode* asks to write into files."""
+    if mode_skips_videos(mode):
+        # On the console: the quiet log there shows warnings only, and the user asked for
+        # something else than what happens.
+        console.print(
+            "[yellow]Videos get an XMP sidecar whatever the sidecar mode: photo-tagger never "
+            "writes into a video file.[/yellow]",
+        )

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from photo_tagger.cache import open_memory_cache
-from photo_tagger.config import DEFAULT_USER_PROMPT
+from photo_tagger.config import DEFAULT_USER_PROMPT, is_video
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
 from photo_tagger.metadata.write_plan import raws_by_jpeg
@@ -103,6 +103,7 @@ def _log_totals(totals: BatchTotals, *, workers: int) -> None:
     logger.info(
         "processing_summary",
         total_files=totals.total_files,
+        videos=totals.videos,
         successful=totals.success,
         failed=len(totals.failed_files),
         initial_failures=totals.initial_failures,
@@ -416,6 +417,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     still_failing = passes.still_failing + passes.unrecoverable
     totals = BatchTotals(
         total_files=len(image_files),
+        videos=sum(1 for path in image_files if is_video(path)),
         success=passes.success + passes.retry_successes,
         initial_failures=len(passes.pending) + len(passes.unrecoverable),
         retry_successes=passes.retry_successes,
