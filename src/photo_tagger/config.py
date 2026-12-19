@@ -267,6 +267,9 @@ VIDEO_FRAMES_BOUNDS = Bounds(1, MAX_VIDEO_FRAMES)
 VideoLayout = Literal["sheet", "frames"]
 DEFAULT_VIDEO_LAYOUT: VideoLayout = "sheet"
 VIDEO_SHEET_SIZE_BOUNDS = Bounds(256, 4096)
+# A folder scan takes videos unless --no-videos: a card or a phone export mixes them with the
+# photos. Without the video extra, tag and watch skip them with a note (cli.run.video_support_for).
+DEFAULT_VIDEOS = True
 # The video containers a folder scan takes with --videos: what phones, cameras, and editors write.
 # VIDEO_EXTENSIONS is wider: it only keeps any video from counting as a RAW.
 DEFAULT_VIDEO_EXTENSIONS = "mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm"

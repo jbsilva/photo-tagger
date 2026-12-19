@@ -124,9 +124,10 @@ def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group. 
         single rest may last.
 
     Videos:
-    - --videos: also tag the videos in a folder. Each becomes one contact sheet of its frames
-        for the model, and its tags go to an XMP sidecar (clip.mp4.xmp); the video itself is
-        never written. Needs the video extra: pip install 'photo-tagger[video]'.
+    - --no-videos: leave out the videos in a folder, which a scan takes by default. Each video
+        becomes one contact sheet of its frames for the model, and its tags go to an XMP sidecar
+        (clip.mp4.xmp); the video itself is never written. Tagging them needs the video extra
+        (pip install 'photo-tagger[video]'); without it, tag skips them with a note.
 
     Customization:
     - --prompt-file PATH: replace the default user prompt with the file's contents.

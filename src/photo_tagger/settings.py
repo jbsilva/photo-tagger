@@ -39,6 +39,7 @@ from photo_tagger.config import (
     DEFAULT_VIDEO_FRAMES,
     DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
+    DEFAULT_VIDEOS,
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
     FREQUENCY_PENALTY_BOUNDS,
@@ -251,7 +252,7 @@ class VideoScanSettings:
     ExifTool on what a scan finds, so they need no decoder and no sheet settings.
     """
 
-    videos: bool = False
+    videos: bool = DEFAULT_VIDEOS
     video_ext: str = DEFAULT_VIDEO_EXTENSIONS
     # The MOV of an iPhone Live Photo is skipped by a folder scan unless this is on.
     video_live_photos: bool = False

@@ -4369,7 +4369,7 @@ def test_inverted_date_window_exits_1(tmp_path: Path) -> None:
 
 
 def test_watch_refuses_an_extension_list_with_no_extensions(tmp_path: Path) -> None:
-    """--extensions "," matches nothing, so watch stops before it builds a run or polls."""
+    """--extensions "," with --no-videos matches nothing, so watch stops before it polls."""
     inbox = tmp_path / "inbox"
     inbox.mkdir()
 
@@ -4379,7 +4379,7 @@ def test_watch_refuses_an_extension_list_with_no_extensions(tmp_path: Path) -> N
         patch.object(cli_watch, "watch_batches") as polls,
         pytest.raises(SystemExit) as exit_info,
     ):
-        main_module.app(["watch", "--input", str(inbox), "--extensions", ","])
+        main_module.app(["watch", "--input", str(inbox), "--extensions", ",", "--no-videos"])
 
     assert exit_info.value.code == 1
     create_agent.assert_not_called()

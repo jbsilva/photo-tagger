@@ -27,6 +27,7 @@ from photo_tagger.config import (
     DEFAULT_VIDEO_FRAMES,
     DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
+    DEFAULT_VIDEOS,
     DEFAULT_WORK_MINUTES,
 )
 from photo_tagger.telemetry.facts import (
@@ -257,7 +258,7 @@ class Settings:
     watch_interval: float = DEFAULT_INTERVAL_SECONDS
     watch_settle: float = DEFAULT_SETTLE_SECONDS
     # Videos.
-    videos: bool = False
+    videos: bool = DEFAULT_VIDEOS
     video_live_photos: bool = False
     video_frames: int = DEFAULT_VIDEO_FRAMES
     video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE

@@ -56,10 +56,10 @@ arrow menu of the button holds **Add Folder...** and three entries for folder sc
 is the **File types** list, which is comma-separated and case-insensitive. The second entry is
 **Include subfolders**. These two entries work exactly like the CLI flags `--ext` and `--recursive`.
 The third entry, **Include videos**, works like `--videos`: a folder scan also takes videos, which
-the window previews, generates, and saves to a sidecar such as `clip.mp4.xmp`. Without the video
-extra, the entry is gray. As on the CLI, a scan leaves out the clips of iPhone Live Photos. See
-[Videos](videos.md). The window reads the clips after it lists them, and a **Generate** that
-includes one starts when that read ends.
+the window previews, generates, and saves to a sidecar such as `clip.mp4.xmp`. It is on by default.
+Without the video extra, the entry is gray and off. As on the CLI, a scan leaves out the clips of
+iPhone Live Photos. See [Videos](videos.md). The window reads the clips after it lists them, and a
+**Generate** that includes one starts when that read ends.
 
 Photos appear in a nested tree on the left. The tree groups subfolders under their parent folder, so
 a shoot with many folder levels stays organized instead of flat.

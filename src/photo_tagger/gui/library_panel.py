@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from photo_tagger.config import DEFAULT_VIDEO_EXTENSIONS
+from photo_tagger.config import DEFAULT_VIDEO_EXTENSIONS, DEFAULT_VIDEOS
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
 from photo_tagger.errors import DiscoveryError
@@ -334,7 +334,7 @@ class LibraryPanel(QWidget):
         self._video_ext = str(video.get("video_ext", DEFAULT_VIDEO_EXTENSIONS))
         # Kept apart from the box: a box greyed out for want of PyAV must not save over the CLI's
         # setting in the config file.
-        self._configured_videos = bool(video.get("videos", False))
+        self._configured_videos = bool(video.get("videos", DEFAULT_VIDEOS))
         self.live_photos = bool(video.get("video_live_photos", False))
         self.videos = QCheckBox(_("Include videos"))
         self.videos.setChecked(self._configured_videos)

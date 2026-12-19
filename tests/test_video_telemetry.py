@@ -158,7 +158,8 @@ def test_the_settings_report_the_video_options() -> None:
 
     assert (settings.videos, settings.video_live_photos) == (True, True)
     assert (settings.video_frames, settings.video_sheet_size) == (4, 1024)
-    assert to_telemetry_settings(options).videos is False
+    # On by default, and a default is no change to report.
+    assert to_telemetry_settings(options).videos is telemetry.Settings().videos is True
 
 
 def test_a_crash_inside_pyav_names_its_version() -> None:

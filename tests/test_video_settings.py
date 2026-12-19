@@ -55,10 +55,10 @@ def _names(paths: list[Path]) -> list[str]:
     return sorted(path.name for path in paths)
 
 
-def test_a_folder_scan_takes_videos_only_with_the_flag(mixed_folder: Path) -> None:
-    """The video extensions join the photo ones, case and all, only when --videos is on."""
-    off = scan_extensions("jpg", VideoScanSettings())
-    on = scan_extensions("jpg", VideoScanSettings(videos=True))
+def test_a_folder_scan_takes_videos_unless_turned_off(mixed_folder: Path) -> None:
+    """The video extensions join the photo ones, case and all, unless --no-videos."""
+    off = scan_extensions("jpg", VideoScanSettings(videos=False))
+    on = scan_extensions("jpg", VideoScanSettings())
 
     assert _names(resolve_image_batch([mixed_folder], off, recursive=False)) == ["IMG_1.jpg"]
     assert _names(resolve_image_batch([mixed_folder], on, recursive=False)) == [

@@ -206,7 +206,7 @@ skip_tagged = false   # Skip files that already have keywords, a title, or a des
 enabled = true         # Anonymous usage stats. false turns them off.
 
 [video]
-videos = false         # A folder scan also takes videos (needs the video extra to tag them).
+videos = true          # A folder scan also takes videos (needs the video extra to tag them).
 video_ext = "mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm"  # The video types a scan takes.
 video_live_photos = false  # Also take the MOV of an iPhone Live Photo.
 video_frames = 9       # Most frames on a video's contact sheet, 1 to 16.

@@ -195,7 +195,7 @@ class TestReadyForWatch:
 
 @pytest.mark.parametrize(
     ("flags", "checks"),
-    [([], False), (["--videos"], True), (["--input", str(_DATA / "landscape.mp4")], True)],
+    [(["--no-videos"], False), ([], True), (["--input", str(_DATA / "landscape.mp4")], True)],
 )
 def test_the_cli_watch_checks_only_when_it_takes_videos(
     tmp_path: Path,

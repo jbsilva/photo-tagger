@@ -305,6 +305,7 @@ def test_the_watch_dialog_starts_the_watch_it_describes(
     started: list[WatchSettings] = []
     monkeypatch.setattr(window._watch, "start", started.append)  # noqa: SLF001
     window.library.extensions.setText("jpg,cr3")
+    window.library.videos.setChecked(False)
     dialog = window._watch._dialog  # noqa: SLF001
     dialog._folder.setText(str(tmp_path))  # noqa: SLF001
     dialog._save.setChecked(True)  # noqa: SLF001

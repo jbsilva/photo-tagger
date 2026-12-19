@@ -56,6 +56,7 @@ from photo_tagger.config import (
     DEFAULT_VIDEO_FRAMES,
     DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
+    DEFAULT_VIDEOS,
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
     FREQUENCY_PENALTY_BOUNDS,
@@ -1197,18 +1198,19 @@ class VideoScanConfig(VideoScanSettings):
         Parameter(
             name=("--videos",),
             help=(
-                "Also take the videos in a folder (the extensions in --video-ext). Each video is "
-                "tagged from one contact sheet of its frames, into an XMP sidecar named like "
-                "clip.mp4.xmp; the video file itself is never written. A video named with --input "
-                "is taken without this flag. Tagging needs the video extra"
+                "Take the videos in a folder too (the extensions in --video-ext); --no-videos "
+                "leaves them out. Each video is tagged from one contact sheet of its frames, into "
+                "an XMP sidecar named like clip.mp4.xmp; the video file itself is never written. A "
+                "video named with --input is taken either way. Tagging needs the video extra: "
+                "without it, tag and watch skip a folder's videos"
             ),
         ),
-    ] = False
+    ] = DEFAULT_VIDEOS
     video_ext: Annotated[
         str,
         Parameter(
             name=("--video-ext",),
-            help="Comma-separated video extensions a folder scan takes with --videos",
+            help="Comma-separated video extensions a folder scan takes",
         ),
     ] = DEFAULT_VIDEO_EXTENSIONS
     video_live_photos: Annotated[

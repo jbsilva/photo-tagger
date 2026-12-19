@@ -39,20 +39,23 @@ app does not ship it.
 
 ## Tag videos
 
-A video that you name with `--input` is always taken. A folder scan takes videos only with
-`--videos`:
+A folder scan takes the videos next to the photos, and a video that you name with `--input` is
+always taken:
 
 ```bash
-photo-tagger --input ~/Movies/2026-trip --videos --recursive
+photo-tagger --input ~/Movies/2026-trip --recursive
 ```
+
+To tag the photos alone, add `--no-videos`, or set `videos = false` in the `[video]` table of the
+configuration file.
 
 `--video-ext` sets the file types that the scan takes. The default is
 `mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm`. The [CLI reference](cli-reference.md#videos) lists every
-video flag. In the desktop window, turn on **Include videos** in the arrow menu of the **Add
-Photos...** button.
+video flag. In the desktop window, the **Include videos** entry in the arrow menu of the **Add
+Photos...** button does the same. It is on by default.
 
-`watch --videos` waits until a copied video opens before it tags it. A half-copied MP4 has no index
-yet, so the watcher tries again at the next poll.
+`watch` waits until a copied video opens before it tags it. A half-copied MP4 has no index yet, so
+the watcher tries again at the next poll.
 
 ## Where the tags go
 

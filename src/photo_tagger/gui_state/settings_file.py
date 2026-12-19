@@ -15,6 +15,7 @@ from photo_tagger.config import (
     DEFAULT_DUTY_PERCENT,
     DEFAULT_MAX_PAUSE_MINUTES,
     DEFAULT_OUTPUT_LANGUAGE,
+    DEFAULT_VIDEOS,
     DEFAULT_WORK_MINUTES,
     SidecarMode,
 )
@@ -103,7 +104,7 @@ class GuiConfigValues:
     work_minutes: float = DEFAULT_WORK_MINUTES
     max_pause_minutes: float = DEFAULT_MAX_PAUSE_MINUTES
     # The library's Include videos box, under [video] as the CLI's --videos.
-    videos: bool = False
+    videos: bool = DEFAULT_VIDEOS
 
 
 def config_toml_text(values: GuiConfigValues) -> str:

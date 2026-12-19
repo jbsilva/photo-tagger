@@ -130,6 +130,12 @@ def test_a_video_is_generated_with_a_video_agent_and_saved_to_a_sidecar(
     assert hashlib.sha256(clip.read_bytes()).hexdigest() == before
 
 
+def test_the_box_is_checked_by_default(window: gui.MainWindow) -> None:
+    """A folder of photos and clips lists both, as the CLI's scan takes both."""
+    assert window.library.videos.isEnabled()
+    assert window.library.videos.isChecked()
+
+
 def test_the_box_is_greyed_out_without_pyav(qapp: object, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without PyAV (the macOS app) a video can be neither shown nor tagged: say why."""
     monkeypatch.setattr(library_panel, "videos_available", lambda: False)
