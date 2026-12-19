@@ -65,9 +65,10 @@ photo-tagger -i ./photos --provider ollama
     Use a vision-language model, since photo-tagger sends the image as input. Qwen3-VL is a good
     starting point: in LM Studio, with 8,192 tokens of context, `qwen/qwen3-vl-30b` uses about 19 GB of
     memory. If you have about 5 GB more, try `qwen/qwen4-35b-a3b` (about 24 GB). Its titles and keywords
-    are more specific, but each photo takes about twice as long. With Ollama, pull Qwen3-VL once with
-    `ollama pull qwen3-vl`. With LM Studio, download the model from its UI and start the server.
-    `create_agent()` checks the model is available before any photos are processed. A typo in
+    are more specific, but each photo takes about twice as long. For videos, Qwen4 is also the better
+    choice than Gemma 4: see [Videos](../usage/videos.md#choose-a-model). With Ollama, pull Qwen3-VL
+    once with `ollama pull qwen3-vl`. With LM Studio, download the model from its UI and start the
+    server. `create_agent()` checks the model is available before any photos are processed. A typo in
     `-m/--model` fails fast with a clear error instead of midway through a batch.
 
 ## How `create_agent` builds the agent

@@ -95,11 +95,42 @@ and last 64 KB, its header, and the sheet settings). See [Caching](../architectu
 
 ## Tune the sheet
 
-| Flag                 | Default | What it changes                                                                                                                                        |
-| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--video-frames`     | `9`     | The most frames on the sheet, from 1 to 16.                                                                                                            |
-| `--video-sheet-size` | `1536`  | The long side of the sheet in pixels. A larger sheet shows more detail and costs the model more time.                                                  |
-| `--video-layout`     | `sheet` | `frames` sends each frame as its own image in one request, at half the sheet size. It costs more input tokens, and the model must take several images. |
+| Flag                 | Default | What it changes                                                                                                                                                                               |
+| -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--video-frames`     | `9`     | The most frames on the sheet, from 1 to 16.                                                                                                                                                   |
+| `--video-sheet-size` | `1536`  | The long side of the sheet in pixels. A larger sheet shows more detail and costs the model more time.                                                                                         |
+| `--video-layout`     | `sheet` | `frames` sends each frame as its own image in one request, at half the sheet size. It costs more input tokens, and the model must take several images. See [Choose a model](#choose-a-model). |
+
+## Choose a model
+
+Use `qwen/qwen4-35b-a3b` (`-m qwen/qwen4-35b-a3b`) for the most detail, or the default
+`qwen/qwen3-vl-30b` for speed. [AI providers](../architecture/ai-providers.md) suggests Qwen4 if you
+have about 5 GB more memory. A test on 25 real clips compared three models. The clips were phone
+HDR, Canon 4:2:2 and Canon Log, 8K 360-degree, drone, and portrait clips, from 2 seconds to 26
+minutes long. The models ran in LM Studio on a Mac, with the default sheet and `--max-tokens 4000`.
+
+| Model                        | Time per clip (median) | Input tokens | Output tokens |
+| ---------------------------- | ---------------------- | ------------ | ------------- |
+| `qwen/qwen4-35b-a3b`         | 9 s                    | about 5,100  | about 500     |
+| `qwen/qwen3-vl-30b`          | 6 s                    | about 2,400  | about 200     |
+| `google/gemma-4-26b-a4b-qat` | 26 s                   | about 1,200  | about 1,900   |
+
+The input tokens include the prompt. A model that takes fewer tokens sees less of the sheet.
+
+Qwen4 gave the most specific answers. It named the hornet on a brick step, and it described the dark
+and flat clips well. It still made two mistakes: it read an AirPods Pro 3 box as an iPhone box, and
+it saw a key in a door lock where the clip shows insects at a hole in a wooden board.
+
+Qwen3-VL is about 1.5 times faster. Its answers are shorter and plainer ("a wasp" for the hornet),
+but rarely wrong. It read the AirPods box correctly. At the hole in the board, it saw birds.
+
+Gemma 4 was the least specific, and it made more mistakes. It saw "a dark wood surface with a hole"
+at the insects, and an ant where the others saw a hornet. Gemma 4 also reasons before it answers,
+which makes it about three times slower than Qwen4. That reasoning needs more output tokens than the
+default `--max-tokens` of 1,200: raise it if you use Gemma 4.
+
+`--video-layout frames` gave the same quality as the sheet with Qwen4, for about 1.6 times the input
+tokens. Keep the default sheet.
 
 ## Limits
 
