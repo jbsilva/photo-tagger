@@ -140,6 +140,7 @@ importorskips
 imread
 inlinehilite
 insta
+insv
 internvl
 INTEROPIFD
 IPTC

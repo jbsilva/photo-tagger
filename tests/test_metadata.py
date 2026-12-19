@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from exiftool.exceptions import ExifToolExecuteError, ExifToolVersionError
 
-from photo_tagger.config import TAG_EXIF_IMAGE_DESCRIPTION
+from photo_tagger.config import TAG_EXIF_IMAGE_DESCRIPTION, VIDEO_EXTENSIONS, is_video
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS
 from photo_tagger.metadata import (
@@ -70,6 +70,7 @@ from photo_tagger.metadata.tags import (
 from photo_tagger.metadata.write import write_metadata
 from photo_tagger.metadata.write_plan import (
     WriteTarget,
+    is_raw_file,
     parse_sidecar_overrides,
     plan_writes,
     use_sidecar_for,
@@ -1712,6 +1713,9 @@ def test_write_metadata_targets_the_sidecar_by_default(tmp_path: Path) -> None:
         ("shot.JPEG", False),
         ("shot.tif", False),
         ("shot.heic", False),
+        # A video is no RAW, but it keeps its bytes as one does: it is never written into.
+        ("clip.MOV", True),
+        ("clip.mp4", True),
     ],
 )
 def test_use_sidecar_for_raw_mode_splits_by_file_type(
@@ -3207,3 +3211,20 @@ def test_read_image_context_keeps_each_files_caption(tmp_path: Path) -> None:
         CaptionValue(value="RAW Title", source=SOURCE_SIDECAR),
         CaptionValue(value="Own Title", source=SOURCE_IMAGE),
     ]
+
+
+@pytest.mark.parametrize("ext", sorted(VIDEO_EXTENSIONS))
+def test_every_video_extension_is_a_video_and_never_a_raw(ext: str) -> None:
+    """An unknown suffix counts as a RAW, so a video missing here would be written into."""
+    assert ext == ext.lower()
+    assert ext.startswith(".")
+    for spelling in (ext, ext.upper()):
+        clip = pathlib.Path(f"clip{spelling}")
+        assert is_video(clip)
+        assert not is_raw_file(clip)
+
+
+def test_a_raw_is_no_video() -> None:
+    """The guard must not swallow the RAW formats it sits next to."""
+    assert is_raw_file(pathlib.Path("IMG.CR3"))
+    assert not is_video(pathlib.Path("IMG.CR3"))

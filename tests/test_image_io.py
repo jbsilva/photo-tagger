@@ -70,6 +70,19 @@ def test_prepare_image_for_agent_resizes_when_max_size_smaller(tmp_path: Path) -
     assert max(decoded.size) <= _RESIZE_TARGET
 
 
+def test_a_video_is_refused_before_any_decoder_tries_it(tmp_path: Path) -> None:
+    """A video would fail in rawpy and then in Pillow, with errors that do not say why."""
+    clip = tmp_path / "clip.MOV"
+    clip.write_bytes(b"not decoded")
+
+    with (
+        patch("photo_tagger.image_io._open_raw") as open_raw,
+        pytest.raises(ImageDecodeError, match=r"clip\.MOV is a video"),
+    ):
+        _open_image(clip)
+    open_raw.assert_not_called()
+
+
 def test_decodes_tells_a_whole_jpeg_from_a_cut_one(tmp_path: Path) -> None:
     """A JPEG cut short keeps its header but not its image: it does not decode."""
     whole = tmp_path / "whole.jpg"

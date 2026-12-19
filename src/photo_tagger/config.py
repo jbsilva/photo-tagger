@@ -53,6 +53,46 @@ NON_RAW_EXTENSIONS = frozenset(
     },
 )
 
+# Video containers. A video is never a RAW: as an unknown suffix it went to rawpy, and an
+# IMG_1234.MOV beside IMG_1234.JPG paired with the JPEG as if the camera had shot both. Wider than
+# the formats a folder scan takes for videos, so that no video file anywhere counts as a RAW.
+VIDEO_EXTENSIONS = frozenset(
+    {
+        ".3g2",
+        ".3gp",
+        ".avi",
+        ".flv",
+        ".insv",
+        # The low-resolution proxies DJI (.lrf) and GoPro (.lrv) cameras record beside a clip.
+        ".lrf",
+        ".lrv",
+        ".m2ts",
+        ".m4v",
+        ".mkv",
+        ".mov",
+        ".mp4",
+        ".mpeg",
+        ".mpg",
+        ".mts",
+        ".mxf",
+        ".ogv",
+        ".webm",
+        ".wmv",
+    },
+)
+
+
+def is_video(path: Path) -> bool:
+    """
+    Say whether *path* is a video, by its extension in any case.
+
+    Examples:
+        >>> is_video(Path("IMG_1234.MOV")), is_video(Path("IMG_1234.CR3"))
+        (True, False)
+    """
+    return path.suffix.lower() in VIDEO_EXTENSIONS
+
+
 # Where a run puts the metadata it writes: "all" into XMP sidecars, "none" into the image files
 # themselves, "raw" into a sidecar for RAW files and into the image for everything else, "both"
 # into each photo and a sidecar beside it. "raw" is the mixed-folder answer: a RAW keeps its bytes

@@ -1549,6 +1549,17 @@ def test_a_sidecar_seed_that_fails_halfway_leaves_no_partial_file(tmp_path: Path
     assert not sidecar.exists()
 
 
+def test_a_video_sidecar_is_seeded_from_the_video(tmp_path: Path) -> None:
+    """A video is no RAW, but its new sidecar starts from its embedded XMP all the same."""
+    from photo_tagger.metadata import write as write_module  # noqa: PLC0415 - private helper
+
+    clip = tmp_path / "clip.MOV"
+
+    seed = write_module._seed_source(clip, tmp_path / "clip.xmp", None)  # noqa: SLF001
+
+    assert seed == clip
+
+
 def _save_and_undo(photos: list[Path], journal_path: Path, *, sidecar_mode: SidecarMode) -> None:
     """Write a keyword to each of *photos* with a backup, as a run does, then undo that run."""
     journal = UndoJournal(journal_path)

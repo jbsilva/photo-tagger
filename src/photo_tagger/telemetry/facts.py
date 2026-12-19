@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from photo_tagger.config import VIDEO_EXTENSIONS
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -126,7 +128,8 @@ KNOWN_ENV_VARS = (
     "PHOTO_TAGGER_WORK_MINUTES",
 )
 
-# Image formats worth naming. Any other extension a batch or an --ext value holds is only counted.
+# Image and video formats worth naming. Any other extension a batch or an --ext value holds is only
+# counted.
 KNOWN_IMAGE_EXTENSIONS = frozenset(
     {
         "3fr",
@@ -176,6 +179,8 @@ KNOWN_IMAGE_EXTENSIONS = frozenset(
         "tiff",
         "webp",
         "x3f",
+        # Video containers (VIDEO_EXTENSIONS in config.py, without the dot).
+        *(extension.removeprefix(".") for extension in VIDEO_EXTENSIONS),
     },
 )
 OTHER_EXTENSION = "other"

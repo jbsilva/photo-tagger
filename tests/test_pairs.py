@@ -20,6 +20,18 @@ def test_pairs_by_name_matches_a_raw_and_a_jpeg_in_one_folder() -> None:
     assert pairs_by_name([raw, jpeg]) == {raw: jpeg}
 
 
+def test_pairs_by_name_never_pairs_a_video() -> None:
+    """
+    A video of the same name is no RAW: an iPhone's IMG_1.MOV is a clip, not the JPEG's twin.
+
+    As an unknown suffix it counted as a RAW, and would have been analyzed from the JPEG's pixels.
+    """
+    raw, jpeg, video = Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG"), Path("a/IMG_1.MOV")
+
+    assert pairs_by_name([raw, jpeg, video]) == {raw: jpeg}
+    assert raws_by_jpeg([jpeg, video]) == {}
+
+
 def test_pairs_by_name_keeps_folders_apart() -> None:
     """Two folders can each hold an IMG_1: they are different shots."""
     assert pairs_by_name([Path("a/IMG_1.CR3"), Path("b/IMG_1.JPG")]) == {}

@@ -10,7 +10,12 @@ from loguru import logger
 from PIL import Image, ImageCms, ImageOps
 from pydantic_ai import BinaryContent
 
-from photo_tagger.config import DEFAULT_DIMENSIONS, DEFAULT_JPEG_QUALITY, NON_RAW_EXTENSIONS
+from photo_tagger.config import (
+    DEFAULT_DIMENSIONS,
+    DEFAULT_JPEG_QUALITY,
+    NON_RAW_EXTENSIONS,
+    is_video,
+)
 from photo_tagger.deflate_dng import MAX_PIXELS, open_deflate_dng
 from photo_tagger.errors import DngDecodeError, ImageDecodeError
 
@@ -27,7 +32,13 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
     underlying file handle is closed before this function returns, so the caller can operate on the
     result without holding the source file open. *max_size* is a hint: a decoder may return a
     smaller image, but never one with a long side below it, unless the photo itself is smaller.
+
+    A video is refused at once: rawpy and Pillow would each fail on it, with errors that do not
+    say why.
     """
+    if is_video(image_path):
+        msg = f"{image_path.name} is a video, not a photo"
+        raise ImageDecodeError(msg)
     suffix = image_path.suffix.lower()
     raw = suffix not in _PILLOW_EXTENSIONS
     if not raw:

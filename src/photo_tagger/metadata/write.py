@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from photo_tagger.atomic import copy_with_metadata
+from photo_tagger.config import is_video
 from photo_tagger.keywords import keep_current_keywords as _keep_current_keywords
 from photo_tagger.metadata.codec import (
     accumulate_keyword_blocks,
@@ -275,13 +276,14 @@ def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
 
 def _seed_source(image_path: Path, target_path: Path, seed_from: Path | None) -> Path | None:
     """
-    Return the RAW whose XMP a new sidecar at *target_path* starts from, or None.
+    Return the file whose XMP a new sidecar at *target_path* starts from, or None.
 
-    The photo itself, when it is a RAW. For a JPEG, the RAW of the same name (*seed_from*) whose
-    sidecar this very file is: a JPEG that wrote IMG.xmp first hid the RAW's rating and rights
-    behind it, since the RAW's own save then found the sidecar there and seeded nothing.
+    The photo itself, when it is a RAW or a video (its embedded XMP packet). For a JPEG, the RAW of
+    the same name (*seed_from*) whose sidecar this very file is: a JPEG that wrote IMG.xmp first hid
+    the RAW's rating and rights behind it, since the RAW's own save then found the sidecar there and
+    seeded nothing.
     """
-    if is_raw_file(image_path):
+    if is_raw_file(image_path) or is_video(image_path):
         return image_path
     if seed_from is not None and write_target(seed_from, use_sidecar=True) == target_path:
         return seed_from

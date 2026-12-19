@@ -232,6 +232,7 @@ def test_extension_list_names_known_formats_and_folds_the_rest() -> None:
     """Case and dots do not matter; an unknown extension becomes a single "other"."""
     assert facts.extension_list(["CR3", ".jpg", " dng ", ""]) == "cr3,dng,jpg"
     assert facts.extension_list(["jpg", "secret", "xyz"]) == "jpg,other"
+    assert facts.extension_list(["MP4", ".mov", "jpg"]) == "jpg,mov,mp4"
     assert facts.extension_list([]) == ""
 
 

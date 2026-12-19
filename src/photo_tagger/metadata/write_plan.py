@@ -12,7 +12,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from photo_tagger.config import NON_RAW_EXTENSIONS, FileTypeTarget, SidecarMode, SidecarOverrides
+from photo_tagger.config import (
+    NON_RAW_EXTENSIONS,
+    FileTypeTarget,
+    SidecarMode,
+    SidecarOverrides,
+    is_video,
+)
 
 
 if TYPE_CHECKING:
@@ -24,11 +30,15 @@ def is_raw_file(image_path: Path) -> bool:
     """
     Report whether *image_path* looks like a camera RAW file, by extension alone.
 
-    Decided by exclusion: a suffix Pillow reads natively is not RAW, anything else is. An unknown
-    extension counting as RAW is the cautious answer for the caller that matters here, the "raw"
-    sidecar mode, which then leaves the file's own bytes alone.
+    Decided by exclusion: a suffix Pillow reads natively is not RAW, nor is a video; anything else
+    is. An unknown extension counting as RAW is the cautious answer for the caller that matters
+    here, the "raw" sidecar mode, which then leaves the file's own bytes alone.
+
+    Examples:
+        >>> [is_raw_file(Path(name)) for name in ("IMG_1.CR3", "IMG_1.jpg", "IMG_1.MOV")]
+        [True, False, False]
     """
-    return image_path.suffix.lower() not in NON_RAW_EXTENSIONS
+    return image_path.suffix.lower() not in NON_RAW_EXTENSIONS and not is_video(image_path)
 
 
 # The JPEG of a RAW+JPEG pair, the camera's own rendering of the shot.
@@ -88,7 +98,8 @@ def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:
         case "none":
             return False
         case "raw":
-            return is_raw_file(image_path)
+            # A video keeps its bytes as a RAW does: it is never written into.
+            return is_raw_file(image_path) or is_video(image_path)
         case _:
             return True
 
