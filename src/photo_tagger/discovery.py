@@ -294,9 +294,12 @@ def discover_batch(
         )
         raise DiscoveryError(msg)
 
-    skipped = 0
-    if not live_photos:
-        scanned, skipped = skip_live_photos(scanned)
+    if live_photos:
+        # The clips stay, or a later step (tag's video triage) sorts them: no count to report yet.
+        image_files = [*explicit, *scanned]
+        logger.info("image_files_discovered", count=len(image_files))
+        return DiscoveredBatch(image_files, 0)
+    scanned, skipped = skip_live_photos(scanned)
     image_files = [*explicit, *scanned]
     logger.info("image_files_discovered", count=len(image_files), live_photos_skipped=skipped)
     return DiscoveredBatch(image_files, skipped)

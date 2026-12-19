@@ -101,7 +101,8 @@ also shows how to move old sidecars into their DNG files.
 
 ## "Video tagging needs the video extra"
 
-Symptom: `tag` or `watch` stops before the first model call and names the video extra.
+Symptom: `tag` or `watch` says "Skipping the videos" and names the video extra, or a run on a video
+that you named with `--input` stops before the first model call.
 
 PyAV is not installed. Install the `video` extra, as
 [Installation](getting-started/installation.md#optional-video-tagging) shows, then run

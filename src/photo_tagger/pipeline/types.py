@@ -324,3 +324,5 @@ class BatchTotals:
     interrupted: bool = False
     # Clips of iPhone Live Photos that the folder scan left out (see --video-live-photos).
     live_photos_skipped: int = 0
+    # Videos the folder scan found while the video extra was missing, so the run left them out.
+    videos_without_extra: int = 0

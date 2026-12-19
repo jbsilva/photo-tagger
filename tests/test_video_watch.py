@@ -212,7 +212,7 @@ def test_the_cli_watch_checks_only_when_it_takes_videos(
 
     with (
         patch.object(cli_run, "setup_logging"),
-        patch.object(cli_run, "require_video_support"),
+        patch.object(cli_run, "video_support_for", return_value=True),
         patch.object(cli_run, "build_run_setup", return_value=contextlib.nullcontext(MagicMock())),
         patch.object(cli_run, "log_startup"),
         patch.object(cli_watch, "watch_batches", side_effect=no_batches),
@@ -234,7 +234,7 @@ def test_a_video_watch_says_up_front_that_videos_get_sidecars(
     """Watch never sees the whole batch, so it says it once at the start, as tag does."""
     with (
         patch.object(cli_run, "setup_logging"),
-        patch.object(cli_run, "require_video_support"),
+        patch.object(cli_run, "video_support_for", return_value=True),
         patch.object(cli_run, "build_run_setup", return_value=contextlib.nullcontext(MagicMock())),
         patch.object(cli_run, "log_startup"),
         patch.object(cli_watch, "watch_batches", return_value=[]),

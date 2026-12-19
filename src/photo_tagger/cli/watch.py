@@ -158,14 +158,16 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
 
     show_notice_if_due(enabled=beacons.enabled)
+    # At the start, not at the first video: a watch left running overnight must not stop hours in
+    # for an extra that was never installed. --videos takes videos, and so does a video in --ext.
+    console = Console(stderr=True)
+    if _scans_videos(run) and not cli_run.video_support_for(run.inputs, console):
+        run = _without_videos(run)
     if not parse_extensions(run.scan_extensions()):
         logger.error("no_valid_extensions_provided", raw_input=run.scan_extensions())
         raise SystemExit(1)
-    # At the start, not at the first video: a watch left running overnight must not stop hours in
-    # for an extra that was never installed. --videos takes videos, and so does a video in --ext.
     if _scans_videos(run):
-        cli_run.require_video_support()
-        note_sidecar_mode_spares_videos(Console(stderr=True), resolve_sidecar_mode(run.output))
+        note_sidecar_mode_spares_videos(console, resolve_sidecar_mode(run.output))
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)
@@ -186,25 +188,23 @@ def _readiness_check(run: RunOptions) -> Callable[[Path], bool] | None:
     return ready_for_watch
 
 
+def _without_videos(run: RunOptions) -> RunOptions:
+    """Return *run* with a scan of photos only: no --videos, and no video type left in --ext."""
+    scanned = sorted(parse_extensions(run.extensions))
+    photos = [ext.lstrip(".") for ext in scanned if ext.casefold() not in VIDEO_EXTENSIONS]
+    return replace(
+        run,
+        extensions=",".join(photos),
+        video=replace(run.video, videos=False),
+    )
+
+
 def _scans_videos(run: RunOptions) -> bool:
     """Say whether the watch takes videos: --videos, a video type in --ext, or a video by name."""
     scanned = parse_extensions(run.scan_extensions())
     return any(ext.casefold() in VIDEO_EXTENSIONS for ext in scanned) or any(
         is_video(path) for path in run.inputs or ()
     )
-
-
-def _named_files(inputs: list[Path]) -> set[Path]:
-    """Return the files named on the command line, resolved as the watcher yields them."""
-    named: set[Path] = set()
-    for path in inputs:
-        try:
-            resolved = path.resolve()
-            if resolved.is_file():
-                named.add(resolved)
-        except OSError:
-            continue
-    return named
 
 
 def _tag_watch_batch(
@@ -272,7 +272,7 @@ def _watch_batches(
             settle_seconds=watch_config.settle,
             is_ready=_readiness_check(run),
         )
-        named = _named_files(inputs)
+        named = cli_run.named_files(inputs)
         for batch in watcher:
             settled, skipped = (
                 (batch, 0) if run.video.video_live_photos else skip_live_photos(batch, keep=named)

@@ -1,6 +1,7 @@
 """Tests for the video settings: the flags, the config table, the scan, and the PyAV checks."""
 
 import contextlib
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from photo_tagger.cli import (
     app as main_module,
     fields as cli_fields,
     run as cli_run,
+    watch as cli_watch,
 )
 from photo_tagger.cli.config_source import cli_config_overrides
 from photo_tagger.config import LEGACY_SETTING_ENV_VARS, env_config_overrides
@@ -106,34 +108,120 @@ def test_tag_stops_on_a_video_without_the_extra_before_building_the_run(tmp_path
     assert report.read_text() == "last run\n"
 
 
-@pytest.mark.usefixtures("without_pyav")
-def test_a_batch_of_photos_needs_no_extra(tmp_path: Path) -> None:
-    """The check looks at the batch: no video, no PyAV needed."""
-    cli_run.require_video_support([tmp_path / "IMG.jpg", tmp_path / "IMG.CR3"])
+def _tag_names(
+    args: list[str],
+    counts: dict[str, object] | None = None,
+) -> tuple[int, list[str]]:
+    """Run tag with *args* up to its batch; return its exit code and the names it would tag."""
+    tagged: list[Path] = []
 
+    def process(files: list[Path], *_args: object, **kwargs: object) -> None:
+        tagged.extend(files)
+        if counts is not None:
+            counts.update(kwargs)
 
-@pytest.mark.usefixtures("without_pyav")
-def test_watch_with_videos_stops_at_the_start_without_the_extra(tmp_path: Path) -> None:
-    """A watch must not run all night and stop at its first MP4."""
     with (
         patch.object(cli_run, "setup_logging"),
-        patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")),
+        patch.object(cli_run, "filter_batch", side_effect=lambda files, *_a, **_k: files),
+        patch.object(cli_run, "build_run_setup", return_value=contextlib.nullcontext(MagicMock())),
+        patch.object(cli_run, "log_startup"),
+        patch.object(cli_run, "process_batch", side_effect=process),
     ):
-        code = _run_app(["watch", "--input", str(tmp_path), "--videos"])
-
-    assert code == 1
+        code = _run_app(args)
+    return code, _names(tagged)
 
 
 @pytest.mark.usefixtures("without_pyav")
-def test_watch_with_a_video_extension_in_ext_stops_too(tmp_path: Path) -> None:
-    """A video extension named in --ext asks for PyAV even without --videos."""
+def test_tag_skips_a_folders_videos_without_the_extra(
+    mixed_folder: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A photo-only install still tags the folder's photos, and says once why the videos wait."""
+    code, names = _tag_names(["--input", str(mixed_folder), "--ext", "jpg", "--videos"])
+
+    assert (code, names) == (0, ["IMG_1.jpg"])
+    err = " ".join(capsys.readouterr().err.split())
+    assert "Skipping the videos. Video tagging needs the video extra" in err
+    assert "photo-tagger[video]" in err
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_without_the_extra_no_live_photo_read_is_paid_and_the_videos_are_counted(
+    mixed_folder: Path,
+) -> None:
+    """Every video goes anyway, so ExifTool never reads them; the summary says how many went."""
+    counts: dict[str, object] = {}
+    with patch.object(cli_run, "skip_live_photos", side_effect=AssertionError("read the clips")):
+        code, names = _tag_names(
+            ["--input", str(mixed_folder), "--ext", "jpg", "--videos"],
+            counts,
+        )
+
+    assert (code, names) == (0, ["IMG_1.jpg"])
+    assert counts == {"live_photos_skipped": 0, "videos_without_extra": 2}
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_a_folder_of_videos_alone_writes_their_count_to_the_summary(tmp_path: Path) -> None:
+    """Nothing is left to tag, and the empty summary still says why."""
+    folder = tmp_path / "clips"
+    folder.mkdir()
+    (folder / "CLIP.MP4").write_bytes(b"x")
+    summary = tmp_path / "summary.json"
+
+    code, names = _tag_names(
+        ["--input", str(folder), "--videos", "--summary-file", str(summary)],
+    )
+
+    assert (code, names) == (0, [])
+    assert json.loads(summary.read_text())["videos_without_extra"] == 1
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_a_batch_of_photos_needs_no_extra(mixed_folder: Path) -> None:
+    """The check looks at the batch: no video, no PyAV needed, and no note."""
+    with patch.object(cli_run, "video_support_for", side_effect=AssertionError("checked")):
+        code, names = _tag_names(["--input", str(mixed_folder), "--ext", "jpg", "--no-videos"])
+
+    assert (code, names) == (0, ["IMG_1.jpg"])
+
+
+def _watch_extensions(args: list[str]) -> tuple[int, str | None]:
+    """Run watch with *args*; return its exit code and the extensions it watched, if any."""
+    seen: dict[str, object] = {}
+
+    def no_batches(_inputs: object, extensions: str, **_kwargs: object) -> list[list[Path]]:
+        seen["extensions"] = extensions
+        return []
+
     with (
         patch.object(cli_run, "setup_logging"),
-        patch.object(cli_run, "build_run_setup", side_effect=AssertionError("built the run")),
+        patch.object(cli_run, "build_run_setup", return_value=contextlib.nullcontext(MagicMock())),
+        patch.object(cli_run, "log_startup"),
+        patch.object(cli_watch, "watch_batches", side_effect=no_batches),
     ):
-        code = _run_app(["watch", "--input", str(tmp_path), "--ext", "jpg,MOV"])
+        code = _run_app(["watch", *args])
+    extensions = seen.get("extensions")
+    return code, extensions if isinstance(extensions, str) else None
+
+
+@pytest.mark.usefixtures("without_pyav")
+@pytest.mark.parametrize("flags", [["--ext", "jpg", "--videos"], ["--ext", "MOV,jpg"]])
+def test_watch_without_the_extra_watches_the_photos_alone(tmp_path: Path, flags: list[str]) -> None:
+    """A watch must not stop for an extra it can do without: the photos still get tagged."""
+    code, extensions = _watch_extensions(["--input", str(tmp_path), *flags])
+
+    assert code == 0
+    assert extensions == "jpg"
+
+
+@pytest.mark.usefixtures("without_pyav")
+def test_watch_of_videos_alone_stops_without_the_extra(tmp_path: Path) -> None:
+    """With the videos gone, nothing is left to watch."""
+    code, extensions = _watch_extensions(["--input", str(tmp_path), "--ext", "mp4"])
 
     assert code == 1
+    assert extensions is None
 
 
 @pytest.mark.usefixtures("without_pyav")

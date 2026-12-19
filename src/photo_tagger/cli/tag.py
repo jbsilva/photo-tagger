@@ -203,28 +203,39 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     # Discovery first: building the run truncates the CSV report, opens the cache and validates the
     # model against the server. A batch that turns out to be empty should cost none of that, and
     # least of all last run's report.
+    # Live Photo clips stay for now: triage_videos checks PyAV before it reads them.
     discovered = discover_batch(
         run.inputs,
         run.scan_extensions(),
         recursive=run.recursive,
-        live_photos=run.video.video_live_photos,
+        live_photos=True,
     )
+    # Before the filters, which may read every file's metadata, and before the run is built: that
+    # asks the server for its models and truncates the CSV report.
+    triage = cli_run.triage_videos(discovered.files, run, Console(stderr=True))
     image_files = cli_run.filter_batch(
-        discovered.files,
+        triage.files,
         run,
         newer_than=newer_than,
         older_than=older_than,
     )
-    skipped = discovered.live_photos_skipped
+    skipped = {
+        "live_photos_skipped": triage.live_photos_skipped,
+        "videos_without_extra": triage.videos_without_extra,
+    }
     if not image_files:
         logger.info("no_files_to_process_after_skipping")
-        cli_run.write_empty_summary(run, live_photos_skipped=skipped)
-        video = telemetry.VideoStats(live_photos_skipped=skipped) if skipped else None
+        cli_run.write_empty_summary(run, **skipped)
+        video = (
+            telemetry.VideoStats(
+                live_photos_skipped=triage.live_photos_skipped,
+                without_extra=triage.videos_without_extra,
+            )
+            if any(skipped.values())
+            else None
+        )
         beacons.emit(replace(beacons.base_run(), outcome=telemetry.OUTCOME_EMPTY, video=video))
         return
-    # Before the run is built: that asks the server for its models and truncates the CSV report,
-    # and a batch it cannot finish should cost neither.
-    cli_run.require_video_support(image_files)
     note_videos_get_sidecars(
         Console(stderr=True),
         image_files,
@@ -232,4 +243,4 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     )
     with cli_run.build_run_setup(run, beacons) as setup:
         cli_run.log_startup(setup)
-        cli_run.process_batch(image_files, setup, live_photos_skipped=skipped)
+        cli_run.process_batch(image_files, setup, **skipped)

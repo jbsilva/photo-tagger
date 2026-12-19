@@ -393,9 +393,11 @@ the flag. Each video becomes one contact sheet: a grid of frames from the whole 
 The model describes the video from it in one call. The tags go to an XMP sidecar named like
 `clip.mp4.xmp`, whatever `--sidecar-mode` says: photo-tagger never writes into a video file.
 
-Tagging videos needs the video extra (`pip install 'photo-tagger[video]'`). If a video needs the
-extra and it is missing, `tag` and `watch` stop before the first model call. `show`, `set`, and
-`vocabulary` only read and write metadata, so they take videos without the extra.
+Tagging videos needs the video extra (`pip install 'photo-tagger[video]'`). If the extra is missing,
+`tag` and `watch` skip the videos that a folder scan finds, say so once, and tag the photos. A video
+that you name with `--input` stops the run before the first model call instead. The `--summary-file`
+JSON of `tag` counts the skipped videos in `videos_without_extra`. `show`, `set`, and `vocabulary`
+only read and write metadata, so they take videos without the extra.
 
 | Flag                   | Default                                 | Env var                         | Description                                                                                                                                             |
 | ---------------------- | --------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

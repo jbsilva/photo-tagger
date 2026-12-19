@@ -108,6 +108,13 @@ def test_a_skipped_live_photo_alone_still_reports() -> None:
     assert run.video == telemetry.VideoStats(live_photos_skipped=3)
 
 
+def test_videos_left_out_for_a_missing_extra_still_report() -> None:
+    """A photo-only install that met videos says how many it could not tag."""
+    run = _run(BatchTotals(videos_without_extra=2), PhotoStats())
+
+    assert run.video == telemetry.VideoStats(without_extra=2)
+
+
 @pytest.mark.parametrize(
     ("seconds", "label"),
     [([], ""), ([9.9], "<10s"), ([10.0], "10s-1m"), ([299.0], "1-5m"), ([1800.0], "30m+")],

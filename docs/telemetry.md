@@ -122,7 +122,7 @@ beacon of a `show` command and sends nothing.
 | `power`, `battery_percent`                                    | `ac`, `80`              | At the end of the run: charger or battery, and the charge. A machine with no battery sends `none` and `-1`.                                                      |
 | `settings`, `setup`                                           |                         | See [`settings`](#settings) and [`setup`](#setup).                                                                                                               |
 | `gui`, `review`                                               |                         | GUI runs only. See [GUI runs](#gui-runs) and [Review](#review).                                                                                                  |
-| `video`                                                       |                         | CLI runs only: a run with a video, or with a Live Photo clip it skipped. See [Videos](#videos).                                                                  |
+| `video`                                                       |                         | CLI runs only: a run with a video, a Live Photo clip it skipped, or a video it left out for a missing video extra. See [Videos](#videos).                        |
 
 ### Session
 
@@ -254,6 +254,7 @@ This group counts the videos of a CLI run. It never sends the name or the exact 
 | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `videos`, `tagged`, `failed` | The videos in the batch, the videos done, and the videos still failing.                               |
 | `live_photos_skipped`        | The Live Photo clips that the folder scan left out.                                                   |
+| `without_extra`              | The videos that the folder scan found while the video extra was missing, so the run left them out.    |
 | `duration`                   | The median length of the videos, as a range: `<10s`, `10s-1m`, `1-5m`, `5-30m`, or `30m+`.            |
 | `decode`                     | The median time to build the contact sheet of a video, as a range: `<1s`, `1-5s`, `5-20s`, or `20s+`. |
 

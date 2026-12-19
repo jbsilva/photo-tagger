@@ -314,7 +314,7 @@ def run_from_totals(  # noqa: PLR0913 - the batch and its beacons and what the r
 
 def _video_stats(totals: BatchTotals) -> telemetry.VideoStats | None:
     """Count the videos of a batch, or None for a batch of photos (the group stays out)."""
-    if not totals.videos and not totals.live_photos_skipped:
+    if not totals.videos and not totals.live_photos_skipped and not totals.videos_without_extra:
         return None
     failed = sum(1 for name in totals.failed_files if is_video(Path(name)))
     return telemetry.VideoStats(
@@ -322,6 +322,7 @@ def _video_stats(totals: BatchTotals) -> telemetry.VideoStats | None:
         tagged=sum(1 for name in totals.successful_files if is_video(Path(name))),
         failed=failed,
         live_photos_skipped=totals.live_photos_skipped,
+        without_extra=totals.videos_without_extra,
     )
 
 

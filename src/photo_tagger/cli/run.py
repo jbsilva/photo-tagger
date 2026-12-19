@@ -48,11 +48,13 @@ from photo_tagger.discovery import (
     apply_skip_file,
     apply_skip_tagged,
     make_skip_list_appender,
+    skip_live_photos,
 )
 from photo_tagger.errors import (
     BatchError,
     ObservabilityError,
     PromptFileError,
+    VideoSupportError,
 )
 from photo_tagger.locking import FileLock, LockHeldError
 from photo_tagger.logging_setup import setup_logging
@@ -75,6 +77,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from pydantic_ai import Agent
+    from rich.console import Console
 
     from photo_tagger.cache import InferenceCache
     from photo_tagger.config import MediaKind
@@ -302,19 +305,73 @@ class RunSetup:
                 stack.callback(self.cache.close)
 
 
-def require_video_support(image_files: Sequence[Path] | None = None) -> None:
+def video_support_for(inputs: Sequence[Path] | None, console: Console) -> bool:
     """
-    Stop with the install hint when PyAV is missing and the run needs it.
+    Say whether the run can tag videos; without PyAV, stop only for a video the user named.
 
-    With *image_files*, only when one of them is a video: a photo run never needs the extra. Raises
-    :class:`~photo_tagger.errors.VideoSupportError`, a PhotoTaggerError, which the commands turn
-    into a clean exit 1.
+    A folder scan takes videos by default, so an install without the video extra (the macOS app
+    has none) skips them with one line rather than refusing the folder. A video named with
+    --input was asked for, so its run stops with the install hint: a VideoSupportError, a
+    PhotoTaggerError, which the commands turn into a clean exit 1.
     """
-    if image_files is not None and not any(is_video(path) for path in image_files):
-        return
     from photo_tagger.video import video_support  # noqa: PLC0415 - only a video run needs it.
 
-    video_support()
+    try:
+        video_support()
+    except VideoSupportError as exc:
+        if any(is_video(path) for path in inputs or ()):
+            raise
+        logger.warning("videos_skipped_without_support", reason=str(exc))
+        # No markup: the install hint holds "photo-tagger[video]", which rich would eat as a tag.
+        console.print(f"Skipping the videos. {exc}.", style="yellow", markup=False)
+        return False
+    return True
+
+
+def photos_only(files: Sequence[Path]) -> list[Path]:
+    """Return *files* without their videos."""
+    return [path for path in files if not is_video(path)]
+
+
+def named_files(inputs: Sequence[Path]) -> set[Path]:
+    """Return the files named on the command line, resolved as discovery lists them."""
+    named: set[Path] = set()
+    for path in inputs:
+        try:
+            resolved = path.resolve()
+            if resolved.is_file():
+                named.add(resolved)
+        except OSError:
+            continue
+    return named
+
+
+@dataclass(frozen=True, slots=True)
+class VideoTriage:
+    """The files a run goes on with, and the videos it left out of them, by reason."""
+
+    files: list[Path]
+    live_photos_skipped: int = 0
+    # Videos a folder scan found while the video extra is missing (see video_support_for).
+    videos_without_extra: int = 0
+
+
+def triage_videos(files: list[Path], run: RunOptions, console: Console) -> VideoTriage:
+    """
+    Leave out the videos *run* cannot or need not tag: all of them without PyAV, else Live Photos.
+
+    PyAV comes first: without it every video goes, so the ExifTool read that finds Live Photo
+    clips would be paid for nothing.
+    """
+    if not any(is_video(path) for path in files):
+        return VideoTriage(files)
+    if not video_support_for(run.inputs, console):
+        photos = photos_only(files)
+        return VideoTriage(photos, videos_without_extra=len(files) - len(photos))
+    if run.video.video_live_photos:
+        return VideoTriage(files)
+    kept, skipped = skip_live_photos(files, keep=named_files(run.inputs or []))
+    return VideoTriage(kept, live_photos_skipped=skipped)
 
 
 def build_run_setup(
@@ -494,11 +551,13 @@ def process_batch(
     setup: RunSetup,
     *,
     live_photos_skipped: int = 0,
+    videos_without_extra: int = 0,
 ) -> None:
     """
     Tag one resolved batch, writing the summary file and firing the telemetry beacon.
 
-    *live_photos_skipped* is how many Live Photo clips discovery left out, for the summary.
+    *live_photos_skipped* is how many Live Photo clips discovery left out, for the summary, and
+    *videos_without_extra* how many videos went because PyAV is missing.
 
     Raises :class:`~photo_tagger.errors.BatchError` when any photo fails, which ``tag`` turns into
     exit 1 and ``watch`` logs before waiting for the next batch.
@@ -512,6 +571,7 @@ def process_batch(
         # raised, and the telemetry beacon fired whether the batch succeeded fully or only
         # partially. A run that half failed is exactly the one worth being called back for.
         totals.live_photos_skipped = live_photos_skipped
+        totals.videos_without_extra = videos_without_extra
         notify(
             APP_NAME,
             alert_message(totals),
@@ -566,7 +626,12 @@ def process_batch(
         setup.earlier.add(image_files)
 
 
-def write_empty_summary(run: RunOptions, *, live_photos_skipped: int = 0) -> None:
+def write_empty_summary(
+    run: RunOptions,
+    *,
+    live_photos_skipped: int = 0,
+    videos_without_extra: int = 0,
+) -> None:
     """
     Write a summary of zero photos for a run that found nothing left to tag.
 
@@ -580,6 +645,7 @@ def write_empty_summary(run: RunOptions, *, live_photos_skipped: int = 0) -> Non
             workers=run.workers,
             dry_run=run.output.dry_run,
             live_photos_skipped=live_photos_skipped,
+            videos_without_extra=videos_without_extra,
         ),
         started_at=datetime.now(tz=UTC),
         model_name=run.provider.model_name,

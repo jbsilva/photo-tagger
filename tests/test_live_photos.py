@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from loguru import logger
 
 from photo_tagger import discovery, telemetry
 from photo_tagger.cli import (
@@ -69,11 +70,18 @@ def test_the_clip_goes_without_its_still_too(card: Path) -> None:
 
 def test_the_flag_takes_the_clip(card: Path) -> None:
     """--video-live-photos tags the clip like any other video, and reads nothing for it."""
-    with patch.object(discovery, "find_live_photo_videos", side_effect=AssertionError("read")):
-        batch = discover_batch([card], _SCAN, recursive=False, live_photos=True)
+    records: list[dict[str, Any]] = []
+    handler = logger.add(lambda message: records.append(message.record["extra"]), level="INFO")
+    try:
+        with patch.object(discovery, "find_live_photo_videos", side_effect=AssertionError("read")):
+            batch = discover_batch([card], _SCAN, recursive=False, live_photos=True)
+    finally:
+        logger.remove(handler)
 
     assert _names(batch.files) == ["IMG_0001.JPG", "IMG_0001.MOV", "IMG_0002.MOV"]
     assert batch.live_photos_skipped == 0
+    # tag sorts the clips later: a count of 0 here would read as "none found" in its log.
+    assert records == [{"count": 3}]
 
 
 def test_a_clip_named_on_the_command_line_is_taken(card: Path) -> None:
@@ -158,7 +166,7 @@ def test_tag_takes_a_photo_and_a_clip_without_the_extra(
     card: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The skipped clip was the only video, so the run needs no PyAV."""
+    """Without PyAV the clip goes with every other video, before any read: the photo is tagged."""
     (card / "IMG_0002.MOV").unlink()
     monkeypatch.setitem(sys.modules, "av", None)
     built: list[Any] = []
@@ -168,7 +176,7 @@ def test_tag_takes_a_photo_and_a_clip_without_the_extra(
     assert code == 0
     [(files, kwargs)] = built
     assert _names(files) == ["IMG_0001.JPG"]
-    assert kwargs == {"live_photos_skipped": 1}
+    assert kwargs == {"live_photos_skipped": 0, "videos_without_extra": 1}
 
 
 def test_tag_on_clips_alone_writes_an_empty_summary(card: Path, tmp_path: Path) -> None:
@@ -201,7 +209,7 @@ def test_watch_leaves_the_clip_out_of_a_settled_batch(card: Path) -> None:
 
     with (
         patch.object(cli_run, "setup_logging"),
-        patch.object(cli_run, "require_video_support"),
+        patch.object(cli_run, "video_support_for", return_value=True),
         patch.object(cli_run, "build_run_setup", return_value=contextlib.nullcontext(MagicMock())),
         patch.object(cli_run, "log_startup"),
         patch.object(cli_run, "process_batch", side_effect=process),

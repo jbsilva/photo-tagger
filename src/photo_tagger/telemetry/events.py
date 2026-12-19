@@ -326,6 +326,7 @@ class VideoStats:
     tagged: int = 0
     failed: int = 0
     live_photos_skipped: int = 0  # Live Photo clips the folder scan left out
+    without_extra: int = 0  # videos left out because the video extra is missing
     duration: str = ""  # the median clip length, bucketed, e.g. "10s-1m"
     decode: str = ""  # the median time to build a sheet, bucketed, e.g. "1-5s"
 
