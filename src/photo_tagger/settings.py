@@ -251,6 +251,8 @@ class VideoScanSettings:
 
     videos: bool = False
     video_ext: str = DEFAULT_VIDEO_EXTENSIONS
+    # The MOV of an iPhone Live Photo is skipped by a folder scan unless this is on.
+    video_live_photos: bool = False
 
 
 @dataclass(frozen=True)

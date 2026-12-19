@@ -177,6 +177,7 @@ def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
     table = {
         "videos": True,
         "video_ext": "mp4",
+        "video_live_photos": True,
         "video_frames": 4,
         "video_sheet_size": 1024,
     }
@@ -187,12 +188,14 @@ def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
     assert defaults.video == VideoSettings(
         videos=True,
         video_ext="mp4",
+        video_live_photos=True,
         video_frames=4,
         video_sheet_size=1024,
     )
     assert flags == {
         "videos": True,
         "video-ext": "mp4",
+        "video-live-photos": True,
         "video-frames": 4,
         "video-sheet-size": 1024,
     }
@@ -201,11 +204,11 @@ def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
 @pytest.mark.parametrize("command", ["show", "set", "vocabulary"])
 def test_the_scan_only_commands_take_the_video_scan_keys(command: str) -> None:
     """They scan with videos too, but the sheet settings are not theirs."""
-    table = {"videos": True, "video_ext": "mov", "video_frames": 4}
+    table = {"videos": True, "video_ext": "mov", "video_live_photos": True, "video_frames": 4}
 
     flags = cli_config_overrides({"video": table}, command=command)
 
-    assert flags == {"videos": True, "video-ext": "mov"}
+    assert flags == {"videos": True, "video-ext": "mov", "video-live-photos": True}
 
 
 def test_the_config_file_reaches_a_tag_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

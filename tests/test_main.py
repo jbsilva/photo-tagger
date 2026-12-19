@@ -2308,7 +2308,7 @@ def test_watch_tags_each_batch_with_one_shared_setup(tmp_path: Path) -> None:
     calls: list[list[Path]] = []
     setups: list[object] = []
 
-    def fake_process(image_files: list[Path], setup: object) -> None:
+    def fake_process(image_files: list[Path], setup: object, **_kwargs: object) -> None:
         calls.append(list(image_files))
         setups.append(setup)
         if len(calls) == 1:
@@ -2365,7 +2365,11 @@ def test_watch_records_one_undo_journal_per_batch(
     _settled_photo(inbox / "a.cr3")
     journals: list[UndoJournal | None] = []
 
-    def fake_process(image_files: list[Path], setup: Any) -> None:  # noqa: ANN401 - the run setup
+    def fake_process(
+        image_files: list[Path],
+        setup: Any,  # noqa: ANN401 - the run setup
+        **_kwargs: object,
+    ) -> None:
         journals.append(setup.journal)
         if len(journals) == 1:
             _settled_photo(inbox / "b.cr3")
@@ -2395,7 +2399,11 @@ def test_watch_records_nothing_when_the_undo_log_is_off(
     _settled_photo(inbox / "a.cr3")
     journals: list[UndoJournal | None] = []
 
-    def fake_process(image_files: list[Path], setup: Any) -> None:  # noqa: ANN401 - the run setup
+    def fake_process(
+        image_files: list[Path],
+        setup: Any,  # noqa: ANN401 - the run setup
+        **_kwargs: object,
+    ) -> None:
         journals.append(setup.journal)
 
     with (
@@ -2431,7 +2439,7 @@ def test_watch_keeps_going_after_a_batch_with_failures(tmp_path: Path) -> None:
     _settled_photo(inbox / "a.cr3")
     calls: list[list[Path]] = []
 
-    def failing_process(image_files: list[Path], _setup: object) -> None:
+    def failing_process(image_files: list[Path], _setup: object, **_kwargs: object) -> None:
         calls.append(list(image_files))
         if len(calls) == 1:
             _settled_photo(inbox / "b.cr3")
@@ -2456,7 +2464,7 @@ def test_watch_keeps_going_after_a_batch_that_could_not_run(tmp_path: Path) -> N
     _settled_photo(inbox / "a.cr3")
     calls: list[list[Path]] = []
 
-    def failing_process(image_files: list[Path], _setup: object) -> None:
+    def failing_process(image_files: list[Path], _setup: object, **_kwargs: object) -> None:
         calls.append(list(image_files))
         if len(calls) == 1:
             _settled_photo(inbox / "b.cr3")
@@ -2482,7 +2490,7 @@ def test_watch_offers_the_photos_of_a_batch_that_could_not_run_again(tmp_path: P
     first = _settled_photo(inbox / "a.cr3")
     calls: list[list[Path]] = []
 
-    def failing_once(image_files: list[Path], _setup: object) -> None:
+    def failing_once(image_files: list[Path], _setup: object, **_kwargs: object) -> None:
         calls.append(list(image_files))
         if len(calls) == 1:
             msg = "the server is down"
@@ -2513,7 +2521,7 @@ def test_watch_stops_after_an_interrupted_batch(tmp_path: Path) -> None:
     _settled_photo(inbox / "a.cr3")
     calls: list[list[Path]] = []
 
-    def interrupted_process(image_files: list[Path], _setup: object) -> None:
+    def interrupted_process(image_files: list[Path], _setup: object, **_kwargs: object) -> None:
         calls.append(list(image_files))
         _settled_photo(inbox / "b.cr3")
         raise BatchError(BatchTotals(total_files=1, interrupted=True))
@@ -3300,7 +3308,7 @@ def test_read_and_write_commands_report_an_unusable_input(tmp_path: Path, comman
         args += ["--artist", "Ada"]
 
     with (
-        patch.object(cli_fields, "resolve_image_batch", side_effect=DiscoveryError("unreadable")),
+        patch.object(cli_fields, "discover_batch", side_effect=DiscoveryError("unreadable")),
         pytest.raises(SystemExit) as exit_info,
     ):
         main_module.app(args)
@@ -4412,7 +4420,7 @@ def test_watch_counts_only_the_photos_it_tagged(tmp_path: Path) -> None:
         yield second
         raise KeyboardInterrupt
 
-    def process(image_files: list[Path], _setup: object) -> None:
+    def process(image_files: list[Path], _setup: object, **_kwargs: object) -> None:
         if image_files == first:
             raise BatchError(BatchTotals(total_files=2, success=1))
 

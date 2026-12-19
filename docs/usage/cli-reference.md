@@ -397,15 +397,21 @@ Tagging videos needs the video extra (`pip install 'photo-tagger[video]'`). If a
 extra and it is missing, `tag` and `watch` stop before the first model call. `show`, `set`, and
 `vocabulary` only read and write metadata, so they take videos without the extra.
 
-| Flag                   | Default                                 | Env var                         | Description                                                                                                         |
-| ---------------------- | --------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--videos`             | off                                     |                                 | Also take the videos in a folder. `show`, `set`, and `vocabulary` take it too.                                      |
-| `--video-ext` EXTS     | `mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm` |                                 | Comma-separated video extensions a folder scan takes with `--videos`.                                               |
-| `--video-frames` N     | `9`                                     | `PHOTO_TAGGER_VIDEO_FRAMES`     | Most frames on a contact sheet, from 1 to 16. A short clip gets fewer. A clip that barely changes gets fewer still. |
-| `--video-sheet-size` N | `1536`                                  | `PHOTO_TAGGER_VIDEO_SHEET_SIZE` | Long side of the contact sheet in pixels, from 256 to 4096. The default gives each of 9 frames 512 px.              |
+| Flag                   | Default                                 | Env var                         | Description                                                                                                               |
+| ---------------------- | --------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--videos`             | off                                     |                                 | Also take the videos in a folder. `show`, `set`, and `vocabulary` take it too.                                            |
+| `--video-ext` EXTS     | `mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm` |                                 | Comma-separated video extensions a folder scan takes with `--videos`.                                                     |
+| `--video-live-photos`  | off                                     |                                 | Also take the MOV of an iPhone Live Photo. A folder scan skips it by default, because its photo already shows the moment. |
+| `--video-frames` N     | `9`                                     | `PHOTO_TAGGER_VIDEO_FRAMES`     | Most frames on a contact sheet, from 1 to 16. A short clip gets fewer. A clip that barely changes gets fewer still.       |
+| `--video-sheet-size` N | `1536`                                  | `PHOTO_TAGGER_VIDEO_SHEET_SIZE` | Long side of the contact sheet in pixels, from 256 to 4096. The default gives each of 9 frames 512 px.                    |
 
-In the config file, these keys go in a `[video]` table: `videos`, `video_ext`, `video_frames`, and
-`video_sheet_size`.
+In the config file, these keys go in a `[video]` table: `videos`, `video_ext`, `video_live_photos`,
+`video_frames`, and `video_sheet_size`.
+
+A Live Photo clip carries a content identifier that links it to its photo. The skip reads that
+identifier from the clip. If the photo is in another folder, the skip works all the same. A clip you
+name with `--input` is always taken. The `--summary-file` JSON counts the skipped clips in
+`live_photos_skipped`.
 
 ## Pacing
 

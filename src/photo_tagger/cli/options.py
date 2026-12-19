@@ -1209,6 +1209,16 @@ class VideoScanConfig(VideoScanSettings):
             help="Comma-separated video extensions a folder scan takes with --videos",
         ),
     ] = DEFAULT_VIDEO_EXTENSIONS
+    video_live_photos: Annotated[
+        bool,
+        Parameter(
+            name=("--video-live-photos",),
+            help=(
+                "Also take the MOV of an iPhone Live Photo. A folder scan skips it by default: "
+                "its photo already shows the moment, and the clip would cost a model call"
+            ),
+        ),
+    ] = False
 
 
 @dataclass(frozen=True)

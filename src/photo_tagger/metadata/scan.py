@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from photo_tagger.config import TAG_QUICKTIME_CONTENT_IDENTIFIER
 from photo_tagger.metadata.codec import (
     PresenceBatch,
     accumulate_keyword_blocks,
@@ -20,6 +21,7 @@ from photo_tagger.metadata.exiftool_io import (
     build_target_index,
     images_for_block,
     managed_helper,
+    safe_exiftool_path,
 )
 from photo_tagger.metadata.tags import (
     FIELD_PRESENCE_TAGS,
@@ -74,6 +76,42 @@ def find_tagged_images(
     if tagged:
         logger.debug("tagged_images_detected", count=len(tagged))
     return tagged
+
+
+def find_live_photo_videos(
+    video_paths: Iterable[Path],
+    *,
+    et: ExifToolLike | None = None,
+) -> set[Path]:
+    """
+    Return the videos in *video_paths* that are the motion half of an iPhone Live Photo.
+
+    Apple sets the content identifier on those clips only. One batched read covers every video. A
+    read that fails finds none: tagging a Live Photo costs a model call, losing a video costs more.
+    """
+    by_target: dict[Path, Path] = {}
+    for path in video_paths:
+        try:
+            by_target[Path(safe_exiftool_path(path))] = path
+        except ValueError as exc:
+            logger.warning("unsafe_exiftool_path_skipped", path=str(path), error=str(exc))
+    if not by_target:
+        return set()
+    try:
+        blocks = batched_get_tags(
+            et,
+            files=[str(target) for target in by_target],
+            tags=[TAG_QUICKTIME_CONTENT_IDENTIFIER],
+        )
+    except EXIFTOOL_ERRORS as exc:
+        logger.warning("live_photo_check_failed", error=str(exc))
+        return set()
+    return {
+        by_target[source]
+        for block in blocks
+        if value_is_present(block.get(TAG_QUICKTIME_CONTENT_IDENTIFIER))
+        and (source := Path(str(block.get("SourceFile", "")))) in by_target
+    }
 
 
 def _unknown_images(

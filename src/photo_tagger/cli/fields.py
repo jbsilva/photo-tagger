@@ -51,7 +51,7 @@ from photo_tagger.cli.telemetry import INTERRUPTED_EXIT
 # Runtime import: cyclopts evaluates the Annotated[SidecarMode, ...] flag of the set command.
 from photo_tagger.config import exiftool_executable, is_video
 from photo_tagger.config_file import export_exiftool_path
-from photo_tagger.discovery import resolve_image_batch
+from photo_tagger.discovery import discover_batch
 from photo_tagger.errors import (
     DiscoveryError,
     FieldError,
@@ -224,17 +224,7 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     console = Console()
     # Errors go to stderr, so `show --json | jq` never reads one as a line of the report.
     errors = Console(stderr=True)
-    # resolve_image_batch raises rather than returning an empty batch, so "nothing matched" and
-    # "that path is unusable" arrive here as the same clean error.
-    try:
-        image_files = resolve_image_batch(
-            inputs,
-            scan_extensions(image_extensions, video),
-            recursive=recursive,
-        )
-    except DiscoveryError as exc:
-        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
-        raise SystemExit(1) from exc
+    image_files = _discover(errors, inputs, image_extensions, recursive=recursive, video=video)
     telemetry.note(photos=len(image_files))
     # One ExifTool process for the whole report: a folder of five thousand photos must not pay a
     # process spawn each.
@@ -415,16 +405,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
         )
         raise SystemExit(1)
 
-    try:
-        image_files = resolve_image_batch(
-            inputs,
-            scan_extensions(image_extensions, video),
-            recursive=recursive,
-        )
-    except DiscoveryError as exc:
-        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
-        raise SystemExit(1) from exc
-
+    image_files = _discover(errors, inputs, image_extensions, recursive=recursive, video=video)
     output = OutputConfig(
         backup_xmp=backup_xmp,
         sidecar_mode=sidecar_mode,
@@ -508,6 +489,39 @@ def _note_videos_get_sidecars(
             "[yellow]Videos get an XMP sidecar whatever the sidecar mode: photo-tagger never "
             "writes into a video file.[/yellow]",
         )
+
+
+def _discover(
+    errors: Console,
+    inputs: list[Path] | None,
+    image_extensions: str,
+    *,
+    recursive: bool,
+    video: VideoScanConfig,
+) -> list[Path]:
+    """
+    Resolve the files to read or write, or end the command with a clean message.
+
+    "Nothing matched" and "that path is unusable" end with exit 1. A scan that found only the clips
+    of Live Photos ends with exit 0, as tag does: the clips were left out on purpose.
+    """
+    try:
+        batch = discover_batch(
+            inputs,
+            scan_extensions(image_extensions, video),
+            recursive=recursive,
+            live_photos=video.video_live_photos,
+        )
+    except DiscoveryError as exc:
+        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
+        raise SystemExit(1) from exc
+    if not batch.files:
+        errors.print(
+            "[yellow]Every file found is the clip of a Live Photo, so there is nothing to do. "
+            "Pass --video-live-photos to take them.[/yellow]",
+        )
+        raise SystemExit(0)
+    return batch.files
 
 
 def _refuse_fields_no_target_can_hold(

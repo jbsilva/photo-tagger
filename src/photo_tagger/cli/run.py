@@ -489,9 +489,16 @@ def log_startup(setup: RunSetup) -> None:
     )
 
 
-def process_batch(image_files: list[Path], setup: RunSetup) -> None:
+def process_batch(
+    image_files: list[Path],
+    setup: RunSetup,
+    *,
+    live_photos_skipped: int = 0,
+) -> None:
     """
     Tag one resolved batch, writing the summary file and firing the telemetry beacon.
+
+    *live_photos_skipped* is how many Live Photo clips discovery left out, for the summary.
 
     Raises :class:`~photo_tagger.errors.BatchError` when any photo fails, which ``tag`` turns into
     exit 1 and ``watch`` logs before waiting for the next batch.
@@ -504,6 +511,7 @@ def process_batch(image_files: list[Path], setup: RunSetup) -> None:
         # Runs once before run_batch raises, so the summary file is written, the desktop alert
         # raised, and the telemetry beacon fired whether the batch succeeded fully or only
         # partially. A run that half failed is exactly the one worth being called back for.
+        totals.live_photos_skipped = live_photos_skipped
         notify(
             APP_NAME,
             alert_message(totals),
@@ -558,7 +566,7 @@ def process_batch(image_files: list[Path], setup: RunSetup) -> None:
         setup.earlier.add(image_files)
 
 
-def write_empty_summary(run: RunOptions) -> None:
+def write_empty_summary(run: RunOptions, *, live_photos_skipped: int = 0) -> None:
     """
     Write a summary of zero photos for a run that found nothing left to tag.
 
@@ -568,7 +576,11 @@ def write_empty_summary(run: RunOptions) -> None:
     """
     write_summary_file(
         run.artifacts.summary_file,
-        BatchTotals(workers=run.workers, dry_run=run.output.dry_run),
+        BatchTotals(
+            workers=run.workers,
+            dry_run=run.output.dry_run,
+            live_photos_skipped=live_photos_skipped,
+        ),
         started_at=datetime.now(tz=UTC),
         model_name=run.provider.model_name,
         provider_name=run.provider.provider_name,

@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     )
     from photo_tagger.metadata.scan import (
         find_field_presence,
+        find_live_photo_videos,
         find_tagged_images,
         iter_field_presence,
         read_keyword_sets,
@@ -74,6 +75,7 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
     ),
     "photo_tagger.metadata.scan": (
         "find_field_presence",
+        "find_live_photo_videos",
         "find_tagged_images",
         "iter_field_presence",
         "read_keyword_sets",
@@ -124,6 +126,7 @@ __all__ = [
     "caption_in_targets",
     "field_values",
     "find_field_presence",
+    "find_live_photo_videos",
     "find_tagged_images",
     "first_caption",
     "format_metadata_value",

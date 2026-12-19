@@ -79,7 +79,7 @@ def _cli_option_names(cls: type) -> dict[str, str]:
 # json_output = true`` from silently hijacking ``undo``, ``set``, or ``show``. A test checks each
 # list against the command's real flags, so a new flag must be added here or excluded on purpose.
 # The video flags of a scan, which the commands that only call ExifTool take as well.
-_VIDEO_SCAN_OPTIONS = ("videos", "video-ext")
+_VIDEO_SCAN_OPTIONS = ("videos", "video-ext", "video-live-photos")
 _COMMAND_ALLOWED_OPTIONS: dict[str, frozenset[str]] = {
     "doctor": frozenset({"model", "provider", "url", "api-key"}),
     "show": frozenset({"extensions", "recursive", *_VIDEO_SCAN_OPTIONS}),

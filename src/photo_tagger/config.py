@@ -504,6 +504,8 @@ TAG_QUICKTIME_CREATION_DATE = "QuickTime:CreationDate"
 TAG_QUICKTIME_CREATE_DATE = "QuickTime:CreateDate"
 # Keywords a phone or an editor wrote into the video. Read only: a write goes to the sidecar's XMP.
 TAG_QUICKTIME_KEYWORDS = "QuickTime:Keywords"
+# Apple writes it into the MOV of a Live Photo only; it links the clip to its still.
+TAG_QUICKTIME_CONTENT_IDENTIFIER = "QuickTime:ContentIdentifier"
 VIDEO_CAMERA_TAGS = (TAG_QUICKTIME_MODEL, TAG_QUICKTIME_CREATION_DATE, TAG_QUICKTIME_CREATE_DATE)
 
 # Camera/capture tags surfaced to the model as corroborative evidence. The prompt instructs the

@@ -114,6 +114,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
                     inputs,
                     scan_extensions(image_extensions, video),
                     recursive=recursive,
+                    live_photos=video.video_live_photos,
                 ),
             )
             if inputs

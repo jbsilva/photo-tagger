@@ -49,11 +49,11 @@ from photo_tagger.cli.telemetry import (
     Beacons,
     show_notice_if_due,
 )
-from photo_tagger.discovery import resolve_image_batch
+from photo_tagger.discovery import discover_batch
 from photo_tagger.errors import BatchError, PhotoTaggerError
 
 
-def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
+def tag(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group. NOSONAR
     inputs: InputsFlag = None,
     *,
     image_extensions: ImageExtensionsFlag = DEFAULT_EXTENSIONS,
@@ -200,15 +200,22 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     # Discovery first: building the run truncates the CSV report, opens the cache and validates the
     # model against the server. A batch that turns out to be empty should cost none of that, and
     # least of all last run's report.
+    discovered = discover_batch(
+        run.inputs,
+        run.scan_extensions(),
+        recursive=run.recursive,
+        live_photos=run.video.video_live_photos,
+    )
     image_files = cli_run.filter_batch(
-        resolve_image_batch(run.inputs, run.scan_extensions(), recursive=run.recursive),
+        discovered.files,
         run,
         newer_than=newer_than,
         older_than=older_than,
     )
+    skipped = discovered.live_photos_skipped
     if not image_files:
         logger.info("no_files_to_process_after_skipping")
-        cli_run.write_empty_summary(run)
+        cli_run.write_empty_summary(run, live_photos_skipped=skipped)
         beacons.emit(replace(beacons.base_run(), outcome=telemetry.OUTCOME_EMPTY))
         return
     # Before the run is built: that asks the server for its models and truncates the CSV report,
@@ -216,4 +223,4 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     cli_run.require_video_support(image_files)
     with cli_run.build_run_setup(run, beacons) as setup:
         cli_run.log_startup(setup)
-        cli_run.process_batch(image_files, setup)
+        cli_run.process_batch(image_files, setup, live_photos_skipped=skipped)

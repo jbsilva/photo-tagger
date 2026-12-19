@@ -305,3 +305,5 @@ class BatchTotals:
     rests_taken: int = 0
     # Ctrl-C stopped the batch before every photo had its turn.
     interrupted: bool = False
+    # Clips of iPhone Live Photos that the folder scan left out (see --video-live-photos).
+    live_photos_skipped: int = 0

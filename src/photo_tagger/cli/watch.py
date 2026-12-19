@@ -48,7 +48,7 @@ from photo_tagger.cli.telemetry import (
     show_notice_if_due,
 )
 from photo_tagger.config import VIDEO_EXTENSIONS, is_video
-from photo_tagger.discovery import parse_extensions
+from photo_tagger.discovery import parse_extensions, skip_live_photos
 from photo_tagger.errors import (
     BatchError,
     PhotoTaggerError,
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     from photo_tagger.cli.run import RunSetup
 
 
-def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group.
+def watch(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag group. NOSONAR
     inputs: WatchInputsFlag = None,
     *,
     image_extensions: ImageExtensionsFlag = DEFAULT_EXTENSIONS,
@@ -180,7 +180,26 @@ def _scans_videos(run: RunOptions) -> bool:
     )
 
 
-def _tag_watch_batch(image_files: list[Path], setup: RunSetup, watcher: watch_batches) -> int:
+def _named_files(inputs: list[Path]) -> set[Path]:
+    """Return the files named on the command line, resolved as the watcher yields them."""
+    named: set[Path] = set()
+    for path in inputs:
+        try:
+            resolved = path.resolve()
+            if resolved.is_file():
+                named.add(resolved)
+        except OSError:
+            continue
+    return named
+
+
+def _tag_watch_batch(
+    image_files: list[Path],
+    setup: RunSetup,
+    watcher: watch_batches,
+    *,
+    live_photos_skipped: int = 0,
+) -> int:
     """Tag one settled batch; return how many photos it tagged, and survive a failed batch."""
     from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
     from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - see the module docstring.
@@ -189,7 +208,7 @@ def _tag_watch_batch(image_files: list[Path], setup: RunSetup, watcher: watch_ba
     # month of imports into one journal.
     setup.start_journal()
     try:
-        cli_run.process_batch(image_files, setup)
+        cli_run.process_batch(image_files, setup, live_photos_skipped=live_photos_skipped)
     except BatchError as exc:
         # run_batch turns a Ctrl-C into an interrupted batch, and that must end the watch.
         if cli_run.was_interrupted(exc):
@@ -238,9 +257,13 @@ def _watch_batches(
             interval_seconds=watch_config.interval,
             settle_seconds=watch_config.settle,
         )
+        named = _named_files(inputs)
         for batch in watcher:
+            settled, skipped = (
+                (batch, 0) if run.video.video_live_photos else skip_live_photos(batch, keep=named)
+            )
             image_files = cli_run.filter_batch(
-                batch,
+                settled,
                 run,
                 newer_than=newer_than,
                 older_than=older_than,
@@ -248,6 +271,6 @@ def _watch_batches(
             if not image_files:
                 continue
             batches += 1
-            tagged += _tag_watch_batch(image_files, setup, watcher)
+            tagged += _tag_watch_batch(image_files, setup, watcher, live_photos_skipped=skipped)
     except KeyboardInterrupt:
         logger.info("watch_stopped_by_user", batches=batches, photos=tagged)

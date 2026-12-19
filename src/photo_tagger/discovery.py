@@ -2,19 +2,20 @@
 
 import os
 import threading
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import chain
 from typing import TYPE_CHECKING
 
 from filelock import FileLock, Timeout
 from loguru import logger
 
+from photo_tagger.config import VIDEO_EXTENSIONS
 from photo_tagger.errors import DiscoveryError
-from photo_tagger.metadata import find_tagged_images
+from photo_tagger.metadata import find_live_photo_videos, find_tagged_images
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Collection, Iterator
     from pathlib import Path
 
     from photo_tagger.metadata.exiftool_io import ExifToolLike
@@ -167,7 +168,21 @@ def resolve_image_files(
       ``.CR3``, ``.Cr3`` etc. so a Canon-style naming convention works on
       Linux and case-sensitive APFS volumes too.
     - Order is preserved and duplicates are removed.
+
+    It is a walk of the file system only: the watcher calls it on each poll, and the GUI on its UI
+    thread, so it never starts ExifTool.
     """
+    explicit, scanned = _split_inputs(inputs, ext_set, recursive=recursive)
+    return [*explicit, *scanned]
+
+
+def _split_inputs(
+    inputs: list[Path],
+    ext_set: set[str],
+    *,
+    recursive: bool,
+) -> tuple[list[Path], list[Path]]:
+    """Return the files named on the command line and the files a folder scan found, deduped."""
     casefolded_exts = {ext.casefold() for ext in ext_set}
     files_from_dirs: list[Path] = []
     files_explicit: list[Path] = []
@@ -189,23 +204,70 @@ def resolve_image_files(
     # Explicit files were resolved above and directory entries come from an already-resolved root,
     # so the string itself is a stable dedup key; re-resolving here would re-stat every file (and,
     # unguarded, let a flaky network mount raise where the guarded resolve() above would not).
-    combined: list[Path] = []
     seen: set[str] = set()
-    for f in chain(files_explicit, files_from_dirs):
-        key = str(f)
+    explicit = _first_of_each(files_explicit, seen)
+    return explicit, _first_of_each(files_from_dirs, seen)
+
+
+def _first_of_each(files: list[Path], seen: set[str]) -> list[Path]:
+    """Keep the files not in *seen*, in order, and add each to it."""
+    kept: list[Path] = []
+    for path in files:
+        key = str(path)
         if key not in seen:
-            combined.append(f)
+            kept.append(path)
             seen.add(key)
-    return combined
+    return kept
 
 
-def resolve_image_batch(
+@dataclass(frozen=True, slots=True)
+class DiscoveredBatch:
+    """The files a run found, and how many Live Photo clips it left out of them."""
+
+    files: list[Path]
+    live_photos_skipped: int = 0
+
+
+def skip_live_photos(
+    files: list[Path],
+    *,
+    keep: Collection[Path] = (),
+    et: ExifToolLike | None = None,
+) -> tuple[list[Path], int]:
+    """
+    Leave out the motion clips of iPhone Live Photos; return the rest and how many went.
+
+    A Live Photo is a still and a short MOV. The clip adds nothing the still does not show, so
+    tagging it costs a model call for nothing. The still need not be in the batch: the clip carries
+    the mark itself, so the rule holds in whatever order a watch sees the two. The files in *keep*
+    (named on the command line) stay, as the user asked for them by name.
+    """
+    candidates = [
+        path for path in files if path.suffix.casefold() in VIDEO_EXTENSIONS and path not in keep
+    ]
+    if not candidates:
+        return files, 0
+    live = find_live_photo_videos(candidates, et=et)
+    if not live:
+        return files, 0
+    for path in live:
+        logger.info("live_photo_video_skipped", file=str(path))
+    return [path for path in files if path not in live], len(live)
+
+
+def discover_batch(
     inputs: list[Path] | None,
     image_extensions: str,
     *,
     recursive: bool,
-) -> list[Path]:
-    """Resolve and validate a batch of images, exiting if the inputs are unusable."""
+    live_photos: bool,
+) -> DiscoveredBatch:
+    """
+    Resolve and validate a batch, exiting if the inputs are unusable.
+
+    Unless *live_photos* is set, the clips of Live Photos that a folder scan found are left out.
+    Only a scan that matched nothing raises: a folder of Live Photos alone is an empty batch.
+    """
     ext_set = parse_extensions(image_extensions)
     if not ext_set:
         msg = f"No valid extensions in {image_extensions!r}"
@@ -221,8 +283,8 @@ def resolve_image_batch(
         )
         raise DiscoveryError(msg)
 
-    image_files = resolve_image_files(inputs, ext_set, recursive=recursive)
-    if not image_files:
+    explicit, scanned = _split_inputs(inputs, ext_set, recursive=recursive)
+    if not explicit and not scanned:
         msg = f"No image files found in {[str(p) for p in inputs]}"
         logger.error(
             "no_image_files_found",
@@ -232,8 +294,28 @@ def resolve_image_batch(
         )
         raise DiscoveryError(msg)
 
-    logger.info("image_files_discovered", count=len(image_files))
-    return image_files
+    skipped = 0
+    if not live_photos:
+        scanned, skipped = skip_live_photos(scanned)
+    image_files = [*explicit, *scanned]
+    logger.info("image_files_discovered", count=len(image_files), live_photos_skipped=skipped)
+    return DiscoveredBatch(image_files, skipped)
+
+
+def resolve_image_batch(
+    inputs: list[Path] | None,
+    image_extensions: str,
+    *,
+    recursive: bool,
+    live_photos: bool = True,
+) -> list[Path]:
+    """Resolve and validate a batch of files; see :func:`discover_batch`."""
+    return discover_batch(
+        inputs,
+        image_extensions,
+        recursive=recursive,
+        live_photos=live_photos,
+    ).files
 
 
 def load_skip_list(skip_file: Path, *, appended_to: Path | None = None) -> set[str]:
