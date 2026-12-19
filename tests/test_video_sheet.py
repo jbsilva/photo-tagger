@@ -156,7 +156,8 @@ def test_preparing_never_writes_to_the_video(tmp_path: Path) -> None:
 
     prepare_video_for_agent(clip)
 
-    assert (clip.read_bytes(), clip.stat().st_mtime_ns) == before
+    after = (clip.read_bytes(), clip.stat().st_mtime_ns)
+    assert after == before
 
 
 def test_a_clip_that_starts_late_reports_times_within_its_length() -> None:

@@ -250,7 +250,11 @@ def test_show_scans_videos_without_the_extra(
         seen.append(image_file)
 
     with (
-        patch.object(cli_fields, "managed_helper", lambda _et: contextlib.nullcontext(MagicMock())),
+        patch.object(
+            cli_fields,
+            "managed_helper",
+            return_value=contextlib.nullcontext(MagicMock()),
+        ),
         patch.object(cli_fields, "_show_one", side_effect=show_one),
         contextlib.suppress(SystemExit),
     ):
