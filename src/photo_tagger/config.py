@@ -250,6 +250,12 @@ DEFAULT_JPEG_QUALITY = 80
 # pixels buy is text inside the frame: 640 is faster, 768 sees more detail, 896 reads large text,
 # 1024 reads fine text. Multiples of 128 line up with the vision tower's patch grid.
 DEFAULT_DIMENSIONS = 640
+# A video becomes one contact sheet: up to this many frames in a grid (9 is 3x3), with this long
+# side. A 1536 px sheet gives each of 9 tiles 512 px, close to a photo's 640, so one sheet costs
+# about as much prefill as two or three photos.
+DEFAULT_VIDEO_FRAMES = 9
+MAX_VIDEO_FRAMES = 16
+DEFAULT_VIDEO_SHEET_SIZE = 1536
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TOKENS = 1200
 DEFAULT_RETRIES = 5

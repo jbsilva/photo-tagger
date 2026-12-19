@@ -407,3 +407,4 @@ xmpdm
 libavformat
 fltp
 ascontiguousarray
+dhash

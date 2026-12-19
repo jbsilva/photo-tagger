@@ -591,6 +591,8 @@ source_modules = [
     "photo_tagger.script_guard",
     "photo_tagger.telemetry.events",
     "photo_tagger.templates",
+    "photo_tagger.video.quality",
+    "photo_tagger.video.sampling",
     "photo_tagger.vocabulary.trim",
 ]
 forbidden_modules = [

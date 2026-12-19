@@ -7,6 +7,10 @@ nothing heavy, so a pure submodule can be imported without pulling in a decoder.
 
 * :mod:`~photo_tagger.video.support`: whether PyAV loads here, and what its FFmpeg can decode.
 * :mod:`~photo_tagger.video.decode`: a video's header, and single frames decoded by time.
+* :mod:`~photo_tagger.video.quality` and :mod:`~photo_tagger.video.sampling`: the frame scores and
+  the pure policy that plans and chooses the frames.
+* :mod:`~photo_tagger.video.sheet`: the grid, and the JPEG of it.
+* :mod:`~photo_tagger.video.prepare`: :func:`prepare_video_for_agent`, all of the above in order.
 """
 
 import importlib
@@ -15,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from photo_tagger.video.decode import DecodedFrame, VideoInfo, VideoReader, open_video, probe
+    from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
     from photo_tagger.video.support import INSTALL_HINT, VideoSupport, video_support
 
 
@@ -23,6 +28,9 @@ _LAZY_EXPORTS: dict[str, str] = {
     "VideoInfo": "photo_tagger.video.decode",
     "VideoReader": "photo_tagger.video.decode",
     "open_video": "photo_tagger.video.decode",
+    "PreparedVideo": "photo_tagger.video.prepare",
+    "SheetSettings": "photo_tagger.video.prepare",
+    "prepare_video_for_agent": "photo_tagger.video.prepare",
     "probe": "photo_tagger.video.decode",
     "INSTALL_HINT": "photo_tagger.video.support",
     "VideoSupport": "photo_tagger.video.support",
@@ -42,10 +50,13 @@ def __getattr__(name: str) -> Any:  # noqa: ANN401 - PEP 562 lazy re-export retu
 __all__ = [
     "INSTALL_HINT",
     "DecodedFrame",
+    "PreparedVideo",
+    "SheetSettings",
     "VideoInfo",
     "VideoReader",
     "VideoSupport",
     "open_video",
+    "prepare_video_for_agent",
     "probe",
     "video_support",
 ]
