@@ -6,6 +6,7 @@ import ipaddress
 import threading
 import time
 import urllib.parse
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import pydantic_ai
@@ -388,8 +389,15 @@ def _run_with_length_retries(
     raise AssertionError
 
 
+def _images(image_bytes: BinaryContent | Sequence[BinaryContent]) -> list[BinaryContent]:
+    """Return the images of a request as a list, whether one came or several."""
+    if isinstance(image_bytes, Sequence):
+        return list(image_bytes)
+    return [image_bytes]
+
+
 def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling knob; bundling adds indirection
-    image_bytes: BinaryContent,
+    image_bytes: BinaryContent | Sequence[BinaryContent],
     agent: Agent[None, GeneratedMetadata],
     *,
     user_prompt: str | None = None,
@@ -400,6 +408,9 @@ def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling 
 ) -> InferenceResult:
     """
     Generate a short title, description, and keywords using a vision-language model.
+
+    *image_bytes* is one image, or several that go in the same request after the prompt (the
+    frames of a video, in order).
 
     Returns:
         :class:`InferenceResult` carrying the model output plus per-call token usage and
@@ -424,7 +435,7 @@ def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling 
     try:
         result = _run_with_length_retries(
             agent,
-            [prompt, image_bytes],
+            [prompt, *_images(image_bytes)],
             settings=settings,
             usage=run_usage,
         )

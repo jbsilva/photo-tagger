@@ -193,7 +193,7 @@ beacon never carries the error message, because messages can contain file paths.
 | Which photos            | `extensions` (known formats only), `recursive`, `skip_tagged`, `date_filter`, `skip_list`, `resume_list`                                                                                                                  |
 | Reports (CLI)           | `summary_file`, `csv_report`, `json_output`, `progress_bar`, `lock_file`, `otel`, `otel_content`, `console_log_level`, `file_log_level`                                                                                   |
 | Watching                | `watch_interval`, `watch_settle`                                                                                                                                                                                          |
-| Videos                  | `videos`, `video_live_photos`, `video_frames`, `video_sheet_size`                                                                                                                                                         |
+| Videos                  | `videos`, `video_live_photos`, `video_frames`, `video_sheet_size`, `video_layout`                                                                                                                                         |
 | GUI                     | `autosave` (**Save After Generating**)                                                                                                                                                                                    |
 
 The `duty`, `battery_floor`, and `battery_resume` fields are percentages, and `watch_interval` and

@@ -89,6 +89,16 @@ def compose(tiles: Sequence[np.ndarray], layout: SheetLayout, quality: int) -> b
         left = layout.gutter + column * (layout.tile_width + layout.gutter)
         top = layout.gutter + row * (layout.tile_height + layout.gutter)
         sheet.paste(tile, (left, top))
+    return _jpeg(sheet, quality)
+
+
+def encode_frame(pixels: np.ndarray, quality: int) -> bytes:
+    """Return one frame (an RGB array) as JPEG bytes, for the layout that sends frames apart."""
+    return _jpeg(Image.fromarray(pixels), quality)
+
+
+def _jpeg(image: Image.Image, quality: int) -> bytes:
+    """Encode *image* as a JPEG; the same pixels give the same bytes."""
     buffer = BytesIO()
-    sheet.save(buffer, format="JPEG", quality=quality)
+    image.save(buffer, format="JPEG", quality=quality)
     return buffer.getvalue()

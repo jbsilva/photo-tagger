@@ -15,8 +15,8 @@ This file lists all notable changes to this project. The format follows the
 - Videos: `--videos` tags the videos in a folder from one contact sheet of their frames, into a
   `clip.mp4.xmp` sidecar. It needs the `video` extra. The clip of an iPhone Live Photo is skipped,
   HDR frames are tone-mapped, videos join shoots, and a cached rerun does not decode the video
-  again. The GUI has an Include videos box
-  ([#19](https://github.com/jbsilva/photo-tagger/issues/19)).
+  again. `--video-layout frames` sends the frames as separate images. The GUI has an Include videos
+  box ([#19](https://github.com/jbsilva/photo-tagger/issues/19)).
 
 ### Fixed
 

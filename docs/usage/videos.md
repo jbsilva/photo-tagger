@@ -92,10 +92,11 @@ and last 64 KB, its header, and the sheet settings). See [Caching](../architectu
 
 ## Tune the sheet
 
-| Flag                 | Default | What it changes                                                                                       |
-| -------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| `--video-frames`     | `9`     | The most frames on the sheet, from 1 to 16.                                                           |
-| `--video-sheet-size` | `1536`  | The long side of the sheet in pixels. A larger sheet shows more detail and costs the model more time. |
+| Flag                 | Default | What it changes                                                                                                                                        |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--video-frames`     | `9`     | The most frames on the sheet, from 1 to 16.                                                                                                            |
+| `--video-sheet-size` | `1536`  | The long side of the sheet in pixels. A larger sheet shows more detail and costs the model more time.                                                  |
+| `--video-layout`     | `sheet` | `frames` sends each frame as its own image in one request, at half the sheet size. It costs more input tokens, and the model must take several images. |
 
 ## Limits
 

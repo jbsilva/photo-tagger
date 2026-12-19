@@ -63,7 +63,7 @@ from photo_tagger.pipeline.types import (
 
 def _invoke_model(
     agent: Agent[None, GeneratedMetadata],
-    jpeg_bytes: BinaryContent,
+    jpeg_bytes: BinaryContent | tuple[BinaryContent, ...],
     prompt: str,
     config: AnalysisConfig,
     callbacks: AnalysisCallbacks,
@@ -134,6 +134,9 @@ def _load_pixels(image_path: Path, config: AnalysisConfig) -> BinaryContent:
         )
 
 
+_ONE_IMAGE = "if the model takes one image per request, use --video-layout sheet"
+
+
 def _run_model_for_photo(
     source: PixelSource,
     agent: Agent[None, GeneratedMetadata],
@@ -143,7 +146,13 @@ def _run_model_for_photo(
 ) -> tuple[InferenceResult, bool]:
     """Load the source's bytes, call the model, and repair mixed writing systems when enabled."""
     jpeg_bytes = source.load()
-    inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
+    try:
+        inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
+    except Exception:
+        if source.media == "video" and config.video_layout == "frames":
+            # Some backends take one image per request and fail on several in their own words.
+            logger.warning("video_frames_request_failed", file=source.path.name, hint=_ONE_IMAGE)
+        raise
     if not config.repair_language or not _mixes_as_written(inference, config, source.path.name):
         return inference, False
     result, status = repair_mixed_script(
@@ -668,6 +677,7 @@ class _VideoPixels:
             max_frames=self.config.video_frames,
             sheet_size=self.config.video_sheet_size,
             jpeg_quality=self.config.jpeg_quality,
+            layout=self.config.video_layout,
         )
 
     def prepared(self) -> PreparedVideo:
@@ -716,9 +726,9 @@ class _VideoPixels:
         _remember_sheet(self.cache, fingerprint, sheet, file_name=self.video_path.name)
         return key
 
-    def load(self) -> BinaryContent:
-        """Return the sheet's JPEG."""
-        return self.prepared().content
+    def load(self) -> tuple[BinaryContent, ...]:
+        """Return the sheet's JPEG, or each frame's with the "frames" layout."""
+        return self.prepared().images
 
 
 def _answered(cache: InferenceCache, fingerprint: str, name: str) -> KnownSheet | None:
@@ -775,7 +785,7 @@ def _prompt_for(source: PixelSource, config: AnalysisConfig, context: ImageConte
     if not isinstance(source, _VideoPixels):
         return prompt
     times, duration = source.summary()
-    return f"{video_preface(len(times), duration)}\n\n{prompt}"
+    return f"{video_preface(len(times), duration, config.video_layout)}\n\n{prompt}"
 
 
 def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.

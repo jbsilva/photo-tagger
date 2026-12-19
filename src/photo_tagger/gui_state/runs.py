@@ -20,7 +20,9 @@ from photo_tagger.config import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
     DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
+    VideoLayout,
     is_video,
 )
 from photo_tagger.gui_state.files import (
@@ -99,6 +101,7 @@ class GenerateOptions:
     # A video's contact sheet: the most frames on it, and its long side in pixels.
     video_frames: int = DEFAULT_VIDEO_FRAMES
     video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
+    video_layout: VideoLayout = DEFAULT_VIDEO_LAYOUT
 
 
 def cache_namespace(model: str, options: GenerateOptions) -> str:

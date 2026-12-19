@@ -794,6 +794,7 @@ class RunCoordinator(QObject):
             pair_raw_jpeg=self._host.defaults.output.pair_raw_jpeg,
             video_frames=self._host.defaults.video.video_frames,
             video_sheet_size=self._host.defaults.video.video_sheet_size,
+            video_layout=self._host.defaults.video.video_layout,
         )
         # A watch batch without a cache file borrows the watch's, so a RAW that comes a poll after
         # its JPEG replays the JPEG's answer.

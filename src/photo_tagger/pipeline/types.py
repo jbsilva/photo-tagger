@@ -15,9 +15,11 @@ from photo_tagger.config import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_USER_PROMPT,
     DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
     SidecarMode,
     SidecarOverrides,
+    VideoLayout,
 )
 
 
@@ -116,6 +118,7 @@ class ProcessingOptions:
     jpeg_quality: int = DEFAULT_JPEG_QUALITY
     video_frames: int = DEFAULT_VIDEO_FRAMES
     video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
+    video_layout: VideoLayout = DEFAULT_VIDEO_LAYOUT
     max_new_keywords: int | None = None
     # The most levels a written keyword hierarchy keeps; 1 writes flat keywords, None any depth.
     max_keyword_depth: int | None = None
@@ -154,6 +157,7 @@ class ProcessingOptions:
             jpeg_quality=self.jpeg_quality,
             video_frames=self.video_frames,
             video_sheet_size=self.video_sheet_size,
+            video_layout=self.video_layout,
             retries=self.retries,
             repair_language=self.repair_language,
             vocabulary=self.vocabulary,
@@ -185,9 +189,11 @@ class AnalysisConfig:
     frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
     jpeg_dimensions: int = DEFAULT_DIMENSIONS
     jpeg_quality: int = DEFAULT_JPEG_QUALITY
-    # A video's contact sheet: at most this many frames, on a sheet with this long side.
+    # A video's contact sheet: at most this many frames, on a sheet with this long side, sent as
+    # the sheet or as the frames apart (video_layout).
     video_frames: int = DEFAULT_VIDEO_FRAMES
     video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
+    video_layout: VideoLayout = DEFAULT_VIDEO_LAYOUT
     retries: int = DEFAULT_RETRIES
     repair_language: bool = False
     vocabulary: Vocabulary | None = None
@@ -230,8 +236,8 @@ class PixelSource(Protocol):
         """Return the key the cache files the answer under, or None if there is none."""
         ...
 
-    def load(self) -> BinaryContent:
-        """Return the bytes the model gets, prepared once and kept for later calls."""
+    def load(self) -> BinaryContent | tuple[BinaryContent, ...]:
+        """Return the image or images the model gets, prepared once and kept for later calls."""
         ...
 
 

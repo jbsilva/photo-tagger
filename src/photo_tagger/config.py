@@ -262,6 +262,10 @@ DEFAULT_VIDEO_FRAMES = 9
 MAX_VIDEO_FRAMES = 16
 DEFAULT_VIDEO_SHEET_SIZE = 1536
 VIDEO_FRAMES_BOUNDS = Bounds(1, MAX_VIDEO_FRAMES)
+# How a video's frames reach the model: one contact sheet, which every backend takes, or the frames
+# as separate images in one request, for more input tokens.
+VideoLayout = Literal["sheet", "frames"]
+DEFAULT_VIDEO_LAYOUT: VideoLayout = "sheet"
 VIDEO_SHEET_SIZE_BOUNDS = Bounds(256, 4096)
 # The video containers a folder scan takes with --videos: what phones, cameras, and editors write.
 # VIDEO_EXTENSIONS is wider: it only keeps any video from counting as a RAW.
@@ -601,10 +605,11 @@ type MediaKind = Literal["photo", "video"]
 _OPENINGS: dict[MediaKind, str] = {
     "photo": "You generate structured metadata for a single photograph.",
     "video": (
-        "You generate structured metadata for a single video. You see it as a contact sheet: a "
-        "grid of frames sampled from the video in time order. Describe the video as a whole: what "
-        "happens, where, and who or what appears. Never describe the sheet itself: no field may "
-        "mention a grid, collage, contact sheet, split screen, panels, or frames."
+        "You generate structured metadata for a single video. You see frames sampled from it in "
+        "time order, as one contact sheet (a grid) or as separate images. Describe the video as a "
+        "whole: what happens, where, and who or what appears. Never describe how the frames are "
+        "shown: no field may mention a grid, collage, contact sheet, split screen, panels, or "
+        "frames."
     ),
 }
 

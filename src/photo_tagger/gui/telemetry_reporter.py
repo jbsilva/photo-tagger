@@ -210,6 +210,7 @@ class GuiTelemetryReporter:
                 video_live_photos=self._defaults.video.video_live_photos,
                 video_frames=self._defaults.video.video_frames,
                 video_sheet_size=self._defaults.video.video_sheet_size,
+                video_layout=self._defaults.video.video_layout,
             ),
         )
 

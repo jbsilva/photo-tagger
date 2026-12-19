@@ -43,7 +43,8 @@ def video_fingerprint(path: Path, settings: SheetSettings) -> str:
     facts = (
         f"v{SHEET_VERSION}\0{size}\0{info.codec}\0{info.duration!r}"
         f"\0{info.width}x{info.height}\0{info.rotation}"
-        f"\0{settings.max_frames}\0{settings.sheet_size}\0{settings.jpeg_quality}\0"
+        f"\0{settings.max_frames}\0{settings.sheet_size}\0{settings.jpeg_quality}"
+        f"\0{settings.layout}\0"
     )
     digest.update(facts.encode())
     digest.update(head)

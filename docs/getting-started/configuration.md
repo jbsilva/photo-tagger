@@ -211,6 +211,7 @@ video_ext = "mp4,mov,m4v,3gp,avi,mkv,mts,m2ts,webm"  # The video types a scan ta
 video_live_photos = false  # Also take the MOV of an iPhone Live Photo.
 video_frames = 9       # Most frames on a video's contact sheet, 1 to 16.
 video_sheet_size = 1536  # Long side of the sheet in pixels.
+video_layout = "sheet"   # "frames" sends each frame as its own image instead.
 
 [pacing]
 duty = 100             # Percent of the time the run may work; it rests for the remainder.

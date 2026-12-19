@@ -180,6 +180,7 @@ def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
         "video_live_photos": True,
         "video_frames": 4,
         "video_sheet_size": 1024,
+        "video_layout": "frames",
     }
 
     defaults = load_defaults({"video": table})
@@ -191,6 +192,7 @@ def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
         video_live_photos=True,
         video_frames=4,
         video_sheet_size=1024,
+        video_layout="frames",
     )
     assert flags == {
         "videos": True,
@@ -198,6 +200,7 @@ def test_the_config_file_sets_each_video_key(tmp_path: Path) -> None:
         "video-live-photos": True,
         "video-frames": 4,
         "video-sheet-size": 1024,
+        "video-layout": "frames",
     }
 
 
@@ -214,7 +217,10 @@ def test_the_scan_only_commands_take_the_video_scan_keys(command: str) -> None:
 def test_the_config_file_reaches_a_tag_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[video] video_frames ends up in the options the batch analyzes with."""
     cfg = tmp_path / "config.toml"
-    cfg.write_text("[video]\nvideo_frames = 4\nvideo_sheet_size = 768\n", encoding="utf-8")
+    cfg.write_text(
+        '[video]\nvideo_frames = 4\nvideo_sheet_size = 768\nvideo_layout = "frames"\n',
+        encoding="utf-8",
+    )
     monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(cfg))
     photo = tmp_path / "IMG.jpg"
     photo.write_bytes(b"\xff\xd8stub")
@@ -230,12 +236,22 @@ def test_the_config_file_reaches_a_tag_run(tmp_path: Path, monkeypatch: pytest.M
     ):
         _run_app(["--input", str(photo)])
 
-    assert (captured["options"].video_frames, captured["options"].video_sheet_size) == (4, 768)
+    options = captured["options"]
+    assert (options.video_frames, options.video_sheet_size, options.video_layout) == (
+        4,
+        768,
+        "frames",
+    )
 
 
 @pytest.mark.parametrize(
     "flag",
-    [["--video-frames", "0"], ["--video-frames", "17"], ["--video-sheet-size", "100"]],
+    [
+        ["--video-frames", "0"],
+        ["--video-frames", "17"],
+        ["--video-sheet-size", "100"],
+        ["--video-layout", "grid"],
+    ],
 )
 def test_the_sheet_settings_are_bounded(tmp_path: Path, flag: list[str]) -> None:
     """A frame count or sheet size out of bounds is refused."""

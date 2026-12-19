@@ -694,6 +694,7 @@ class WindowFacts:
     video_live_photos: bool = GUI_BASELINE.video_live_photos
     video_frames: int = GUI_BASELINE.video_frames
     video_sheet_size: int = GUI_BASELINE.video_sheet_size
+    video_layout: str = GUI_BASELINE.video_layout
 
 
 def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Settings:
@@ -756,4 +757,5 @@ def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Se
         video_live_photos=facts.video_live_photos,
         video_frames=facts.video_frames,
         video_sheet_size=facts.video_sheet_size,
+        video_layout=facts.video_layout,
     )

@@ -54,6 +54,7 @@ from photo_tagger.config import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_VIDEO_EXTENSIONS,
     DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
@@ -79,6 +80,7 @@ from photo_tagger.config import (
     LogLevel,
     ProviderName,
     SidecarMode,
+    VideoLayout,
     expand_tilde,
 )
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
@@ -1247,6 +1249,17 @@ class VideoConfig(VideoSettings, VideoScanConfig):
             ),
         ),
     ] = DEFAULT_VIDEO_SHEET_SIZE
+    video_layout: Annotated[
+        VideoLayout,
+        Parameter(
+            name=("--video-layout",),
+            help=(
+                "How a video's frames reach the model: 'sheet' sends one contact sheet, which "
+                "every backend takes; 'frames' sends each frame as its own image in one request, "
+                "for more input tokens. The model must accept several images"
+            ),
+        ),
+    ] = DEFAULT_VIDEO_LAYOUT
 
 
 @dataclass(slots=True, frozen=True)
@@ -1364,6 +1377,7 @@ def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
         video_live_photos=options.video.video_live_photos,
         video_frames=options.video.video_frames,
         video_sheet_size=options.video.video_sheet_size,
+        video_layout=options.video.video_layout,
     )
 
 

@@ -37,6 +37,7 @@ from photo_tagger.config import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_VIDEO_EXTENSIONS,
     DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
     DEFAULT_WORK_MINUTES,
     DUTY_PERCENT_BOUNDS,
@@ -63,6 +64,7 @@ from photo_tagger.config import (
     LogLevel,
     ProviderName,
     SidecarMode,
+    VideoLayout,
     env_config_overrides,
 )
 from photo_tagger.config_file import (
@@ -261,6 +263,7 @@ class VideoSettings(VideoScanSettings):
 
     video_frames: Annotated[int, VIDEO_FRAMES_BOUNDS] = DEFAULT_VIDEO_FRAMES
     video_sheet_size: Annotated[int, VIDEO_SHEET_SIZE_BOUNDS] = DEFAULT_VIDEO_SHEET_SIZE
+    video_layout: VideoLayout = DEFAULT_VIDEO_LAYOUT
 
 
 def scan_extensions(extensions: str, video: VideoScanSettings) -> str:
@@ -487,6 +490,7 @@ def to_processing_options(
         jpeg_quality=inference.jpeg_quality,
         video_frames=video.video_frames,
         video_sheet_size=video.video_sheet_size,
+        video_layout=video.video_layout,
         max_new_keywords=output.max_keywords,
         max_keyword_depth=output.max_keyword_depth,
         vocabulary=vocabulary,

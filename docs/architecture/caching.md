@@ -50,10 +50,12 @@ of them, and the run writes fresh entries. The old ones are never looked up agai
 
 ### Videos
 
-A video's answer is keyed by the hash of its contact sheet (`video-sheet:` and a BLAKE2b digest of
-the sheet's JPEG). The sheet holds every sheet setting (`--video-frames`, `--video-sheet-size`,
-`--jpeg-quality`), so a change to one of them changes the key. Videos use a namespace of their own,
-built by `build_video_cache_namespace()`. It holds the same inputs as the photo namespace, but not
+A video's answer is keyed by the hash of what the model sees: `video-sheet:` and a BLAKE2b digest of
+the sheet's JPEG. With `--video-layout frames`, the digest covers the word `frames` and each frame's
+length and JPEG bytes instead, so the two layouts of one clip never share an answer. The images hold
+every sheet setting (`--video-frames`, `--video-sheet-size`, `--video-layout`, `--jpeg-quality`), so
+a change to one of them changes the key. Videos use a namespace of their own, built by
+`build_video_cache_namespace()`. It holds the same inputs as the photo namespace, but not
 `--jpeg-dimensions` or `--jpeg-quality`. The first does not shape a sheet, so a change to it keeps
 every video answer. The second changes the sheet's bytes, so it changes the key through the sheet
 and not through the namespace.

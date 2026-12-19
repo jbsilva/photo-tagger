@@ -166,6 +166,7 @@ class GenerateWorker(QObject):
         self._video_namespace = video_cache_namespace(model, options)
         self._video_frames = options.video_frames
         self._video_sheet_size = options.video_sheet_size
+        self._video_layout = options.video_layout
         # The photos whose own answer this run got (no hint), so their paired RAWs can replay it.
         self._answered: set[Path] = set()
         self._jpeg_dimensions = options.jpeg_dimensions
@@ -413,6 +414,7 @@ class GenerateWorker(QObject):
             bypass_cache_all=bool(hint),
             video_frames=self._video_frames,
             video_sheet_size=self._video_sheet_size,
+            video_layout=self._video_layout,
         )
 
     def _generate_one(

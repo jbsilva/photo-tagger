@@ -114,7 +114,8 @@ contact sheet with `prepare_video_for_agent()` (in `video/prepare.py`):
     (`video/tonemap.py`).
 2. `video/sampling.py` splits the clip into equal parts and keeps the sharpest exposed frame of each
     part. It drops a frame that looks almost the same as the one before (`video/quality.py`).
-3. `video/sheet.py` lays the frames out in a grid with gray gutters and encodes one JPEG.
+3. `video/sheet.py` lays the frames out in a grid with gray gutters and encodes one JPEG. With
+    `--video-layout frames`, each frame is a JPEG of its own instead.
 
 The prompt opens with a line that gives the frame count, the clip length, and the order of the
 frames. A video has its own system prompt, on a second agent that the `Analyzer` builds only when a

@@ -15,6 +15,7 @@ from photo_tagger.config import (
     TAG_QUICKTIME_CREATE_DATE,
     TAG_QUICKTIME_CREATION_DATE,
     TAG_QUICKTIME_MODEL,
+    VideoLayout,
     one_line,
 )
 
@@ -118,9 +119,9 @@ def _camera_lines(camera_info: dict[str, str]) -> list[str]:
     return lines
 
 
-def video_preface(frame_count: int, duration: float) -> str:
+def video_preface(frame_count: int, duration: float, layout: VideoLayout = "sheet") -> str:
     """
-    Tell the model what the image is, before the rest of the prompt: a sheet of frames from a video.
+    Tell the model what the images are, before the rest of the prompt: frames from a video.
 
     Written by the code, not the user, so it stays out of the cache namespace. The frames carry no
     timestamps (text in the image leaks into keywords), so the order and the length are said here.
@@ -128,6 +129,12 @@ def video_preface(frame_count: int, duration: float) -> str:
     length = _spoken_duration(duration)
     if frame_count == 1:
         return f"The image is one frame from a video {length} long."
+    if layout == "frames":
+        return (
+            f"The {frame_count} images are frames from one video {length} long, in time order: "
+            f"image 1 first, image {frame_count} last. Describe the video as a whole, not each "
+            "frame."
+        )
     return (
         f"The image is a contact sheet of {frame_count} frames from one video {length} long, in "
         "time order: left to right, then top to bottom. Describe the video as a whole, not the "

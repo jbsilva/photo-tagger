@@ -25,6 +25,7 @@ from photo_tagger.config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_VIDEO_FRAMES,
+    DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
     DEFAULT_WORK_MINUTES,
 )
@@ -260,6 +261,7 @@ class Settings:
     video_live_photos: bool = False
     video_frames: int = DEFAULT_VIDEO_FRAMES
     video_sheet_size: int = DEFAULT_VIDEO_SHEET_SIZE
+    video_layout: str = DEFAULT_VIDEO_LAYOUT
     # GUI only.
     autosave: bool = False
 
