@@ -1,7 +1,7 @@
 """Analyze one photo: its prompt, the model call, the cache, the repair, and the vocabulary."""
 
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -38,7 +38,12 @@ if TYPE_CHECKING:
     from photo_tagger.models import GeneratedMetadata, InferenceResult
 
 
-from photo_tagger.pipeline.types import AnalysisCallbacks, AnalysisConfig, PhotoAnalysis
+from photo_tagger.pipeline.types import (
+    AnalysisCallbacks,
+    AnalysisConfig,
+    PhotoAnalysis,
+    PixelSource,
+)
 
 
 def _invoke_model(
@@ -115,23 +120,23 @@ def _load_pixels(image_path: Path, config: AnalysisConfig) -> BinaryContent:
 
 
 def _run_model_for_photo(
-    image_path: Path,
+    source: PixelSource,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
     contextual_prompt: str,
     callbacks: AnalysisCallbacks,
 ) -> tuple[InferenceResult, bool]:
-    """Prepare JPEG bytes, call the model, and repair mixed writing systems when enabled."""
-    jpeg_bytes = _load_pixels(image_path, config)
+    """Load the source's bytes, call the model, and repair mixed writing systems when enabled."""
+    jpeg_bytes = source.load()
     inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
-    if not config.repair_language or not _mixes_as_written(inference, config, image_path.name):
+    if not config.repair_language or not _mixes_as_written(inference, config, source.path.name):
         return inference, False
     result, status = repair_mixed_script(
         inference,
         lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
         output_language=config.output_language,
-        file_name=image_path.name,
-        as_written=lambda answer: _as_written(answer, config, image_path.name),
+        file_name=source.path.name,
+        as_written=lambda answer: _as_written(answer, config, source.path.name),
         api_key=sent_api_key(client_of_agent(agent)),
     )
     if status.answered and callbacks.on_repair is not None:
@@ -140,7 +145,7 @@ def _run_model_for_photo(
 
 
 def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and cache context.
-    image_path: Path,
+    source: PixelSource,
     cached: InferenceResult,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
@@ -150,32 +155,32 @@ def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and
     callbacks: AnalysisCallbacks,
 ) -> tuple[InferenceResult, bool]:
     """Repair a replayed mixed-script answer when enabled and update the cache if fixed."""
-    if not config.repair_language or not _mixes_as_written(cached, config, image_path.name):
+    if not config.repair_language or not _mixes_as_written(cached, config, source.path.name):
         return cached, False
     if _repair_tried(cache, content_key):
         # An earlier run asked and got a mixed answer back: the photo shows that text.
-        logger.info("foreign_script_repair_skipped", file=image_path.name, reason="tried_before")
+        logger.info("foreign_script_repair_skipped", file=source.path.name, reason="tried_before")
         return cached, False
     try:
-        jpeg_bytes = _load_pixels(image_path, config)
+        jpeg_bytes = source.load()
     except Exception as exc:  # noqa: BLE001 - a failed repair keeps the cached answer.
         # The cached answer is still good; losing it to a decoder hiccup would fail a tagged photo.
-        logger.warning("foreign_script_repair_failed", file=image_path.name, error=str(exc))
+        logger.warning("foreign_script_repair_failed", file=source.path.name, error=str(exc))
         return cached, False
     result, status = repair_replay(
         cached,
         lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
         output_language=config.output_language,
-        file_name=image_path.name,
-        as_written=lambda answer: _as_written(answer, config, image_path.name),
+        file_name=source.path.name,
+        as_written=lambda answer: _as_written(answer, config, source.path.name),
         api_key=sent_api_key(client_of_agent(agent)),
     )
     if status.answered and callbacks.on_repair is not None:
         callbacks.on_repair()
     if status is RepairStatus.FIXED:
-        safe_cache_put(cache, content_key, result, file_name=image_path.name)
+        safe_cache_put(cache, content_key, result, file_name=source.path.name)
     elif status is RepairStatus.MIXED_AGAIN:
-        _mark_repair_tried(cache, content_key, file_name=image_path.name)
+        _mark_repair_tried(cache, content_key, file_name=source.path.name)
     return result, status.answered
 
 
@@ -232,7 +237,7 @@ class _Resolution:
 
 
 def _replay(  # noqa: PLR0913 - the cached answer and what a repair of it needs.
-    image_path: Path,
+    source: PixelSource,
     cached: InferenceResult,
     *,
     agent: Agent[None, GeneratedMetadata],
@@ -242,9 +247,9 @@ def _replay(  # noqa: PLR0913 - the cached answer and what a repair of it needs.
     callbacks: AnalysisCallbacks,
 ) -> _Resolution:
     """Replay a cached answer, repairing it first when it mixes writing systems."""
-    logger.info("cache_hit", file=image_path.name)
+    logger.info("cache_hit", file=source.path.name)
     result, repaired = _repair_cached_result(
-        image_path,
+        source,
         cached,
         agent,
         config,
@@ -260,7 +265,7 @@ def _replay(  # noqa: PLR0913 - the cached answer and what a repair of it needs.
 
 
 def _replay_cached(  # noqa: PLR0913 - the lookup and what a replay of it needs.
-    image_path: Path,
+    source: PixelSource,
     *,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
@@ -269,11 +274,11 @@ def _replay_cached(  # noqa: PLR0913 - the lookup and what a replay of it needs.
     callbacks: AnalysisCallbacks,
 ) -> _Resolution | None:
     """Replay the answer the cache holds for *content_key*, or return None on a miss."""
-    cached = safe_cache_get(cache, content_key, file_name=image_path.name)
+    cached = safe_cache_get(cache, content_key, file_name=source.path.name)
     if cached is None:
         return None
     return _replay(
-        image_path,
+        source,
         cached,
         agent=agent,
         config=config,
@@ -284,7 +289,7 @@ def _replay_cached(  # noqa: PLR0913 - the lookup and what a replay of it needs.
 
 
 def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
-    image_path: Path,
+    source: PixelSource,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
     *,
@@ -303,7 +308,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
                 inflight_map[content_key] = threading.Event()
         if leader_event is None:
             return _lead_inference(
-                image_path,
+                source,
                 agent,
                 config,
                 contextual_prompt=contextual_prompt,
@@ -316,7 +321,7 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
         finished = leader_event.wait(timeout=_leader_wait_seconds(config))
         # As any cache hit: a leader whose repair failed cached its mixed-script answer.
         hit = _replay_cached(
-            image_path,
+            source,
             agent=agent,
             config=config,
             cache=cache,
@@ -332,13 +337,13 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
     # The leader hangs past every request it may make: pay our own call rather than wait on, and
     # cache it like a leader would, so the next photo with these pixels need not pay again.
     inference, repaired = _run_model_for_photo(
-        image_path,
+        source,
         agent,
         config,
         contextual_prompt,
         callbacks,
     )
-    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=image_path)
+    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=source.path)
     return _Resolution(inference, repaired=repaired)
 
 
@@ -350,7 +355,7 @@ def _leader_wait_seconds(config: AnalysisConfig) -> float:
 
 
 def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its waiters watch.
-    image_path: Path,
+    source: PixelSource,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
     *,
@@ -366,7 +371,7 @@ def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its wait
         # A leader that finished between our cache miss and the lock left no entry to wait on, but
         # its answer: a second look saves paying for the same pixels twice.
         hit = _replay_cached(
-            image_path,
+            source,
             agent=agent,
             config=config,
             cache=cache,
@@ -376,7 +381,7 @@ def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its wait
         if hit is not None:
             return hit
         inference, repaired = _run_model_for_photo(
-            image_path,
+            source,
             agent,
             config,
             contextual_prompt,
@@ -388,7 +393,7 @@ def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its wait
             inference,
             repaired=repaired,
             config=config,
-            path=image_path,
+            path=source.path,
         )
         return _Resolution(inference, repaired=repaired)
     finally:
@@ -400,7 +405,7 @@ def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its wait
 
 
 def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight dedup and callbacks.
-    image_path: Path,
+    source: PixelSource,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
     *,
@@ -411,7 +416,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
     callbacks: AnalysisCallbacks,
 ) -> _Resolution:
     """
-    Resolve the answer for *image_path* and where it came from (see :class:`_Resolution`).
+    Resolve the answer for *source* and where it came from (see :class:`_Resolution`).
 
     Coordinates cache lookups, optional per-content-key concurrent deduplication (*inflight*), cache
     refresh bypasses, and mixed-script repair before caching.
@@ -421,7 +426,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
     """
     if cache is None or content_key is None or config.bypass_cache_all:
         inference, repaired = _run_model_for_photo(
-            image_path,
+            source,
             agent,
             config,
             contextual_prompt,
@@ -431,7 +436,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
 
     if not config.bypass_cache_read:
         hit = _replay_cached(
-            image_path,
+            source,
             agent=agent,
             config=config,
             cache=cache,
@@ -442,7 +447,7 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
             return hit
         if inflight is not None:
             return _resolve_inflight_miss(
-                image_path,
+                source,
                 agent,
                 config,
                 contextual_prompt=contextual_prompt,
@@ -453,13 +458,13 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
             )
 
     inference, repaired = _run_model_for_photo(
-        image_path,
+        source,
         agent,
         config,
         contextual_prompt,
         callbacks,
     )
-    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=image_path)
+    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=source.path)
     return _Resolution(inference, repaired=repaired)
 
 
@@ -546,18 +551,42 @@ def _usable_stand_in(
     return None
 
 
-def _content_key(
-    image_path: Path,
-    context: ImageContext,
-    *,
-    stand_in: Path | None,
-    et: ExifToolLike,
-) -> str | None:
-    """Return the cache key of the pixels the model sees: the stand-in's, when there is one."""
-    if stand_in is None:
-        return content_cache_key(image_path, context.content_hash)
-    with target_lock(stand_in):  # the stand-in's own worker may be writing it (see _load_pixels)
-        return content_cache_key(stand_in, read_content_hash(stand_in, et=et))
+@dataclass(slots=True)
+class _PhotoPixels:
+    """
+    A photo's pixels as the model sees them, or those of the JPEG that stands in for its RAW.
+
+    The bytes are prepared on the first :meth:`load` and kept: a repair asks for them again.
+    """
+
+    image_path: Path
+    stand_in: Path | None
+    config: AnalysisConfig
+    _loaded: BinaryContent | None = field(default=None, init=False)
+
+    @property
+    def path(self) -> Path:
+        """The stand-in, when there is one, else the photo."""
+        return self.stand_in or self.image_path
+
+    @property
+    def reads_content_hash(self) -> bool:
+        """The photo's own read carries its hash; a stand-in's is read apart (see cache_key)."""
+        return self.stand_in is None
+
+    def cache_key(self, context: ImageContext, *, et: ExifToolLike) -> str | None:
+        """Return the cache key of the pixels the model sees: the stand-in's, when there is one."""
+        if self.stand_in is None:
+            return content_cache_key(self.image_path, context.content_hash)
+        # The stand-in's own worker may be writing it (see _load_pixels).
+        with target_lock(self.stand_in):
+            return content_cache_key(self.stand_in, read_content_hash(self.stand_in, et=et))
+
+    def load(self) -> BinaryContent:
+        """Prepare the JPEG the model gets, once."""
+        if self._loaded is None:
+            self._loaded = _load_pixels(self.path, self.config)
+        return self._loaded
 
 
 def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI frontends.
@@ -585,13 +614,12 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     """
     cb = callbacks or AnalysisCallbacks()
     use_cache = cache is not None and not config.bypass_cache_all
-    stand_in = _usable_stand_in(image_path, stand_in, config)
-    pixels = stand_in or image_path
+    source = _PhotoPixels(image_path, _usable_stand_in(image_path, stand_in, config), config)
     with managed_helper(et) as helper:
         context = read_image_context(
             image_path,
             et=helper,
-            include_content_hash=use_cache and stand_in is None,
+            include_content_hash=use_cache and source.reads_content_hash,
             field_tags=config.field_tags,
             # The write that follows replaces keywords and captions with what it was given, so
             # a photo whose metadata could not be read fails rather than lose it.
@@ -602,14 +630,12 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
         if cb.on_context is not None:
             cb.on_context(context)
 
-        if stand_in is not None:
-            logger.info("analyzing_pair_from", file=image_path.name, pixels=stand_in.name)
+        if source.path != image_path:
+            logger.info("analyzing_pair_from", file=image_path.name, pixels=source.path.name)
         contextual_prompt = _build_analysis_prompt(config, context)
-        content_key = (
-            _content_key(image_path, context, stand_in=stand_in, et=helper) if use_cache else None
-        )
+        content_key = source.cache_key(context, et=helper) if use_cache else None
         resolution = _resolve_photo_inference(
-            pixels,
+            source,
             agent,
             config,
             contextual_prompt=contextual_prompt,

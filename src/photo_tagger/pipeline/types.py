@@ -1,7 +1,7 @@
 """The data the pipeline takes and gives back: options, outcomes, and batch totals."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from photo_tagger.config import (
     DEFAULT_DIMENSIONS,
@@ -23,10 +23,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from pydantic_ai import BinaryContent
+
     from photo_tagger.fields import ExtraFields
     from photo_tagger.metadata import (
         ImageContext,
     )
+    from photo_tagger.metadata.exiftool_io import ExifToolLike
     from photo_tagger.models import InferenceResult
     from photo_tagger.vocabulary import Vocabulary
 
@@ -181,6 +184,34 @@ class AnalysisConfig:
     bypass_cache_read: bool = False
     # Per-photo hint: skip both cache lookup and cache write so one-off hints never pollute cache.
     bypass_cache_all: bool = False
+
+
+class PixelSource(Protocol):
+    """
+    What the model sees for one file, and the cache key of it.
+
+    The analysis asks a source for these two things and nothing else, so the cache, the in-flight
+    de-duplication, and the language repair run the same whatever the pixels come from: a photo, the
+    JPEG that stands in for its RAW, or the frames of a video.
+    """
+
+    @property
+    def path(self) -> Path:
+        """The file the pixels come from, the one log lines name."""
+        ...
+
+    @property
+    def reads_content_hash(self) -> bool:
+        """Say whether the metadata read must also ask ExifTool for the image data hash."""
+        ...
+
+    def cache_key(self, context: ImageContext, *, et: ExifToolLike) -> str | None:
+        """Return the key the cache files the answer under, or None if there is none."""
+        ...
+
+    def load(self) -> BinaryContent:
+        """Return the bytes the model gets, prepared once and kept for later calls."""
+        ...
 
 
 @dataclass(slots=True, frozen=True)

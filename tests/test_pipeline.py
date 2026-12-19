@@ -38,7 +38,7 @@ from photo_tagger.pipeline import (
     analyze_photo,
     run_batch,
 )
-from photo_tagger.pipeline.analysis import _resolve_photo_inference
+from photo_tagger.pipeline.analysis import _PhotoPixels, _resolve_photo_inference
 from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.batch import _may_hold_copies
 from photo_tagger.pipeline.context import (
@@ -797,7 +797,7 @@ def _resolve_for_ctx(
     content_key: str,
 ) -> tuple[InferenceResult, bool]:
     resolution = _resolve_photo_inference(
-        path,
+        _PhotoPixels(path, None, ctx.analyzer.config),
         ctx.analyzer.agent,
         ctx.analyzer.config,
         contextual_prompt=contextual_prompt,
