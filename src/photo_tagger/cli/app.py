@@ -87,9 +87,10 @@ def doctor(
     # captured in the report itself, not the logs.
     logger.remove()
     # Here, not at the top: the checks load the HTTP client, which no other command needs.
-    from photo_tagger.diagnostics import render_report, run_checks  # noqa: PLC0415
+    from photo_tagger.diagnostics import check_video, render_report, run_checks  # noqa: PLC0415
 
-    results = run_checks(provider, model, api_base_url=url, api_key=api_key)
+    # The video row is the command's own: the GUI's connection test runs the same checks.
+    results = [*run_checks(provider, model, api_base_url=url, api_key=api_key), check_video()]
     telemetry.note(
         checks_failed=sum(not result.ok for result in results),
         problems=joined(result.problem for result in results),

@@ -51,7 +51,14 @@ jobs:
         # --locked fails on a drifted uv.lock instead of silently re-resolving it.
         # --no-build keeps third-party sdist build code from running during install;
         # --no-binary-package exempts photo-tagger itself, which only exists as source.
-        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test
+        # The video extra brings PyAV, so the video tests run instead of skipping.
+        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test --extra video
+
+      - name: Ensure PyAV is importable
+        # Fail loudly here rather than letting importorskip silently skip the video tests.
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra video
+          python -c "import av"
 
       - name: Run tests
         env:
@@ -59,7 +66,9 @@ jobs:
           PHOTO_TAGGER_REQUIRE_EXIFTOOL: "1"
         # The coverage floor lives here, not in [tool.coverage.report]: there it would also fail
         # every local run of a single test.
-        run: uv run --locked --no-build --no-binary-package photo-tagger pytest --cov-fail-under=90
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra video
+          pytest --cov-fail-under=90
 
       - name: Upload coverage to Codecov
         # Upload even when a test fails: pytest-cov still writes the report at session end.
@@ -109,11 +118,15 @@ jobs:
         run: python scripts/install_exiftool.py "$RUNNER_TEMP/exiftool"
 
       - name: Install dependencies (with the gui extra)
-        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test --extra gui
+        run: >-
+          uv sync --locked --no-build --no-binary-package photo-tagger --group test --extra gui
+          --extra video
 
       - name: Ensure PySide6 is importable
         # Fail loudly here rather than letting importorskip silently skip the whole suite.
-        run: uv run --locked --no-build --no-binary-package photo-tagger python -c "import PySide6"
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
+          python -c "import PySide6"
 
       - name: Run GUI tests
         env:
@@ -122,7 +135,7 @@ jobs:
         # freeze.
         # The coverage of the Qt shell goes to its own report: the unit run leaves the package out.
         run: >-
-          uv run --locked --no-build --no-binary-package photo-tagger
+          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
           pytest tests/gui -m gui -n 0
           --cov-config=tests/coverage-gui.toml --cov-report=xml:reports/coverage-gui.xml
 
@@ -153,10 +166,11 @@ jobs:
           python-version-file: "pyproject.toml"
 
       - name: Install dev dependencies
-        # The gui extra brings PySide6, whose stubs zuban needs to check the gui package.
+        # The gui extra brings PySide6, whose stubs zuban needs to check the gui package; the video
+        # extra brings PyAV, which zuban and pycroscope need for the video package.
         run: >-
           uv sync --locked --no-build --no-binary-package photo-tagger --group dev --group test
-          --extra gui
+          --extra gui --extra video
 
       - name: ruff check
         run: uv run --locked --no-build --no-binary-package photo-tagger ruff check .
@@ -165,12 +179,14 @@ jobs:
         run: uv run --locked --no-build --no-binary-package photo-tagger ruff format --check .
 
       - name: zuban type check
-        run: uv run --locked --no-build --no-binary-package photo-tagger --extra gui zuban check
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
+          zuban check
 
       - name: pycroscope static analysis
         # Same invocation as the pre-commit hook; a hookless fork PR must not bypass it.
         run: >-
-          uv run --locked --no-build --no-binary-package photo-tagger
+          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
           pycroscope --config-file pyproject.toml
 
       - name: import-linter layering

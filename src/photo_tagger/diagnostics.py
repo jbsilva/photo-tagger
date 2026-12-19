@@ -1,9 +1,10 @@
 """
 Environment diagnostics for the ``photo-tagger doctor`` command.
 
-Runs a short checklist (ExifTool on PATH, provider reachable, requested model served) and reports
-each result. The checks are plain functions that return structured :class:`CheckResult` values
-instead of printing, so they are easy to unit-test; only :func:`render_report` touches the terminal.
+Runs a short checklist (ExifTool on PATH, provider reachable, requested model served, the video
+extra) and reports each result. The checks are plain functions that return structured
+:class:`CheckResult` values instead of printing, so they are easy to unit-test; only
+:func:`render_report` touches the terminal.
 """
 
 import subprocess  # nosec B404  # only used to ask ExifTool for its version
@@ -21,7 +22,7 @@ from photo_tagger.config_file import (
     find_config_file,
     load_config,
 )
-from photo_tagger.errors import ProviderError
+from photo_tagger.errors import ProviderError, VideoSupportError
 from photo_tagger.metadata.exiftool_io import (
     MINIMUM_EXIFTOOL_VERSION,
     parse_exiftool_version,
@@ -184,6 +185,29 @@ def check_config() -> CheckResult:
     notes += [describe_ignored_key(*entry) for entry in ignored_config_keys(load_config())]
     detail = "; ".join([str(path) if path else "none (defaults)", *notes])
     return CheckResult("Configuration", ok=True, detail=detail, note=bool(notes))
+
+
+def check_video() -> CheckResult:
+    """
+    Report whether the video extra is installed, and what its FFmpeg cannot decode.
+
+    Never a failure: video tagging is optional, and doctor exits 1 on any failed check. A missing
+    extra is a plain line, not a note, so a photo-only install still reads as all clear.
+    """
+    from photo_tagger.video import video_support  # noqa: PLC0415 - loads PyAV, doctor only.
+
+    try:
+        support = video_support()
+    except VideoSupportError as exc:
+        if isinstance(exc.__cause__, ImportError):
+            return CheckResult("Video", ok=True, detail="not installed (the video extra adds it)")
+        # Installed but broken: the user asked for video tagging, so this is worth a note.
+        return CheckResult("Video", ok=True, detail=str(exc), note=True)
+    detail = f"PyAV {support.av_version}, FFmpeg {support.ffmpeg_version}"
+    if support.missing_decoders:
+        missing = ", ".join(support.missing_decoders)
+        return CheckResult("Video", ok=True, detail=f"{detail}; cannot decode {missing}", note=True)
+    return CheckResult("Video", ok=True, detail=detail)
 
 
 def run_checks(

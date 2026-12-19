@@ -31,19 +31,23 @@ release that new.
 The project splits its non-core dependencies in two ways. Each way has a different purpose:
 
 - `[project.optional-dependencies]` are user-facing extras that ship with the package. There are
-    two. `gui` (PySide6) is the desktop GUI. Users install it on demand with
+    three. `gui` (PySide6) is the desktop GUI. Users install it on demand with
     `pip install 'photo-tagger[gui]'` or `uv tool install 'photo-tagger[gui]'`. Because the GUI is
     an extra, the base install stays Qt-free. `otel` (the OpenTelemetry SDK and its OTLP/HTTP
-    exporter) is what `--otel` needs.
+    exporter) is what `--otel` needs. `video` (PyAV) decodes video frames for video tagging. The
+    PyPI wheels of PyAV bundle an FFmpeg built with libx264 and libx265, so that FFmpeg is under the
+    GPL. A user who installs the extra accepts that. A bundle that we ship (the PyInstaller app)
+    must not include it without a decision on the license.
 - `[dependency-groups]` (`dev`, `test`, `docs`, `package`) are contributor tooling. `package` holds
     PyInstaller, for the macOS app bundle. The project does not publish them to end users. You sync
     them with `uv sync --group dev --group test`. CI installs the linters, type checker, test
     runner, and docs builder the same way.
 
-To work on the GUI locally, sync the extra alongside the dev groups:
+To work on the GUI or the video code locally, sync the extras alongside the dev groups. The poe
+tasks `test`, `test-gui`, `typecheck`, and `pycroscope` install the extras they need themselves:
 
 ```bash
-uv sync --extra gui --group dev --group test
+uv sync --extra gui --extra video --group dev --group test
 ```
 
 ## Renovate

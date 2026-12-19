@@ -108,3 +108,7 @@ class DngDecodeError(PhotoTaggerError):
 
 class ImageDecodeError(PhotoTaggerError):
     """A photo cannot be decoded into an image worth sending to the model."""
+
+
+class VideoSupportError(PhotoTaggerError):
+    """A batch holds a video, but PyAV (the ``video`` extra) is missing or will not load."""

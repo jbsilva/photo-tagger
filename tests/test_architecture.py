@@ -55,6 +55,12 @@ def test_the_gui_state_contract_covers_every_module_but_the_gui() -> None:
     assert _listed(contract) == _modules() - {"gui", "gui_state"}
 
 
+def test_the_pyav_contract_covers_every_module_but_the_video_package() -> None:
+    """PyAV is an optional extra that only the video package may import, so list every other."""
+    contract = _contracts()["Only the video package imports PyAV"]
+    assert _listed(contract) == _modules() - {"video"}
+
+
 def test_the_architecture_page_lists_every_module() -> None:
     """The module table is the map a contributor reads first, so a new module needs a row."""
     page = (ROOT / "docs" / "architecture" / "index.md").read_text(encoding="utf-8")

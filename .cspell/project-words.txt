@@ -400,3 +400,6 @@ smpte
 AVCHD
 setsar
 MJPEG
+prores
+pyav
+libavformat

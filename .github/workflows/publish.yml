@@ -53,7 +53,13 @@ jobs:
         run: python scripts/install_exiftool.py "$RUNNER_TEMP/exiftool"
 
       - name: Install dependencies
-        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test
+        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test --extra video
+
+      - name: Ensure PyAV is importable
+        # Fail loudly here rather than letting importorskip silently skip the video tests.
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra video
+          python -c "import av"
 
       - name: Verify version sync and tag parity
         # The script reads GITHUB_REF and GITHUB_REF_NAME, which the runner always sets.
@@ -67,7 +73,7 @@ jobs:
         env:
           # A missing ExifTool fails the run instead of quietly skipping the real-binary tests.
           PHOTO_TAGGER_REQUIRE_EXIFTOOL: "1"
-        run: uv run --locked --no-build --no-binary-package photo-tagger pytest
+        run: uv run --locked --no-build --no-binary-package photo-tagger --extra video pytest
 
       - name: Build package
         run: uv build

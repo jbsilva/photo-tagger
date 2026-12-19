@@ -973,6 +973,41 @@ def test_read_prompt_file_returns_default_when_none() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def _host_video_check_left_out() -> Iterator[None]:
+    """Keep the doctor tests off the host's PyAV: whether it is installed is not theirs to test."""
+    from photo_tagger.diagnostics import CheckResult  # noqa: PLC0415 - test-local import.
+
+    video = CheckResult("Video", ok=True, detail="PyAV 19.1.0, FFmpeg 9.1")
+    with patch("photo_tagger.diagnostics.check_video", return_value=video):
+        yield
+
+
+@pytest.mark.parametrize(
+    ("pyav", "shown"),
+    [(None, "not installed (the video extra adds it)"), ("real", "PyAV ")],
+)
+def test_doctor_shows_the_video_row_with_and_without_the_extra(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    pyav: str | None,
+    shown: str,
+) -> None:
+    """Either way the row is there, and neither way fails the run."""
+    from photo_tagger.diagnostics import CheckResult  # noqa: PLC0415 - test-local import.
+
+    if pyav is None:
+        monkeypatch.setitem(sys.modules, "av", None)
+    else:
+        pytest.importorskip("av")
+    ok = [CheckResult("ExifTool", ok=True, detail="/usr/bin/exiftool")]
+    with patch("photo_tagger.diagnostics.run_checks", return_value=ok):
+        main_module.doctor(provider="lmstudio", model="m", url=None, api_key=None)
+
+    assert shown in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("_host_video_check_left_out")
 def test_doctor_exits_zero_when_all_checks_pass() -> None:
     """A clean checklist returns normally (cyclopts treats no SystemExit as exit 0)."""
     from photo_tagger.diagnostics import CheckResult  # noqa: PLC0415 - test-local import.
@@ -983,6 +1018,7 @@ def test_doctor_exits_zero_when_all_checks_pass() -> None:
         main_module.doctor(provider="lmstudio", model="m", url=None, api_key=None)
 
 
+@pytest.mark.usefixtures("_host_video_check_left_out")
 def test_doctor_exits_one_when_a_check_fails() -> None:
     """A failing check makes the command raise SystemExit(1)."""
     from photo_tagger.diagnostics import CheckResult  # noqa: PLC0415 - test-local import.
@@ -996,6 +1032,7 @@ def test_doctor_exits_one_when_a_check_fails() -> None:
     assert exc_info.value.code == 1
 
 
+@pytest.mark.usefixtures("_host_video_check_left_out")
 def test_doctor_honors_the_config_file_through_the_app(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3715,6 +3752,7 @@ def test_gui_command_leaves_reporting_to_the_window(
     assert beacons == []
 
 
+@pytest.mark.usefixtures("_host_video_check_left_out")
 def test_doctor_notes_which_checks_failed(beacons: list[object]) -> None:
     """The doctor beacon carries fixed problem codes, never the details that name paths or URLs."""
     results = [

@@ -99,6 +99,32 @@ bundles PySide6 for you.
 Then launch it with `photo-tagger gui`. Everything else on this page applies without change. The GUI
 uses the same ExifTool, model server, and configuration as the CLI.
 
+### Optional video tagging
+
+Video tagging needs [PyAV](https://pyav.basswood-io.com/), the `video` extra. It decodes the frames
+that the model sees. The base install leaves it out, because its wheels carry a full FFmpeg. On
+conda-forge, install the `av` package next to photo-tagger. The conda-forge build of FFmpeg is LGPL.
+
+=== "uv"
+
+    ```bash
+    uv tool install 'photo-tagger[video]'          # or 'photo-tagger[gui,video]'
+    ```
+
+=== "conda"
+
+    ```bash
+    conda install -c conda-forge photo-tagger av    # or photo-tagger-gui av
+    ```
+
+=== "pipx"
+
+    ```bash
+    pipx install 'photo-tagger[video]'             # or 'photo-tagger[gui,video]'
+    ```
+
+Run `photo-tagger doctor` to check that PyAV loads and that its FFmpeg reads the usual codecs.
+
 ## From source
 
 To work on photo-tagger itself, clone the repository and let uv create the development environment.

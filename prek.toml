@@ -130,10 +130,11 @@ repo = "local"
 # Through `uv run`: a bare `zuban` off PATH may be a global uv tool, not the locked one.
 # `--group test`: zuban checks tests/ too, and pytest is not in the default groups.
 # `--extra gui`: PySide6's stubs, without which the gui package cannot be checked.
+# `--extra video`: PyAV's types, for the video package. Without it, uv also syncs PyAV away.
 [[repos.hooks]]
 id = "zuban"
 name = "zuban type check"
-entry = "uv run --group test --extra gui zuban check"
+entry = "uv run --group test --extra gui --extra video zuban check"
 language = "system"
 types = ["python"]
 pass_filenames = false
@@ -143,7 +144,8 @@ always_run = true
 [[repos.hooks]]
 id = "pycroscope"
 name = "pycroscope static analysis"
-entry = "uv run pycroscope --config-file pyproject.toml"
+# `--extra video`: pycroscope imports the video package, and with it PyAV.
+entry = "uv run --extra video pycroscope --config-file pyproject.toml"
 language = "system"
 types = ["python"]
 pass_filenames = false
