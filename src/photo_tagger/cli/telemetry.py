@@ -194,7 +194,9 @@ class Beacons:
     def record(self, run: telemetry.RunInfo) -> None:
         """Send one finished batch and add it to the session a watch reports at the end."""
         if not self.runs:
-            self.first_run_seconds = time.monotonic() - self.started - run.duration_seconds
+            # The run is timed by the wall clock, which can jump; -1 would read as "no run".
+            waited = time.monotonic() - self.started - run.duration_seconds
+            self.first_run_seconds = max(0.0, waited)
         self.runs += 1
         # Photos that came out done, as the GUI counts them: a failed photo was not generated.
         self.photos += run.success_count

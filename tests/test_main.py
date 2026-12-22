@@ -3914,6 +3914,25 @@ def test_watch_session_counts_only_the_photos_that_came_out_done(
     assert beacons.photos == 1
 
 
+def test_a_clock_that_jumps_in_the_first_batch_does_not_read_as_no_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The batch is timed by the wall clock; -1 seconds to the first run means there was none."""
+    monkeypatch.setattr(telemetry, "emit", lambda *_args, **_kwargs: None)
+    beacons = cli_telemetry.Beacons(
+        enabled=False,
+        command="watch",
+        provider="lmstudio",
+        model="m",
+        output_language="English",
+        settings=telemetry.Settings(),
+        setup=telemetry.Setup(),
+    )
+    beacons.record(replace(beacons.base_run(), duration_seconds=3600.0))
+
+    assert beacons.first_run_seconds == 0.0
+
+
 def test_config_hook_records_the_command_and_the_typed_flags(tmp_path: Path) -> None:
     """The hook names what was typed, by option name, and never keeps a value."""
     main_module.app.parse_args(["watch", str(tmp_path), "--interval", "5", "-w", "2"])
