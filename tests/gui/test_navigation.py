@@ -2079,6 +2079,58 @@ def test_viewer_falls_back_to_the_preview_when_the_full_decode_fails(
     assert window._detail._viewer_cache is None  # noqa: SLF001 - a fallback is not cached as the full size
 
 
+def test_undecodable_bytes_are_not_cached_as_a_preview(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A null pixmap in the cache would block the viewer's fall back to the small preview."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+    item = window._items[str(a)]  # noqa: SLF001
+    real = detail_pane.preview_jpeg
+
+    def corrupt_big(path: Path, **kwargs: object) -> bytes:
+        if kwargs.get("max_size") == detail_pane._VIEWER_MAX:  # noqa: SLF001
+            return b"not a jpeg"
+        return real(path, **kwargs)
+
+    monkeypatch.setattr(detail_pane, "preview_jpeg", corrupt_big)
+    monkeypatch.setattr(detail_pane, "_PREVIEW_MAX", detail_pane._VIEWER_MAX)  # noqa: SLF001
+
+    assert window._detail._preview_pixmap(item) is None  # noqa: SLF001
+    assert str(a) not in window._detail._preview_cache  # noqa: SLF001
+    assert window._detail._viewer_pixmap(item) is None  # noqa: SLF001
+    assert window._detail._viewer_cache is None  # noqa: SLF001
+
+
+def test_a_photo_removed_and_added_back_during_its_decode_is_decoded_again(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The dropped decode draws nothing, so the pane must queue a new one, not say no preview."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+    item = window._items[str(a)]  # noqa: SLF001
+    pane = window._detail  # noqa: SLF001
+    started: list[Path] = []
+    monkeypatch.setattr(type(pane._preview_job), "running", property(lambda _self: True))  # noqa: SLF001
+    monkeypatch.setattr(pane, "_release_preview_job", lambda **_k: None)
+    monkeypatch.setattr(pane, "_start_preview", started.append)
+    pane._preview_decoding = str(a)  # noqa: SLF001
+    pane.forget(str(a))  # the photo is removed while its decode runs
+
+    pane.render_preview(item)  # ...and shown again
+
+    assert pane._preview_next == a  # noqa: SLF001
+    pane._on_preview_finished()  # noqa: SLF001
+    assert started == [a]
+    assert "no preview" not in pane._preview.text()  # noqa: SLF001
+
+
 def test_the_detail_pane_says_when_the_text_mixes_writing_systems(
     window: gui.MainWindow,
     tmp_path: Path,

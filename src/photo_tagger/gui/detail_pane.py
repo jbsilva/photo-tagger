@@ -649,8 +649,10 @@ class DetailPane(QScrollArea):
         self._preview.setText(_("Loading preview..."))
         if not self._preview_job.running:
             self._start_preview(item.path)
-        elif self._preview_decoding != key:
+        elif self._preview_decoding != key or self._preview_dropped:
             # One decode at a time: browsing fast through RAW files must not start one per click.
+            # A decode of this very photo that was dropped (removed, then added back) will not
+            # draw anything, so it is asked for again once that one ends.
             self._preview_next = item.path
 
     def _start_preview(self, path: Path) -> None:
@@ -677,9 +679,10 @@ class DetailPane(QScrollArea):
         """Free the finished job, and decode the photo asked for while it ran."""
         decoded = self._preview_decoding
         self._release_preview_job()
-        if decoded == self._preview_key and decoded not in self._preview_cache:
-            self._draw_preview(None)  # the decode failed, and the log says why
         wanted, self._preview_next = self._preview_next, None
+        asked_again = wanted is not None and str(wanted) == decoded
+        if decoded == self._preview_key and decoded not in self._preview_cache and not asked_again:
+            self._draw_preview(None)  # the decode failed, and the log says why
         if wanted is not None and str(wanted) == self._preview_key:
             if str(wanted) in self._preview_cache:
                 self._draw_preview(self._preview_cache[str(wanted)])
@@ -742,7 +745,10 @@ class DetailPane(QScrollArea):
             logger.warning("gui_preview_failed", file=item.path.name, error=str(exc))
             return None
         pixmap = QPixmap()
-        pixmap.loadFromData(data)
+        if not pixmap.loadFromData(data):
+            # Corrupt bytes: a null pixmap in the cache would be served as the preview for good.
+            logger.warning("gui_preview_undecodable", file=item.path.name)
+            return None
         self._cache_preview(key, pixmap)
         return pixmap
 
@@ -880,7 +886,9 @@ class DetailPane(QScrollArea):
             logger.warning("gui_viewer_decode_failed", file=item.path.name, error=str(exc))
             return self._preview_pixmap(item)
         pixmap = QPixmap()
-        pixmap.loadFromData(data)
+        if not pixmap.loadFromData(data):
+            logger.warning("gui_viewer_undecodable", file=item.path.name)
+            return self._preview_pixmap(item)
         self._viewer_cache = (key, pixmap)
         return pixmap
 
