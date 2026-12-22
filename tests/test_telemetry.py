@@ -1005,3 +1005,15 @@ def test_photo_figures_skip_a_photo_that_made_no_model_call() -> None:
     assert run.keywords_mean == 3.0  # noqa: PLR2004 - (4 + 2) / 2
     assert run.title_chars_mean == 2.0  # noqa: PLR2004 - (4 + 0) / 2
     assert run.description_chars_mean == 7.5  # noqa: PLR2004 - (12 + 3) / 2
+
+
+@pytest.mark.parametrize("name", ["gui-telemetry", "telemetry-notice-shown"])
+def test_a_garbled_state_file_never_stops_the_consent_checks(tmp_path: Path, name: str) -> None:
+    """A state file that is not UTF-8 (a disk fault, a sync tool) reads as if it were absent."""
+    state = tmp_path / "state" / "photo-tagger"
+    state.mkdir(parents=True)
+    (state / name).write_bytes(b"\xff\xfe\x00garbage")
+
+    assert telemetry.resolve_consent(enabled=True).reason == "default"
+    assert telemetry.gui_choice(config_enabled=True) == (True, False)
+    assert telemetry.notice_due() is True

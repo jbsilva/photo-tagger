@@ -141,7 +141,8 @@ def notice_due(*, interface: str = "cli") -> bool:
     """Say whether *interface* has yet to show the current notice, without marking it shown."""
     try:
         return _notice_marker(interface).read_text(encoding="utf-8").strip() != str(NOTICE_VERSION)
-    except OSError:
+    # A garbled marker (not UTF-8) shows the notice again rather than stopping the run.
+    except OSError, ValueError:
         return True
 
 

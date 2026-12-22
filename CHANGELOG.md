@@ -16,6 +16,7 @@ This file lists all notable changes to this project. The format follows the
 
 - `watch` and `set` read the config keys that share a command name: `vocabulary`, `set_tags`, and
   the `[telemetry]` opt-out, which `watch` ignored.
+- A telemetry state file that is not UTF-8 no longer stops `tag`, `watch`, or `telemetry off`.
 
 ## [0.12.0b1](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0b1) - 2026-12-19
 

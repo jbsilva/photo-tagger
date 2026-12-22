@@ -148,7 +148,8 @@ def _read_gui_pref_text() -> str | None:
     """Return the raw content of the GUI's preference file, or None when there is none."""
     try:
         return (state_dir() / _GUI_PREF_FILE).read_text(encoding="utf-8").strip()
-    except OSError:
+    # A garbled file (not UTF-8) counts as no choice: telemetry must never stop a run.
+    except OSError, ValueError:
         return None
 
 

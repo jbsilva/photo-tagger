@@ -243,3 +243,15 @@ def test_run_spends_only_what_is_left_of_the_deadline() -> None:
         run.assert_not_called()
     finally:
         hardware._PROBE_DEADLINE.reset(token)  # noqa: SLF001
+
+
+def test_run_decodes_with_replacement_so_a_stray_byte_keeps_the_beacon() -> None:
+    """Output the locale cannot decode must not raise past the probe and lose the whole beacon."""
+    with (
+        patch("photo_tagger.programs.shutil.which", return_value="/usr/bin/lspci"),
+        patch("photo_tagger.telemetry.hardware.subprocess.run") as run,
+    ):
+        run.return_value.returncode = 0
+        run.return_value.stdout = "gpu"
+        assert _run(["lspci"]) == "gpu"
+    assert run.call_args.kwargs["errors"] == "replace"

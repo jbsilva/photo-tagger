@@ -90,6 +90,9 @@ def _run(args: list[str]) -> str:
             [program, *args[1:]],
             capture_output=True,
             text=True,
+            # A byte the locale cannot decode would raise past the except below and lose the
+            # whole beacon, not just this one fact.
+            errors="replace",
             timeout=timeout,
             check=False,
             # On Windows, nvidia-smi and PowerShell would flash a console over the window.
