@@ -362,6 +362,22 @@ function reply(body, status, extraHeaders) {
   return new Response(body, { status, headers });
 }
 
+// The limiter's key for a client address. An IPv6 user usually holds a whole /64 and can send each
+// beacon from a new address in it, so the key is that network. IPv4 keeps the full address.
+export function limiterKey(address) {
+  if (!address) return "unknown";
+  if (!address.includes(":")) return address;
+  // An IPv4 address written as IPv6 (::ffff:203.0.113.7): every one of them shares a /64.
+  if (address.includes(".")) return address.slice(address.lastIndexOf(":") + 1);
+  // "::" stands for as many zero groups as it takes to reach eight.
+  const [head, tail = ""] = address.toLowerCase().split("::");
+  const groups = head ? head.split(":") : [];
+  const end = tail ? tail.split(":") : [];
+  while (groups.length + end.length < 8) groups.push("0");
+  const network = [...groups, ...end].slice(0, 4).map((group) => group.replace(/^0+(?=.)/, ""));
+  return `${network.join(":")}::/64`;
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
@@ -371,9 +387,9 @@ export default {
     if (pathname !== "/") {
       return reply("Not Found", 404);
     }
-    // Every accepted beacon is a D1 row kept forever, so a flood from one address is cut off here.
+    // Every accepted beacon is a D1 row kept forever, so a flood from one client is cut off here.
     if (env.LIMITER) {
-      const key = request.headers.get("cf-connecting-ip") ?? "unknown";
+      const key = limiterKey(request.headers.get("cf-connecting-ip"));
       let allowed = true;
       try {
         ({ success: allowed } = await env.LIMITER.limit({ key }));

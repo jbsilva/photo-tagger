@@ -53,10 +53,11 @@ The Worker refuses a request that it cannot store:
 - `400 Bad Request` for a body that is not JSON, or not a beacon it knows: an unknown schema
   version, event, or interface, or a v3 install id that is not a UUID.
 - `413 Payload Too Large` for a body over 32 KB, however it is sent.
-- `429 Too Many Requests` for more than 60 beacons a minute from one address.
+- `429 Too Many Requests` for more than 60 beacons a minute from one IPv4 address or one IPv6 `/64`
+  network, which is what one IPv6 user usually holds.
 
-The rate limiter uses the address as its key and stores nothing. The Worker does not store IP
-addresses, set cookies, or send data back. The endpoint accepts writes only, and it replies
+The rate limiter uses the address or the network as its key and stores nothing. The Worker does not
+store IP addresses, set cookies, or send data back. The endpoint accepts writes only, and it replies
 `204 No Content`.
 
 ## Infrastructure

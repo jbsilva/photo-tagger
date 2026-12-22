@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import schema from "./schema.json" with { type: "json" };
-import worker from "./worker.js";
+import worker, { limiterKey } from "./worker.js";
 
 // A stand-in for the Worker runtime: records what the collector writes and waits for it.
 function fakeEnv({ withDb = true } = {}) {
@@ -289,6 +289,32 @@ test("an address over the rate limit is turned away before anything is stored", 
   assert.equal((await worker.fetch(request, env, ctx)).status, 429);
   assert.deepEqual(keys, ["203.0.113.7"]);
   assert.equal(points.length, 0);
+});
+
+test("the rate limit counts an IPv6 /64 as one client, and an IPv4 address as itself", () => {
+  const network = "2001:db8:1:2::/64";
+  for (const address of [
+    "2001:db8:1:2::1",
+    "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+    "2001:0DB8:0001:0002:0:0:0:9",
+  ]) {
+    assert.equal(limiterKey(address), network, address);
+  }
+  assert.equal(limiterKey("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+  assert.equal(limiterKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(limiterKey("::1"), "0:0:0:0::/64");
+  assert.equal(limiterKey("203.0.113.7"), "203.0.113.7");
+  assert.equal(limiterKey("::ffff:203.0.113.7"), "203.0.113.7");
+  assert.equal(limiterKey(null), "unknown");
+});
+
+test("an IPv6 client over the rate limit is counted by its network", async () => {
+  const { env, ctx } = fakeEnv();
+  const keys = [];
+  env.LIMITER = { limit: async ({ key }) => (keys.push(key), { success: false }) };
+  const request = beacon(RUN, { headers: { "cf-connecting-ip": "2001:db8:1:2::1" } });
+  assert.equal((await worker.fetch(request, env, ctx)).status, 429);
+  assert.deepEqual(keys, ["2001:db8:1:2::/64"]);
 });
 
 test("a failing D1 insert never turns into an error response", async () => {

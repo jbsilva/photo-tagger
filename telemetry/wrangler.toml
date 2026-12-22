@@ -32,8 +32,9 @@ migrations_dir = "migrations"
 pattern = "telemetry.tagger.photo"
 custom_domain = true
 
-# At most 60 beacons a minute from one address. A run sends a handful, so only a flood reaches it.
-# The address is the limiter's key and nothing else: it is never written anywhere.
+# At most 60 beacons a minute from one IPv4 address or one IPv6 /64 network. A run sends a handful,
+# so only a flood reaches it. That is the limiter's key and nothing else: it is never written
+# anywhere.
 [[ratelimits]]
 name = "LIMITER"
 namespace_id = "1001"
