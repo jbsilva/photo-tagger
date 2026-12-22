@@ -42,6 +42,13 @@ _SEEK_LEADS = (0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
 # Codecs of still images, which a container can carry as a video stream of one frame (an MKV's
 # cover). MJPEG is left out: old cameras record real movies in it.
 _IMAGE_CODECS = frozenset({"bmp", "gif", "png", "tiff", "webp"})
+# Demuxers that read a list of other files or streams, not a movie. A text file named photo.mp4 can
+# hold such a list, and FFmpeg's probe picks the demuxer from the content, not the name: it would
+# then open the files the list names, and their frames would go to the model. Image sequences
+# (image2) read their neighbors the same way.
+_PLAYLIST_FORMATS = frozenset(
+    {"concat", "hls", "applehttp", "dash", "sdp", "rtsp", "image2", "image2pipe"},
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,12 +91,17 @@ def open_video(path: Path) -> Generator[VideoReader]:
     import av  # noqa: PLC0415 - the optional video extra; video_support() checked it loads.
 
     try:
-        container = av.open(str(path))
+        # Local files only: a playlist that got past the check below could not reach a network.
+        # Absolute, so that a relative name such as "a:b.mp4" is not read as a protocol.
+        container = av.open(str(path.absolute()), options={"protocol_whitelist": "file"})
     except FileNotFoundError, PermissionError:
         raise
     except (av.FFmpegError, OSError) as exc:
         raise _decode_error(path, exc) from exc
     try:
+        if _PLAYLIST_FORMATS.intersection(container.format.name.split(",")):
+            msg = f"{path.name}: a playlist, not a video"
+            raise VideoDecodeError(msg)
         yield VideoReader(path, container)
     except av.FFmpegError as exc:
         raise _decode_error(path, exc) from exc

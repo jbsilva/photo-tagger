@@ -274,3 +274,24 @@ def test_a_stream_with_no_usable_time_base_is_a_decode_error(
 
     with pytest.raises(VideoDecodeError, match="time base"):
         decode.VideoReader(Path("odd.mp4"), container)  # type: ignore[arg-type]
+
+
+def test_a_playlist_named_like_a_video_is_refused_not_followed(tmp_path: Path) -> None:
+    """FFmpeg picks the demuxer by content: a concat list would open the clip it names."""
+    shutil.copy(VIDEOS / "landscape.mp4", tmp_path / "secret.mp4")
+    playlist = tmp_path / "holiday.mp4"
+    playlist.write_text("ffconcat version 1.0\nfile 'secret.mp4'\n", encoding="utf-8")
+
+    with pytest.raises(VideoDecodeError, match="playlist"), open_video(playlist):
+        pytest.fail("a playlist must not open")
+
+
+def test_a_relative_name_with_a_colon_is_a_file_not_a_protocol(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FFmpeg reads "a:b.mp4" as protocol "a"; the path goes to it in absolute form."""
+    shutil.copy(VIDEOS / "landscape.mp4", tmp_path / "a:b.mp4")
+    monkeypatch.chdir(tmp_path)
+
+    assert probe(Path("a:b.mp4")).codec == "h264"

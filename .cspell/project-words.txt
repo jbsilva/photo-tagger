@@ -418,3 +418,8 @@ zscale
 colr
 POLLERR
 POLLHUP
+demuxer
+demuxers
+applehttp
+rtsp
+ffconcat
