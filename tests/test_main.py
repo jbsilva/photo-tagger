@@ -12,6 +12,7 @@ import csv
 import importlib
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import replace
@@ -1880,6 +1881,33 @@ def test_vocabulary_command_reads_a_keyword_export(tmp_path: Path) -> None:
     written = output.read_text(encoding="utf-8")
     assert "Bird" in written
     assert "keyword export keywords.txt" in written
+
+
+def test_vocabulary_command_without_organize_loads_no_model_sdk(tmp_path: Path) -> None:
+    """Passing the lazy organize function along loaded half a second of SDKs for nothing."""
+    export = tmp_path / "keywords.txt"
+    export.write_text("Animal\n\tBird\nAnimal\n\tBird\n", encoding="utf-8")
+    script = (
+        "import sys\n"
+        "from photo_tagger.cli.app import app\n"
+        "app(sys.argv[1:], result_action='return_value')\n"
+        "leaked = sorted(m for m in ('pydantic_ai', 'openai') if m in sys.modules)\n"
+        "assert not leaked, f'vocabulary imported {leaked}'\n"
+    )
+    output = tmp_path / "vocabulary.txt"
+    arguments = ["vocabulary", "--from-export", str(export), "--output", str(output)]
+
+    proc = subprocess.run(  # noqa: S603 - fixed sys.executable and arguments made here.
+        [sys.executable, "-c", script, *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        # The stub that keeps beacons on this machine does not reach a child process.
+        env={**os.environ, "PHOTO_TAGGER_TELEMETRY": "off"},
+    )
+
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert output.exists()
 
 
 def test_vocabulary_command_reads_an_export_saved_with_a_bom(tmp_path: Path) -> None:

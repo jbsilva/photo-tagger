@@ -34,6 +34,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+lazy import ctypes
 lazy from collections.abc import Callable
 
 from loguru import logger
@@ -283,7 +284,6 @@ def read_battery_sysfs(root: Path = _POWER_SUPPLY_ROOT) -> BatteryState | None:
 def _read_battery_windows() -> BatteryState | None:
     """Read the charge through GetSystemPowerStatus; None off Windows or on any failure."""
     try:
-        import ctypes  # noqa: PLC0415 - a Windows-only import kept out of the module path.
 
         class _PowerStatus(ctypes.Structure):
             _fields_ = [

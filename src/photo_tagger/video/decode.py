@@ -83,8 +83,6 @@ def open_video(path: Path) -> Generator[VideoReader]:
     file keeps its ``FileNotFoundError`` or ``PermissionError``.
     """
     video_support()
-    import av  # noqa: PLC0415 - the optional video extra; video_support() checked it loads.
-
     try:
         # Local files only: a playlist that got past the check below could not reach a network.
         # Absolute, so that a relative name such as "a:b.mp4" is not read as a protocol.
@@ -294,8 +292,6 @@ def _movie_stream(container: av.container.InputContainer) -> av.video.stream.Vid
     A still-image codec loses first (an MKV muxer may drop the cover flag and keep the default one),
     then a stream that is not the default.
     """
-    import av  # noqa: PLC0415 - the optional video extra; open_video() checked it loads.
-
     still = av.stream.Disposition.attached_pic | av.stream.Disposition.still_image
 
     def rank(stream: av.video.stream.VideoStream) -> tuple[bool, bool, bool]:

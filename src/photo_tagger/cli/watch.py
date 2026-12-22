@@ -1,8 +1,8 @@
 """
 The ``watch`` command: tag photos as they land in a folder, until Ctrl-C.
 
-``cli.run`` and the pipeline are imported inside the functions that use them: they load the model
-SDKs, which cost more than half a second, and ``--help`` or another command never needs them.
+``cli.run`` and the pipeline are lazy imports: they load the model SDKs, which cost more than half a
+second, and ``--help`` or another command never needs them.
 """
 
 from dataclasses import replace
@@ -61,8 +61,10 @@ from photo_tagger.errors import (
 from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
 from photo_tagger.settings import resolve_sidecar_mode
 from photo_tagger.watch import watch_batches
+lazy from photo_tagger.cli import run as cli_run
 lazy from photo_tagger.cli.run import RunSetup
 lazy from photo_tagger.pipeline import BatchTotals
+lazy from photo_tagger.video import ready_for_watch
 
 
 def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag group.
@@ -107,8 +109,6 @@ def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI fla
 
         photo-tagger watch -i ~/Pictures/Inbox -r --interval 10 --skip-tagged
     """
-    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-
     run = RunOptions(
         provider=provider,
         inference=inference,
@@ -152,8 +152,6 @@ def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI fla
 
 def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons) -> None:
     """Poll *run*'s inputs for new photos and tag each settled batch until interrupted."""
-    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-
     show_notice_if_due(enabled=beacons.enabled)
     # At the start, not at the first video: a watch left running overnight must not stop hours in
     # for an extra that was never installed. --videos takes videos, and so does a video in --ext.
@@ -180,8 +178,6 @@ def _readiness_check(run: RunOptions) -> Callable[[Path], bool] | None:
     """Return the check that a settled video opens, for a watch that takes videos."""
     if not _scans_videos(run):
         return None
-    from photo_tagger.video import ready_for_watch  # noqa: PLC0415 - numpy only when needed.
-
     return ready_for_watch
 
 
@@ -229,9 +225,6 @@ def _tag_watch_batch(
     live_photos_skipped: int = 0,
 ) -> int:
     """Tag one settled batch; return how many photos it tagged, and survive a failed batch."""
-    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - see the module docstring.
-
     # Each batch is its own run to undo: a watch left running all week must not fold a
     # month of imports into one journal.
     setup.start_journal()
@@ -268,8 +261,6 @@ def _watch_batches(
     older_than: datetime | None,
 ) -> None:
     """Tag each settled batch the watcher yields, until Ctrl-C."""
-    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-
     cli_run.log_startup(setup)
     inputs = run.inputs or []
     logger.info(

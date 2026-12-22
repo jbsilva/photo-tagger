@@ -1,7 +1,9 @@
-"""Read, scan, plan, undo, and write XMP/IPTC/EXIF metadata via ExifTool."""
+"""
+Read, scan, plan, undo, and write XMP/IPTC/EXIF metadata via ExifTool.
 
-import importlib
-from typing import Any
+The modules that do I/O are lazy imports, so a pure submodule (codec, write_plan, tags) never loads
+pyexiftool or the subprocess helpers through this package.
+"""
 
 from photo_tagger.metadata.codec import (
     CaptionValue,
@@ -54,50 +56,6 @@ lazy from photo_tagger.metadata.scan import (
     iter_field_presence,
     read_keyword_sets,
 )
-
-
-# I/O re-exports are loaded lazily so importing pure submodules (metadata.codec,
-# metadata.write_plan, metadata.tags) never imports pyexiftool or subprocess helpers.
-_LAZY_MODULES: dict[str, tuple[str, ...]] = {
-    "photo_tagger.metadata.exiftool_io": ("managed_helper", "metadata_targets"),
-    "photo_tagger.metadata.read": (
-        "read_all_tags",
-        "read_caption_values",
-        "read_capture_times",
-        "read_content_hash",
-        "read_field_sources",
-        "read_fields",
-        "read_image_context",
-        "read_metadata_sources",
-    ),
-    "photo_tagger.metadata.scan": (
-        "find_field_presence",
-        "find_live_photo_videos",
-        "find_tagged_images",
-        "iter_field_presence",
-        "read_keyword_sets",
-    ),
-    "photo_tagger.metadata.photo_write": (
-        "PhotoChanges",
-        "PhotoWrite",
-        "WritePolicy",
-        "plan_photo_write",
-        "write_photo",
-    ),
-}
-_LAZY_EXPORTS: dict[str, str] = {
-    name: module for module, names in _LAZY_MODULES.items() for name in names
-}
-
-
-def __getattr__(name: str) -> Any:  # noqa: ANN401 - PEP 562 lazy re-export returns any symbol.
-    """Resolve I/O re-exports on demand so pure submodules stay I/O-free at import time."""
-    if module_name := _LAZY_EXPORTS.get(name):
-        value = getattr(importlib.import_module(module_name), name)
-        globals()[name] = value
-        return value
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
 
 
 __all__ = [

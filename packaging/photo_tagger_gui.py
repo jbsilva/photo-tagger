@@ -37,7 +37,7 @@ def main() -> int:
         import photo_tagger.gui.main_window
         import photo_tagger.metadata
         import photo_tagger.pipeline
-        import photo_tagger.telemetry.hardware  # only reached through a lazy export
+        import photo_tagger.telemetry.hardware  # only reached through a lazy import
 
         if photo_tagger.__version__ == "0.0.0+unknown":
             sys.stderr.write("selftest failed: package version metadata not bundled\n")

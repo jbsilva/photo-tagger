@@ -278,8 +278,6 @@ def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
     OpenAI key would go, as a Bearer token, to the LM Studio or llama.cpp host. Hosted OpenAI is
     unaffected: its key was already resolved from ``OPENAI_API_KEY`` before this point.
     """
-    from openai import AsyncOpenAI  # noqa: PLC0415 - the SDK loads only when a model is called.
-
     return AsyncOpenAI(
         base_url=base_url,
         api_key=api_key or _NO_API_KEY,
@@ -289,15 +287,11 @@ def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
 
 def _make_ollama(base_url: str, api_key: str | None) -> ChatProvider:
     """Build the native Ollama provider."""
-    from pydantic_ai.providers.ollama import OllamaProvider  # noqa: PLC0415 - see ChatProvider.
-
     return OllamaProvider(openai_client=_openai_client(base_url, api_key))
 
 
 def _make_openai(base_url: str, api_key: str | None) -> ChatProvider:
     """Build an OpenAI-compatible provider (LM Studio, llama.cpp, and hosted OpenAI use this)."""
-    from pydantic_ai.providers.openai import OpenAIProvider  # noqa: PLC0415 - see ChatProvider.
-
     return OpenAIProvider(openai_client=_openai_client(base_url, api_key))
 
 

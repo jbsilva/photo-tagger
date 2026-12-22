@@ -20,9 +20,6 @@ The types load at once. The rest load when first used: they bring in the model S
 and a command that only needs the types (``settings``, ``watch``) must start without them.
 """
 
-import importlib
-from typing import Any
-
 from photo_tagger.pipeline.types import (
     AnalysisCallbacks,
     AnalysisConfig,
@@ -34,22 +31,6 @@ from photo_tagger.pipeline.types import (
 lazy from photo_tagger.pipeline.analysis import analyze_photo
 lazy from photo_tagger.pipeline.analyzer import Analyzer
 lazy from photo_tagger.pipeline.batch import run_batch
-
-
-_LAZY_EXPORTS: dict[str, str] = {
-    "Analyzer": "photo_tagger.pipeline.analyzer",
-    "analyze_photo": "photo_tagger.pipeline.analysis",
-    "run_batch": "photo_tagger.pipeline.batch",
-}
-
-
-def __getattr__(name: str) -> Any:  # noqa: ANN401 - PEP 562 lazy re-export returns any symbol.
-    if module_name := _LAZY_EXPORTS.get(name):
-        value = getattr(importlib.import_module(module_name), name)
-        globals()[name] = value
-        return value
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
 
 
 __all__ = [

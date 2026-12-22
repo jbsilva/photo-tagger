@@ -117,6 +117,7 @@ from photo_tagger.settings import (
     to_trim_rules,
 )
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label
+lazy from photo_tagger.providers import get_backend
 
 
 __all__ = [
@@ -1301,8 +1302,6 @@ def to_telemetry_settings(options: RunOptions) -> telemetry.Settings:
     provider, inference, output = options.provider, options.inference, options.output
     artifacts, display, filter_ = options.artifacts, options.display, options.filter_
     pacing, log = options.pacing, options.log
-    from photo_tagger.providers import get_backend  # noqa: PLC0415 - loads the HTTP client
-
     backend = get_backend(provider.provider_name)
     url = provider.api_base_url or backend.default_base_url
     notify, notify_sound = resolve_notify(display)

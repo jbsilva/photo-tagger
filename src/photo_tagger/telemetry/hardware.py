@@ -24,6 +24,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+lazy import ctypes
 
 from loguru import logger
 
@@ -157,7 +158,6 @@ def _memory_gb(system: str) -> int:
 def _windows_memory_gb() -> int:
     """Read total physical RAM via GlobalMemoryStatusEx; 0 off Windows or on failure."""
     try:
-        import ctypes  # noqa: PLC0415 - a Windows-only import kept out of the module path.
 
         class _MemoryStatusEx(ctypes.Structure):
             _fields_ = [

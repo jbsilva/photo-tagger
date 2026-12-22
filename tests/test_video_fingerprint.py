@@ -60,7 +60,7 @@ def decodes() -> Iterator[list[Path]]:
         built.append(path)
         return real(path, settings)
 
-    with patch.object(prepare_module, "prepare_video_for_agent", counting):
+    with patch("photo_tagger.pipeline.analysis.prepare_video_for_agent", counting):
         yield built
 
 

@@ -49,7 +49,8 @@ from photo_tagger.providers import sent_api_key
 from photo_tagger.script_guard import find_in_result
 from photo_tagger.vocabulary import prompt_with_vocabulary
 lazy from photo_tagger.models import GeneratedMetadata, InferenceResult
-lazy from photo_tagger.video.prepare import PreparedVideo, SheetSettings
+lazy from photo_tagger.video.fingerprint import video_fingerprint
+lazy from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
 
 
 # A dataclass reads the types of its fields as it is built. Behind an alias, a lazy import stays
@@ -666,9 +667,6 @@ class _VideoPixels:
         return self._prepared.seconds if self._prepared is not None else 0.0
 
     def _settings(self) -> SheetSettings:
-        # Here, not at the top: a photo run never loads the video modules.
-        from photo_tagger.video.prepare import SheetSettings  # noqa: PLC0415 - see above.
-
         return SheetSettings(
             max_frames=self.config.video_frames,
             sheet_size=self.config.video_sheet_size,
@@ -679,10 +677,6 @@ class _VideoPixels:
     def prepared(self) -> PreparedVideo:
         """Decode the frames and build the sheet, once."""
         if self._prepared is None:
-            from photo_tagger.video.prepare import (  # noqa: PLC0415 - see _settings.
-                prepare_video_for_agent,
-            )
-
             self._prepared = prepare_video_for_agent(self.video_path, self._settings())
         return self._prepared
 
@@ -707,8 +701,6 @@ class _VideoPixels:
         """
         if self.cache is None:
             return video_cache_key(self.prepared().sheet_hash)
-        from photo_tagger.video.fingerprint import video_fingerprint  # noqa: PLC0415 - see above.
-
         fingerprint = video_fingerprint(self.video_path, self._settings())
         if not self.config.bypass_cache_read and (
             known := _answered(self.cache, fingerprint, self.video_path.name)

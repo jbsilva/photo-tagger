@@ -34,8 +34,8 @@ _datas = [
 _datas += copy_metadata("pydantic_ai", recursive=True)
 _datas += copy_metadata("photo-tagger")
 # PyAV stays out even when the build environment has it: its wheels bundle a GPL FFmpeg (x264,
-# x265), and the app is MIT. The import analysis finds the lazy `import av` inside functions, so
-# only this exclude keeps it out. The window greys out its video box without it, and
+# x265), and the app is MIT. The import analysis follows `lazy import av` too, so only this
+# exclude keeps it out. The window greys out its video box without it, and
 # its metadata stays out too, or crash reports would name a PyAV the app lacks.
 _EXCLUDES = ["av"]
 
@@ -44,10 +44,8 @@ for _dist in (name for name in CRASH_LIBRARIES if name not in _EXCLUDES):
     with contextlib.suppress(importlib.metadata.PackageNotFoundError):
         _datas += copy_metadata(_dist)
 
-# The lazy PEP 562 exports of photo_tagger.metadata and photo_tagger.telemetry call
-# importlib.import_module, which the import analysis cannot follow. It finds the modules that also
-# sit under `if TYPE_CHECKING:` but missed telemetry.hardware. Bundle every submodule so that a new
-# lazy export cannot go missing either. The CLI is left out: the app never imports it.
+# Bundle every submodule, so that one reached only by name (importlib) cannot go missing. The CLI is
+# left out: the app never imports it.
 _HIDDEN = collect_submodules(
     "photo_tagger", filter=lambda name: not name.startswith("photo_tagger.cli")
 )

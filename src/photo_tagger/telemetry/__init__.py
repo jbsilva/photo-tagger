@@ -32,16 +32,15 @@ The ``session_id`` is a random UUID per process. It is never written to disk, so
 together the beacons one launch of the app sends.
 """
 
-import importlib
 import platform
 import threading
 import time
 import uuid
-from typing import Any
 lazy from collections.abc import Callable, Iterable
 lazy from pathlib import Path
 
 from loguru import logger
+lazy import httpx2
 
 from photo_tagger import __version__
 from photo_tagger.config import (
@@ -119,35 +118,8 @@ from photo_tagger.telemetry.state import (
     mark_notice_shown,
     notice_due,
 )
-
-
-# The hardware probes, the battery reader, and httpx2 (imported where a beacon is sent) load on
-# demand, so importing a pure submodule such as telemetry.events probes nothing and pulls in no
-# HTTP client. consent and state only import os, loguru, and config, so they load eagerly.
-_LAZY_MODULES: dict[str, tuple[str, ...]] = {
-    "photo_tagger.telemetry.hardware": ("HardwareInfo", "hardware_info", "read_cached_hardware"),
-    "photo_tagger.pacing": ("read_battery",),
-}
-_LAZY_EXPORTS: dict[str, str] = {
-    name: module for module, names in _LAZY_MODULES.items() for name in names
-}
-
-
-def __getattr__(name: str) -> Any:  # noqa: ANN401 - PEP 562 lazy re-export returns any symbol.
-    """Resolve the hardware and battery helpers on demand and cache them on the module."""
-    if module_name := _LAZY_EXPORTS.get(name):
-        value = getattr(importlib.import_module(module_name), name)
-        globals()[name] = value
-        return value
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
-
-
-def _lazy(name: str) -> Any:  # noqa: ANN401 - resolves any lazily loaded helper.
-    """Return a lazily-imported module attribute, honoring any test monkeypatch in globals()."""
-    if name in globals():
-        return globals()[name]
-    return __getattr__(name)
+lazy from photo_tagger.pacing import read_battery
+lazy from photo_tagger.telemetry.hardware import HardwareInfo, hardware_info, read_cached_hardware
 
 
 # The public surface: callers use telemetry.X, whichever module defines X.
@@ -322,9 +294,9 @@ def _envelope(  # noqa: PLR0913 - the event and each choice of how much to look 
     """Collect the facts every beacon carries: identity, version, platform, and environment."""
     cache_path = _state_dir() / _HARDWARE_CACHE_FILE
     if probe_hardware:
-        hardware = _lazy("hardware_info")(cache_path)
+        hardware = hardware_info(cache_path)
     else:
-        hardware = _lazy("read_cached_hardware")(cache_path) or _lazy("HardwareInfo")()
+        hardware = read_cached_hardware(cache_path) or HardwareInfo()
     utc_offset, hour, weekday = local_clock()
     with _STATE_LOCK:
         hint = _locale_hint
@@ -359,7 +331,7 @@ def _envelope(  # noqa: PLR0913 - the event and each choice of how much to look 
 
 def _power() -> dict[str, object]:
     """Say whether the machine runs on a charger or its battery, for the pacing feature."""
-    battery = _lazy("read_battery")()
+    battery = read_battery()
     if battery is None:
         return {"power": "none", "battery_percent": -1}
     return {"power": "ac" if battery.on_ac else "battery", "battery_percent": battery.percent}
@@ -462,8 +434,6 @@ def build_crash_payload(
 def _safe_post(payload: dict[str, object]) -> None:
     """POST *payload* to the collector, swallowing every error (telemetry is never load-bearing)."""
     try:
-        import httpx2  # noqa: PLC0415 - keep telemetry package import light for pure submodules.
-
         httpx2.post(ENDPOINT, json=payload, timeout=_SEND_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001 - a beacon must never surface a failure to the user.
         logger.debug("telemetry_send_failed", error=str(exc))

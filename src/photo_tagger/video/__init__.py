@@ -15,9 +15,6 @@ nothing heavy, so a pure submodule can be imported without pulling in a decoder.
   decode.
 """
 
-import importlib
-from typing import Any
-
 lazy from photo_tagger.video.decode import (
     DecodedFrame,
     VideoInfo,
@@ -35,39 +32,6 @@ lazy from photo_tagger.video.support import (
     video_support,
     videos_available,
 )
-
-
-_LAZY_MODULES: dict[str, tuple[str, ...]] = {
-    "photo_tagger.video.decode": (
-        "DecodedFrame",
-        "VideoInfo",
-        "VideoReader",
-        "open_video",
-        "probe",
-        "ready_for_watch",
-    ),
-    "photo_tagger.video.prepare": ("PreparedVideo", "SheetSettings", "prepare_video_for_agent"),
-    "photo_tagger.video.support": (
-        "INSTALL_HINT",
-        "VideoSupport",
-        "install_hint",
-        "video_support",
-        "videos_available",
-    ),
-    "photo_tagger.video.fingerprint": ("video_fingerprint",),
-}
-_LAZY_EXPORTS: dict[str, str] = {
-    name: module for module, names in _LAZY_MODULES.items() for name in names
-}
-
-
-def __getattr__(name: str) -> Any:  # noqa: ANN401 - PEP 562 lazy re-export returns any symbol.
-    if module_name := _LAZY_EXPORTS.get(name):
-        value = getattr(importlib.import_module(module_name), name)
-        globals()[name] = value
-        return value
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
 
 
 __all__ = [

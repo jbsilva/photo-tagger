@@ -68,7 +68,7 @@ def test_doctor_names_pyav_and_ffmpeg_when_the_extra_is_installed(
 ) -> None:
     """A full install is a plain pass."""
     monkeypatch.setattr(
-        "photo_tagger.video.video_support",
+        "photo_tagger.diagnostics.video_support",
         lambda: VideoSupport(av_version="19.1.0", ffmpeg_version="9.1"),
     )
 
@@ -81,7 +81,7 @@ def test_doctor_names_pyav_and_ffmpeg_when_the_extra_is_installed(
 def test_doctor_notes_the_decoders_ffmpeg_lacks(monkeypatch: pytest.MonkeyPatch) -> None:
     """A run goes ahead, but some clips will fail: a note, not a failure."""
     monkeypatch.setattr(
-        "photo_tagger.video.video_support",
+        "photo_tagger.diagnostics.video_support",
         lambda: VideoSupport("19.1.0", "9.1", missing_decoders=("hevc",)),
     )
 
@@ -128,14 +128,6 @@ def test_importing_the_package_does_not_load_pyav() -> None:
     )
     # A fresh interpreter: this one has imported av already, in the tests above.
     subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603 - our own interpreter.
-
-
-def test_the_video_package_has_no_other_names() -> None:
-    """The lazy exports end in a plain AttributeError, as a module's would."""
-    from photo_tagger import video  # noqa: PLC0415 - the module object itself.
-
-    with pytest.raises(AttributeError, match="no_such_name"):
-        _ = video.no_such_name  # type: ignore[attr-defined]
 
 
 def test_the_app_says_it_has_no_video_support(monkeypatch: pytest.MonkeyPatch) -> None:

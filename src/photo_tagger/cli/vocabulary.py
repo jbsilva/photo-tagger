@@ -1,7 +1,7 @@
 """The ``vocabulary`` command: build a keyword list from the keywords photos carry."""
 
 from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
-from typing import Annotated, Any
+from typing import Annotated
 
 from cyclopts import Parameter
 from loguru import logger
@@ -38,23 +38,8 @@ from photo_tagger.vocabulary.build import (
     VocabularyBuildRequest,
     build_vocabulary,
 )
-lazy from photo_tagger.vocabulary.organize import OrganizeStats
+lazy from photo_tagger.vocabulary.organize import organize
 lazy from photo_tagger.vocabulary.trim import KeywordCensus, TrimResult
-
-
-def organize(
-    result: TrimResult,
-    **options: Any,  # noqa: ANN401 - forwarded as is to the real organize.
-) -> tuple[TrimResult, OrganizeStats]:
-    """
-    Run the model pass of ``--organize``.
-
-    The real one is imported here, not at the top: it loads the model SDKs, which cost more than
-    half a second, and a build without ``--organize`` never needs them.
-    """
-    from photo_tagger.vocabulary.organize import organize as run  # noqa: PLC0415
-
-    return run(result, **options)
 
 
 def _census_source(inputs: list[Path] | None, from_export: Path | None) -> str:
@@ -152,7 +137,8 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         outcome = build_vocabulary(
             request,
             callbacks=BuildCallbacks(on_trimmed=_on_trimmed, on_organize=_on_organize),
-            organize_fn=organize,
+            # Read only when asked for: the lazy name loads the model SDKs at its first use.
+            organize_fn=organize if build.organize else None,
         )
     except (DiscoveryError, VocabularyError, UnicodeDecodeError) as exc:
         # UnicodeDecodeError is a ValueError, not an OSError: a keyword export saved as UTF-16 (or

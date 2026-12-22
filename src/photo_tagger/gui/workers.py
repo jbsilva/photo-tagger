@@ -77,6 +77,7 @@ from photo_tagger.vocabulary.organize import organize
 from photo_tagger.watch import watch_batches
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.video import ready_for_watch
 lazy from photo_tagger.vocabulary.trim import TrimRules
 
 
@@ -986,8 +987,6 @@ def _readiness_check(extensions: str) -> Callable[[Path], bool] | None:
     """Return the check that a settled video opens, for a watch that takes videos."""
     if not takes_videos(extensions):
         return None
-    from photo_tagger.video import ready_for_watch  # noqa: PLC0415 - numpy only when needed.
-
     return ready_for_watch
 
 

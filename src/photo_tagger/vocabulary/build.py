@@ -55,7 +55,10 @@ from photo_tagger.vocabulary.trim import (
     trim,
 )
 lazy from photo_tagger.models import KeywordSet
-lazy from photo_tagger.vocabulary.organize import OrganizeStats
+lazy from photo_tagger.vocabulary.organize import (
+    OrganizeStats,
+    organize as default_organize,
+)
 
 
 # A dataclass reads the types of its fields as it is built. Behind an alias, a lazy import stays
@@ -462,8 +465,6 @@ def build_vocabulary(
         if cb.on_organize is not None:
             cb.on_organize(len(result.kept), request.model_name)
         if organize_fn is None:
-            from photo_tagger.vocabulary.organize import organize as default_organize  # noqa: PLC0415
-
             organize_fn = default_organize
         try:
             result, stats = organize_fn(

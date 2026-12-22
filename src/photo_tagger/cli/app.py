@@ -54,6 +54,7 @@ from photo_tagger.config_file import config_file_problem, export_exiftool_path, 
 from photo_tagger.logging_setup import configure_default_console_logging
 from photo_tagger.settings import describe_ignored_key, ignored_config_keys
 from photo_tagger.telemetry.facts import joined
+lazy from photo_tagger import diagnostics
 
 
 app = App(
@@ -88,16 +89,16 @@ def doctor(
     # Silence loguru so only the checklist reaches the terminal; failures are
     # captured in the report itself, not the logs.
     logger.remove()
-    # Here, not at the top: the checks load the HTTP client, which no other command needs.
-    from photo_tagger.diagnostics import check_video, render_report, run_checks  # noqa: PLC0415
-
     # The video row is the command's own: the GUI's connection test runs the same checks.
-    results = [*run_checks(provider, model, api_base_url=url, api_key=api_key), check_video()]
+    results = [
+        *diagnostics.run_checks(provider, model, api_base_url=url, api_key=api_key),
+        diagnostics.check_video(),
+    ]
     telemetry.note(
         checks_failed=sum(not result.ok for result in results),
         problems=joined(result.problem for result in results),
     )
-    if not render_report(results):
+    if not diagnostics.render_report(results):
         raise SystemExit(1)
 
 

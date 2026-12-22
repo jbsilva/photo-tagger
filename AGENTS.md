@@ -38,10 +38,10 @@ module owns one part of that pipeline:
   `context.py` (the state a batch shares), `photo.py` (`_process_photo()`: analyze and write one
   photo), `passes.py` (one pass, serial or on a thread pool), `sessions.py` (shoot mode), and
   `batch.py` (`run_batch()`: the passes, the retry pass, and the totals). `pairs.py` finds the
-  RAW+JPEG pairs of a batch, which the `Analyzer` then analyzes once, from the JPEG. The package
-  loads all but the types lazily, so importing the types never loads the model SDKs. `failures.py`
-  names why a photo failed (a coarse bucket and the exception), for the CLI, the GUI, and telemetry
-  alike.
+  RAW+JPEG pairs of a batch, which the `Analyzer` then analyzes once, from the JPEG. All but the
+  types are lazy imports of the package, so importing the types never loads the model SDKs.
+  `failures.py` names why a photo failed (a coarse bucket and the exception), for the CLI, the GUI,
+  and telemetry alike.
 - `metadata/`: all ExifTool reads and writes, split into `tags.py` (the field table: which tags a
   read looks at and a write sets), `codec.py` (pure payload/IPTC and diff logic), `exiftool_io.py`,
   `scan.py`, `read.py`, `write.py` (one file), `write_plan.py`, `photo_write.py`, and `undo.py`.
@@ -75,11 +75,11 @@ module owns one part of that pipeline:
   `docs/telemetry.md`.
 - `video/`: optional video tagging, in the `[video]` extra. A video becomes one contact sheet of
   frames for the model, and its tags go to an XMP sidecar, never into the video file. Only this
-  package imports PyAV, and only inside a function (an import-linter contract). `support.py` says
-  whether PyAV loads and which decoders its FFmpeg lacks, for `doctor`. `fingerprint.py` lets a
-  rerun find a video's cached answer with no decode. Bump `SHEET_VERSION` in `prepare.py` with any
-  change to how a sheet is made (decode, `tonemap.py`, frame choice, layout): the fingerprint would
-  otherwise replay answers about the old sheet. The macOS app excludes PyAV (GPL FFmpeg).
+  package imports PyAV (an import-linter contract), and only lazily. `support.py` says whether PyAV
+  loads and which decoders its FFmpeg lacks, for `doctor`. `fingerprint.py` lets a rerun find a
+  video's cached answer with no decode. Bump `SHEET_VERSION` in `prepare.py` with any change to how
+  a sheet is made (decode, `tonemap.py`, frame choice, layout): the fingerprint would otherwise
+  replay answers about the old sheet. The macOS app excludes PyAV (GPL FFmpeg).
 - `deflate_dng.py`: decodes the DNG files that LibRaw rejects (integer samples under Deflate, as the
   Insta360 X6 writes them). If rawpy fails on a DNG, `image_io.py` calls it. It is a workaround. If
   a rawpy update brings a LibRaw that decodes these files, the test
@@ -126,6 +126,9 @@ people maintain by hand agree with it.
   else. Hyphens are for compound words (`event-scoped`) and ranges (`09:00 - 17:30`).
 
 ## Tests and code quality
+
+- Patch a name in the module that uses it, not in the one that defines it. A `lazy` name binds at
+  its first use, so one first used under a patch at the source keeps the fake for every later test.
 
 - Add or update tests each time you change behavior. The target is a coverage of 90% or more.
 

@@ -1,8 +1,8 @@
 """
 The default ``tag`` command: tag a batch of photos once and exit.
 
-``cli.run`` is imported inside the functions that use it: it loads the pipeline and the model SDKs,
-which cost more than half a second, and ``--help`` or another command never needs them.
+``cli.run`` is a lazy import: it loads the pipeline and the model SDKs, which cost more than half a
+second, and ``--help`` or another command never needs them.
 """
 
 from dataclasses import replace
@@ -54,6 +54,7 @@ from photo_tagger.cli.telemetry import (
 from photo_tagger.discovery import discover_batch
 from photo_tagger.errors import BatchError, PhotoTaggerError
 from photo_tagger.settings import resolve_sidecar_mode
+lazy from photo_tagger.cli import run as cli_run
 
 
 def tag(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag group.
@@ -152,8 +153,6 @@ def tag(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag 
 
         photo-tagger -i Pictures/Mixed --skip-tagged
     """
-    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-
     run = RunOptions(
         provider=provider,
         inference=inference,
@@ -195,8 +194,6 @@ def tag(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag 
 
 def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     """Body of ``tag`` that runs once the optional file lock has been acquired."""
-    from photo_tagger.cli import run as cli_run  # noqa: PLC0415 - see the module docstring.
-
     show_notice_if_due(enabled=beacons.enabled)
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")

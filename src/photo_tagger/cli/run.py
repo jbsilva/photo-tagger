@@ -77,6 +77,7 @@ from photo_tagger.vocabulary import load_vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.sessions import plan_sessions
 lazy from photo_tagger.csv_report import CsvReportWriter
 lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.video import video_support
 
 
 def enable_tracing(log: LogConfig) -> None:
@@ -307,8 +308,6 @@ def video_support_for(inputs: Sequence[Path] | None, console: Console) -> bool:
     --input was asked for, so its run stops with the install hint: a VideoSupportError, a
     PhotoTaggerError, which the commands turn into a clean exit 1.
     """
-    from photo_tagger.video import video_support  # noqa: PLC0415 - only a video run needs it.
-
     try:
         video_support()
     except VideoSupportError as exc:

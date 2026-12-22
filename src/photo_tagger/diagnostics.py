@@ -34,6 +34,7 @@ from photo_tagger.metadata.exiftool_io import (
 from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
 from photo_tagger.settings import describe_ignored_key, ignored_config_keys
+lazy from photo_tagger.video import video_support
 
 
 # Why a check failed, as a fixed code telemetry may report (the detail text names paths and URLs).
@@ -194,8 +195,6 @@ def check_video() -> CheckResult:
     Never a failure: video tagging is optional, and doctor exits 1 on any failed check. A missing
     extra is a plain line, not a note, so a photo-only install still reads as all clear.
     """
-    from photo_tagger.video import video_support  # noqa: PLC0415 - loads PyAV for doctor only.
-
     try:
         support = video_support()
     except VideoSupportError as exc:

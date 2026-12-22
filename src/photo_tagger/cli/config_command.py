@@ -11,6 +11,7 @@ from rich.console import Console
 from photo_tagger.cli.telemetry_command import consent_reason, current_consent
 from photo_tagger.config_file import find_config_file, load_config, user_config_path
 from photo_tagger.settings import EffectiveSetting, effective_settings
+lazy from photo_tagger.providers import redact_url
 
 
 type ConfigAction = Literal["show", "path"]
@@ -98,9 +99,6 @@ def _shown_value(key: str, value: object) -> object:
     if key in _SECRET_KEYS:
         return "***"
     if key in _URL_KEYS and isinstance(value, str):
-        # Here, not at the top: providers loads the HTTP client, which a CLI start must not.
-        from photo_tagger.providers import redact_url  # noqa: PLC0415
-
         return redact_url(value)
     return value
 

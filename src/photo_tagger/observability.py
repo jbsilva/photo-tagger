@@ -27,6 +27,8 @@ from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from loguru import logger
 lazy from opentelemetry.sdk.trace import TracerProvider
+lazy from pydantic_ai import Agent
+lazy from pydantic_ai.models.instrumented import InstrumentationSettings
 
 from photo_tagger import __version__
 from photo_tagger.config import OTEL_ENDPOINT_ENV, OTEL_TRACES_ENDPOINT_ENV, otel_env_endpoint
@@ -127,10 +129,6 @@ def _build_provider(endpoint: str) -> TracerProvider:
 
 def _instrument_agents(provider: TracerProvider, *, include_content: bool) -> None:
     """Route every agent in this process to *provider*, with the photos themselves left out."""
-    # Imported here to match _build_provider: nothing about tracing loads on the default path.
-    from pydantic_ai import Agent  # noqa: PLC0415
-    from pydantic_ai.models.instrumented import InstrumentationSettings  # noqa: PLC0415
-
     Agent.instrument_all(
         InstrumentationSettings(
             tracer_provider=provider,

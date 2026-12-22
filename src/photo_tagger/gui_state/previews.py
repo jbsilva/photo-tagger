@@ -4,6 +4,7 @@ lazy from pathlib import Path
 
 from photo_tagger.config import is_video
 from photo_tagger.image_io import prepare_image_for_agent
+lazy from photo_tagger.video.preview import middle_frame_jpeg, sheet_jpeg
 
 
 def preview_jpeg(path: Path, *, max_size: int, sheet_frames: int | None = None) -> bytes:
@@ -17,9 +18,6 @@ def preview_jpeg(path: Path, *, max_size: int, sheet_frames: int | None = None) 
     """
     if not is_video(path):
         return bytes(prepare_image_for_agent(path, max_size=max_size).data)
-    # Here, not at the top: a window without videos never loads the video modules.
-    from photo_tagger.video.preview import middle_frame_jpeg, sheet_jpeg  # noqa: PLC0415
-
     if sheet_frames is not None:
         return sheet_jpeg(path, max_size=max_size, frames=sheet_frames)
     return middle_frame_jpeg(path, max_size=max_size)

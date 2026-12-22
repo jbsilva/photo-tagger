@@ -461,9 +461,6 @@ def to_processing_options(
     *vocabulary* is passed in already loaded rather than read from ``output.vocabulary`` here:
     parsing the file is IO that can fail, and this module is pure schema.
     """
-    # Here, not at the top: the pipeline loads the model SDKs, and most commands never need them.
-    from photo_tagger.pipeline import ProcessingOptions  # noqa: PLC0415
-
     video = video or VideoSettings()
     return ProcessingOptions(
         preserve_existing_kw=output.preserve_keywords,
