@@ -175,6 +175,7 @@ from photo_tagger.gui_state.selection import (
     extension_counts,
     filter_photos,
     keys_by_check,
+    keys_for_rows,
     matches_extension,
     matches_name_pattern,
     paths_matching_fields,
@@ -4010,3 +4011,11 @@ def test_cache_namespace_follows_only_the_settings_that_shape_an_answer() -> Non
     assert cache_namespace("m", replace(base, refresh=True, earlier=(Path("a.jpg"),))) == key
     assert cache_namespace("m", replace(base, user_prompt="Another prompt.")) != key
     assert cache_namespace("n", base) != key
+
+
+def test_keys_for_rows_names_a_photo_once_when_its_folder_is_selected_too() -> None:
+    """A folder row plus its child rows must not count one photo twice in the discard prompt."""
+    keys = ["/d/a.jpg", "/d/b.jpg", "/e/c.jpg"]
+    rows = [("/d", True), ("/d/a.jpg", False), ("/e/c.jpg", False)]
+
+    assert keys_for_rows(rows, keys) == ["/d/a.jpg", "/d/b.jpg", "/e/c.jpg"]

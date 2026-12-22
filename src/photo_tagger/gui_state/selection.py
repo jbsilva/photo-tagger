@@ -2,6 +2,7 @@
 
 import fnmatch
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from photo_tagger.gui_state.files import (
@@ -22,7 +23,6 @@ from photo_tagger.metadata import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +90,24 @@ def deselect_paths(items: dict[str, PhotoItem], paths: Iterable[Path]) -> int:
 def keys_by_check(items: Iterable[PhotoItem], *, checked: bool) -> list[str]:
     """Return the list keys of the photos whose checkbox matches *checked*, for a bulk remove."""
     return [str(item.path) for item in items if item.selected is checked]
+
+
+def keys_for_rows(rows: Iterable[tuple[str, bool]], keys: Iterable[str]) -> list[str]:
+    """
+    Expand ``(path, is_dir)`` rows into list keys: a photo, or every key under a folder.
+
+    A folder row selected together with its children names a photo twice; each key comes back once,
+    in order, or the unsaved-work prompt would count one photo as two.
+    """
+    known = list(keys)
+    found: list[str] = []
+    for path, is_dir in rows:
+        if is_dir:
+            prefix = Path(path)
+            found += [key for key in known if Path(key).is_relative_to(prefix)]
+        else:
+            found.append(path)
+    return list(dict.fromkeys(found))
 
 
 # What a bulk selection action does to the photos it matched. SELECT_ONLY also unchecks everything

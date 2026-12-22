@@ -71,6 +71,7 @@ from photo_tagger.gui_state.selection import (
     apply_selection,
     deselect_paths,
     keys_by_check,
+    keys_for_rows,
     matches_name_pattern,
 )
 from photo_tagger.gui_state.text import tooltip, wrap_tooltip
@@ -936,14 +937,7 @@ class LibraryPanel(QWidget):
     def _remove_rows(self, rows: Iterable[tuple[str, bool]]) -> None:
         """Remove each ``(path, is_dir)`` row: a photo, or a folder with every photo under it."""
         self.used.emit("remove")
-        removed: list[str] = []
-        for path, is_dir in rows:
-            if is_dir:
-                prefix = Path(path)
-                removed += [key for key in self._host.items if Path(key).is_relative_to(prefix)]
-            else:
-                removed.append(path)
-        self.remove_items(removed)
+        self.remove_items(keys_for_rows(rows, self._host.items))
 
     def _remove_by_check(self, *, checked: bool) -> None:
         """Remove every photo whose checkbox matches *checked*, hidden by the search or not."""
