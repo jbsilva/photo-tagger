@@ -34,8 +34,8 @@ def is_relative_with_folder(name: str) -> bool:
     "tools/exiftool", "./exiftool", and Windows' drive-relative "C:exiftool.exe" all name a file in
     the current directory, which is the folder of photos photo-tagger often starts in.
     """
-    path = expand_tilde(name)
-    return path.name != str(path) and not path.is_absolute()
+    # The name as typed: Path("./exiftool") drops the "./" and would read as a bare name.
+    return Path(name).name != name and not expand_tilde(name).is_absolute()
 
 
 def find_program(name: str) -> str | None:

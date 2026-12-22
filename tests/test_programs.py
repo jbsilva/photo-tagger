@@ -84,6 +84,18 @@ def test_a_relative_path_with_a_folder_is_never_run(
     assert find_program(f".{os.sep}tools{os.sep}exiftool{_EXE}") is None
 
 
+def test_a_dot_slash_name_is_refused_not_looked_up_on_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Path("./exiftool") drops the "./", and the check then found PATH's exiftool instead."""
+    _tool(tmp_path / "bin", "exiftool")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    assert find_program(f".{os.sep}exiftool{_EXE}") is None
+    assert find_program(f"exiftool{_EXE}") is not None
+
+
 def test_a_path_from_home_is_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A "~" quoted in a shell profile reached us as it was, and named a folder "~" in the cwd."""
     tool = _tool(tmp_path / "bin", "exiftool")
