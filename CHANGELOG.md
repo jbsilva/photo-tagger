@@ -29,6 +29,7 @@ This file lists all notable changes to this project. The format follows the
   for good on a photo of another owner in a shared folder.
 - A write that raises fails one photo, not its whole shoot batch.
 - `--set` keeps a value's leading space; the file was rewritten on every run before.
+- A panorama DNG under Deflate no longer fails.
 - A skip list that is not UTF-8 is a clear error.
 - The console log has colors only on a terminal, so `2> run.log` stays plain text, and `NO_COLOR`
   works.

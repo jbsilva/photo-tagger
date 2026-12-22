@@ -357,8 +357,13 @@ def _inflate(file: BinaryIO, offset: int, count: int, size: int) -> bytes:
 
 
 def _bin_factor(shape: tuple[int, ...], max_size: int) -> int:
-    """Return the largest bin that keeps the long side of the half-size image at *max_size*."""
-    return max(1, max(shape) // 2 // max(max_size, 1))
+    """
+    Return the largest bin that keeps the long side of the half-size image at *max_size*.
+
+    The bin never grows past the short side, or a panorama would lose it: the short side would bin
+    down to no pixel at all.
+    """
+    return max(1, min(max(shape) // 2 // max(max_size, 1), min(shape) // 2))
 
 
 def _bin_planes(

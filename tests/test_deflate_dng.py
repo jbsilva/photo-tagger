@@ -463,6 +463,13 @@ def test_the_orientation_turns_the_image_upright(tmp_path: Path) -> None:
     assert _decode(dng, tmp_path).size == (2, 4)
 
 
+def test_a_far_wider_image_keeps_one_pixel_of_its_short_side(tmp_path: Path) -> None:
+    """The bin stops at the short side: a panorama binned to its long side must not vanish."""
+    dng = _Dng(_uniform((1, 2, 3), size=(8, 128)))
+
+    assert _decode(dng, tmp_path, 4).size == (16, 1)
+
+
 def _mosaic() -> npt.NDArray[np.uint16]:
     return _uniform((1, 2, 3))
 
