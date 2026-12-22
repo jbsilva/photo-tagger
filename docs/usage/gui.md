@@ -345,8 +345,10 @@ If **Settings > Copyright** has anything to write (a name, a notice, or the righ
 Selected** also writes it on the checked photos that you did not generate. On those photos, it does
 not change the title, the description, or the keywords. Thus, to add your copyright to photos that
 are already tagged, use **Select > Check Only > Status > No copyright**, and then press **Save
-Selected**. You do not generate the photos again. To save a hand edit on a photo that you did not
-generate, use **Save This Photo**.
+Selected**. You do not generate the photos again.
+
+If you edit a photo that you did not generate, both **Save** buttons write only the fields that you
+edited. The other fields in the file do not change.
 
 The arrow on either **Save** button opens the save options. These options choose what every save
 writes, and there is only one set of them. Both **Save** buttons share it, and so does the **Save

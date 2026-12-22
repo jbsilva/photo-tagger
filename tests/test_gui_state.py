@@ -3927,6 +3927,77 @@ def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
     assert item.disk.title == ""
 
 
+def _tagged_in_photo(*keywords: str) -> PhotoItem:
+    """Return a photo opened but never generated, with "Beach" and "Sunset" in the image file."""
+    return PhotoItem(
+        path=Path("/a.jpg"),
+        sources_read=True,
+        caption_sources_read=True,
+        existing_sources=[SOURCE_IMAGE],
+        disk=MetadataSnapshot(keywords=KeywordSet(subject=["Beach", "Sunset"])),
+        keywords=list(keywords),
+        edited_fields={FIELD_KEYWORDS},
+    )
+
+
+@pytest.mark.parametrize("targets", [_SIDECAR, []], ids=["sidecar", "no-sidecar-yet"])
+def test_keywords_cleared_in_the_sidecar_alone_can_still_be_cleared_in_the_photo(
+    targets: list[WriteTarget],
+) -> None:
+    """The window says to save again into the image file, and that save left the keywords out."""
+    item = _tagged_in_photo()
+    options = SaveOptions(overwrite_keywords=True)
+    job = with_targets_written(build_save_job(item, save_options_for(item, options)), targets)
+
+    assert clear_left_in_photo(item, job)
+    apply_write_result(item, job, ok=True)
+    assert not item.edited  # saved as asked: closing the window has nothing to ask about
+
+    again = build_save_job(item, save_options_for(item, options))
+    assert again.edits_written == {FIELD_KEYWORDS}
+    item.existing_sources, item.sources_read = [SOURCE_IMAGE], True  # as the reread finds it
+    apply_write_result(item, with_targets_written(again, _EMBEDDED), ok=True)
+    assert item.fields_to_save == set()
+
+
+def test_a_title_cleared_in_the_sidecar_alone_can_still_be_cleared_in_the_photo() -> None:
+    """The second save took the empty title for "leave it", so the photo kept its own."""
+    item = _titled_in_photo()
+    job = with_targets_written(build_save_job(item, SaveOptions()), _SIDECAR)
+    apply_write_result(item, job, ok=True)
+
+    assert not item.edited
+    assert build_save_job(item, SaveOptions()).title == ""
+
+
+def test_a_keyword_a_merge_kept_goes_once_overwrite_is_on() -> None:
+    """The pane shows the deleted keyword as a change, yet Save This Photo left it on the file."""
+    item = _tagged_in_photo("Beach")
+    merge, overwrite = SaveOptions(), SaveOptions(overwrite_keywords=True)
+    job = with_targets_written(build_save_job(item, save_options_for(item, merge)), _EMBEDDED)
+    apply_write_result(item, job, ok=True)
+    assert not item.edited
+
+    again = build_save_job(item, save_options_for(item, overwrite))
+    assert again.keywords.replace
+    assert again.keywords.subject == ["Beach"]
+    apply_write_result(item, with_targets_written(again, _EMBEDDED), ok=True)
+    assert item.fields_to_save == set()
+
+
+def test_a_keyword_a_merge_added_is_done() -> None:
+    """Only a keyword the save could not take off is left over, not every merge."""
+    item = _tagged_in_photo("Sunset", "Beach", "Heron")
+    job = with_targets_written(
+        build_save_job(item, save_options_for(item, SaveOptions())),
+        _EMBEDDED,
+    )
+
+    apply_write_result(item, job, ok=True)
+
+    assert item.fields_to_save == set()
+
+
 def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> None:
     """
     Save Selected, the copyright save, and harmonization all honor it straight away.

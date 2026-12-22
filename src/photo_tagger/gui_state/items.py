@@ -114,6 +114,10 @@ class PhotoItem:
     # proposal, or since a save that wrote them. Close asks about these too, and a reload from disk
     # must not overwrite them.
     edited_fields: set[str] = field(default_factory=set)
+    # Hand edits a save wrote but the file did not fully take: a clear that reached only the
+    # sidecar, or a deleted keyword that a merge kept. Other save options can still finish them, so
+    # the next save writes these fields too. Close does not ask about them: they count as saved.
+    unfinished_fields: set[str] = field(default_factory=set)
     # Counts hand edits, so a save that finishes after a newer edit knows it did not write it.
     edit_revision: int = 0
     # An undo changed the file under a hand-edited photo: on the next read, every field whose
@@ -170,6 +174,11 @@ class PhotoItem:
     def edited(self) -> bool:
         """Whether a hand edit is not on the file yet: close asks, a reload leaves it."""
         return bool(self.edited_fields)
+
+    @property
+    def fields_to_save(self) -> set[str]:
+        """Name the fields a save has a hand edit to write for, one it could not finish included."""
+        return self.edited_fields | self.unfinished_fields
 
     @property
     def has_proposal(self) -> bool:
@@ -310,6 +319,7 @@ def apply_proposal(
     if FIELD_KEYWORDS not in kept:
         item.keywords = normalize_keyword_lines(list(proposal.keywords), verbatim=verbatim)
     item.edited_fields = kept
+    item.unfinished_fields = set()
     # The proposal settles what the fields hold; a comparison left over from an undo would only
     # mark them again on the next read.
     item.compare_on_load = False

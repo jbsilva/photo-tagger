@@ -413,10 +413,20 @@ class RunCoordinator(QObject):
         self._host.commit_current()
         item = self._host.current
         options = self._host.save_options()
+        # Narrowed as a batch save is: what nobody edited holds only what the file already has.
+        job = build_save_job(item, save_options_for(item, options))
+        if not (reports_status(item, job) or options.writes_copyright):
+            self.status.emit(
+                _(
+                    "Nothing to save for {name}: generate it, or edit a field that the save "
+                    "options write.",
+                ).format(name=item.path.name),
+            )
+            return
         # One photo is one job for the batch's worker: the write is ExifTool work, seconds on a
         # network share, and the window froze for it when it ran in the click handler.
         worker = SaveWorker(
-            [build_save_job(item, options)],
+            [job],
             options=options,
             journal=self._single_save_journal(),
             services=self._host.services,

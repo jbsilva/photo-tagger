@@ -14,6 +14,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- GUI: **Save This Photo** writes only the fields you edited on a photo you did not generate, as
+  **Save Selected** does, and says when there is nothing to save.
 - `watch` and `set` read the config keys that share a command name: `vocabulary`, `set_tags`, and
   the `[telemetry]` opt-out, which `watch` ignored.
 - A run with several workers on photos and videos no longer fails photos with "bound to a different

@@ -225,12 +225,78 @@ def test_save_current_writes_and_marks_saved(
     item = window._items[str(img)]  # noqa: SLF001
     assert item.status == SAVED
     assert captured["title"] == "New Title"
-    # The save wrote title, description (seeded from the file), and keywords, so the Tagged
-    # column reflects all three without waiting for a rescan.
-    assert item.known_fields == {FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS}
+    # The Tagged column reflects the two edited fields without waiting for a rescan.
+    assert item.known_fields == {FIELD_TITLE, FIELD_KEYWORDS}
     leaf = window._tree.leaf_for(img)  # noqa: SLF001
     assert leaf is not None
-    assert leaf.text(COL_TAGGED) == "TDK"
+    assert leaf.text(COL_TAGGED) == "TK"
+
+
+def test_save_this_photo_writes_only_the_edited_fields(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo never generated keeps the fields nobody touched, as a batch save leaves them."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    captured = _capture_write(monkeypatch)
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
+
+    _save_one(window)
+
+    assert captured["title"] == "New Title"
+    assert captured["description"] is None
+    assert not captured["keywords"].writes_something()  # type: ignore[attr-defined]
+
+
+def test_save_this_photo_says_when_there_is_nothing_to_save(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo with no proposal, no edit, and no copyright to add starts no write."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    captured = _capture_write(monkeypatch)
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    before = window._items[str(img)].status  # noqa: SLF001
+
+    _save_one(window)
+
+    assert captured == {}
+    assert "Nothing to save for a.jpg" in window._status.text()  # noqa: SLF001
+    assert window._items[str(img)].status == before  # noqa: SLF001
+    assert not window.runs.busy()
+
+
+def test_save_this_photo_stamps_an_unedited_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copyright is worth a write on its own, and leaves every other field alone."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    captured = _capture_write(monkeypatch)
+    _patch_gui(
+        monkeypatch,
+        "read_field_sources",
+        lambda paths, _tags, **_k: dict.fromkeys(paths, _taken(2025)),
+    )
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    _fill_copyright(window)
+
+    _save_one(window)
+
+    assert captured["title"] is None
+    assert captured["description"] is None
+    assert not captured["keywords"].writes_something()  # type: ignore[attr-defined]
+    assert captured["extra"]
 
 
 def test_save_writes_both_targets_and_journals_each(
@@ -255,6 +321,7 @@ def test_save_writes_both_targets_and_journals_each(
     monkeypatch.setattr(window.runs, "_single_save_journal", lambda: journal)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
     window._save_options_menu.sidecar_actions["both"].setChecked(True)  # noqa: SLF001
     _save_one(window)
 
@@ -282,13 +349,14 @@ def test_save_keeps_a_caption_whose_overwrite_entry_is_off(
     monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
     window._save_options_menu.overwrite_actions[FIELD_DESCRIPTION].setChecked(False)  # noqa: SLF001
     window._detail._description.setPlainText("A new caption.")  # noqa: SLF001
     window._detail._keywords.setPlainText("Eagle")  # noqa: SLF001
     _save_one(window)
 
     assert captured["description"] is None  # the photo keeps "Old caption."
-    assert captured["title"] == "Old Title"  # its own entry is still checked
+    assert captured["title"] == "New Title"  # its own entry is still checked
     assert sorted(captured["keywords"].subject) == ["Beach", "Eagle"]  # type: ignore[attr-defined]
 
 
@@ -455,6 +523,7 @@ def test_save_marks_failed_when_write_fails(
     monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: False)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
     _save_one(window)
     assert window._items[str(img)].status == FAILED  # noqa: SLF001
 
@@ -481,6 +550,7 @@ def test_save_marks_failed_when_write_raises(
     monkeypatch.setattr(metadata.photo_write, "write_metadata", boom)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
     _save_one(window)  # must not raise
     assert window._items[str(img)].status == FAILED  # noqa: SLF001
 
@@ -747,18 +817,20 @@ def test_save_skips_title_when_title_unchecked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Unchecking 'Title' nulls the title kwarg while keywords and description still write."""
+    """Unchecking 'Title' nulls the title kwarg while the keywords still write."""
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     captured = _capture_write(monkeypatch)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._detail._title.setText("New Title")  # noqa: SLF001
+    window._detail._keywords.setPlainText("Eagle")  # noqa: SLF001
     window._save_options_menu.write_title.setChecked(False)  # noqa: SLF001
 
     _save_one(window)
 
     assert captured["title"] is None
+    assert captured["keywords"].writes_something()  # type: ignore[attr-defined]
 
 
 def test_save_with_no_write_fields_nags_and_writes_nothing(
@@ -798,6 +870,7 @@ def test_save_keeps_the_exiftool_backup_by_default(
     captured = _capture_write(monkeypatch)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
 
     _save_one(window)
 
@@ -816,6 +889,7 @@ def test_unchecking_backup_writes_without_an_original_copy(
     captured = _capture_write(monkeypatch)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
     window._save_options_menu.backup.setChecked(False)  # noqa: SLF001
 
     _save_one(window)
@@ -2107,6 +2181,7 @@ def test_save_writes_nothing_extra_without_a_copyright(
     captured = _capture_write(monkeypatch)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
 
     _save_one(window)
 
@@ -2435,6 +2510,7 @@ def test_write_copyright_toggle_skips_the_block(
     )
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window._detail._title.setText("New Title")  # noqa: SLF001
     _fill_copyright(window)
     window._save_options_menu.write_copyright.setChecked(False)  # noqa: SLF001
 

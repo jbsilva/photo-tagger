@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-22 03:26+0100\n"
+"POT-Creation-Date: 2026-12-22 10:15+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -1195,6 +1195,14 @@ msgstr "Não há para onde avançar. Volte primeiro."
 
 msgid "Nothing to harmonize yet: generate some photos first."
 msgstr "Nada a harmonizar ainda: gere algumas fotos primeiro."
+
+#, python-brace-format
+msgid ""
+"Nothing to save for {name}: generate it, or edit a field that the save "
+"options write."
+msgstr ""
+"Nada a salvar em {name}: gere a foto ou edite um campo que as opções de "
+"salvamento gravam."
 
 msgid "Nothing to write yet. Fill in Settings > Copyright first."
 msgstr "Nada a gravar ainda. Preencha Configurações > Direitos autorais primeiro."

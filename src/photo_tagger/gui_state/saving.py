@@ -24,7 +24,10 @@ from photo_tagger.gui_state.items import (
     mark_for_reread,
 )
 from photo_tagger.gui_state.keyword_view import (
+    keyword_lines,
     keywords_to_save,
+    keywords_to_text,
+    parse_keyword_lines,
 )
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.metadata import (
@@ -230,14 +233,14 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
             _caption_on_targets(item, FIELD_TITLE, item.disk.title, targets),
             write=options.write_title,
             overwrite=options.overwrite_title,
-            cleared=FIELD_TITLE in item.edited_fields,
+            cleared=FIELD_TITLE in item.fields_to_save,
         ),
         description=_caption_to_save(
             item.description,
             _caption_on_targets(item, FIELD_DESCRIPTION, item.disk.description, targets),
             write=options.write_description,
             overwrite=options.overwrite_description,
-            cleared=FIELD_DESCRIPTION in item.edited_fields,
+            cleared=FIELD_DESCRIPTION in item.fields_to_save,
         ),
         copyright=options.writes_notice,
     )
@@ -298,6 +301,8 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         # and neither is a field the job left out (Write Title off): those stay pending.
         if ok and job.edit_revision == item.edit_revision:
             item.edited_fields -= job.edits_written
+            item.unfinished_fields -= job.edits_written
+            item.unfinished_fields |= _unfinished_edits(item, job)
         item.error = ""
         if not ok:
             # Shown in the pane and the row, as a failed generation's reason is. Without it the
@@ -307,6 +312,29 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         # The write may have made a sidecar: the next Type label or badge looks again.
         item.has_sidecar = None
         _note_what_the_file_holds(item, job)
+
+
+def _unfinished_edits(item: PhotoItem, job: SaveJob) -> set[str]:
+    """
+    Name the fields *job* wrote whose edit is still not what the photo reads back as.
+
+    Read before the write is folded into *item*, as :func:`clear_left_in_photo` is.
+    """
+    unfinished: set[str] = {
+        name
+        for name, value in ((FIELD_TITLE, job.title), (FIELD_DESCRIPTION, job.description))
+        if value == "" and not _clear_reached_every_holder(item, job, name)
+    }
+    if not job.keywords.writes_something():
+        return unfinished
+    if job.keywords.is_empty():
+        finished = _cleared_every_keyword_source(item, job)
+    else:
+        # A merge puts back what the photo had, so a keyword deleted by hand is still there.
+        finished = job.keywords.replace or set(
+            parse_keyword_lines(keywords_to_text(keyword_lines(job.keywords))),
+        ) == set(item.keywords)
+    return unfinished if finished else unfinished | {FIELD_KEYWORDS}
 
 
 def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
@@ -372,7 +400,13 @@ def clear_left_in_photo(item: PhotoItem, job: SaveJob) -> bool:
         value == "" and not _clear_reached_every_holder(item, job, field)
         for field, value in captions
     )
-    clears_keywords = job.keywords.replace and job.keywords.is_empty() and job.written
+    # With no file written, only keywords the photo is known to hold can be left in it: a clear in
+    # sidecar mode writes nothing when there is no sidecar.
+    clears_keywords = (
+        job.keywords.replace
+        and job.keywords.is_empty()
+        and (job.written or not item.disk.keywords.is_empty())
+    )
     return left or bool(clears_keywords and not _cleared_every_keyword_source(item, job))
 
 
@@ -435,7 +469,7 @@ def save_options_for(item: PhotoItem, options: SaveOptions) -> SaveOptions:
     """
     if item.has_proposal:
         return options
-    edited = item.edited_fields
+    edited = item.fields_to_save
     return replace(  # NOSONAR S5886 - replace() returns the type of options
         options,
         write_title=options.write_title and FIELD_TITLE in edited,

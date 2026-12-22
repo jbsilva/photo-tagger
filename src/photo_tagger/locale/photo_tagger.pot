@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-22 03:26+0100\n"
+"POT-Creation-Date: 2026-12-22 10:15+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1033,6 +1033,12 @@ msgid "Nothing to go forward to. Go back first."
 msgstr ""
 
 msgid "Nothing to harmonize yet: generate some photos first."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"Nothing to save for {name}: generate it, or edit a field that the save "
+"options write."
 msgstr ""
 
 msgid "Nothing to write yet. Fill in Settings > Copyright first."
