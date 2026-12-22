@@ -154,6 +154,33 @@ def test_remove_and_clear_ask_before_dropping_unsaved_work(
     assert (str(a) in window._items) is kept  # noqa: SLF001
 
 
+@pytest.mark.parametrize("action", ["remove", "clear"])
+def test_remove_and_clear_stop_when_a_run_starts_during_the_question(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    """The discard question is modal; a run that starts meanwhile must not lose its photos."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a})
+    window._items[str(a)].edited_fields.add("title")  # noqa: SLF001
+
+    def question(*_a: object) -> object:
+        window.runs._pending_pass = "failed"  # noqa: SLF001 - any busy phase will do
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    if action == "remove":
+        window.library.remove_items([str(a)])
+    else:
+        window.library.clear()
+
+    assert str(a) in window._items  # noqa: SLF001
+    assert "Cancel the run in flight" in window._status.text()  # noqa: SLF001
+    window.runs._pending_pass = None  # noqa: SLF001
+
+
 def test_select_by_status_checks_only_the_photos_without_a_copyright(
     window: gui.MainWindow,
     tmp_path: Path,

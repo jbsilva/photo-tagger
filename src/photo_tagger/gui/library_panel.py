@@ -954,15 +954,18 @@ class LibraryPanel(QWidget):
 
     def remove_items(self, keys: list[str]) -> None:
         """Drop the photos behind *keys* from the list and refresh the tree and grid."""
-        if self._host.runs.busy():
-            # As for Clear: a save writes from its own job list, so the removed photos would still
-            # be written, and its progress and tally would count photos the list no longer has.
-            self.status.emit(_("Cancel the run in flight before removing photos."))
+        # As for Clear: a save writes from its own job list, so the removed photos would still
+        # be written, and its progress and tally would count photos the list no longer has.
+        busy_message = _("Cancel the run in flight before removing photos.")
+        if self._busy_refused(busy_message):
             return
         if not keys:
             return
         items = self._host.items
         if not self._confirm_discard([items[key] for key in keys if key in items]):
+            return
+        # The question is modal: a watch batch or the pass timer may have started a run meanwhile.
+        if self._busy_refused(busy_message):
             return
         # Before anything slower: a scan in flight is reading the list as it stood when it
         # started, and the point of removing a folder is to stop paying for it.
@@ -973,6 +976,13 @@ class LibraryPanel(QWidget):
         self._host.update_status()
         # After the summary above, so the line of an uncheck it settles is the one that stays up.
         self.scan.settle_after_removal()
+
+    def _busy_refused(self, message: str) -> bool:
+        """Say *message* and return True while a run is in flight."""
+        if not self._host.runs.busy():
+            return False
+        self.status.emit(message)
+        return True
 
     def _confirm_discard(self, items: list[PhotoItem]) -> bool:
         """
@@ -1014,12 +1024,15 @@ class LibraryPanel(QWidget):
     def clear(self) -> None:
         """Empty the list, unless a run is still working through it."""
         self.used.emit("clear_list")
-        if self._host.runs.busy():
-            # A save writes from its own job list, so clearing under it would keep writing photos
-            # the window no longer knows about and then report every one of them as unsaved.
-            self.status.emit(_("Cancel the run in flight before clearing the list."))
+        # A save writes from its own job list, so clearing under it would keep writing photos
+        # the window no longer knows about and then report every one of them as unsaved.
+        busy_message = _("Cancel the run in flight before clearing the list.")
+        if self._busy_refused(busy_message):
             return
         if not self._confirm_discard(list(self._host.items.values())):
+            return
+        # The question is modal: a run may have started while it was open.
+        if self._busy_refused(busy_message):
             return
         self._host.folder_grid.clear()
         self.scan.reset()
