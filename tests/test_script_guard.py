@@ -34,6 +34,7 @@ from photo_tagger.script_guard import (
         ("µ", None),  # MICRO SIGN is an Ll with no script
         ("ª", None),  # FEMININE ORDINAL INDICATOR likewise
         ("\x00", None),  # unnamed code point
+        ("\uff70", "CJK"),  # halfwidth prolonged sound mark
     ],
 )
 def test_script_family_reads_the_writing_system_off_the_character(
@@ -167,3 +168,10 @@ def test_find_in_result_reads_all_three_fields() -> None:
     assert finding.terms == ["陶笛"]
     clean = InferenceResult(title="Ocarina", description="One ocarina.", keywords=["Ocarina"])
     assert find_in_result(clean) is None
+
+
+def test_a_halfwidth_kana_word_is_one_term() -> None:
+    """The halfwidth prolonged sound mark must not cut コーヒー in half."""
+    found = find_foreign_script(["A cup of hot coffee on a wooden table by the window ｺｰﾋｰ"])
+    assert found is not None
+    assert found.terms == ["ｺｰﾋｰ"]

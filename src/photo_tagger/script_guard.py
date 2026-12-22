@@ -95,9 +95,9 @@ _MIXED = 2
 
 
 # Marks that belong to Japanese words but whose Unicode names start with no script: the
-# prolonged sound mark in ラーメン and コーヒー, and the iteration mark in 時々. Read as "no
-# script", they cut those words in two in the reported terms.
-_CJK_MARKS = frozenset({"\u30fc", "\u3005", "\u303b"})
+# prolonged sound mark in ラーメン and コーヒー (also halfwidth, in ｺｰﾋｰ), and the iteration mark
+# in 時々. Read as "no script", they cut those words in two in the reported terms.
+_CJK_MARKS = frozenset({"\u30fc", "\uff70", "\u3005", "\u303b"})
 
 
 def script_family(char: str) -> str | None:
