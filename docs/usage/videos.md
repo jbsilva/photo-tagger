@@ -27,7 +27,8 @@ sheet, because words in the image end up in the keywords.
 ## Install the video extra
 
 Video tagging needs the `video` extra, which brings [PyAV](https://pyav.basswood-io.com/) to decode
-the frames. See [Installation](../getting-started/installation.md#optional-video-tagging). Then run
+the frames. The conda-forge package `photo-tagger-gui` already includes it. See
+[Installation](../getting-started/installation.md#optional-video-tagging). Then run
 `photo-tagger doctor` to make sure that PyAV loads and that it reads the usual codecs (H.264, HEVC,
 AV1, ProRes, VP9).
 

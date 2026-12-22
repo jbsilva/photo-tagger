@@ -77,7 +77,7 @@ ExifTool separately.
 photo-tagger ships an optional [desktop GUI](../usage/gui.md) behind the `gui` extra. The project
 keeps it out of the base install, so the plain CLI stays lightweight (no Qt dependency). On PyPI,
 the extra pulls in PySide6. On conda-forge, the GUI is a separate package, `photo-tagger-gui`, that
-bundles PySide6 for you.
+installs PySide6 for you, and PyAV for [video tagging](#optional-video-tagging).
 
 === "uv"
 
@@ -109,8 +109,10 @@ uses the same ExifTool, model server, and configuration as the CLI.
 ### Optional video tagging
 
 Video tagging needs [PyAV](https://pyav.basswood-io.com/), the `video` extra. It decodes the frames
-that the model sees. The base install leaves it out, because its wheels carry a full FFmpeg. On
-conda-forge, install the `av` package next to photo-tagger. The conda-forge build of FFmpeg is LGPL.
+that the model sees. The base install leaves it out, because PyAV needs a full FFmpeg, which is a
+large download. On conda-forge, `photo-tagger-gui` already installs PyAV. For the CLI alone, install
+the `av` package next to `photo-tagger`. The FFmpeg that PyAV uses is a GPL build, both in the PyPI
+wheels and, by default, on conda-forge.
 
 === "uv"
 
@@ -118,10 +120,16 @@ conda-forge, install the `av` package next to photo-tagger. The conda-forge buil
     uv tool install 'photo-tagger[video]'          # or 'photo-tagger[gui,video]'
     ```
 
+=== "pixi"
+
+    ```bash
+    pixi global install photo-tagger --with av     # photo-tagger-gui already has it
+    ```
+
 === "conda"
 
     ```bash
-    conda install -c conda-forge photo-tagger av    # or photo-tagger-gui av
+    conda install -c conda-forge photo-tagger av   # photo-tagger-gui already has it
     ```
 
 === "pipx"

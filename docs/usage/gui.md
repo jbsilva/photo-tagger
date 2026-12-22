@@ -23,7 +23,8 @@ uv tool install 'photo-tagger[gui]'
 photo-tagger gui
 ```
 
-On conda-forge, the GUI is a separate package, `photo-tagger-gui`, that bundles PySide6:
+On conda-forge, the GUI is a separate package, `photo-tagger-gui`, that installs PySide6, and PyAV
+for [video tagging](videos.md):
 
 ```bash
 conda install -c conda-forge photo-tagger-gui
