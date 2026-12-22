@@ -218,9 +218,34 @@ def accumulate_keyword_blocks(
     return iptc_count
 
 
+def _drop_iptc_cuts(values: list[str]) -> list[str]:
+    """
+    Drop each value that is only the IPTC cut of a longer keyword in *values*.
+
+    A write keeps a long keyword whole in XMP-dc:Subject but cuts it to 64 bytes in IPTC:Keywords,
+    and a read gathers both tags into one list. The cut copy is not a case duplicate of the whole,
+    so it stayed as a second keyword, and the next save wrote it into XMP for good. Such a copy is
+    dropped wherever it sits, which repairs the photos that older versions wrote it into. The price
+    is a real keyword that happens to be exactly the cut of another one.
+    """
+    limit = IPTC_LIMITS_BY_NAME["keywords"]
+    cuts = {
+        _fit_bytes(value, limit).casefold()
+        for value in values
+        if len(value.encode("utf-8")) > limit
+    }
+    if not cuts:
+        return values
+    return [
+        value
+        for value in values
+        if len(value.encode("utf-8")) > limit or value.casefold() not in cuts
+    ]
+
+
 def dedup_keyword_set(keywords: KeywordSet) -> None:
     """Collapse case-insensitive duplicates in every view of *keywords* in place."""
-    keywords.subject = _dedup_preserving_first_case(keywords.subject)
+    keywords.subject = _drop_iptc_cuts(_dedup_preserving_first_case(keywords.subject))
     keywords.hierarchical = _dedup_preserving_first_case(keywords.hierarchical)
     keywords.weighted = _dedup_preserving_first_case(keywords.weighted)
 
@@ -613,9 +638,12 @@ def fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[str
         if limit is None:
             fitted[tag] = value
         elif isinstance(value, list):
-            fitted[tag] = [
-                _fit_bytes(item, limit) if isinstance(item, str) else item for item in value
-            ]
+            # Two long values that share their first bytes become one entry, not a duplicate.
+            fitted[tag] = list(
+                dict.fromkeys(
+                    _fit_bytes(item, limit) if isinstance(item, str) else item for item in value
+                ),
+            )
         else:
             fitted[tag] = _fit_bytes(value, limit)
     return fitted

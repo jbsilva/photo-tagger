@@ -376,6 +376,28 @@ def test_write_and_read_round_trip_subject_and_hierarchy(tmp_path: Path) -> None
     assert "Animal|Bird" in keywords.hierarchical
 
 
+def test_a_keyword_over_the_iptc_limit_reads_back_once_and_a_rerun_leaves_it(
+    tmp_path: Path,
+) -> None:
+    """
+    IPTC keeps 64 bytes of a long keyword and XMP the whole: the read must not list both.
+
+    The cut copy read back as a second keyword, and the next save wrote it into XMP for good.
+    """
+    img = _write_jpeg(tmp_path / "img.jpg")
+    long_keyword = "山" * 30  # 90 bytes of UTF-8, within the model's 80-character cap
+    keywords = merge_keywords(KeywordSet(), [long_keyword, "Beach"])
+
+    assert write_metadata(img, keywords, backup=False, use_sidecar=False) == WriteResult.WRITTEN
+    found = read_image_context(img).existing_keywords
+    assert found.subject == [long_keyword, "Beach"]
+
+    merged = merge_keywords(found, [long_keyword, "Beach"])
+    again = write_metadata(img, merged, backup=False, use_sidecar=False)
+    assert again == WriteResult.UNCHANGED
+    assert read_image_context(img).existing_keywords.subject == [long_keyword, "Beach"]
+
+
 def test_sidecar_write_and_read_round_trip(tmp_path: Path) -> None:
     """
     The default (non-destructive) mode writes a sidecar and reads back through it.

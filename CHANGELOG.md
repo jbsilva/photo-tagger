@@ -18,6 +18,8 @@ This file lists all notable changes to this project. The format follows the
   the `[telemetry]` opt-out, which `watch` ignored.
 - A run with several workers on photos and videos no longer fails photos with "bound to a different
   event loop" after a worker analyzed a video.
+- A keyword longer than IPTC's 64 bytes no longer reads back as a second, cut keyword, which the
+  next save wrote into XMP.
 - `--duty` rests during a `watch` that tags one photo per batch; it never rested before.
 - `tag`, `watch`, `show`, `set`, and `vocabulary` stop with a clear message when ExifTool is older
   than 13.00, as Ubuntu 24.04's is; they crashed before.

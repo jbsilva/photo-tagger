@@ -53,6 +53,8 @@ from photo_tagger.metadata.codec import (
     block_has_indicator,
     build_write_payload,
     caption_in_targets,
+    dedup_keyword_set,
+    fit_iptc,
     unkept_tags,
     value_is_present,
 )
@@ -273,6 +275,26 @@ def test_dedup_preserving_first_case_preserves_order() -> None:
 def test_dedup_preserving_first_case_handles_empty() -> None:
     """An empty input returns an empty list, not None."""
     assert _dedup_preserving_first_case([]) == []
+
+
+def test_dedup_drops_the_iptc_cut_of_a_long_keyword_and_keeps_a_short_one() -> None:
+    """The 64-byte IPTC copy of a long keyword goes; a short keyword that is no cut stays."""
+    long_keyword = "Ж" * 40  # 80 bytes of UTF-8
+    cut = "Ж" * 32  # what IPTC keeps of it
+    keywords = KeywordSet(subject=[long_keyword, "Beach", cut.lower(), "Ж"])
+
+    dedup_keyword_set(keywords)
+
+    assert keywords.subject == [long_keyword, "Beach", "Ж"]
+
+
+def test_fit_iptc_folds_two_long_keywords_that_share_their_first_bytes() -> None:
+    """Cut to 64 bytes, two different keywords read the same: IPTC holds that entry once."""
+    first, second = "a" * 64 + "one", "a" * 64 + "two"
+
+    fitted = fit_iptc({"IPTC:Keywords": [first, "b", second]})
+
+    assert fitted["IPTC:Keywords"] == ["a" * 64, "b"]
 
 
 def test_build_contextual_prompt_with_no_metadata_returns_base() -> None:
