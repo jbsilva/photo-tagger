@@ -21,6 +21,7 @@ from photo_tagger.errors import (
     ImageDecodeError,
     MetadataReadError,
     VideoDecodeError,
+    VideoSupportError,
 )
 from photo_tagger.telemetry.facts import exception_name
 
@@ -126,13 +127,14 @@ def _attribute(value: object, name: str) -> object:
 _NON_RETRYABLE_STATUS_CODES = frozenset({401, 403, 422})
 
 
-# Local failures a second attempt meets again: the file is not an image the decoders read, or it is
-# gone, or it may not be opened. A NAS that drops for a moment is a ConnectionError or a
-# MetadataReadError, and those stay retryable.
+# Local failures a second attempt meets again: the file is not an image the decoders read, this
+# install cannot read videos, or the file is gone or may not be opened. A NAS that drops for a
+# moment is a ConnectionError or a MetadataReadError, and those stay retryable.
 _PERMANENT_LOCAL = (
     DngDecodeError,
     ImageDecodeError,
     VideoDecodeError,
+    VideoSupportError,
     FileNotFoundError,
     PermissionError,
 )

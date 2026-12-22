@@ -14,7 +14,7 @@ from pydantic_ai.exceptions import (
     UnexpectedModelBehavior,
 )
 
-from photo_tagger.errors import DngDecodeError, MetadataReadError
+from photo_tagger.errors import DngDecodeError, MetadataReadError, VideoSupportError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 
 
@@ -150,3 +150,8 @@ def test_a_raw_only_its_preview_could_be_read_of_is_a_lasting_image_failure() ->
     exc = ImageDecodeError("IMG.NEF: its 160x120 preview is too small to describe")
     assert classify_failure(exc) == "image-read"
     assert is_permanent_failure(exc)
+
+
+def test_a_video_this_install_cannot_read_is_not_retried() -> None:
+    """PyAV does not appear between the first pass and the retry pass."""
+    assert is_permanent_failure(VideoSupportError("no PyAV"))
