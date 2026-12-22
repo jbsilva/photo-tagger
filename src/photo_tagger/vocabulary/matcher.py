@@ -36,7 +36,7 @@ from loguru import logger
 
 from photo_tagger.config import CONFIG_PATH_HINT, DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.errors import PhotoTaggerError
-from photo_tagger.keywords import parse_hierarchical_keyword
+from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
 
 
 if TYPE_CHECKING:
@@ -155,7 +155,7 @@ def _distinct_levels(chain: list[str], *, fold_plurals: bool) -> list[str]:
     seen: set[str] = set()
     kept: list[str] = []
     for level in reversed(chain):
-        key = loose_key(level, fold_plurals=fold_plurals) or level.casefold()
+        key = loose_key(level, fold_plurals=fold_plurals) or fold_key(level)
         if key not in seen:
             seen.add(key)
             kept.append(level)
@@ -591,7 +591,7 @@ def _register_synonyms(
         for synonym in synonyms:
             # A synonym only aliases an existing term and is not a term itself, so a generated
             # "Sea Hawk" comes back as the catalog's "Osprey".
-            exact.setdefault(synonym.casefold(), canonical_leaf)
+            exact.setdefault(fold_key(synonym), canonical_leaf)
             if loose_syn := loose_key(synonym, fold_plurals=fold_plurals):
                 loose.setdefault(loose_syn, canonical_leaf)
 
@@ -602,7 +602,7 @@ def _record_chain(
     placements: dict[str, list[list[str]]],
 ) -> None:
     """Note *canonical_chain* under its leaf, and under each parent that has no chain yet."""
-    leaf_key = canonical_chain[-1].casefold()
+    leaf_key = fold_key(canonical_chain[-1])
     _add_placement(placements.setdefault(leaf_key, []), canonical_chain)
     current = chains.get(leaf_key)
     if current is None or len(canonical_chain) > len(current):
@@ -610,7 +610,7 @@ def _record_chain(
     # A one-line path names its parents too: Bird in Animal|Bird|Osprey is Animal|Bird, as
     # it would be on an indented line. Only where the parent has no chain of its own.
     for depth in range(2, len(canonical_chain)):
-        chains.setdefault(canonical_chain[depth - 1].casefold(), canonical_chain[:depth])
+        chains.setdefault(fold_key(canonical_chain[depth - 1]), canonical_chain[:depth])
 
 
 def _derived_indexes(
@@ -639,9 +639,9 @@ class Vocabulary:
     """
 
     terms: tuple[str, ...] = ()
-    # Canonical (casefolded) leaf to its full root-to-leaf chain, longest chain per leaf.
+    # Canonical (folded, see fold_key) leaf to its full root-to-leaf chain, longest chain per leaf.
     chains: dict[str, list[str]] = field(default_factory=dict)
-    # Exact casefolded term or synonym to the canonical term.
+    # Exact folded term or synonym to the canonical term.
     exact: dict[str, str] = field(default_factory=dict)
     # Punctuation-insensitive (and, for English, plural-insensitive) key to the canonical term.
     loose: dict[str, str] = field(default_factory=dict)
@@ -679,7 +679,7 @@ class Vocabulary:
         loose: dict[str, str] = {}
 
         def register(term: str) -> str:
-            key = term.casefold()
+            key = fold_key(term)
             if (canonical := exact.get(key)) is not None:
                 return canonical
             exact[key] = term
@@ -740,7 +740,7 @@ class Vocabulary:
         stripped = term.strip()
         if not stripped:
             return None
-        if (hit := self.exact.get(stripped.casefold())) is not None:
+        if (hit := self.exact.get(fold_key(stripped))) is not None:
             return hit
         key = loose_key(stripped, fold_plurals=self.fold_plurals)
         if not key:
@@ -777,7 +777,7 @@ class Vocabulary:
 
     def chain_for(self, term: str) -> list[str] | None:
         """Return the canonical root-to-leaf chain whose leaf is *term*, if it has one."""
-        chain = self.chains.get(term.casefold())
+        chain = self.chains.get(fold_key(term))
         return list(chain) if chain and len(chain) > 1 else None
 
     def _snap_one(self, keyword: str) -> str | None:
@@ -803,12 +803,12 @@ class Vocabulary:
         *parents*, so ``Bird|Crane`` lands under Animal and ``Machine|Crane`` under Machine. With no
         clue, it takes the chain a leaf without homonyms would get.
         """
-        chain = self.chains.get(canonical.casefold())
-        if alternatives := self.homonyms.get(canonical.casefold()):
-            clues = {(self.match(parent) or parent).casefold() for parent in parents}
+        chain = self.chains.get(fold_key(canonical))
+        if alternatives := self.homonyms.get(fold_key(canonical)):
+            clues = {fold_key(self.match(parent) or parent) for parent in parents}
             chain = max(
                 alternatives,
-                key=lambda option: len(clues & {level.casefold() for level in option[:-1]}),
+                key=lambda option: len(clues & {fold_key(level) for level in option[:-1]}),
             )
         if chain and len(chain) > 1:
             return "<".join(reversed(chain))
@@ -850,7 +850,7 @@ class Vocabulary:
                 continue
             if snapped != original:
                 mapped[original] = snapped
-            if (key := snapped.casefold()) not in seen:
+            if (key := fold_key(snapped)) not in seen:
                 seen.add(key)
                 out.append(snapped)
         return SnapResult(keywords=out, mapped=mapped, dropped=dropped, unmatched=unmatched)
@@ -900,7 +900,7 @@ class Vocabulary:
 
     def _chains_of(self, term: str) -> list[list[str]]:
         """Return every chain *term* is the leaf of: one, or more for a homonym."""
-        key = term.casefold()
+        key = fold_key(term)
         return self.homonyms.get(key) or [self.chains.get(key, [term])]
 
     def _display_paths(self) -> list[str]:

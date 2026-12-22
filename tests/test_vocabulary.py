@@ -914,3 +914,18 @@ def test_the_selector_in_an_emoji_is_no_part_of_a_word() -> None:
     assert vocab.match("☀️") is None
     assert vocab.match("Sunset 🏖️") == "Sunset"
     assert vocab.match("葛\U000e0100城") == "葛城"
+
+
+def test_a_term_typed_two_ways_is_one_term() -> None:
+    """An accent typed as its own mark is the same letter: no second prompt line or fingerprint."""
+    split = Vocabulary.from_entries(["Café", "Cafe\u0301"])
+    assert split.terms == ("Café",)
+    assert split.cache_fingerprint() == Vocabulary.from_entries(["Café"]).cache_fingerprint()
+    assert split.match("CAFE\u0301") == "Café"
+
+
+def test_a_synonym_and_a_chain_are_found_through_either_spelling() -> None:
+    """The synonym index and the chain index use the same key as the term index."""
+    vocab = Vocabulary.from_entries(["Animal|Café {Bistro\u0301}", "Cafe\u0301|Latte"])
+    assert vocab.match("Bistro\u0301") == "Café"
+    assert vocab.chain_for("Cafe\u0301") == ["Animal", "Café"]

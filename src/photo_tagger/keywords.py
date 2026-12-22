@@ -6,6 +6,7 @@ emits the inverse, leaf-first form ("Duck<Bird<Animal"). This module converts be
 merges fresh AI keywords with whatever already lives on the photo.
 """
 
+import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -129,6 +130,21 @@ def dedupe_keywords(keywords: Iterable[str]) -> list[str]:
     return out
 
 
+def fold_key(term: str) -> str:
+    """
+    Return the key under which two spellings of one term are the same term.
+
+    Case folding alone leaves "Café" typed with a one-character é apart from one typed as e plus a
+    combining accent, which a keyboard, a catalog, or a model may each produce. NFC first makes
+    them one.
+
+    Examples:
+        >>> fold_key("Cafe" + chr(0x301)) == fold_key("CAFÉ")
+        True
+    """
+    return unicodedata.normalize("NFC", term).casefold()
+
+
 def _capitalize_segment(segment: str, verbatim: Mapping[str, str] | None = None) -> str:
     """
     Title-case *segment* only when it is fully lowercase and nobody has spelled it for us.
@@ -137,10 +153,10 @@ def _capitalize_segment(segment: str, verbatim: Mapping[str, str] | None = None)
     ``str.title()`` would corrupt it (``Nyc``) and also capitalizes after apostrophes
     (``Bird'S Nest``), so lowercase segments capitalize per whitespace-separated word instead.
 
-    *verbatim* maps casefolded terms to the exact spelling a controlled vocabulary declared for
-    them. Those win outright: a catalog that writes its keywords in lower case ("gegenlicht",
-    "птица") means it, and capitalizing them would seed the very near-duplicates the vocabulary
-    exists to prevent.
+    *verbatim* maps terms folded by :func:`fold_key` to the exact spelling a controlled vocabulary
+    declared for them. Those win outright: a catalog that writes its keywords in lower case
+    ("gegenlicht", "птица") means it, and capitalizing them would seed the very near-duplicates the
+    vocabulary exists to prevent.
 
     Examples:
         >>> _capitalize_segment("bird's nest")
@@ -150,7 +166,7 @@ def _capitalize_segment(segment: str, verbatim: Mapping[str, str] | None = None)
         >>> _capitalize_segment("gegenlicht", {"gegenlicht": "gegenlicht"})
         'gegenlicht'
     """
-    if verbatim is not None and (exact := verbatim.get(segment.casefold())) is not None:
+    if verbatim is not None and (exact := verbatim.get(fold_key(segment))) is not None:
         return exact
     if segment != segment.lower():
         return segment
