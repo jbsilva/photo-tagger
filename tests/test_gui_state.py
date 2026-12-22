@@ -2396,6 +2396,16 @@ def test_reverted_images_names_each_photo_an_undo_put_back_once() -> None:
     assert reverted_images(records, results) == ["/p/a.cr3"]
 
 
+def test_reverted_images_names_every_photo_that_shares_a_sidecar() -> None:
+    """A RAW and its JPEG write one sidecar: putting it back refreshes both, not the last one."""
+    records = [
+        WriteRecord(image="/p/a.cr3", target="/p/a.xmp", created=True),
+        WriteRecord(image="/p/a.jpg", target="/p/a.xmp", created=False),
+    ]
+    results = [UndoResult(Path("/p/a.xmp"), DELETED)]
+    assert reverted_images(records, results) == ["/p/a.cr3", "/p/a.jpg"]
+
+
 def test_reverted_images_ignores_a_result_no_record_explains() -> None:
     """An outcome for a file the journal never listed names no photo."""
     results = [UndoResult(Path("/elsewhere/c.xmp"), DELETED)]

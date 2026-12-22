@@ -90,11 +90,15 @@ def reverted_images(records: Iterable[WriteRecord], results: Iterable[UndoResult
     a photo is stale afterwards, so the window reads it again.
     """
     # Compared as paths, not strings: a path's text differs by OS (the separator, for one).
-    images = {Path(record.target): record.image for record in records}
+    # A RAW and its JPEG share one sidecar, so one target can belong to several photos.
+    images: dict[Path, list[str]] = {}
+    for record in records:
+        images.setdefault(Path(record.target), []).append(record.image)
     reverted = (
-        images[result.target]
+        image
         for result in results
-        if result.action in UNDO_OK_ACTIONS and result.target in images
+        if result.action in UNDO_OK_ACTIONS
+        for image in images.get(result.target, ())
     )
     return list(dict.fromkeys(reverted))
 

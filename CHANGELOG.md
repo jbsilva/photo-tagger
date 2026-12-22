@@ -43,6 +43,7 @@ This file lists all notable changes to this project. The format follows the
 - `vocabulary build` picks the same spelling on every run, counts all spellings of a keyword for
   `--max-terms`, keeps the synonyms of terms that `--organize` folds, and counts the files of one
   shot once.
+- GUI: undo refreshes both photos of a RAW+JPEG pair.
 
 ### Changed
 
