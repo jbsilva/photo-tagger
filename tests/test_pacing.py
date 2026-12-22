@@ -411,6 +411,24 @@ def test_pacer_pause_carries_the_window_over_a_short_gap() -> None:
     assert pacer.rests_taken == 1
 
 
+def test_a_watch_of_one_photo_per_batch_still_rests() -> None:
+    """
+    Each batch's only call resumes the window, and that call must also check the work done.
+
+    Tethered capture lands one photo per batch: every wait_before_next followed a pause, and the
+    resume returned before the work check, so the run never rested however long it went on.
+    """
+    clock = _FakeClock()
+    pacer = _pacer(PacingPlan(duty_percent=50), clock)
+    for _ in range(12):
+        pacer.wait_before_next()
+        clock.work(_WINDOW_SECONDS / 10)
+        pacer.pause()
+        clock.work(1)
+
+    assert pacer.rests_taken == 1
+
+
 def test_pacer_pause_without_a_window_is_harmless() -> None:
     """A batch that never reached its first photo has no window to stop."""
     clock = _FakeClock()

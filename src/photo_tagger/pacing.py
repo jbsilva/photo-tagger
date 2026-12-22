@@ -431,7 +431,9 @@ class Pacer:
                     # can each be shorter than a window, so a low charge could go unnoticed.
                     self._rest(0.0)
                     self._window_started = self._monotonic()
-                return not self._cancelled.is_set()
+                    return not self._cancelled.is_set()
+            # A window resumed after a pause goes on to the work check too: a watch that tags one
+            # photo per batch makes only this call, and returning before it meant no rest ever.
             if now - self._window_started >= self._plan.work_seconds:
                 self._rest(now - self._window_started)
                 self._window_started = self._monotonic()
