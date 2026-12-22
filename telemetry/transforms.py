@@ -10,11 +10,8 @@ import math
 import re
 from collections import defaultdict
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+lazy from collections.abc import Iterable, Mapping, Sequence
 
 
 SCHEMA_V3 = 3

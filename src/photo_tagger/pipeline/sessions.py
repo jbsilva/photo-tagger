@@ -2,21 +2,12 @@
 
 import contextlib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.failures import FAILURE_METADATA_WRITE
 from photo_tagger.metadata import managed_helper
-from photo_tagger.vocabulary.sessions import harmonize_shoot
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-
-
 from photo_tagger.pipeline.context import (
     BatchContext,
     PendingWrite,
@@ -25,6 +16,8 @@ from photo_tagger.pipeline.context import (
 )
 from photo_tagger.pipeline.passes import Crew, run_pass
 from photo_tagger.pipeline.photo import write_pending
+from photo_tagger.vocabulary.sessions import harmonize_shoot
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 @dataclass(slots=True, frozen=True)

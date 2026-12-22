@@ -9,14 +9,19 @@ import contextlib
 import sys
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import Self
+lazy from collections.abc import Callable, Generator, Sequence
+lazy from pathlib import Path
+lazy from types import TracebackType
 
 from loguru import logger
+lazy from pydantic_ai import Agent
+lazy from rich.console import Console
 
 from photo_tagger import config_file
 from photo_tagger.ai import client_of_agent, close_on_current_loop, create_agent
 from photo_tagger.cache import (
+    InferenceCache,
     build_cache_namespace,
     build_video_cache_namespace,
     open_cache,
@@ -42,7 +47,7 @@ from photo_tagger.cli.telemetry import (
     PhotoStats,
     run_from_totals,
 )
-from photo_tagger.config import CONFIG_PATH_HINT, default_log_folder, is_video
+from photo_tagger.config import CONFIG_PATH_HINT, MediaKind, default_log_folder, is_video
 from photo_tagger.config_file import export_exiftool_path
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -59,7 +64,7 @@ from photo_tagger.errors import (
 )
 from photo_tagger.locking import FileLock, LockHeldError
 from photo_tagger.logging_setup import setup_logging
-from photo_tagger.metadata.undo import open_journal
+from photo_tagger.metadata.undo import UndoJournal, open_journal
 from photo_tagger.notify import APP_NAME, notify
 from photo_tagger.observability import configure_tracing
 from photo_tagger.pacing import Pacer, build_pacer
@@ -70,20 +75,8 @@ from photo_tagger.prompt_context import prompt_with_hint
 from photo_tagger.providers import redact_url
 from photo_tagger.vocabulary import load_vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.sessions import plan_sessions
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
-    from types import TracebackType
-
-    from pydantic_ai import Agent
-    from rich.console import Console
-
-    from photo_tagger.cache import InferenceCache
-    from photo_tagger.config import MediaKind
-    from photo_tagger.csv_report import CsvReportWriter
-    from photo_tagger.metadata.undo import UndoJournal
-    from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.csv_report import CsvReportWriter
+lazy from photo_tagger.models import GeneratedMetadata
 
 
 def enable_tracing(log: LogConfig) -> None:

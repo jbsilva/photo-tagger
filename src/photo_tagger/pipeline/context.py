@@ -2,28 +2,22 @@
 
 import threading
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Callable, Iterable
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.config import media_kind
 from photo_tagger.failures import failure_type
-from photo_tagger.vocabulary import record_dropped_terms
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-    from pathlib import Path
-
-    from photo_tagger.metadata import ImageContext
-    from photo_tagger.metadata.undo import UndoJournal
-    from photo_tagger.models import InferenceResult, KeywordSet
-    from photo_tagger.pacing import Pacer
-    from photo_tagger.pipeline.analyzer import Analyzer
-    from photo_tagger.vocabulary.sessions import SessionPlan
-
-
 from photo_tagger.pipeline.types import BatchTotals, ImageOutcome, ProcessingOptions
+from photo_tagger.vocabulary import record_dropped_terms
+lazy from photo_tagger.metadata import ImageContext
+lazy from photo_tagger.metadata.undo import UndoJournal
+lazy from photo_tagger.models import InferenceResult, KeywordSet
+lazy from photo_tagger.pacing import Pacer
+lazy from photo_tagger.pipeline.analyzer import Analyzer
+lazy from photo_tagger.vocabulary.sessions import SessionPlan
 
 
 # The callbacks a batch reports through. Type aliases evaluate lazily, so the names they use may

@@ -10,18 +10,15 @@ leave a stale lock behind.
 import os
 import sys
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Self
+from typing import Self
+lazy from pathlib import Path
+lazy from types import TracebackType
 
 from filelock import (
     FileLock as _FileLock,
     Timeout,
 )
 from loguru import logger
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-    from types import TracebackType
 
 
 class LockHeldError(RuntimeError):

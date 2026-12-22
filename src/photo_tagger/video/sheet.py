@@ -10,15 +10,10 @@ the image leak into the keywords, so the prompt says the order and the duration 
 import math
 from dataclasses import dataclass
 from io import BytesIO
-from typing import TYPE_CHECKING
+lazy from collections.abc import Sequence
 
 from PIL import Image
-
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    import numpy as np
+lazy import numpy as np
 
 
 # The gutter is this share of the sheet's long side: 8 px on a 1536 px sheet, never under 2 px.

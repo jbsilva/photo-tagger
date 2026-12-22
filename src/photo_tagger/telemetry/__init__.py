@@ -37,7 +37,9 @@ import platform
 import threading
 import time
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Callable, Iterable
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -117,11 +119,6 @@ from photo_tagger.telemetry.state import (
     mark_notice_shown,
     notice_due,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-    from pathlib import Path
 
 
 # The hardware probes, the battery reader, and httpx2 (imported where a beacon is sent) load on

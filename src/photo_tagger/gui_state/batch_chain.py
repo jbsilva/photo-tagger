@@ -7,11 +7,12 @@ of ``MainWindow`` makes every transition unit-testable without Qt.
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
 
 from photo_tagger.gui_state.items import FAILED, PhotoItem
 from photo_tagger.gui_state.runs import (
     EXTRA_PASSES,
+    GenerationPlan,
     failure_summary,
     photos_for_pass,
     photos_to_write,
@@ -20,12 +21,6 @@ from photo_tagger.gui_state.runs import (
 from photo_tagger.gui_state.vocabulary import vocabulary_summary
 from photo_tagger.i18n import _
 from photo_tagger.vocabulary import record_dropped_terms
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-
-    from photo_tagger.gui_state.runs import GenerationPlan
 
 
 @dataclass(slots=True)

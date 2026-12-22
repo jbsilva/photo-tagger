@@ -4,7 +4,7 @@
 
 import html
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterator, Sequence
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
@@ -35,11 +35,6 @@ from photo_tagger.gui.common import (
     STATUS_RANK_ROLE,
 )
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable, Iterator, Sequence
 
 
 @contextmanager

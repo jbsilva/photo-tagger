@@ -12,15 +12,11 @@ near does the host zone apply, with a log line.
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.metadata.codec import parse_exif_datetime
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 # How far in UTC a photo may be from a UTC-only clip to lend it its offset: a shoot, not a trip.

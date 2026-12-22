@@ -3,16 +3,11 @@
 import html
 import urllib.parse
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
 
 from photo_tagger.i18n import gettext_noop
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from photo_tagger.diagnostics import CheckResult
-    from photo_tagger.providers import ProviderName
+lazy from photo_tagger.config import ProviderName
+lazy from photo_tagger.diagnostics import CheckResult
 
 
 # Pre-filled choices for the Metadata Language menu. The values are English names on purpose:

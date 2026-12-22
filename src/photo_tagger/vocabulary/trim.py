@@ -10,16 +10,12 @@ reads a photo or asks a model, so both the build (``build.py``) and the model's 
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Sequence
 
 from loguru import logger
 
 from photo_tagger.vocabulary.keys import loose_key
 from photo_tagger.vocabulary.keyword_file import COMMENT_RE
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
 
 
 # Terms that are measurements, model numbers, or timestamps rather than subjects. A keyword with a

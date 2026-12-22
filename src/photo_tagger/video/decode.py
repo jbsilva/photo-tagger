@@ -13,24 +13,19 @@ import struct
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING
+lazy from collections.abc import Generator, Iterator
+lazy from pathlib import Path
 
 import numpy as np
+lazy import av.container
+lazy import av.rational
+lazy import av.video.frame
+lazy import av.video.stream
 
 from photo_tagger.config import is_video
 from photo_tagger.errors import VideoDecodeError, VideoSupportError
 from photo_tagger.video.support import video_support
 from photo_tagger.video.tonemap import hdr_matrix, hdr_transfer, luma, source_gamut, tone_map
-
-
-if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
-    from pathlib import Path
-
-    import av.container
-    import av.rational
-    import av.video.frame
-    import av.video.stream
 
 
 # The long side of the grayscale copy a frame is scored on: enough for sharpness and exposure,

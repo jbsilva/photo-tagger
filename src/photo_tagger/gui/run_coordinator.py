@@ -12,10 +12,13 @@ signals, like the window's other parts.
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
+lazy from pathlib import Path
 
 from loguru import logger
 from PySide6.QtCore import QObject, QTimer, Signal
+lazy from PySide6.QtGui import QAction
+lazy from PySide6.QtWidgets import QWidget
 
 from photo_tagger import telemetry
 from photo_tagger.config_file import read_prompt_file
@@ -69,29 +72,20 @@ from photo_tagger.gui_state.usage import (
 )
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_summary
 from photo_tagger.i18n import _, ngettext
-from photo_tagger.metadata.undo import open_journal
+from photo_tagger.metadata.undo import UndoJournal, open_journal
 from photo_tagger.metadata.write_plan import raws_by_jpeg
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from PySide6.QtGui import QAction
-    from PySide6.QtWidgets import QWidget
-
-    from photo_tagger.gui.connection import ConnectionBar
-    from photo_tagger.gui.detail_pane import DetailPane
-    from photo_tagger.gui.keyword_rules import KeywordRulesDialog
-    from photo_tagger.gui.library_panel import LibraryPanel
-    from photo_tagger.gui.pacing import PacingDialog
-    from photo_tagger.gui.photo_tree import PhotoTree
-    from photo_tagger.gui.run_bar import RunBar
-    from photo_tagger.gui.services import GuiServices
-    from photo_tagger.gui.settings_menu import SettingsMenu
-    from photo_tagger.gui.undo_dialog import UndoDialog
-    from photo_tagger.gui.watch_controller import WatchController
-    from photo_tagger.metadata.undo import UndoJournal
-    from photo_tagger.settings import Defaults
+lazy from photo_tagger.gui.connection import ConnectionBar
+lazy from photo_tagger.gui.detail_pane import DetailPane
+lazy from photo_tagger.gui.keyword_rules import KeywordRulesDialog
+lazy from photo_tagger.gui.library_panel import LibraryPanel
+lazy from photo_tagger.gui.pacing import PacingDialog
+lazy from photo_tagger.gui.photo_tree import PhotoTree
+lazy from photo_tagger.gui.run_bar import RunBar
+lazy from photo_tagger.gui.services import GuiServices
+lazy from photo_tagger.gui.settings_menu import SettingsMenu
+lazy from photo_tagger.gui.undo_dialog import UndoDialog
+lazy from photo_tagger.gui.watch_controller import WatchController
+lazy from photo_tagger.settings import Defaults
 
 
 # How long a run that writes by itself waits before re-running the photos it failed on. The CLI

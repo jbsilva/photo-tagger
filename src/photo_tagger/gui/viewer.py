@@ -2,7 +2,7 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The full-size photo viewer that the detail pane's preview opens."""
 
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 
@@ -38,11 +38,6 @@ from photo_tagger.gui_state.viewer import (
     zoom_label,
 )
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from pathlib import Path
 
 
 class ImageViewerDialog(QDialog):

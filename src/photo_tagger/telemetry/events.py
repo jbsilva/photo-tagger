@@ -7,7 +7,9 @@ field needs a line in docs/telemetry.md.
 """
 
 from dataclasses import asdict, dataclass, field, replace
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
+lazy from collections.abc import Iterable, Mapping
+lazy from pathlib import Path
 
 from photo_tagger.config import (
     DEFAULT_BATTERY_FLOOR,
@@ -38,11 +40,6 @@ from photo_tagger.telemetry.facts import (
     mean,
     quantile,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from pathlib import Path
 
 
 # Event names.

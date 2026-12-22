@@ -13,6 +13,7 @@ from typing import Any, get_args
 
 from cyclopts import App, ArgumentCollection, Parameter
 from cyclopts.argument import Argument, update_argument_collection
+lazy from cyclopts.token import Token
 
 from photo_tagger.cli.options import (
     ArtifactConfig,
@@ -32,10 +33,6 @@ from photo_tagger.settings import (
     TOP_LEVEL_KEYS,
     merge_env_overrides,
 )
-
-
-if typing.TYPE_CHECKING:
-    from cyclopts.token import Token
 
 
 # The config-file tables and the option group each one feeds. Drives the translation of

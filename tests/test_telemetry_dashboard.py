@@ -5,13 +5,9 @@ import sqlite3
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterator
 
 import pytest
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 
 _TELEMETRY = Path(__file__).resolve().parent.parent / "telemetry"

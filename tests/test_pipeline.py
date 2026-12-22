@@ -7,11 +7,13 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
+lazy from collections.abc import Iterator
+lazy from pathlib import Path
 
 import pytest
-from pydantic_ai import BinaryContent
+from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
 
 from photo_tagger.ai import _attach_partial_usage
@@ -27,7 +29,7 @@ from photo_tagger.metadata import (
     ImageContext,
 )
 from photo_tagger.metadata.undo import UndoJournal
-from photo_tagger.models import InferenceResult, KeywordSet
+from photo_tagger.models import GeneratedMetadata, InferenceResult, KeywordSet
 from photo_tagger.pacing import Pacer, PacingPlan
 from photo_tagger.pipeline import (
     AnalysisCallbacks,
@@ -53,14 +55,6 @@ from photo_tagger.pipeline.photo import _process_photo, execute_process
 from photo_tagger.vocabulary import Vocabulary
 from photo_tagger.vocabulary.sessions import SessionPlan
 
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-    from pydantic_ai import Agent
-
-    from photo_tagger.models import GeneratedMetadata
 
 # Pipeline tests patch every IO call, so the agent value never gets touched.
 _FAKE_AGENT = cast("Agent[None, GeneratedMetadata]", object())

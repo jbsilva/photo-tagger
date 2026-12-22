@@ -18,13 +18,9 @@ verdict alongside one.
 
 import unicodedata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
 
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from photo_tagger.models import InferenceResult
+lazy from photo_tagger.models import InferenceResult
 
 
 # The scripts recognized here, spelled as the first word of a character's Unicode name

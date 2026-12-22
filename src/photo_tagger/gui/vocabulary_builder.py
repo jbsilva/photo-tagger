@@ -3,7 +3,7 @@
 """The Tools > Build Vocabulary dialog and the background build it runs."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -29,13 +29,7 @@ from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.vocabulary import folds_plurals
 from photo_tagger.vocabulary.trim import TrimRules
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-
-    from photo_tagger.gui_state.connection import Connection
+lazy from photo_tagger.gui_state.connection import Connection
 
 
 # How long closing the window waits for a build before detaching it. A build has no stop hook at

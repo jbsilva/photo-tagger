@@ -4,21 +4,15 @@
 
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from PySide6.QtWidgets import QMenu, QWidget
 
 from photo_tagger.gui_state.files import reveal_label
-from photo_tagger.gui_state.items import FAILED
+from photo_tagger.gui_state.items import FAILED, PhotoItem
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_RETRY, TRIGGER_SINGLE
 from photo_tagger.i18n import _, ngettext
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from photo_tagger.gui_state.items import PhotoItem
 
 
 def build_single_context_menu(  # noqa: PLR0913 - a callback per action keeps the window out.

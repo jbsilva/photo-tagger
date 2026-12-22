@@ -3,7 +3,9 @@
 import os
 import secrets
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Iterable, Mapping
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -27,23 +29,16 @@ from photo_tagger.metadata.codec import (
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_ERRORS,
     READ_PARAMS,
+    ExifToolLike,
     apply_tags,
     managed_helper,
     safe_exiftool_path,
     target_lock,
 )
 from photo_tagger.metadata.tags import FOREIGN_KEYWORD_TAGS, WriteResult
-from photo_tagger.metadata.undo import BACKUP_SUFFIX
+from photo_tagger.metadata.undo import BACKUP_SUFFIX, RunBackups
 from photo_tagger.metadata.write_plan import is_raw_file, write_target
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.undo import RunBackups
 
 
 def _read_current(

@@ -3,7 +3,7 @@
 """The folder grid: one folder's photos as thumbnails, filtered and sorted."""
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap
@@ -48,13 +48,7 @@ from photo_tagger.gui_state.navigation import paths_under
 from photo_tagger.gui_state.selection import FILTER_ALL, FILTER_CHOICES, filter_photos
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from pathlib import Path
-
-    from photo_tagger.gui_state.items import PhotoItem
+lazy from photo_tagger.gui_state.items import PhotoItem
 
 
 _THUMB_SIZE = 160  # icon box in the grid

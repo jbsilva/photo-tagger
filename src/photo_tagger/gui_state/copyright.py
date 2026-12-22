@@ -1,6 +1,6 @@
 """The copyright fields as the window previews them before a save writes them."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
 
 from photo_tagger.config import LANG_DEFAULT
 from photo_tagger.errors import FieldError
@@ -15,15 +15,10 @@ from photo_tagger.fields import (
 )
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.templates import ARTIST_TAGS, YEAR_TAGS, format_date
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from photo_tagger.metadata import (
-        FieldSources,
-    )
-    from photo_tagger.metadata.write_plan import WriteTarget
+lazy from photo_tagger.metadata import (
+    FieldSources,
+)
+lazy from photo_tagger.metadata.write_plan import WriteTarget
 
 
 def capture_year(sources: FieldSources) -> int | None:

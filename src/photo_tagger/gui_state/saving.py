@@ -1,7 +1,8 @@
 """What a save writes for each photo, and how its result folds back into the list."""
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
+lazy from pathlib import Path
 
 from photo_tagger.config import (
     DEFAULT_SIDECAR_MODE,
@@ -48,14 +49,8 @@ from photo_tagger.metadata import (
 from photo_tagger.metadata.write_plan import WriteTarget, parse_sidecar_overrides, plan_writes
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import select_camera_fields, select_location
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.undo import UndoJournal
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.metadata.undo import UndoJournal
 
 
 @dataclass(frozen=True, slots=True)

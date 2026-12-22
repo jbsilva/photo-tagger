@@ -3,7 +3,7 @@
 import fnmatch
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable
 
 from photo_tagger.gui_state.files import (
     _extension,
@@ -19,10 +19,6 @@ from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     TAGGED_FIELDS,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
 
 
 @dataclass(frozen=True, slots=True)

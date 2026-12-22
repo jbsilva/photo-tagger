@@ -1,7 +1,9 @@
 """One photo of a batch: analyze it, then write it, or keep the answer for the retry pass."""
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -21,21 +23,12 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.codec import caption_in_targets
 from photo_tagger.metadata.tags import FIELD_DESCRIPTION, FIELD_TITLE
-from photo_tagger.metadata.write_plan import plan_writes
+from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
-from photo_tagger.providers import redact_urls_in, scrubbed_traceback
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.write_plan import WriteTarget
-
-
 from photo_tagger.pipeline.context import BatchContext, PendingWrite, PhotoRecord, emit_outcome
 from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
+from photo_tagger.providers import redact_urls_in, scrubbed_traceback
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def _apply_session_vocabulary(

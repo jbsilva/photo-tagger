@@ -18,7 +18,8 @@ what makes this deterministic: the result does not depend on which photo happene
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -29,13 +30,7 @@ from photo_tagger.metadata.write_plan import pairs_by_name
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
 from photo_tagger.vocabulary.keys import is_inflection
 from photo_tagger.vocabulary.keyword_file import KeywordEntry
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 # Sorts before every real capture time, so photos with no readable timestamp land in one group of

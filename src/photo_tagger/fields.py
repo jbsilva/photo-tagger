@@ -13,7 +13,7 @@ mapping, read before the write (see :func:`photo_tagger.metadata.read_field_sour
 
 import re
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
 
 from loguru import logger
 
@@ -47,10 +47,6 @@ from photo_tagger.templates import (
     parse_template,
     sample_values,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
 
 
 # Authorship and rights tags, in the write spelling (the specific namespace). Each field is written

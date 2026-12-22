@@ -9,18 +9,12 @@ ExifTool Backup off, nothing puts a changed photo back, so that case gets a mark
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+lazy from collections.abc import Sequence
+lazy from pathlib import Path
 
 from photo_tagger.i18n import _
-from photo_tagger.metadata.write_plan import writes_into_photo
-
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
-
-    from photo_tagger.config import SidecarMode, SidecarOverrides
-    from photo_tagger.metadata.write_plan import WriteTarget
+from photo_tagger.metadata.write_plan import WriteTarget, writes_into_photo
+lazy from photo_tagger.config import SidecarMode, SidecarOverrides
 
 
 class SaveMark(StrEnum):

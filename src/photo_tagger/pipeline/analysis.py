@@ -7,9 +7,11 @@ the line that opens its prompt differ, behind the :class:`PixelSource` seam.
 
 import threading
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from pathlib import Path
 
 from loguru import logger
+lazy from pydantic_ai import Agent, BinaryContent
 
 from photo_tagger.ai import (
     analyze_image_with_ai,
@@ -25,7 +27,7 @@ from photo_tagger.cache import (
     safe_cache_put,
     video_cache_key,
 )
-from photo_tagger.config import is_video
+from photo_tagger.config import MediaKind, is_video
 from photo_tagger.image_io import decodes, prepare_image_for_agent
 from photo_tagger.keywords import limit_keyword_depth
 from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
@@ -35,30 +37,24 @@ from photo_tagger.metadata import (
     read_content_hash,
     read_image_context,
 )
-from photo_tagger.metadata.exiftool_io import target_lock
-from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint, video_preface
-from photo_tagger.providers import sent_api_key
-from photo_tagger.script_guard import find_in_result
-from photo_tagger.vocabulary import prompt_with_vocabulary
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from pydantic_ai import Agent, BinaryContent
-
-    from photo_tagger.config import MediaKind
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.models import GeneratedMetadata, InferenceResult
-    from photo_tagger.video.prepare import PreparedVideo, SheetSettings
-
-
+from photo_tagger.metadata.exiftool_io import ExifToolLike, target_lock
 from photo_tagger.pipeline.types import (
     AnalysisCallbacks,
     AnalysisConfig,
     PhotoAnalysis,
     PixelSource,
 )
+from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint, video_preface
+from photo_tagger.providers import sent_api_key
+from photo_tagger.script_guard import find_in_result
+from photo_tagger.vocabulary import prompt_with_vocabulary
+lazy from photo_tagger.models import GeneratedMetadata, InferenceResult
+lazy from photo_tagger.video.prepare import PreparedVideo, SheetSettings
+
+
+# A dataclass reads the types of its fields as it is built. Behind an alias, a lazy import stays
+# lazy, so a photo run does not load the video modules, and numpy with them.
+type _PreparedVideo = PreparedVideo
 
 
 def _invoke_model(
@@ -646,7 +642,7 @@ class _VideoPixels:
     video_path: Path
     config: AnalysisConfig
     cache: InferenceCache | None = None
-    _prepared: PreparedVideo | None = field(default=None, init=False)
+    _prepared: _PreparedVideo | None = field(default=None, init=False)
     _known: KnownSheet | None = field(default=None, init=False)
 
     @property

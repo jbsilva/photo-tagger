@@ -4,7 +4,8 @@ import os
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Collection, Iterator
+lazy from pathlib import Path
 
 from filelock import FileLock, Timeout
 from loguru import logger
@@ -12,13 +13,7 @@ from loguru import logger
 from photo_tagger.config import VIDEO_EXTENSIONS
 from photo_tagger.errors import DiscoveryError
 from photo_tagger.metadata import find_live_photo_videos, find_tagged_images
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def parse_extensions(image_extensions: str) -> set[str]:

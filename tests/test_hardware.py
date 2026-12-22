@@ -3,8 +3,8 @@
 import json
 import os
 import time
-from typing import TYPE_CHECKING
 from unittest.mock import patch
+lazy from pathlib import Path
 
 from photo_tagger.telemetry import hardware
 from photo_tagger.telemetry.hardware import (
@@ -17,10 +17,6 @@ from photo_tagger.telemetry.hardware import (
     hardware_info,
     probe_hardware,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 _X86_CPUINFO = """\

@@ -10,7 +10,8 @@ It reads the window through :class:`ReviewHost`, and reports through ``status`` 
 
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
+lazy from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
@@ -45,18 +46,13 @@ from photo_tagger.gui_state.opening import OpenReads, apply_open_reads, open_nee
 from photo_tagger.gui_state.selection import FILTER_ALL
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.gui.library_panel import LibraryPanel
-    from photo_tagger.gui.run_coordinator import RunCoordinator
-    from photo_tagger.gui.save_options import SaveOptionsMenu
-    from photo_tagger.gui.services import GuiServices
-    from photo_tagger.gui_state.saving import SaveOptions
-    from photo_tagger.settings import Defaults
+lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.gui.library_panel import LibraryPanel
+lazy from photo_tagger.gui.run_coordinator import RunCoordinator
+lazy from photo_tagger.gui.save_options import SaveOptionsMenu
+lazy from photo_tagger.gui.services import GuiServices
+lazy from photo_tagger.gui_state.saving import SaveOptions
+lazy from photo_tagger.settings import Defaults
 
 
 _PAGE_EMPTY = 0  # right-pane stack index for the idle "add or pick a photo" placeholder

@@ -1,7 +1,8 @@
 """The state of one photo in the window, and the proposal a generation hands it."""
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
+lazy from pathlib import Path
 
 from photo_tagger.gui_state.keyword_view import (
     normalize_keyword_lines,
@@ -15,11 +16,6 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.models import KeywordSet
 from photo_tagger.script_guard import find_foreign_script
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from pathlib import Path
 
 
 # Per-photo status values, shown as an icon/word in the tree.

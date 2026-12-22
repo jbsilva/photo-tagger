@@ -21,13 +21,9 @@ Pure and IO-free: the tag values arrive as a mapping, read by :mod:`photo_tagger
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterator, Mapping
 
 from photo_tagger.errors import FieldError
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
 
 
 # The capture date, best first. No file timestamp: a copy or an edit moves it, and a notice dated by

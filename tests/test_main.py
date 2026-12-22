@@ -16,8 +16,9 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
+lazy from collections.abc import Iterator
 
 import cyclopts
 import pytest
@@ -65,10 +66,6 @@ from photo_tagger.vocabulary.trim import (
     KeywordCensus,
     TrimResult,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 
 @pytest.fixture(autouse=True)

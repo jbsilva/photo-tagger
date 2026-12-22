@@ -9,16 +9,10 @@ data, so an edit to the file (a trim, a re-encode, a tool that rewrites the inde
 
 import hashlib
 import os
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from photo_tagger.video.decode import probe
-from photo_tagger.video.prepare import SHEET_VERSION
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from photo_tagger.video.prepare import SheetSettings
+from photo_tagger.video.prepare import SHEET_VERSION, SheetSettings
 
 
 # How much of each end of the file goes into the hash.

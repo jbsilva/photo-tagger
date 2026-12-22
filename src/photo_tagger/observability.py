@@ -23,21 +23,15 @@ GUI makes it at launch, which covers its vocabulary organizer too.
 """
 
 import os
-from typing import TYPE_CHECKING
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from loguru import logger
+lazy from opentelemetry.sdk.trace import TracerProvider
 
 from photo_tagger import __version__
 from photo_tagger.config import OTEL_ENDPOINT_ENV, OTEL_TRACES_ENDPOINT_ENV, otel_env_endpoint
 from photo_tagger.errors import ObservabilityError
 from photo_tagger.providers import redact_url
-
-
-if TYPE_CHECKING:
-    from urllib.parse import SplitResult
-
-    from opentelemetry.sdk.trace import TracerProvider
 
 
 _ENV_SERVICE_NAME = "OTEL_SERVICE_NAME"
@@ -75,7 +69,7 @@ def _checked_url(url: str) -> str:
         raise ObservabilityError(msg)
     if parts.path in {"", "/"}:
         return urlunsplit(parts._replace(path="/v1/traces"))
-    return parts.geturl()
+    return urlunsplit(parts)
 
 
 def _resolve_endpoint(endpoint: str | None) -> str:

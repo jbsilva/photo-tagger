@@ -9,17 +9,13 @@ import csv
 import io
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.config import CONFIG_PATH_HINT
 from photo_tagger.errors import PhotoTaggerError
 from photo_tagger.keywords import parse_hierarchical_keyword
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 class VocabularyError(PhotoTaggerError):

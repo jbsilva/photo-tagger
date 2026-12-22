@@ -9,22 +9,18 @@ patching each module that imports a name.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
+lazy from collections.abc import Callable
+lazy from contextlib import AbstractContextManager
+
+lazy from pydantic_ai import Agent
 
 from photo_tagger.ai import create_agent
 from photo_tagger.metadata import managed_helper
 from photo_tagger.notify import notify
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from contextlib import AbstractContextManager
-
-    from pydantic_ai import Agent
-
-    from photo_tagger.config import MediaKind, ProviderName
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.config import MediaKind, ProviderName
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.models import GeneratedMetadata
 
 
 class AgentFactory(Protocol):

@@ -11,7 +11,8 @@ import os
 import typing
 from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import Annotated, Any, Literal
+lazy from collections.abc import Mapping
 
 from loguru import logger
 
@@ -79,15 +80,9 @@ from photo_tagger.config_file import (
 from photo_tagger.fields import ExtraFields, build_extra_fields
 from photo_tagger.metadata.write_plan import parse_sidecar_overrides
 from photo_tagger.pacing import SECONDS_PER_MINUTE, PacingPlan
-from photo_tagger.vocabulary import folds_plurals
+from photo_tagger.vocabulary import Vocabulary, folds_plurals
 from photo_tagger.vocabulary.trim import TrimRules
-
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from photo_tagger.pipeline import ProcessingOptions
-    from photo_tagger.vocabulary import Vocabulary
+lazy from photo_tagger.pipeline import ProcessingOptions
 
 
 # Built-in defaults for the top-level (non-grouped) settings, shared by CLI and load_defaults.

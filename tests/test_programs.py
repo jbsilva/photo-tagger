@@ -3,15 +3,11 @@
 import os
 import stat
 import sys
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 import pytest
 
 from photo_tagger.programs import find_program
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 # Windows finds a program only by an extension listed in PATHEXT, so the stand-ins need one there.

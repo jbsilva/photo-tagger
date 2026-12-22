@@ -3,15 +3,11 @@
 import contextlib
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import pytest
 from hypothesis import settings
-from pydantic_ai import BinaryContent
-
-
-if TYPE_CHECKING:
-    from pydantic_ai import Agent
+from pydantic_ai import Agent, BinaryContent
 
 
 # The Hypothesis budgets. "default" keeps every commit fast, "thorough" is for a deliberate bug hunt

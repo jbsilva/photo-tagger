@@ -6,7 +6,7 @@ sheet here is sized to the pane that shows it.
 """
 
 from io import BytesIO
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from PIL import Image
 
@@ -14,10 +14,6 @@ from photo_tagger.config import DEFAULT_JPEG_QUALITY, DEFAULT_VIDEO_FRAMES
 from photo_tagger.errors import VideoDecodeError
 from photo_tagger.video.decode import open_video
 from photo_tagger.video.prepare import SheetSettings, prepare_video_for_agent
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def middle_frame_jpeg(path: Path, *, max_size: int) -> bytes:

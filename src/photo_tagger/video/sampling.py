@@ -7,13 +7,9 @@ every edge (a static clip, a 1 s clip, a black stretch) with no video at all.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Sequence
 
 from photo_tagger.video.quality import hamming
-
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
 
 
 # The first and last 5% are left out: fades, black frames, and the hand on the record button.

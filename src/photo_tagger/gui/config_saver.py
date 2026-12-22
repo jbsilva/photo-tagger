@@ -7,11 +7,12 @@ An existing file is merged, not replaced: only the keys the window manages chang
 ordering, and every other setting survive. A missing file is made from a template.
 """
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from photo_tagger.atomic import write_text_atomic
 from photo_tagger.gui.common import (
@@ -21,17 +22,12 @@ from photo_tagger.gui.common import (
     show_warning,
 )
 from photo_tagger.gui_state.connection import url_carries_credentials
-from photo_tagger.gui_state.settings_file import config_toml_text, merged_config_text
+from photo_tagger.gui_state.settings_file import (
+    GuiConfigValues,
+    config_toml_text,
+    merged_config_text,
+)
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from PySide6.QtWidgets import QWidget
-
-    from photo_tagger.gui_state.settings_file import GuiConfigValues
 
 
 class ConfigSaver(QObject):

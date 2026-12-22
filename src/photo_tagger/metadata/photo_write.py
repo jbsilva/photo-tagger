@@ -7,25 +7,20 @@ photo, one skipped it), on refused values, and on what the undo journal recorded
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
+lazy from collections.abc import Callable, Mapping
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.metadata.codec import build_write_payload
-from photo_tagger.metadata.exiftool_io import target_lock
+from photo_tagger.metadata.exiftool_io import ExifToolLike, target_lock
 from photo_tagger.metadata.tags import WriteResult
 from photo_tagger.metadata.write import file_state, write_metadata
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from pathlib import Path
-
-    from photo_tagger.config import SidecarMode, SidecarOverrides
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.undo import UndoJournal
+lazy from photo_tagger.config import SidecarMode, SidecarOverrides
+lazy from photo_tagger.metadata.undo import UndoJournal
 
 
 @dataclass(frozen=True, slots=True)

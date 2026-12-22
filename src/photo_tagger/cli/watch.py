@@ -6,7 +6,10 @@ SDKs, which cost more than half a second, and ``--help`` or another command neve
 """
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
+lazy from collections.abc import Callable
+lazy from datetime import datetime
+lazy from pathlib import Path
 
 from cyclopts import Parameter
 from loguru import logger
@@ -58,16 +61,8 @@ from photo_tagger.errors import (
 from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
 from photo_tagger.settings import resolve_sidecar_mode
 from photo_tagger.watch import watch_batches
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy): cli.run loads the model libraries (module docstring).
-    from collections.abc import Callable
-    from datetime import datetime
-    from pathlib import Path
-
-    from photo_tagger.cli.run import RunSetup
-    from photo_tagger.pipeline import BatchTotals
+lazy from photo_tagger.cli.run import RunSetup
+lazy from photo_tagger.pipeline import BatchTotals
 
 
 def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag group.

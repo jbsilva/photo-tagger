@@ -3,7 +3,7 @@
 import os
 import threading
 import uuid
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -11,10 +11,6 @@ from photo_tagger.atomic import write_text_atomic
 from photo_tagger.config import (
     state_dir,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 # State files: the install id and the "first-run notice already shown" markers, under

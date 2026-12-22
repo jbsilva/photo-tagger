@@ -1,7 +1,7 @@
 """The ``vocabulary`` command: build a keyword list from the keywords photos carry."""
 
 from pathlib import Path  # noqa: TC003 - cyclopts resolves the flag annotations at runtime.
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import Annotated, Any
 
 from cyclopts import Parameter
 from loguru import logger
@@ -38,11 +38,8 @@ from photo_tagger.vocabulary.build import (
     VocabularyBuildRequest,
     build_vocabulary,
 )
-
-
-if TYPE_CHECKING:
-    from photo_tagger.vocabulary.organize import OrganizeStats
-    from photo_tagger.vocabulary.trim import KeywordCensus, TrimResult
+lazy from photo_tagger.vocabulary.organize import OrganizeStats
+lazy from photo_tagger.vocabulary.trim import KeywordCensus, TrimResult
 
 
 def organize(

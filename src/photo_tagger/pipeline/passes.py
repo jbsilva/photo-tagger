@@ -4,23 +4,16 @@ import contextlib
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.metadata import managed_helper
-from photo_tagger.providers import redact_urls_in, scrubbed_traceback
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-
-
 from photo_tagger.pipeline.context import BatchContext, notify_success
 from photo_tagger.pipeline.photo import execute_process
+from photo_tagger.providers import redact_urls_in, scrubbed_traceback
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 @dataclass(slots=True)

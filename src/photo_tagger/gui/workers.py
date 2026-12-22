@@ -11,11 +11,13 @@ another.
 
 from dataclasses import replace
 from itertools import islice
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable, Iterator, Mapping
+lazy from pathlib import Path
 
 from exiftool.exceptions import ExifToolException
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
+lazy from pydantic_ai import Agent
 
 from photo_tagger.ai import close_thread_loop
 from photo_tagger.cache import (
@@ -23,7 +25,7 @@ from photo_tagger.cache import (
     open_cache,
     open_memory_cache,
 )
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, MediaKind, ProviderName
 from photo_tagger.discovery import skip_live_photos
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
@@ -52,6 +54,7 @@ from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_sessions
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata import (
+    FieldSources,
     find_live_photo_videos,
     iter_field_presence,
     read_caption_values,
@@ -59,12 +62,12 @@ from photo_tagger.metadata import (
     read_image_context,
     read_metadata_sources,
 )
-from photo_tagger.metadata.undo import settle_journal, undo_run
+from photo_tagger.metadata.undo import UndoJournal, WriteRecord, settle_journal, undo_run
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
 from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceback
-from photo_tagger.vocabulary import prompt_with_vocabulary
+from photo_tagger.vocabulary import Vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
     BuildCallbacks,
     VocabularyBuildRequest,
@@ -72,23 +75,9 @@ from photo_tagger.vocabulary.build import (
 )
 from photo_tagger.vocabulary.organize import organize
 from photo_tagger.watch import watch_batches
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable, Iterable, Iterator, Mapping
-    from pathlib import Path
-
-    from pydantic_ai import Agent
-
-    from photo_tagger.config import MediaKind
-    from photo_tagger.metadata import FieldSources
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.undo import UndoJournal, WriteRecord
-    from photo_tagger.models import GeneratedMetadata
-    from photo_tagger.providers import ProviderName
-    from photo_tagger.vocabulary import Vocabulary
-    from photo_tagger.vocabulary.trim import TrimRules
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.vocabulary.trim import TrimRules
 
 
 _THUMB_MAX = 200  # pixels for the grid thumbnails the model never sees

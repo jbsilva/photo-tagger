@@ -7,7 +7,12 @@ call, and closes every client and event loop it made when the run is over.
 """
 
 import threading
-from typing import TYPE_CHECKING, Self
+from typing import Self
+lazy from collections.abc import Callable, Mapping
+lazy from pathlib import Path
+lazy from types import TracebackType
+
+lazy from pydantic_ai import Agent
 
 from photo_tagger.ai import (
     ThreadLocalPool,
@@ -19,21 +24,13 @@ from photo_tagger.config import is_video
 from photo_tagger.errors import VideoSupportError
 from photo_tagger.pipeline.analysis import analyze_photo
 from photo_tagger.providers import sent_api_key
+lazy from photo_tagger.cache import InferenceCache
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.pipeline.types import AnalysisCallbacks, AnalysisConfig, PhotoAnalysis
 
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from pathlib import Path
-    from types import TracebackType
-
-    from pydantic_ai import Agent
-
-    from photo_tagger.cache import InferenceCache
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.models import GeneratedMetadata
-    from photo_tagger.pipeline.types import AnalysisCallbacks, AnalysisConfig, PhotoAnalysis
-
-    type PhotoAgent = Agent[None, GeneratedMetadata]
+type PhotoAgent = Agent[None, GeneratedMetadata]
 
 
 class Analyzer:

@@ -1,9 +1,11 @@
 """Generate runs: their options, the extra passes, and the status-bar lines about them."""
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
+lazy from pathlib import Path
 
 from photo_tagger.cache import (
+    InferenceCache,
     build_cache_namespace,
     build_video_cache_namespace,
     open_memory_cache,
@@ -22,6 +24,7 @@ from photo_tagger.config import (
     DEFAULT_VIDEO_FRAMES,
     DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
+    SidecarMode,
     VideoLayout,
     is_video,
 )
@@ -40,21 +43,12 @@ from photo_tagger.gui_state.text import (
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata.write_plan import mode_skips_videos
 from photo_tagger.pipeline.pairs import EarlierPhotos
-from photo_tagger.vocabulary import Vocabulary
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from pathlib import Path
-
-    from photo_tagger.cache import InferenceCache
-    from photo_tagger.config import SidecarMode
-    from photo_tagger.gui_state.connection import Connection
-    from photo_tagger.pacing import (
-        Pacer,
-        PacingPlan,
-    )
-    from photo_tagger.vocabulary import Vocabulary
+lazy from photo_tagger.gui_state.connection import Connection
+lazy from photo_tagger.pacing import (
+    Pacer,
+    PacingPlan,
+)
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
 @dataclass(frozen=True, slots=True)

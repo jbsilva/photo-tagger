@@ -12,17 +12,13 @@ still* before it is tagged, since a photo half-copied onto the disk is not a pho
 
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable, Iterator
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger.config import DEFAULT_INTERVAL_SECONDS, DEFAULT_SETTLE_SECONDS
 from photo_tagger.discovery import parse_extensions, resolve_image_files
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
-    from pathlib import Path
 
 
 # The wait between polls is taken in slices no longer than this, so a caller that asks to stop is

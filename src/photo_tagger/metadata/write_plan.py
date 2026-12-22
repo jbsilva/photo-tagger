@@ -10,7 +10,8 @@ checks) need no ExifTool at all.
 import os
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from photo_tagger.config import (
     NON_RAW_EXTENSIONS,
@@ -20,11 +21,6 @@ from photo_tagger.config import (
     SidecarOverrides,
     is_video,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
 
 
 def is_raw_file(image_path: Path) -> bool:

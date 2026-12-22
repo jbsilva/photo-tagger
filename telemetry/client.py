@@ -11,13 +11,10 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
+lazy from collections.abc import Mapping
 
 import httpx2
-
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 
 _API_ROOT = "https://api.cloudflare.com/client/v4/accounts"

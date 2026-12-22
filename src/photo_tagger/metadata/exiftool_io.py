@@ -7,7 +7,9 @@ import threading
 import weakref
 from itertools import batched
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
+lazy import _thread
+lazy from collections.abc import Callable, Generator, Sequence
 
 from exiftool import (
     ExifToolHelper,  # type: ignore[attr-defined]
@@ -22,11 +24,6 @@ from photo_tagger.metadata.codec import escaped_for_arguments
 from photo_tagger.metadata.tags import IGNORE_MINOR_ERRORS, MINOR_ERROR_MARKER
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
-
-
-if TYPE_CHECKING:
-    import _thread
-    from collections.abc import Callable, Generator, Sequence
 
 
 def _no_death_signal(sig: object) -> Callable[..., Any] | None:  # noqa: ARG001 - pyexiftool's name

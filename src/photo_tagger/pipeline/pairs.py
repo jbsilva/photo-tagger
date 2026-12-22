@@ -8,7 +8,9 @@ decode), and both files get that answer.
 """
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+lazy from collections.abc import Collection, Iterable, Mapping
+lazy from datetime import datetime
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -16,14 +18,7 @@ from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
 from photo_tagger.metadata import read_field_sources
 from photo_tagger.metadata.codec import parse_exif_datetime
 from photo_tagger.metadata.write_plan import pairs_by_name
-
-
-if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
-    from datetime import datetime
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 # The times the camera wrote into each file. Not the sidecar's: the RAW and the JPEG share

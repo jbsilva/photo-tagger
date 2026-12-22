@@ -4,11 +4,7 @@ import os
 import subprocess  # nosec B404  # only used to read the user's own login-shell PATH (see below)
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
 
 # How long to wait for the login shell to report its PATH before giving up.

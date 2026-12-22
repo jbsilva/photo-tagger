@@ -2,7 +2,7 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Select menu above the photo list: check and uncheck photos in bulk."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QMenu, QWidget
@@ -26,13 +26,7 @@ from photo_tagger.gui_state.selection import (
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable, Iterable
-
-    from photo_tagger.gui_state.items import PhotoItem
+lazy from photo_tagger.gui_state.items import PhotoItem
 
 
 # The field-aware "deselect already-tagged" menu, mirroring the CLI's --skip-tagged but letting

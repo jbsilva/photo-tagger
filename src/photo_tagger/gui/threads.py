@@ -2,15 +2,11 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """Start and stop the QThreads that the window's background jobs run on."""
 
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
+lazy from collections.abc import Callable
 
 from loguru import logger
 from PySide6.QtCore import QDeadlineTimer, QObject, Qt, QThread, SignalInstance
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
 
 
 # Detached threads kept alive until finished, so neither Python GC nor a closing parent widget

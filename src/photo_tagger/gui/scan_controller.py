@@ -3,7 +3,7 @@
 """The background metadata scan behind the Tagged column, and the row under the list for it."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QToolButton, QWidget
@@ -12,14 +12,8 @@ from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.workers import MetadataScanWorker
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable, Iterable
-
-    from photo_tagger.gui_state.items import PhotoItem
-    from photo_tagger.gui_state.selection import TaggedCriterion
+lazy from photo_tagger.gui_state.items import PhotoItem
+lazy from photo_tagger.gui_state.selection import TaggedCriterion
 
 
 # Grace period stop() gives an in-flight batched exiftool call to finish on its own before

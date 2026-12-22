@@ -3,7 +3,8 @@
 """The Settings > Copyright dialog: the credit and rights every save writes."""
 
 from functools import partial
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
+lazy from collections.abc import Callable
 
 from loguru import logger
 from PySide6.QtCore import Qt, Signal
@@ -30,14 +31,8 @@ from photo_tagger.gui_state.copyright import (
 )
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.settings import OutputSettings as OutputConfig
+lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.settings import OutputSettings as OutputConfig
 
 
 # How much room the preview gets. The floor holds the "nothing is written" line plus one more; the

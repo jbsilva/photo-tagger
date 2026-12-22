@@ -6,12 +6,11 @@ import ipaddress
 import threading
 import time
 import urllib.parse
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
 
 import pydantic_ai
 from loguru import logger
-from pydantic_ai import Agent, AgentRunResult, ModelSettings
+from pydantic_ai import Agent, AgentRunResult, BinaryContent, ModelSettings
 from pydantic_ai.exceptions import (
     IncompleteToolCall,
     OutputTokenLimitExceeded,
@@ -35,12 +34,6 @@ from photo_tagger.errors import ProviderError
 from photo_tagger.keywords import dedupe_keywords
 from photo_tagger.models import GeneratedMetadata, InferenceResult
 from photo_tagger.providers import SDK_MAX_RETRIES, ProviderName, get_backend, redact_url
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from pydantic_ai import BinaryContent
 
 
 # pydantic-ai greets a first run with a multi-line banner advertising observability. photo-tagger

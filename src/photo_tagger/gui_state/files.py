@@ -1,6 +1,7 @@
 """The files the window lists: dropped paths, file types, and the file manager's reveal command."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from photo_tagger.config import VIDEO_EXTENSIONS
 from photo_tagger.discovery import parse_extensions, resolve_image_files
@@ -8,13 +9,7 @@ from photo_tagger.i18n import _
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
 from photo_tagger.settings import VideoScanSettings, scan_extensions
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
-
-    from photo_tagger.gui_state.items import PhotoItem
+lazy from photo_tagger.gui_state.items import PhotoItem
 
 
 # A broad, common default for the GUI's folder-scan extensions. Each distinct extension is listed

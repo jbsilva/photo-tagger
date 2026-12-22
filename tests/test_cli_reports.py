@@ -5,17 +5,13 @@ import io
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
 from unittest.mock import patch
+lazy from pathlib import Path
 
 import pytest
 
 from photo_tagger.cli import reports as cli_reports
 from photo_tagger.pipeline import BatchTotals, ImageOutcome
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _outcome(file: Path, *, success: bool = True, from_cache: bool = False) -> ImageOutcome:

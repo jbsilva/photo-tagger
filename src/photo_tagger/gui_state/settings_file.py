@@ -1,11 +1,11 @@
 """Save Settings as Defaults: the window's choices written into the configuration file."""
 
-# Imported at runtime, not under TYPE_CHECKING: _config_table isinstance-checks against it.
 from collections.abc import MutableMapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 import tomlkit
+from tomlkit import TOMLDocument
 from tomlkit.exceptions import TOMLKitError
 
 from photo_tagger import telemetry
@@ -22,12 +22,6 @@ from photo_tagger.config import (
 from photo_tagger.config_file import anchor_config_path
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.i18n import AUTO, CONFIG_KEY, _
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from tomlkit import TOMLDocument
 
 
 def telemetry_toggle_note(reason: str, *, do_not_track: bool) -> str:

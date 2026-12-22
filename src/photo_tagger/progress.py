@@ -9,7 +9,8 @@ stdout stay uncorrupted.
 
 import sys
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Generator
+lazy from pathlib import Path
 
 from rich.console import Console
 from rich.progress import (
@@ -23,11 +24,7 @@ from rich.progress import (
 )
 
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
-    from pathlib import Path
-
-    ProgressCallback = Callable[[Path, bool], None]
+type ProgressCallback = Callable[[Path, bool], None]
 
 
 @contextmanager

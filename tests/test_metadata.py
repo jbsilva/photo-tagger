@@ -5,13 +5,20 @@ import pathlib
 import subprocess
 import sys
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+lazy from collections.abc import Iterator
 
 import pytest
 from exiftool.exceptions import ExifToolExecuteError, ExifToolVersionError
 
-from photo_tagger.config import TAG_EXIF_IMAGE_DESCRIPTION, VIDEO_EXTENSIONS, is_video
+from photo_tagger.config import (
+    TAG_EXIF_IMAGE_DESCRIPTION,
+    VIDEO_EXTENSIONS,
+    FileTypeTarget,
+    SidecarMode,
+    is_video,
+)
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS
 from photo_tagger.metadata import (
@@ -83,13 +90,6 @@ from photo_tagger.metadata.write_plan import (
 )
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import build_contextual_prompt, prompt_with_hint
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-    from photo_tagger.config import FileTypeTarget, SidecarMode
 
 
 # Windows refuses a line break in a file name, so no such photo can exist there.

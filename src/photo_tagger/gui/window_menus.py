@@ -8,29 +8,22 @@ The entries only start what other parts do, so the menus are built once from the
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMainWindow, QMenu, QMenuBar, QMessageBox
 
 from photo_tagger import __version__
 from photo_tagger.gui.common import DOCS_URL, LOG_FOLDER
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from PySide6.QtWidgets import QMainWindow, QMenu, QMenuBar
-
-    from photo_tagger.gui.connection import ConnectionBar
-    from photo_tagger.gui.library_panel import LibraryPanel
-    from photo_tagger.gui.review_controller import ReviewController
-    from photo_tagger.gui.run_coordinator import RunCoordinator
-    from photo_tagger.gui.settings_menu import SettingsMenu
-    from photo_tagger.gui.watch_controller import WatchController
+lazy from photo_tagger.gui.connection import ConnectionBar
+lazy from photo_tagger.gui.library_panel import LibraryPanel
+lazy from photo_tagger.gui.review_controller import ReviewController
+lazy from photo_tagger.gui.run_coordinator import RunCoordinator
+lazy from photo_tagger.gui.settings_menu import SettingsMenu
+lazy from photo_tagger.gui.watch_controller import WatchController
 
 
 @dataclass(frozen=True, slots=True)

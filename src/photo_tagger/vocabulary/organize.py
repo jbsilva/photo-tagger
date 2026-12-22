@@ -35,12 +35,12 @@ the sprawl this command exists to end.
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Sequence
 
 from loguru import logger
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
-from pydantic_ai.models.openai import OpenAIChatModelSettings
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 
 from photo_tagger.ai import (
     ThreadLocalPool,
@@ -48,7 +48,7 @@ from photo_tagger.ai import (
     client_of_model,
     close_on_current_loop,
 )
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, one_line
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, ProviderName, one_line
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
@@ -58,14 +58,6 @@ from photo_tagger.vocabulary.trim import (
     Dropped,
     TrimResult,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
-
-    from pydantic_ai.models.openai import OpenAIChatModel
-
-    from photo_tagger.providers import ProviderName
 
 
 # Keywords per request. Small enough that the reply fits comfortably inside the token budget and a

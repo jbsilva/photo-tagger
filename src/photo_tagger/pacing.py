@@ -33,7 +33,8 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Callable
 
 from loguru import logger
 
@@ -45,10 +46,6 @@ from photo_tagger.config import (
     DEFAULT_WORK_MINUTES,
 )
 from photo_tagger.programs import find_program
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 SECONDS_PER_MINUTE = 60.0

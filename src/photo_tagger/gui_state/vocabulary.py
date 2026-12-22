@@ -1,7 +1,8 @@
 """The controlled vocabulary and shoot harmonization, as the window applies and reports them."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Collection, Mapping
+lazy from pathlib import Path
 
 from photo_tagger.config import (
     DEFAULT_OUTPUT_LANGUAGE,
@@ -13,13 +14,6 @@ from photo_tagger.vocabulary import (
     load_vocabulary,
 )
 from photo_tagger.vocabulary.sessions import harmonize_shoot, plan_sessions
-
-
-if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
-    from pathlib import Path
-
-    from photo_tagger.vocabulary import Vocabulary
 
 
 # How many rejected terms the vocabulary status line names before it stops. The point is to show

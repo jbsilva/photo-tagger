@@ -3,7 +3,8 @@
 import re
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Mapping
 
 from photo_tagger import __version__
 from photo_tagger.config import (
@@ -27,10 +28,6 @@ from photo_tagger.fields import (
     TAG_IPTC_BY_LINE,
     TAG_IPTC_COPYRIGHT_NOTICE,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 
 # Tag and api option that make exiftool hash the image data only, skipping metadata. The result

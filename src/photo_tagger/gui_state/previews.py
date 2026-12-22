@@ -1,13 +1,9 @@
 """The picture the window shows of a file: a photo's own pixels, or a video's frames."""
 
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from photo_tagger.config import is_video
 from photo_tagger.image_io import prepare_image_for_agent
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def preview_jpeg(path: Path, *, max_size: int, sheet_frames: int | None = None) -> bytes:

@@ -3,7 +3,7 @@
 """The Settings > Keyword Rules dialog: the controlled vocabulary and the session gap."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from loguru import logger
 from PySide6.QtCore import Signal
@@ -26,14 +26,8 @@ from photo_tagger.gui.widgets import blurb, close_row, hint_label, path_row
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.vocabulary import load_vocabulary_file, vocabulary_status
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-
-    from photo_tagger.settings import OutputSettings as OutputConfig
-    from photo_tagger.vocabulary import Vocabulary
+lazy from photo_tagger.settings import OutputSettings as OutputConfig
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
 class KeywordRulesDialog(QDialog):

@@ -3,7 +3,6 @@
 """The bar under the panes: the status line, and the batch run with its progress and clock."""
 
 import time
-from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -15,17 +14,13 @@ from PySide6.QtWidgets import (
     QToolButton,
     QWidget,
 )
+lazy from PySide6.QtGui import QAction
 
 from photo_tagger.gui.style import backup_icon, save_mark_icon
 from photo_tagger.gui_state.destination import SaveMark
 from photo_tagger.gui_state.runs import progress_timing_text
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from PySide6.QtGui import QAction
 
 
 # How often the elapsed/remaining readout is repainted during a run. Half a second reads as a live

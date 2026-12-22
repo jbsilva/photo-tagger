@@ -1,15 +1,11 @@
 """The editable keyword field: parsing it, showing hierarchies, and the diff against the photo."""
 
 import html
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
 
 from photo_tagger.i18n import _
 from photo_tagger.keywords import dedupe_keywords, merge_keywords
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
 
 
 def parse_keyword_lines(text: str) -> list[str]:

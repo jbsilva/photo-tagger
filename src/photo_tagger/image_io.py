@@ -2,7 +2,7 @@
 
 import warnings
 from io import BytesIO
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 import numpy as np
 import rawpy
@@ -18,10 +18,6 @@ from photo_tagger.config import (
 )
 from photo_tagger.deflate_dng import MAX_PIXELS, open_deflate_dng
 from photo_tagger.errors import DngDecodeError, ImageDecodeError
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.Image:

@@ -12,7 +12,6 @@ import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -37,12 +36,9 @@ from photo_tagger.telemetry.facts import (
     exception_name,
     joined,
 )
-
-
-if TYPE_CHECKING:
-    from photo_tagger.cli.config_source import ConfigFileSource, Invocation
-    from photo_tagger.pipeline import BatchTotals, ImageOutcome
-    from photo_tagger.vocabulary.sessions import SessionPlan
+lazy from photo_tagger.cli.config_source import ConfigFileSource, Invocation
+lazy from photo_tagger.pipeline import BatchTotals, ImageOutcome
+lazy from photo_tagger.vocabulary.sessions import SessionPlan
 
 
 def show_notice_if_due(*, enabled: bool) -> None:

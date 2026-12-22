@@ -23,19 +23,15 @@ import os
 import struct
 import zlib
 from enum import IntEnum
-from typing import TYPE_CHECKING, BinaryIO, Literal
+from typing import BinaryIO, Literal
+lazy from collections.abc import Iterator
+lazy from pathlib import Path
 
 import numpy as np
 from PIL import Image
+lazy import numpy.typing as npt
 
 from photo_tagger.errors import DngDecodeError
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-    import numpy.typing as npt
 
 
 type _Ifd = dict[int, tuple[float, ...]]

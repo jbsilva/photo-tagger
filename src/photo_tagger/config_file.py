@@ -26,15 +26,12 @@ import typing
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Annotated, Any, get_args, get_origin
+lazy from collections.abc import Callable
 
 from loguru import logger
 
 from photo_tagger.config import DEFAULT_USER_PROMPT, Bounds, expand_tilde
 from photo_tagger.errors import PromptFileError
-
-
-if typing.TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 def user_config_path() -> Path:

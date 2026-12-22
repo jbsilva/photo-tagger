@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
+lazy from collections.abc import Sequence
 
 from cyclopts import Parameter, Token, validators
 
@@ -116,10 +117,6 @@ from photo_tagger.settings import (
     to_trim_rules,
 )
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label
-
-
-if typing.TYPE_CHECKING:
-    from collections.abc import Sequence
 
 
 __all__ = [

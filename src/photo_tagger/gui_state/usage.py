@@ -11,20 +11,14 @@ sent.
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
 
 from photo_tagger import telemetry
 from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
-from photo_tagger.gui_state.items import FAILED, ProposalSnapshot
+from photo_tagger.gui_state.items import FAILED, PhotoItem, Proposal, ProposalSnapshot
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label, quantile
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.gui_state.items import PhotoItem, Proposal
-    from photo_tagger.gui_state.settings_file import GuiConfigValues
+lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.gui_state.settings_file import GuiConfigValues
 
 
 # Each click or key press counts the next minute as time in use.

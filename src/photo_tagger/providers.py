@@ -15,13 +15,15 @@ every backend reuses it instead of re-implementing it.
 import re
 import traceback
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import TYPE_CHECKING
 
 import httpx2
 from loguru import logger
+lazy from openai import AsyncOpenAI
+lazy from pydantic_ai.providers.ollama import OllamaProvider
+lazy from pydantic_ai.providers.openai import OpenAIProvider
 
 from photo_tagger.config import (
     BUILTIN_LLAMACPP_BASE_URL,
@@ -33,14 +35,6 @@ from photo_tagger.config import (
     provider_env_base_url,
 )
 from photo_tagger.errors import ProviderError
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from openai import AsyncOpenAI
-    from pydantic_ai.providers.ollama import OllamaProvider
-    from pydantic_ai.providers.openai import OpenAIProvider
 
 
 # Public API. Listing these here also marks the module-level constants as

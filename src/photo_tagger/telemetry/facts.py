@@ -20,15 +20,11 @@ import urllib.parse
 from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from types import TracebackType
 
 from photo_tagger.config import VIDEO_EXTENSIONS
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
-    from types import TracebackType
 
 
 # Where a model server runs, when it is not a known public service.

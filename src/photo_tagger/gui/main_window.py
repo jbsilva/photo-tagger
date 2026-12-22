@@ -10,14 +10,13 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from loguru import logger
 from PySide6.QtCore import Qt
 
 # QCloseEvent, QDragEnterEvent and QDropEvent are used only in annotations, but they are imported
-# here at runtime on purpose: see the note above closeEvent. Moving them into the TYPE_CHECKING
-# block below reopens a PySide crash.
+# eagerly on purpose: see the note above closeEvent. A lazy import of them reopens a PySide crash.
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -81,18 +80,12 @@ from photo_tagger.gui_state.usage import (
 )
 from photo_tagger.i18n import _
 from photo_tagger.pacing import SECONDS_PER_MINUTE
-from photo_tagger.settings import load_defaults, to_pacing_plan
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.gui.detail_pane import DetailPane
-    from photo_tagger.gui.folder_grid import FolderGrid
-    from photo_tagger.gui.photo_tree import PhotoTree
-    from photo_tagger.gui.scan_controller import ScanController
-    from photo_tagger.settings import Defaults
+from photo_tagger.settings import Defaults, load_defaults, to_pacing_plan
+lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.gui.detail_pane import DetailPane
+lazy from photo_tagger.gui.folder_grid import FolderGrid
+lazy from photo_tagger.gui.photo_tree import PhotoTree
+lazy from photo_tagger.gui.scan_controller import ScanController
 
 
 class MainWindow(QMainWindow):
@@ -776,8 +769,8 @@ class MainWindow(QMainWindow):
         flight, not the whole batch. Waiting on the threads keeps a running QThread from being
         destroyed under it.
 
-        The QCloseEvent annotation is why QtGui imports that class at runtime rather than under
-        TYPE_CHECKING. PySide6 creates its wrapper types on first use, and nothing else in this
+        The QCloseEvent annotation is why QtGui imports that class eagerly and not with
+        ``lazy``. PySide6 creates its wrapper types on first use, and nothing else in this
         window touches QCloseEvent, so the first close used to build it (and QEvent, its base) from
         inside this very callback. Shiboken's introduceWrapperType does not check whether that
         creation succeeded, so a failure there segfaults the process rather than raising: quitting

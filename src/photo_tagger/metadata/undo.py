@@ -25,7 +25,8 @@ import threading
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self, TypeIs
+from typing import Any, Self, TypeIs
+lazy from collections.abc import Iterable
 
 from loguru import logger
 
@@ -37,12 +38,7 @@ from photo_tagger.atomic import (
 )
 from photo_tagger.config import state_dir
 from photo_tagger.errors import PhotoTaggerError
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from photo_tagger.metadata.write_plan import WriteTarget
+lazy from photo_tagger.metadata.write_plan import WriteTarget
 
 
 # ExifTool's backup suffix. It appends this to the full name, so "IMG.xmp" backs up to

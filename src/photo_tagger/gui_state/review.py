@@ -1,6 +1,6 @@
 """The detail pane's notes: where a caption came from, and words in a second writing system."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
 
 from photo_tagger.gui_state.text import (
     MIXED_SCRIPT_MARK,
@@ -11,10 +11,6 @@ from photo_tagger.metadata import (
     SOURCE_SIDECAR,
     CaptionValue,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 
 # The metadata package keeps the sources as stable identifiers; only the window puts them in words.

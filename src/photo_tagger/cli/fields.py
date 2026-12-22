@@ -11,7 +11,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, NoReturn
+from typing import Annotated, NoReturn
 
 from cyclopts import Parameter
 from loguru import logger
@@ -59,10 +59,11 @@ from photo_tagger.errors import (
     MetadataReadError,
     PhotoTaggerError,
 )
-from photo_tagger.fields import SHOWN_FIELDS
+from photo_tagger.fields import SHOWN_FIELDS, ExtraFields
 from photo_tagger.logging_setup import quiet_console_logging
 from photo_tagger.metadata import (
     SOURCE_SIDECAR,
+    FieldReading,
     FieldSources,
     PhotoChanges,
     PhotoWrite,
@@ -75,16 +76,9 @@ from photo_tagger.metadata import (
     write_photo,
 )
 from photo_tagger.metadata.codec import one_spelling_each
-from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
-from photo_tagger.metadata.undo import open_journal
+from photo_tagger.metadata.exiftool_io import ExifToolLike, ExifToolTooOldError
+from photo_tagger.metadata.undo import UndoJournal, open_journal
 from photo_tagger.metadata.write_plan import plan_writes
-
-
-if TYPE_CHECKING:
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.metadata import FieldReading
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.undo import UndoJournal
 
 
 def _quiet_logging() -> None:

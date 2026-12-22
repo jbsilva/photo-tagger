@@ -5,8 +5,9 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
+lazy from collections.abc import Callable, Iterator
+lazy from pathlib import Path
 
 import pytest
 
@@ -22,11 +23,6 @@ from photo_tagger.cache import (
 from photo_tagger.config import DEFAULT_USER_PROMPT
 from photo_tagger.models import InferenceResult
 from photo_tagger.vocabulary import Vocabulary
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from pathlib import Path
 
 
 def _sample_result(*, title: str = "T", description: str = "D") -> InferenceResult:

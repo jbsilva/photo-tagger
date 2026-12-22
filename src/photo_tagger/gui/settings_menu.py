@@ -2,9 +2,11 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Settings menu: the toggles every run and save follows, and the two languages."""
 
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import Any, TypedDict
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtCore import QSignalBlocker, Signal, SignalInstance
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QInputDialog, QMenu, QWidget
 
@@ -26,18 +28,8 @@ from photo_tagger.gui_state.settings_file import (
 from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.notify import APP_NAME, notify
-from photo_tagger.settings import resolve_notify
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from PySide6.QtCore import SignalInstance
-
-    from photo_tagger.gui.services import Notifier
-    from photo_tagger.settings import Defaults
+from photo_tagger.settings import Defaults, resolve_notify
+lazy from photo_tagger.gui.services import Notifier
 
 
 class MenuConfigValues(TypedDict):

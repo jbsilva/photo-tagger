@@ -16,27 +16,25 @@ nothing heavy, so a pure submodule can be imported without pulling in a decoder.
 """
 
 import importlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-
-if TYPE_CHECKING:
-    from photo_tagger.video.decode import (
-        DecodedFrame,
-        VideoInfo,
-        VideoReader,
-        open_video,
-        probe,
-        ready_for_watch,
-    )
-    from photo_tagger.video.fingerprint import video_fingerprint
-    from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
-    from photo_tagger.video.support import (
-        INSTALL_HINT,
-        VideoSupport,
-        install_hint,
-        video_support,
-        videos_available,
-    )
+lazy from photo_tagger.video.decode import (
+    DecodedFrame,
+    VideoInfo,
+    VideoReader,
+    open_video,
+    probe,
+    ready_for_watch,
+)
+lazy from photo_tagger.video.fingerprint import video_fingerprint
+lazy from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepare_video_for_agent
+lazy from photo_tagger.video.support import (
+    INSTALL_HINT,
+    VideoSupport,
+    install_hint,
+    video_support,
+    videos_available,
+)
 
 
 _LAZY_MODULES: dict[str, tuple[str, ...]] = {

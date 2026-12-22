@@ -22,7 +22,9 @@ Languages that inflect more than English get less unification for free, so the v
 
 import difflib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Self
+from typing import Self
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -44,11 +46,6 @@ from photo_tagger.vocabulary.keyword_file import (
     parse_keyword_lines,
     read_vocabulary_text,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
 
 
 # How many times the prompt's listing a catalog must be before loading it warns that the model sees

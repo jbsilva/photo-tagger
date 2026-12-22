@@ -3,7 +3,7 @@
 """The photo list: checkable rows, nested under folder rows or flat, found through an index."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor, QIcon
@@ -31,19 +31,11 @@ from photo_tagger.gui_state.columns import (
 )
 from photo_tagger.gui_state.destination import SaveMark, mark_tooltip
 from photo_tagger.gui_state.files import file_type_label
-from photo_tagger.gui_state.items import FAILED, SAVED
-from photo_tagger.gui_state.navigation import build_tree, flat_labels
+from photo_tagger.gui_state.items import FAILED, SAVED, PhotoItem
+from photo_tagger.gui_state.navigation import FolderNode, Location, build_tree, flat_labels
 from photo_tagger.gui_state.review import foreign_terms_note
 from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-
-    from photo_tagger.gui_state.items import PhotoItem
-    from photo_tagger.gui_state.navigation import FolderNode, Location
 
 
 # Status colors: failures pop red, saved photos settle green; other states use the palette.

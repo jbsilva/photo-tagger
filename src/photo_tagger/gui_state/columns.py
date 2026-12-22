@@ -1,6 +1,6 @@
 """The Tagged and Status columns, the sort orders, and the badges on a thumbnail."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
 
 from photo_tagger.gui_state.files import (
     file_type_label,
@@ -24,10 +24,6 @@ from photo_tagger.metadata import (
     FIELD_TITLE,
     TAGGED_FIELDS,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 
 # Order photos take when the tree is sorted by Status (ascending): lifecycle, failures last.

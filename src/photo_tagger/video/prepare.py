@@ -8,10 +8,11 @@ runs them in order and keeps the frames each candidate came from.
 import hashlib
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from loguru import logger
 from pydantic_ai import BinaryContent
+lazy import numpy as np
 
 from photo_tagger.config import (
     DEFAULT_JPEG_QUALITY,
@@ -21,18 +22,10 @@ from photo_tagger.config import (
     VideoLayout,
 )
 from photo_tagger.errors import VideoDecodeError
-from photo_tagger.video.decode import open_video
+from photo_tagger.video.decode import DecodedFrame, VideoInfo, VideoReader, open_video
 from photo_tagger.video.quality import dhash, is_exposed, sharpness
 from photo_tagger.video.sampling import Candidate, Segment, choose_frames, plan_segments
 from photo_tagger.video.sheet import SheetLayout, compose, encode_frame, plan_layout
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    import numpy as np
-
-    from photo_tagger.video.decode import DecodedFrame, VideoInfo, VideoReader
 
 
 # The version of how a sheet is made: the decode, the tone map, the frame choice, and the layout.

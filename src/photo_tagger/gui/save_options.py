@@ -2,28 +2,24 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Save Options menu: what a save writes, replaces, and where."""
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
+lazy from collections.abc import Callable
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QWidget
 
-from photo_tagger.config import DEFAULT_SIDECAR_MODE, SidecarMode
+from photo_tagger.config import DEFAULT_SIDECAR_MODE, SidecarMode, SidecarOverrides
 from photo_tagger.gui_state.destination import writes_into_photos
 from photo_tagger.gui_state.saving import SaveOptions, sidecar_overrides_summary
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
-from photo_tagger.settings import resolve_sidecar_mode
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-
-    from photo_tagger.config import SidecarOverrides
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.settings import OutputSettings as OutputConfig
+from photo_tagger.settings import (
+    OutputSettings as OutputConfig,
+    resolve_sidecar_mode,
+)
+lazy from photo_tagger.fields import ExtraFields
 
 
 # The Write To submenu, mirroring the CLI's --sidecar-mode. Each entry is (mode, menu label,

@@ -9,25 +9,19 @@ import json
 import threading
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from loguru import logger
+lazy from rich.console import Console
 
 from photo_tagger.atomic import write_text_atomic
-from photo_tagger.config import is_video
+from photo_tagger.config import SidecarMode, is_video
 from photo_tagger.csv_report import CsvReportWriter, ReportRow
 from photo_tagger.metadata.write_plan import mode_skips_videos
 from photo_tagger.prompt_context import select_camera_fields, select_location
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from rich.console import Console
-
-    from photo_tagger.config import SidecarMode
-    from photo_tagger.pipeline import BatchTotals, ImageOutcome
+lazy from photo_tagger.pipeline import BatchTotals, ImageOutcome
 
 
 class TextSink(Protocol):

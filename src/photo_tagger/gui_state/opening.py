@@ -1,7 +1,6 @@
 """What opening a photo reads from its file, and how the result lands on the photo."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from photo_tagger.gui_state.items import (
     MetadataSnapshot,
@@ -14,12 +13,8 @@ from photo_tagger.gui_state.keyword_view import (
     keywords_to_text,
     parse_keyword_lines,
 )
-from photo_tagger.metadata.codec import first_caption
+from photo_tagger.metadata.codec import CaptionValue, FieldSources, ImageContext, first_caption
 from photo_tagger.metadata.tags import FIELD_DESCRIPTION, FIELD_TITLE
-
-
-if TYPE_CHECKING:
-    from photo_tagger.metadata.codec import CaptionValue, FieldSources, ImageContext
 
 
 @dataclass(frozen=True, slots=True)

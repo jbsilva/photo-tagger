@@ -5,15 +5,11 @@ import subprocess
 import sys
 import textwrap
 import time
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 import pytest
 
 from photo_tagger.locking import FileLock, LockHeldError
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def test_file_lock_acquires_and_releases(tmp_path: Path) -> None:

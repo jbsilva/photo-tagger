@@ -2,8 +2,8 @@
 
 import subprocess
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 from unittest.mock import patch
+lazy from pathlib import Path
 
 import pytest
 
@@ -18,10 +18,6 @@ from photo_tagger.pacing import (
     read_battery,
     read_battery_sysfs,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 _MAC_ON_CHARGER = (

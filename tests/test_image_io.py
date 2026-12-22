@@ -6,8 +6,8 @@ import warnings
 import zlib
 from io import BytesIO
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, Mock, patch
+lazy from pathlib import Path
 
 import numpy as np
 import pillow_heif
@@ -22,10 +22,6 @@ from photo_tagger.image_io import (
     decodes,
     prepare_image_for_agent,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 _RESIZE_TARGET = 16

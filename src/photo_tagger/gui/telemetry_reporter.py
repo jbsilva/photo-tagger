@@ -4,7 +4,9 @@
 
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy import threading
+lazy from collections.abc import Callable, Iterable, Mapping
 
 from loguru import logger
 from PySide6 import __version__ as pyside_version
@@ -28,19 +30,12 @@ from photo_tagger.gui_state.usage import (
 )
 from photo_tagger.i18n import _
 from photo_tagger.providers import get_backend
-from photo_tagger.settings import known_config_keys
+from photo_tagger.settings import Defaults, known_config_keys
 from photo_tagger.telemetry.facts import changed_settings, config_key_names, env_var_names
-
-
-if TYPE_CHECKING:
-    import threading
-    from collections.abc import Callable, Iterable, Mapping
-
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.gui_state.connection import Connection
-    from photo_tagger.gui_state.items import PhotoItem
-    from photo_tagger.gui_state.settings_file import GuiConfigValues
-    from photo_tagger.settings import Defaults
+lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.gui_state.connection import Connection
+lazy from photo_tagger.gui_state.items import PhotoItem
+lazy from photo_tagger.gui_state.settings_file import GuiConfigValues
 
 
 # How the OS color scheme reads in the launch and session beacons.

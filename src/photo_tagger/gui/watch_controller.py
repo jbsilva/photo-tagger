@@ -3,34 +3,24 @@
 """The folder watch behind Tools > Watch Folder: its worker, its queue, its pacer, its memory."""
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction
+lazy from PySide6.QtWidgets import QWidget
 
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
-from photo_tagger.gui_state.items import PENDING
-from photo_tagger.gui_state.runs import WatchMemory, watch_status_text
+from photo_tagger.gui_state.items import PENDING, PhotoItem
+from photo_tagger.gui_state.runs import WatchMemory, WatchSettings, watch_status_text
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_WATCH
 from photo_tagger.i18n import _
-from photo_tagger.pacing import build_pacer
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from PySide6.QtWidgets import QWidget
-
-    from photo_tagger.cache import InferenceCache
-    from photo_tagger.gui_state.items import PhotoItem
-    from photo_tagger.gui_state.runs import WatchSettings
-    from photo_tagger.pacing import Pacer, PacingPlan
+from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
+lazy from photo_tagger.cache import InferenceCache
 
 
 # The grace period for the folder watcher, which reacts to a stop within a fraction of a second

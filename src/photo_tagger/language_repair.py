@@ -9,18 +9,13 @@ the photo then costs, lives here once.
 
 from collections.abc import Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from photo_tagger.config import build_repair_prompt
+from photo_tagger.config import MediaKind, build_repair_prompt
 from photo_tagger.models import InferenceResult
 from photo_tagger.providers import redact_urls_in
 from photo_tagger.script_guard import find_in_result, scripts_in
-
-
-if TYPE_CHECKING:
-    from photo_tagger.config import MediaKind
 
 
 # Two writing systems in one answer make it mixed, tied or not.

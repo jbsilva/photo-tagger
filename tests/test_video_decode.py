@@ -6,21 +6,17 @@ import warnings
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterator
 
 import numpy as np
 import pytest
+lazy from av.container import InputContainer
+lazy from av.video.frame import VideoFrame
+lazy from av.video.stream import VideoStream
 
 from photo_tagger.errors import VideoDecodeError
 from photo_tagger.failures import classify_failure, is_permanent_failure
 
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from av.container import InputContainer
-    from av.video.frame import VideoFrame
-    from av.video.stream import VideoStream
 
 pytest.importorskip("av")
 

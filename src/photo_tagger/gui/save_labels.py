@@ -7,15 +7,10 @@ Both pairs of buttons (the detail pane's and the run bar's) describe the same Sa
 Generate buttons also say whether the run saves by itself when it is done.
 """
 
-from typing import TYPE_CHECKING
-
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
-
-
-if TYPE_CHECKING:
-    from photo_tagger.gui.detail_pane import DetailPane
-    from photo_tagger.gui.run_bar import RunBar
+lazy from photo_tagger.gui.detail_pane import DetailPane
+lazy from photo_tagger.gui.run_bar import RunBar
 
 
 def refresh_save_labels(

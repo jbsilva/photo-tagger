@@ -12,7 +12,8 @@ import subprocess  # nosec B404  # only used to reveal a photo in the OS file br
 import sys
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
+lazy from collections.abc import Callable, Iterable, Iterator
 
 from loguru import logger
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
@@ -79,17 +80,12 @@ from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.metadata import FIELD_KEYWORDS
 from photo_tagger.video.support import install_hint, videos_available
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
-
-    from photo_tagger.gui.detail_pane import DetailPane
-    from photo_tagger.gui.folder_grid import FolderGrid
-    from photo_tagger.gui.run_bar import RunBar
-    from photo_tagger.gui.run_coordinator import RunCoordinator
-    from photo_tagger.gui.save_options import SaveOptionsMenu
-    from photo_tagger.gui_state.usage import GuiUsage
+lazy from photo_tagger.gui.detail_pane import DetailPane
+lazy from photo_tagger.gui.folder_grid import FolderGrid
+lazy from photo_tagger.gui.run_bar import RunBar
+lazy from photo_tagger.gui.run_coordinator import RunCoordinator
+lazy from photo_tagger.gui.save_options import SaveOptionsMenu
+lazy from photo_tagger.gui_state.usage import GuiUsage
 
 
 # Edge of the small drawn icons in the row above the photo list, in pixels.

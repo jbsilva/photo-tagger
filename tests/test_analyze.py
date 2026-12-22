@@ -2,7 +2,7 @@
 
 import json
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -10,10 +10,7 @@ from pydantic_ai import BinaryContent, ModelSettings
 
 from photo_tagger.ai import analyze_image_with_ai
 from photo_tagger.config import DEFAULT_USER_PROMPT
-
-
-if TYPE_CHECKING:
-    from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.models import GeneratedMetadata
 
 
 class StubAgent:

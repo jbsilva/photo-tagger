@@ -29,17 +29,18 @@ the user to review and edit.
 import csv
 import io
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable
+lazy from pathlib import Path
 
 from loguru import logger
 
 from photo_tagger import atomic
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, is_video
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, ProviderName, is_video
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import managed_helper, read_keyword_sets
-from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
+from photo_tagger.metadata.exiftool_io import ExifToolLike, ExifToolTooOldError
 from photo_tagger.vocabulary.keys import loose_key
 from photo_tagger.vocabulary.keyword_file import (
     extract_lightroom_csv_keywords,
@@ -53,19 +54,13 @@ from photo_tagger.vocabulary.trim import (
     TrimRules,
     trim,
 )
+lazy from photo_tagger.models import KeywordSet
+lazy from photo_tagger.vocabulary.organize import OrganizeStats
 
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-    from pathlib import Path
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.models import KeywordSet
-    from photo_tagger.providers import ProviderName
-
-    # Annotation only: vocabulary_organize imports this module, so the runtime dependency has to
-    # stay one-way. Python 3.14 evaluates annotations lazily, so the name is never needed at import.
-    from photo_tagger.vocabulary.organize import OrganizeStats
+# A dataclass reads the types of its fields as it is built. Behind an alias, a lazy import stays
+# lazy, so a build without --organize does not load the model SDKs.
+type _OrganizeStats = OrganizeStats
 
 
 # Photos read per exiftool call. Large enough that the IPC cost disappears into the read, small
@@ -375,7 +370,7 @@ class VocabularyBuildOutcome:
     census: KeywordCensus
     source: str
     result: TrimResult | None = None
-    stats: OrganizeStats | None = None
+    stats: _OrganizeStats | None = None
 
     @property
     def empty(self) -> bool:

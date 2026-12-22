@@ -2,39 +2,36 @@
 
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Sequence
+lazy from pathlib import Path
 
 from loguru import logger
+lazy from pydantic_ai import Agent
 
-from photo_tagger.cache import open_memory_cache
+from photo_tagger.cache import InferenceCache, open_memory_cache
 from photo_tagger.config import DEFAULT_USER_PROMPT, is_video
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
 from photo_tagger.metadata.write_plan import raws_by_jpeg
-from photo_tagger.vocabulary import near_matches
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-    from pathlib import Path
-
-    from pydantic_ai import Agent
-
-    from photo_tagger.cache import InferenceCache
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.metadata.undo import UndoJournal
-    from photo_tagger.models import GeneratedMetadata
-    from photo_tagger.pacing import Pacer
-    from photo_tagger.pipeline.context import OnComplete, OnImageResult, OnSuccess, ProgressCallback
-    from photo_tagger.vocabulary.sessions import SessionPlan
-
-
 from photo_tagger.pipeline.analyzer import Analyzer
-from photo_tagger.pipeline.context import BatchContext, UsageAccumulator
+from photo_tagger.pipeline.context import (
+    BatchContext,
+    OnComplete,
+    OnImageResult,
+    OnSuccess,
+    ProgressCallback,
+    UsageAccumulator,
+)
 from photo_tagger.pipeline.pairs import raw_jpeg_pairs
 from photo_tagger.pipeline.passes import Crew, run_pass
 from photo_tagger.pipeline.sessions import run_session_passes
 from photo_tagger.pipeline.types import BatchTotals, ProcessingOptions
+from photo_tagger.vocabulary import near_matches
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.metadata.undo import UndoJournal
+lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.pacing import Pacer
+lazy from photo_tagger.vocabulary.sessions import SessionPlan
 
 
 # Pause between the first pass and the retry pass. First-pass failures often mean the model

@@ -3,11 +3,7 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path, PurePath
-from typing import TYPE_CHECKING
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+lazy from collections.abc import Callable, Iterable
 
 
 @dataclass(slots=True)

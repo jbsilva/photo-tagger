@@ -4,12 +4,13 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 from unittest.mock import patch
 
 import pytest
 from filelock import Timeout
 from loguru import logger
+lazy from loguru import Message
 
 from photo_tagger.discovery import (
     apply_date_filter,
@@ -24,10 +25,6 @@ from photo_tagger.discovery import (
     skip_list_matches,
 )
 from photo_tagger.errors import DiscoveryError
-
-
-if TYPE_CHECKING:
-    from loguru import Message
 
 
 class _ResolveRaisingPath:

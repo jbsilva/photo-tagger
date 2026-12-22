@@ -2,7 +2,7 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The header row that picks the model, and the Connection dialog behind it."""
 
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -25,11 +25,7 @@ from photo_tagger.gui_state.connection import Connection, check_results_html, ra
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES, ProviderName, get_backend
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from photo_tagger.settings import ProviderSettings as ProviderConfig
+lazy from photo_tagger.settings import ProviderSettings as ProviderConfig
 
 
 class ConnectionBar(QWidget):

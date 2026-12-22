@@ -114,6 +114,11 @@ people maintain by hand agree with it.
 
 - Python 3.15: use modern syntax. PEP 695 generics, `match`, structural pattern matching, and PEP
   758 `except` without parentheses (`except ValueError, TypeError:`) are all fine.
+- Import at the top of the file, never in a function. Use `lazy from x import y` for a name that
+  only an annotation needs, or that loads something heavy (the model SDKs, PyAV, the HTTP client).
+  `@dataclass` reads the types of its fields when the class is created, which loads a lazy import.
+  For a heavy type, add an alias (`type _Stats = Stats`) and use the alias in the field. One case
+  still needs the old form, with a comment: a `try` that must catch the failed import.
 - Keep code, comments, and docstrings within 100 columns.
 - Write comments and docstrings in plain, simple language. Explain the _why_, not the _what_.
 - Never use an em-dash (`—`) or an en-dash (`–`). Rephrase instead: use a colon, a semicolon,

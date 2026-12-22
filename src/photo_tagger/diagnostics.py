@@ -9,13 +9,17 @@ extra) and reports each result. The checks are plain functions that return struc
 
 import subprocess  # nosec B404  # only used to ask ExifTool for its version
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.markup import escape as escape_markup
 
 from photo_tagger import __version__
-from photo_tagger.config import PROVIDER_API_KEY_ENV, exiftool_executable, legacy_env_vars_set
+from photo_tagger.config import (
+    PROVIDER_API_KEY_ENV,
+    ProviderName,
+    exiftool_executable,
+    legacy_env_vars_set,
+)
 from photo_tagger.config_file import (
     PATH_KEYS,
     config_file_problem,
@@ -30,10 +34,6 @@ from photo_tagger.metadata.exiftool_io import (
 from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
 from photo_tagger.settings import describe_ignored_key, ignored_config_keys
-
-
-if TYPE_CHECKING:
-    from photo_tagger.providers import ProviderName
 
 
 # Why a check failed, as a fixed code telemetry may report (the detail text names paths and URLs).

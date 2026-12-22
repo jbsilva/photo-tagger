@@ -8,16 +8,12 @@ merges fresh AI keywords with whatever already lives on the photo.
 
 import unicodedata
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Mapping
 
 from loguru import logger
 
 from photo_tagger.config import MIN_HIERARCHICAL_DEPTH
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
 
 
 def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:

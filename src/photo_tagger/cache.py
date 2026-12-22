@@ -21,16 +21,13 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import Self
+lazy from types import TracebackType
 
 from loguru import logger
 
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.models import InferenceResult
-
-
-if TYPE_CHECKING:
-    from types import TracebackType
 
 
 _HASH_DIGEST_BYTES = 16  # 128-bit BLAKE2b; collisions are not a realistic concern here.

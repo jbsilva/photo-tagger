@@ -21,7 +21,7 @@ and a command that only needs the types (``settings``, ``watch``) must start wit
 """
 
 import importlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from photo_tagger.pipeline.types import (
     AnalysisCallbacks,
@@ -31,12 +31,9 @@ from photo_tagger.pipeline.types import (
     PhotoAnalysis,
     ProcessingOptions,
 )
-
-
-if TYPE_CHECKING:
-    from photo_tagger.pipeline.analysis import analyze_photo
-    from photo_tagger.pipeline.analyzer import Analyzer
-    from photo_tagger.pipeline.batch import run_batch
+lazy from photo_tagger.pipeline.analysis import analyze_photo
+lazy from photo_tagger.pipeline.analyzer import Analyzer
+lazy from photo_tagger.pipeline.batch import run_batch
 
 
 _LAZY_EXPORTS: dict[str, str] = {

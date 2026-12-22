@@ -18,7 +18,8 @@ import json
 import sys
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Callable
 
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 from PIL import Image
@@ -34,10 +35,6 @@ from photo_tagger.metadata import (
     read_keyword_sets,
     read_metadata_sources,
 )
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 OUTPUT = Path(__file__).parent.parent / "tests" / "data" / "exiftool" / "recorded.json"

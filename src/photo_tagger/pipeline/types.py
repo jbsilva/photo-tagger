@@ -1,7 +1,11 @@
 """The data the pipeline takes and gives back: options, outcomes, and batch totals."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
+lazy from collections.abc import Callable
+lazy from pathlib import Path
+
+lazy from pydantic_ai import BinaryContent
 
 from photo_tagger.config import (
     DEFAULT_DIMENSIONS,
@@ -17,26 +21,24 @@ from photo_tagger.config import (
     DEFAULT_VIDEO_FRAMES,
     DEFAULT_VIDEO_LAYOUT,
     DEFAULT_VIDEO_SHEET_SIZE,
+    MediaKind,
     SidecarMode,
     SidecarOverrides,
     VideoLayout,
 )
+lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.metadata import ImageContext
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
+lazy from photo_tagger.models import InferenceResult
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from pydantic_ai import BinaryContent
-
-    from photo_tagger.config import MediaKind
-    from photo_tagger.fields import ExtraFields
-    from photo_tagger.metadata import (
-        ImageContext,
-    )
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
-    from photo_tagger.models import InferenceResult
-    from photo_tagger.vocabulary import Vocabulary
+# A dataclass reads the types of its fields as it is built. Behind an alias, a lazy import stays
+# lazy, so a caller that only wants the options does not load pydantic and ExifTool's modules.
+type _Vocabulary = Vocabulary
+type _ExtraFields = ExtraFields
+type _ImageContext = ImageContext
+type _InferenceResult = InferenceResult
 
 
 @dataclass(slots=True, frozen=True)
@@ -124,7 +126,7 @@ class ProcessingOptions:
     max_keyword_depth: int | None = None
     # Terms the generated keywords are snapped onto (see photo_tagger.vocabulary). None leaves the
     # model's own wording alone; vocabulary_strict additionally drops what the vocabulary lacks.
-    vocabulary: Vocabulary | None = None
+    vocabulary: _Vocabulary | None = None
     vocabulary_strict: bool = False
     # The language the keywords are in. The pipeline itself does not generate text, but session
     # harmonization has to know which morphology rules may be applied when matching terms, and the
@@ -136,7 +138,7 @@ class ProcessingOptions:
     repair_language: bool = False
     # Copyright, creator, and any raw tag assignment, written alongside the generated fields. None
     # (and an empty one) means the run touches only what the model produced.
-    extra_fields: ExtraFields | None = None
+    extra_fields: _ExtraFields | None = None
 
     @property
     def field_tags(self) -> tuple[str, ...]:
@@ -196,7 +198,7 @@ class AnalysisConfig:
     video_layout: VideoLayout = DEFAULT_VIDEO_LAYOUT
     retries: int = DEFAULT_RETRIES
     repair_language: bool = False
-    vocabulary: Vocabulary | None = None
+    vocabulary: _Vocabulary | None = None
     vocabulary_strict: bool = False
     max_new_keywords: int | None = None
     max_keyword_depth: int | None = None
@@ -245,8 +247,8 @@ class PixelSource(Protocol):
 class AnalysisCallbacks:
     """Optional hooks fired during :func:`analyze_photo` for usage and telemetry accounting."""
 
-    on_context: Callable[[ImageContext], None] | None = None
-    on_inference: Callable[[InferenceResult], None] | None = None
+    on_context: Callable[[_ImageContext], None] | None = None
+    on_inference: Callable[[_InferenceResult], None] | None = None
     on_failed_usage: Callable[[tuple[int, int, int]], None] | None = None
     on_cache_hit: Callable[[], None] | None = None
     on_repair: Callable[[], None] | None = None
@@ -256,8 +258,8 @@ class AnalysisCallbacks:
 class PhotoAnalysis:
     """Everything learned from analyzing one photo before any session merge or file write."""
 
-    context: ImageContext
-    inference: InferenceResult
+    context: _ImageContext
+    inference: _InferenceResult
     keywords: list[str]
     from_cache: bool
     replayed: bool

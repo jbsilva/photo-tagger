@@ -14,14 +14,14 @@ import threading
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 from loguru import logger
 from PIL import Image
 
-from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL
+from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL, SidecarMode
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
 from photo_tagger.keywords import merge_keywords
@@ -59,10 +59,6 @@ from photo_tagger.metadata.undo import (
 )
 from photo_tagger.metadata.write import write_metadata
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from photo_tagger.config import SidecarMode
 
 
 _EXIFTOOL_MISSING = shutil.which("exiftool") is None

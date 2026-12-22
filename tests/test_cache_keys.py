@@ -9,8 +9,9 @@ key and still pass.
 import os
 import shutil
 import subprocess
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest.mock import patch
+lazy from pathlib import Path
 
 import pytest
 from fakes import fake_agent
@@ -20,10 +21,6 @@ from pydantic_ai import BinaryContent
 from photo_tagger.cache import InferenceCache, open_memory_cache
 from photo_tagger.pipeline.analysis import analyze_photo
 from photo_tagger.pipeline.types import AnalysisConfig
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 _EXIFTOOL = shutil.which("exiftool")

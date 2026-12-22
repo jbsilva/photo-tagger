@@ -1,7 +1,9 @@
 """Single-photo and targeted metadata reads via ExifTool."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from datetime import datetime
 
 from exiftool.exceptions import ExifToolExecuteError
 from loguru import logger
@@ -16,7 +18,7 @@ from photo_tagger.config import (
     is_video,
 )
 from photo_tagger.errors import MetadataReadError
-from photo_tagger.fields import COPYRIGHT_READ_TAGS
+from photo_tagger.fields import COPYRIGHT_READ_TAGS, FieldSpec
 from photo_tagger.metadata import exiftool_io
 from photo_tagger.metadata.capture_times import CaptureTimes
 from photo_tagger.metadata.codec import (
@@ -42,6 +44,7 @@ from photo_tagger.metadata.codec import (
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_ERRORS,
     READ_PARAMS,
+    ExifToolLike,
     batched_get_tags,
     build_target_index,
     images_for_block,
@@ -66,14 +69,6 @@ from photo_tagger.metadata.tags import (
     block_damage,
 )
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
-    from datetime import datetime
-
-    from photo_tagger.fields import FieldSpec
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def read_fields(

@@ -11,11 +11,7 @@ else works the same on any script.
 import difflib
 import re
 import unicodedata
-from typing import TYPE_CHECKING
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+lazy from collections.abc import Iterable
 
 
 # Similarity a fuzzy candidate must reach to count as the same term, and the rule that it must

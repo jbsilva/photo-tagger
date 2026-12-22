@@ -3,7 +3,7 @@
 """The Tools > Undo Writes dialog: put back what a recorded run wrote."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from loguru import logger
 from PySide6.QtCore import Signal
@@ -32,17 +32,12 @@ from photo_tagger.gui_state.undo_view import (
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata.undo import (
     UndoError,
+    UndoResult,
+    WriteRecord,
     count_targets,
     list_journals,
     read_journal,
 )
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-
-    from photo_tagger.metadata.undo import UndoResult, WriteRecord
 
 
 class UndoDialog(QDialog):

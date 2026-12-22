@@ -2,7 +2,8 @@
 
 from itertools import batched, chain
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Generator, Iterable
 
 from loguru import logger
 
@@ -17,6 +18,7 @@ from photo_tagger.metadata.codec import (
 )
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_ERRORS,
+    ExifToolLike,
     batched_get_tags,
     build_target_index,
     images_for_block,
@@ -33,12 +35,6 @@ from photo_tagger.metadata.tags import (
     block_damage,
 )
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
-
-    from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def find_tagged_images(

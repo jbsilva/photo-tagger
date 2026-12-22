@@ -16,11 +16,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from typing import cast
+lazy from collections.abc import Callable
 
 
 # macOS copyfile(3) flags: ACLs, POSIX stat, extended attributes, and data, cloned on APFS when it

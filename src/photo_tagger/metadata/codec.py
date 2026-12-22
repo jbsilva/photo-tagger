@@ -3,7 +3,9 @@
 import html
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
+lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from pathlib import Path
 
 from loguru import logger
 
@@ -40,14 +42,8 @@ from photo_tagger.metadata.tags import (
     MetadataField,
 )
 from photo_tagger.models import KeywordSet
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
-    from pathlib import Path
-
-    from photo_tagger.fields import FieldSpec
-    from photo_tagger.metadata.write_plan import WriteTarget
+lazy from photo_tagger.fields import FieldSpec
+lazy from photo_tagger.metadata.write_plan import WriteTarget
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,7 +1,7 @@
 """Read, scan, plan, undo, and write XMP/IPTC/EXIF metadata via ExifTool."""
 
 import importlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from photo_tagger.metadata.codec import (
     CaptionValue,
@@ -29,34 +29,31 @@ from photo_tagger.metadata.tags import (
     TAGGED_FIELDS,
     WriteResult,
 )
-
-
-if TYPE_CHECKING:
-    from photo_tagger.metadata.exiftool_io import managed_helper, metadata_targets
-    from photo_tagger.metadata.photo_write import (
-        PhotoChanges,
-        PhotoWrite,
-        WritePolicy,
-        plan_photo_write,
-        write_photo,
-    )
-    from photo_tagger.metadata.read import (
-        read_all_tags,
-        read_caption_values,
-        read_capture_times,
-        read_content_hash,
-        read_field_sources,
-        read_fields,
-        read_image_context,
-        read_metadata_sources,
-    )
-    from photo_tagger.metadata.scan import (
-        find_field_presence,
-        find_live_photo_videos,
-        find_tagged_images,
-        iter_field_presence,
-        read_keyword_sets,
-    )
+lazy from photo_tagger.metadata.exiftool_io import managed_helper, metadata_targets
+lazy from photo_tagger.metadata.photo_write import (
+    PhotoChanges,
+    PhotoWrite,
+    WritePolicy,
+    plan_photo_write,
+    write_photo,
+)
+lazy from photo_tagger.metadata.read import (
+    read_all_tags,
+    read_caption_values,
+    read_capture_times,
+    read_content_hash,
+    read_field_sources,
+    read_fields,
+    read_image_context,
+    read_metadata_sources,
+)
+lazy from photo_tagger.metadata.scan import (
+    find_field_presence,
+    find_live_photo_videos,
+    find_tagged_images,
+    iter_field_presence,
+    read_keyword_sets,
+)
 
 
 # I/O re-exports are loaded lazily so importing pure submodules (metadata.codec,

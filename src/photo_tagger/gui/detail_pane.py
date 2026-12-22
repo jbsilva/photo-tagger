@@ -3,11 +3,12 @@
 """The detail pane: one photo's preview, its metadata beside the proposal, and its buttons."""
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from loguru import logger
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QAction, QPixmap
 from PySide6.QtWidgets import (
     QFormLayout,
     QGridLayout,
@@ -47,7 +48,7 @@ from photo_tagger.gui_state.destination import (
     mark_tooltip,
     photo_destination,
 )
-from photo_tagger.gui_state.items import FAILED, commit_edits
+from photo_tagger.gui_state.items import FAILED, PhotoItem, commit_edits
 from photo_tagger.gui_state.keyword_view import (
     ADDED,
     REMOVED,
@@ -60,22 +61,11 @@ from photo_tagger.gui_state.keyword_view import (
 )
 from photo_tagger.gui_state.previews import preview_jpeg
 from photo_tagger.gui_state.review import caption_source_note, foreign_terms_note, source_label
-from photo_tagger.gui_state.saving import save_targets
+from photo_tagger.gui_state.saving import SaveOptions, save_targets
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_HINT, TRIGGER_SINGLE
 from photo_tagger.i18n import _
 from photo_tagger.metadata import FIELD_DESCRIPTION, FIELD_KEYWORDS, FIELD_TITLE
-
-
-if TYPE_CHECKING:
-    # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from PySide6.QtGui import QAction
-
-    from photo_tagger.gui_state.items import PhotoItem
-    from photo_tagger.gui_state.saving import SaveOptions
 
 
 # The on-screen preview in the detail pane. Not what the model sees: that is

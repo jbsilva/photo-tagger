@@ -9,7 +9,7 @@ Everything here runs once per process, before (or around) the Qt event loop.
 import os
 import sys
 import time
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from loguru import logger
 from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
@@ -27,10 +27,6 @@ from photo_tagger.gui_state.environment import ensure_path_dirs, login_shell_pat
 from photo_tagger.logging_setup import setup_logging
 from photo_tagger.observability import configure_tracing
 from photo_tagger.settings import load_defaults
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 def launch(argv: list[str] | None = None) -> int:

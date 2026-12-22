@@ -5,15 +5,11 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from loguru import logger
+lazy from loguru import Record
 
-
-if TYPE_CHECKING:
-    from loguru import Record
-
-    from photo_tagger.config import LogLevel
+lazy from photo_tagger.config import LogLevel
 
 
 _FILE_FORMAT = (

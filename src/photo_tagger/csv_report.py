@@ -16,14 +16,10 @@ import csv
 import re
 from dataclasses import dataclass, field
 from threading import Lock
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from loguru import logger
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
 
 
 # Joins the values of a multi-value cell (the keyword lists). A semicolon, not a comma, so the
