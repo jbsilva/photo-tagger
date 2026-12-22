@@ -27,6 +27,10 @@ This file lists all notable changes to this project. The format follows the
 - The console log has colors only on a terminal, so `2> run.log` stays plain text, and `NO_COLOR`
   works.
 
+### Changed
+
+- Each command starts faster: it no longer loads logfire, which nothing here uses.
+
 ## [0.12.0b1](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0b1) - 2026-12-19
 
 ### Added

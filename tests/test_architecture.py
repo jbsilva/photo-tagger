@@ -1,6 +1,7 @@
 """Keep the import-linter contracts in step with the modules they guard."""
 
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -144,5 +145,27 @@ def test_the_cli_starts_without_the_model_sdks() -> None:
         capture_output=True,
         text=True,
         check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_the_first_model_class_does_not_load_logfire() -> None:
+    """
+    Pydantic loads every installed plugin with the first model class, and logfire brings one.
+
+    Nothing here uses it, and it took 40% of the start of ``photo-tagger --version``.
+    """
+    script = (
+        "import sys, photo_tagger.models\n"
+        "assert 'pydantic' in sys.modules\n"
+        "assert 'logfire' not in sys.modules, 'logfire was imported at startup'\n"
+    )
+    env = {key: value for key, value in os.environ.items() if key != "PYDANTIC_DISABLE_PLUGINS"}
+    proc = subprocess.run(  # noqa: S603 - fixed sys.executable and static import check.
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout

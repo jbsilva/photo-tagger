@@ -9,8 +9,14 @@ are pulled in lazily by the submodules that need them, so ``import photo_tagger`
 --version`` start fast.
 """
 
+import os
 from importlib.metadata import PackageNotFoundError, version
 
+
+# pydantic loads every installed plugin with the first model class. pydantic-ai brings logfire,
+# which registers one, so each command (even --version) imported logfire and OpenTelemetry to use
+# neither. A value the user set stands.
+os.environ.setdefault("PYDANTIC_DISABLE_PLUGINS", "logfire-plugin")
 
 try:
     __version__ = version("photo-tagger")
