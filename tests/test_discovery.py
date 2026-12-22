@@ -743,3 +743,17 @@ def test_a_full_path_skip_entry_matches_however_it_is_spelled(tmp_path: Path) ->
     other = tmp_path / "shoot" / "IMG_0002.CR3"
 
     assert skip_list_matches([photo, other], entries) == {photo, other}
+
+
+def test_a_skip_list_that_is_not_utf8_is_a_clean_error(tmp_path: Path) -> None:
+    """A list saved as Latin-1 ended the run with a traceback."""
+    skip_file = tmp_path / "skip.txt"
+    skip_file.write_bytes(b"calf\xe9.jpg\n")
+
+    with pytest.raises(DiscoveryError):
+        load_skip_list(skip_file)
+
+    appender = make_skip_list_appender(skip_file)
+    assert appender is not None
+    appender(tmp_path / "a.jpg")
+    assert skip_file.read_bytes().endswith(b"a.jpg" + os.linesep.encode())

@@ -339,7 +339,7 @@ def load_skip_list(skip_file: Path, *, appended_to: Path | None = None) -> set[s
     try:
         # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
         content = skip_file.read_text(encoding="utf-8-sig")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         logger.error("skip_file_read_failed", file=str(skip_file), error=str(exc))
         raise DiscoveryError(str(exc)) from exc
 
@@ -533,7 +533,7 @@ def _read_skip_entries(skip_file: Path) -> set[str]:
         return set()
     try:
         content = skip_file.read_text(encoding="utf-8-sig")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         logger.warning(
             "append_skip_file_unreadable_starting_fresh",
             file=str(skip_file),
