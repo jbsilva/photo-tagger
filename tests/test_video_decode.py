@@ -2,6 +2,7 @@
 
 import gc
 import shutil
+import sys
 import warnings
 from fractions import Fraction
 from pathlib import Path
@@ -282,6 +283,7 @@ def test_a_playlist_named_like_a_video_is_refused_not_followed(tmp_path: Path) -
         pytest.fail("a playlist must not open")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows allows no colon in a file name")
 def test_a_relative_name_with_a_colon_is_a_file_not_a_protocol(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
