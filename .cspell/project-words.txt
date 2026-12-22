@@ -423,3 +423,5 @@ demuxers
 applehttp
 rtsp
 ffconcat
+swscale
+AVCOL

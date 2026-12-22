@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 # The version of how a sheet is made: the decode, the tone map, the frame choice, and the layout.
 # The file fingerprint includes it, so a release that changes any of them builds the sheet again
 # instead of replaying the answer about the old one. Bump it with each such change.
-SHEET_VERSION = 1
+SHEET_VERSION = 2
 # 128-bit BLAKE2b, as the photo cache's file hash.
 _SHEET_DIGEST_BYTES = 16
 # With the frames sent apart, each frame's long side is this share of the sheet size: 768 px of a

@@ -63,6 +63,12 @@ _BT709_KNEE = 0.018
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
 
 
+# FFmpeg's AVColorSpace values to the ones swscale takes (PyAV's Colorspace): 709, FCC, 601 (BT.470
+# BG and SMPTE 170M alike), 240M, and BT.2020 (constant luminance too, which swscale lacks).
+_MATRICES = {1: 1, 4: 4, 5: 5, 6: 5, 7: 7, 9: 9, 10: 9}
+_BT2020_MATRIX = 9
+
+
 def _said(frame_value: int | None, stream_value: int | None) -> int | None:
     """Return the frame's color value, or the stream's when the frame leaves it unspecified."""
     return stream_value if frame_value in {None, _UNSPECIFIED} else frame_value
@@ -77,6 +83,20 @@ def hdr_transfer(frame_trc: int | None, stream_trc: int | None = None) -> Transf
     """
     trc = _said(frame_trc, stream_trc)
     return _TRANSFERS.get(trc) if trc is not None else None
+
+
+def hdr_matrix(frame_space: int | None, stream_space: int | None = None) -> int | None:
+    """
+    Return the YUV matrix to decode an HDR frame with, or None to keep the frame's own.
+
+    A frame that names no matrix is decoded with BT.601 by swscale, which tints an HDR clip. The
+    stream's header may name one; failing that, HDR is BT.2020 nearly always, as for the gamut.
+    """
+    if frame_space not in {None, _UNSPECIFIED}:
+        return None
+    return (
+        _MATRICES.get(stream_space, _BT2020_MATRIX) if stream_space is not None else _BT2020_MATRIX
+    )
 
 
 def source_gamut(frame_primaries: int | None, stream_primaries: int | None = None) -> Gamut:

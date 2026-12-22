@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from photo_tagger.video.tonemap import Gamut, hdr_transfer, luma, source_gamut, tone_map
+from photo_tagger.video.tonemap import Gamut, hdr_matrix, hdr_transfer, luma, source_gamut, tone_map
 
 
 VIDEOS = Path(__file__).parent / "data" / "video"
@@ -21,6 +21,8 @@ _PQ_WHITE = 0.5807
 # The roll-off starts under white, so reference white comes out a little under 255.
 _NEAR_WHITE = 235
 _BRIGHTEST = 250
+# FFmpeg's AVCOL_SPC_UNSPECIFIED.
+_UNSPECIFIED_MATRIX = 2
 
 
 def _sheet_stats(name: str) -> tuple[float, float]:
@@ -128,3 +130,30 @@ def test_bt709_primaries_skip_the_gamut_matrix() -> None:
 
     assert all(len(set(value)) == 1 for value in grays.values())
     assert int(narrow[0]) - int(narrow[1]) < int(wide[0]) - int(wide[1])
+
+
+@pytest.mark.parametrize(
+    ("frame", "stream", "expected"),
+    [(9, None, None), (1, 9, None), (2, 1, 1), (None, 6, 5), (2, 10, 9), (2, None, 9), (2, 2, 9)],
+)
+def test_a_frame_that_names_no_matrix_takes_the_streams_or_bt2020(
+    frame: int | None,
+    stream: int | None,
+    expected: int | None,
+) -> None:
+    """Swscale would decode an unnamed matrix as BT.601, which tints an HDR clip."""
+    assert hdr_matrix(frame, stream) == expected
+
+
+def test_an_hdr_frame_with_no_matrix_decodes_by_the_streams_matrix() -> None:
+    """A clip tagged only in its header must look as it does when each frame says it too."""
+    pytest.importorskip("av")
+    decode = pytest.importorskip("photo_tagger.video.decode")
+    with decode.open_video(VIDEOS / "hdr_hlg.mp4") as reader:
+        frame = next(reader._container.decode(reader._stream))  # noqa: SLF001 - one raw frame.
+        tagged = reader._arrays(frame, 64)  # noqa: SLF001
+        frame.colorspace = _UNSPECIFIED_MATRIX
+        assert frame.colorspace == _UNSPECIFIED_MATRIX
+        untagged = reader._arrays(frame, 64)  # noqa: SLF001
+
+    assert np.array_equal(tagged.rgb, untagged.rgb)

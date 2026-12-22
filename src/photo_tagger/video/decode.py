@@ -20,7 +20,7 @@ import numpy as np
 from photo_tagger.config import is_video
 from photo_tagger.errors import VideoDecodeError, VideoSupportError
 from photo_tagger.video.support import video_support
-from photo_tagger.video.tonemap import hdr_transfer, luma, source_gamut, tone_map
+from photo_tagger.video.tonemap import hdr_matrix, hdr_transfer, luma, source_gamut, tone_map
 
 
 if TYPE_CHECKING:
@@ -242,9 +242,12 @@ class VideoReader:
         stream = self._stream.codec_context
         if (transfer := hdr_transfer(frame.color_trc, stream.color_trc)) is not None:
             gamut = source_gamut(frame.color_primaries, stream.color_primaries)
+            matrix = hdr_matrix(frame.colorspace, stream.colorspace)
             # Scaled first, so the tone map runs on a tile, never on a 4K frame.
-            rgb = tone_map(_rgb48(frame, tile_side, self._pixel_shape), transfer, gamut)
-            gray = luma(tone_map(_rgb48(frame, SCORE_SIDE, self._pixel_shape), transfer, gamut))
+            rgb = tone_map(_rgb48(frame, tile_side, self._pixel_shape, matrix), transfer, gamut)
+            gray = luma(
+                tone_map(_rgb48(frame, SCORE_SIDE, self._pixel_shape, matrix), transfer, gamut),
+            )
         else:
             score_size = _fit(frame, SCORE_SIDE, self._pixel_shape)
             tile_size = _fit(frame, tile_side, self._pixel_shape)
@@ -266,9 +269,15 @@ def frame_time(pts: int | None, origin: int, time_base: Fraction | av.rational.A
     return float(((origin if pts is None else pts) - origin) * time_base)
 
 
-def _rgb48(frame: av.video.frame.VideoFrame, long_side: int, pixel_shape: float) -> np.ndarray:
+def _rgb48(
+    frame: av.video.frame.VideoFrame,
+    long_side: int,
+    pixel_shape: float,
+    matrix: int | None,
+) -> np.ndarray:
     """Return *frame* scaled to *long_side* as 16-bit RGB, still under its HDR curve."""
-    return frame.reformat(*_fit(frame, long_side, pixel_shape), format="rgb48le").to_ndarray()
+    size = _fit(frame, long_side, pixel_shape)
+    return frame.reformat(*size, format="rgb48le", src_colorspace=matrix).to_ndarray()
 
 
 def _fit(frame: av.video.frame.VideoFrame, long_side: int, pixel_shape: float) -> tuple[int, int]:

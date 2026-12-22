@@ -29,8 +29,9 @@ This file lists all notable changes to this project. The format follows the
   for good on a photo of another owner in a shared folder.
 - A write that raises fails one photo, not its whole shoot batch.
 - `--set` keeps a value's leading space; the file was rewritten on every run before.
-- Videos: a one-frame clip is tagged, an extreme aspect ratio no longer breaks the sheet, and a
-  playlist renamed to `.mp4` is refused.
+- Videos: a one-frame clip is tagged, an extreme aspect ratio no longer breaks the sheet, HDR colors
+  follow the stream's own matrix (each video is decoded once more), and a playlist renamed to `.mp4`
+  is refused.
 - A PNG with a transparent color is shown to the model on white, and a panorama DNG under Deflate no
   longer fails.
 - A skip list that is not UTF-8 is a clear error.
