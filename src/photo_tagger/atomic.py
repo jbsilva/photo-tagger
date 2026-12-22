@@ -212,4 +212,7 @@ def copy_back_in_place(backup: Path, target: Path) -> None:
         dst.flush()
         os.fsync(dst.fileno())
         times = os.fstat(src.fileno())
-    os.utime(target, ns=(times.st_atime_ns, times.st_mtime_ns))
+    # Only a file's owner may set its times. On a share where the group may write the photo, the
+    # bytes are back by now, and failing here made every later undo of it fail too.
+    with contextlib.suppress(PermissionError):
+        os.utime(target, ns=(times.st_atime_ns, times.st_mtime_ns))

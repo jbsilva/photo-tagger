@@ -955,6 +955,22 @@ def test_prune_leaves_a_run_copy_it_cannot_delete_for_the_next_prune(
     assert (folder / "copy.jpg").exists()
 
 
+def test_undo_succeeds_when_only_the_owner_may_set_the_times(tmp_path: Path) -> None:
+    """On a share where the group may write the photo, its bytes come back; its times cannot."""
+    target = tmp_path / "a.jpg"
+    target.write_text("new")
+    backup = tmp_path / ("a.jpg" + BACKUP_SUFFIX)
+    backup.write_text("old")
+    record = _record_for(target, created=False, backup=backup)
+
+    with patch("photo_tagger.atomic.os.utime", side_effect=PermissionError("not the owner")):
+        results = undo_run([record])
+
+    assert [result.action for result in results] == [RESTORED]
+    assert target.read_text(encoding="utf-8") == "old"
+    assert not backup.exists()
+
+
 @pytest.mark.parametrize("retried", [False, True])
 def test_undo_restores_a_photo_that_a_failed_write_damaged(
     tmp_path: Path,
