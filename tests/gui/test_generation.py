@@ -1948,6 +1948,29 @@ def test_a_chained_harmonize_uses_the_gap_its_batch_began_with(
     assert window._items[str(b)].keywords == ["Sunset"]  # noqa: SLF001
 
 
+def test_a_chained_harmonize_keeps_what_the_generation_reported(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no save to carry them, the vocabulary notes must survive the harmonization line."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
+    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
+    window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+    batch = [window._items[str(a)], window._items[str(b)]]  # noqa: SLF001
+    window.runs._chain.begin(batch, use_cache=True)  # noqa: SLF001
+    window.runs._chain.vocabulary_mapped = 2  # noqa: SLF001
+
+    window.runs._after_generation()  # noqa: SLF001
+    _drain_harmonize(window)
+
+    text = window._status.text()  # noqa: SLF001
+    assert "harmonized" in text
+    assert "2 keywords rewritten" in text
+
+
 def test_a_chained_harmonize_raises_the_alert_when_it_ends(
     window: gui.MainWindow,
     tmp_path: Path,

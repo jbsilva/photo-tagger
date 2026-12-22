@@ -1328,7 +1328,13 @@ class RunCoordinator(QObject):
             # The open photo's keyword box is showing what harmonization just replaced.
             self._host.detail.set_keywords(current.keywords)
             self._host.detail.refresh_review_note()
-        self.status.emit(harmonize_summary(result, applied=applied))
+        summary = harmonize_summary(result, applied=applied)
+        if self._harmonize_chained:
+            # It replaces the generation's closing line, which an unattended run is read from
+            # once: keep what that line said (failures, vocabulary, flagged words), as a chained
+            # save does.
+            summary = " ".join(part for part in (summary, self._generation_notes()) if part)
+        self.status.emit(summary)
 
     def _on_harmonize_finished(self) -> None:
         """Release the harmonization thread, then continue the chain only if it was chained."""
