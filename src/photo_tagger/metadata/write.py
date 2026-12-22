@@ -179,11 +179,11 @@ def _safety_copy(target_path: Path) -> Path | None:
     return copy
 
 
-def _file_state(path: Path) -> tuple[int, int] | None:
-    """Return the size and the modification time of *path*, or None when it does not exist."""
+def file_state(path: Path) -> tuple[int, int] | None:
+    """Return the size and the modification time of *path*, or None when it cannot be looked at."""
     try:
         stat = path.stat()
-    except FileNotFoundError:
+    except OSError:
         return None
     return stat.st_size, stat.st_mtime_ns
 
@@ -216,14 +216,14 @@ def _set_tags_guarded(  # noqa: PLR0913 - the write and each copy that may guard
     says nothing, and the copy is all there would be to restore.
     """
     guard = made_backup or (None if seeded else _safety_copy(target_path))
-    before = _file_state(target_path)
+    before = file_state(target_path)
     try:
         refused = apply_tags(helper, set_kwargs, target_path)
     except Exception:
         if seeded:
             # The sidecar was this write's own start; a failed write leaves no file.
             target_path.unlink(missing_ok=True)
-        elif guard is not None and _file_state(target_path) != before:
+        elif guard is not None and file_state(target_path) != before:
             logger.error("write_failed_file_changed", target=str(target_path), copy=str(guard))
         elif guard is not None:
             # The file is as it was, so a backup of it is no backup of a write. Left behind, it

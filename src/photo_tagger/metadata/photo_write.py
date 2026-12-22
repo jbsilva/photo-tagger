@@ -14,7 +14,7 @@ from loguru import logger
 from photo_tagger.metadata.codec import build_write_payload
 from photo_tagger.metadata.exiftool_io import target_lock
 from photo_tagger.metadata.tags import WriteResult
-from photo_tagger.metadata.write import write_metadata
+from photo_tagger.metadata.write import file_state, write_metadata
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
 
@@ -139,25 +139,38 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     for target in targets:
         with target_lock(target.path):
             now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
-            result = write_metadata(
-                image_path,
-                changes.keywords,
-                description=changes.description,
-                title=changes.title,
-                extra=changes.extra,
-                backup=policy.backup,
-                use_sidecar=target.use_sidecar,
-                et=et,
-                keep_current=policy.keep_current,
-                run_backups=journal.run_backups if journal is not None else None,
-                seed_from=policy.seed_raws.get(image_path),
+            before = file_state(target.path)
+            try:
+                result = write_metadata(
+                    image_path,
+                    changes.keywords,
+                    description=changes.description,
+                    title=changes.title,
+                    extra=changes.extra,
+                    backup=policy.backup,
+                    use_sidecar=target.use_sidecar,
+                    et=et,
+                    keep_current=policy.keep_current,
+                    run_backups=journal.run_backups if journal is not None else None,
+                    seed_from=policy.seed_raws.get(image_path),
+                )
+            except BaseException:
+                # Ctrl-C included: it stops the wait, and the photo may be cut short by then.
+                if journal is not None and file_state(target.path) != before:
+                    journal.record_writes(image_path, [now], backup=policy.backup)
+                raise
+            # A write can fail with the file already changed (a full disk, a killed ExifTool). It
+            # goes in the journal too, so undo restores it from its backup. With backups off, the
+            # log names the copy that the write kept.
+            touched = (
+                result != WriteResult.UNCHANGED if result else file_state(target.path) != before
             )
-            if not result:
-                continue
-            if result != WriteResult.UNCHANGED:
+            if touched:
                 written.append(now)
                 if journal is not None:
                     journal.record_writes(image_path, [now], backup=policy.backup)
+            if not result:
+                continue
             if result != WriteResult.REFUSED:
                 saved += 1
             elif on_refused is not None:

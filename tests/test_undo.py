@@ -12,6 +12,8 @@ import pytest
 from loguru import logger
 
 from photo_tagger.metadata import undo as undo_module
+from photo_tagger.metadata.photo_write import PhotoChanges, WritePolicy, write_photo
+from photo_tagger.metadata.tags import WriteResult
 from photo_tagger.metadata.undo import (
     BACKUP_SUFFIX,
     CHANGED,
@@ -951,3 +953,98 @@ def test_prune_leaves_a_run_copy_it_cannot_delete_for_the_next_prune(
         prune_journals(tmp_path)
 
     assert (folder / "copy.jpg").exists()
+
+
+@pytest.mark.parametrize("retried", [False, True])
+def test_undo_restores_a_photo_that_a_failed_write_damaged(
+    tmp_path: Path,
+    *,
+    retried: bool,
+) -> None:
+    """
+    A write that fails after it changed the photo is in the journal, with the backup it made.
+
+    Left out, undo skipped the damaged photo. A retry that worked did not help: it found a backup
+    already there, and recorded that it had made none of its own.
+    """
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    def write(result: WriteResult, content: bytes) -> object:
+        def fake(*_args: object, **_kwargs: object) -> WriteResult:
+            backup = tmp_path / ("img.jpg" + BACKUP_SUFFIX)
+            if not backup.exists():
+                backup.write_bytes(img.read_bytes())
+            img.write_bytes(content)
+            return result
+
+        return fake
+
+    attempts = [write(WriteResult.FAILED, b"ph")]
+    if retried:
+        attempts.append(write(WriteResult.WRITTEN, b"tagged photo"))
+    for attempt in attempts:
+        with patch("photo_tagger.metadata.photo_write.write_metadata", side_effect=attempt):
+            write_photo(
+                img,
+                PhotoChanges(title="T"),
+                WritePolicy(sidecar_mode="none"),
+                journal=journal,
+            )
+
+    results = undo_run(read_journal(journal.path))
+
+    assert [result.action for result in results] == [RESTORED]
+    assert img.read_bytes() == b"photo"
+
+
+def test_a_failed_write_that_changed_nothing_is_not_in_the_journal(tmp_path: Path) -> None:
+    """There is nothing to undo then."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    with patch(
+        "photo_tagger.metadata.photo_write.write_metadata",
+        return_value=WriteResult.FAILED,
+    ):
+        outcome = write_photo(
+            img,
+            PhotoChanges(title="T"),
+            WritePolicy(sidecar_mode="none"),
+            journal=journal,
+        )
+
+    assert outcome == (False, [])
+    assert not journal.path.exists()
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, RuntimeError])
+def test_undo_restores_a_photo_that_an_interrupted_write_damaged(
+    tmp_path: Path,
+    error: type[BaseException],
+) -> None:
+    """Ctrl-C in the middle of a write leaves an entry too, and still ends the run."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(b"photo")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    def cut_off(*_args: object, **_kwargs: object) -> WriteResult:
+        (tmp_path / ("img.jpg" + BACKUP_SUFFIX)).write_bytes(img.read_bytes())
+        img.write_bytes(b"ph")
+        raise error
+
+    with (
+        patch("photo_tagger.metadata.photo_write.write_metadata", side_effect=cut_off),
+        pytest.raises(error),
+    ):
+        write_photo(
+            img,
+            PhotoChanges(title="T"),
+            WritePolicy(sidecar_mode="none"),
+            journal=journal,
+        )
+
+    assert [result.action for result in undo_run(read_journal(journal.path))] == [RESTORED]
+    assert img.read_bytes() == b"photo"
