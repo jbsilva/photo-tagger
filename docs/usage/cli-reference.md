@@ -842,8 +842,11 @@ Three behaviors worth knowing:
     stop changing for a moment before its copy is complete. The watch checks the video again at each
     scan. After 10 minutes, it tags the video anyway, and the run reports a broken file.
 - A failing batch does not stop the watch. The failure is logged and the next photo to land gets its
-    turn. Scanning is a plain directory listing rather than a filesystem-event API, so it behaves
-    the same on every platform and over network shares.
+    turn. The watch tries a failed photo again after 5 minutes, and the wait doubles after each
+    failure, up to one hour. After 8 more tries, the log names the photo and the watch leaves it
+    alone. A photo that can never succeed, such as a file that is not an image, is not tried again.
+    Scanning is a plain directory listing rather than a filesystem-event API, so it behaves the same
+    on every platform and over network shares.
 
 ## Undoing a run
 

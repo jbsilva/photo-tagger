@@ -19,7 +19,7 @@ from photo_tagger.metadata.write_plan import pairs_by_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping
     from datetime import datetime
     from pathlib import Path
 
@@ -90,8 +90,8 @@ class EarlierPhotos:
     The photos of a watch's earlier batches whose RAW+JPEG partner may still arrive.
 
     Each batch pairs its own photos with these (see :func:`raw_jpeg_pairs`). Both files of a pair
-    are forgotten once both came, and the oldest photo once there are more than *limit*, so a watch
-    that runs for days does not pair each batch against every photo it ever saw.
+    are forgotten once both are done, and the oldest photo once there are more than *limit*, so a
+    watch that runs for days does not pair each batch against every photo it ever saw.
     """
 
     def __init__(self, limit: int = _EARLIER_LIMIT) -> None:
@@ -104,12 +104,19 @@ class EarlierPhotos:
         """Return the photos remembered now, oldest first."""
         return tuple(self._files)
 
-    def add(self, batch: Iterable[Path]) -> None:
-        """Remember the photos of *batch*, then forget the pairs now complete and the oldest."""
+    def add(self, batch: Iterable[Path], *, failed: Collection[Path] = ()) -> None:
+        """
+        Remember the photos of *batch*, then forget the pairs now complete and the oldest.
+
+        A pair with a file in *failed* is kept: the watch offers that file again, and without its
+        partner it would ask the model for a second, different answer.
+        """
         for path in batch:
             self._files.pop(path, None)
             self._files[path] = None
         for raw, jpeg in pairs_by_name(self._files).items():
+            if raw in failed or jpeg in failed:
+                continue
             self._files.pop(raw, None)
             self._files.pop(jpeg, None)
         while len(self._files) > self._limit:

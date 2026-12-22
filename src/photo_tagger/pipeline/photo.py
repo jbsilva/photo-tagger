@@ -5,7 +5,12 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from photo_tagger.failures import FAILURE_METADATA_WRITE, classify_failure, is_permanent_failure
+from photo_tagger.failures import (
+    FAILURE_METADATA_WRITE,
+    classify_failure,
+    is_out_of_reach,
+    is_permanent_failure,
+)
 from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
     ImageContext,
@@ -375,17 +380,19 @@ def _record_processing_exception(
     # the request URL. The scrubbed traceback goes in as text instead.
     logger.error(event, error=error, traceback=scrubbed_traceback(exc, api_key=key))
     record.error = error or type(exc).__name__
-    if retry:
-        # Only the retry pass records a kind: it is the photo's final failure.
-        ctx.usage.add_failure(classify_failure(exc), exc)
-    elif is_permanent_failure(exc):
-        # No retry pass could recover this one (e.g. a rejected credential). This is its final
-        # failure too, so classify it now and flag it so run_batch routes it straight to the tally
-        # instead of into a pass doomed to repeat it.
-        kind = classify_failure(exc)
+    kind = classify_failure(exc)
+    permanent = is_permanent_failure(exc)
+    if retry or permanent:
+        # Only a photo's final failure is counted: the retry pass's, or one that no retry could
+        # recover (e.g. a rejected credential).
         ctx.usage.add_failure(kind, exc)
+    if permanent:
+        # Flagged so run_batch routes it straight to the tally instead of into a pass doomed to
+        # repeat it, and so a watch does not offer it again, unless the file may come back.
         with ctx.permanently_failed_lock:
             ctx.permanently_failed[image_file] = kind
+            if is_out_of_reach(exc):
+                ctx.out_of_reach.add(image_file)
     emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
 
 

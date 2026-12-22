@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `watch` tries a photo that failed again, after 5 minutes and then longer waits, up to 8 times. The
+  summary file names the photos that no retry can fix in `permanently_failed_files`.
 - GUI: icons show where a save writes, per photo in the list and the detail pane, and for the batch
   in the status bar: amber into the photo file, red with no backup. A status-bar icon flips the
   backup.

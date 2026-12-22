@@ -143,6 +143,16 @@ _PERMANENT_LOCAL = (
 _PERMANENT_PILLOW = frozenset({"UnidentifiedImageError", "DecompressionBombError"})
 
 
+def is_out_of_reach(exc: BaseException) -> bool:
+    """
+    Report whether *exc* says the file is missing or locked: hopeless now, but not for good.
+
+    The retry pass seconds later meets the same, so it counts as permanent there. A watch waits
+    minutes and hours, in which a shared folder comes back or another program lets go of the file.
+    """
+    return isinstance(exc, (FileNotFoundError, PermissionError))
+
+
 def is_permanent_failure(exc: BaseException) -> bool:
     """Report whether *exc* is one no retry pass could ever recover from."""
     if isinstance(exc, _PERMANENT_LOCAL) or type(exc).__name__ in _PERMANENT_PILLOW:

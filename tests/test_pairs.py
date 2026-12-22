@@ -151,6 +151,17 @@ def test_raw_jpeg_pairs_finds_a_partner_from_an_earlier_batch() -> None:
         assert raw_jpeg_pairs([Path("a/IMG_2.JPG")], earlier=[raw, jpeg]) == {}
 
 
+def test_earlier_photos_keep_a_pair_while_one_of_its_files_failed() -> None:
+    """Tried again without its JPEG, a RAW paid for a second and different answer."""
+    raw, jpeg = Path("a/IMG_1.NEF"), Path("a/IMG_1.JPG")
+    earlier = EarlierPhotos()
+    earlier.add([jpeg, raw], failed={raw})
+    assert earlier.snapshot() == (jpeg, raw)
+
+    earlier.add([raw])  # the retry worked: the pair is done
+    assert earlier.snapshot() == ()
+
+
 def test_earlier_photos_forget_a_complete_pair_and_the_oldest() -> None:
     """A watch's memory keeps only photos that may still pair, and no more than its limit."""
     earlier = EarlierPhotos(limit=2)

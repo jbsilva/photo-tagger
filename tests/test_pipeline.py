@@ -567,9 +567,69 @@ def test_run_batch_skips_retry_for_a_rejected_credential(
     assert sleeps == []  # no pause paid for a doomed retry
     totals = received[0]
     assert totals.failed_files == [str(image)]
+    assert totals.permanently_failed_files == [str(image)]  # a watch must not offer it again
     assert totals.retry_successes == 0
     assert totals.failure_kinds == {FAILURE_MODEL_API: 1}
     assert totals.failure_types == {"ModelHTTPError(401)": 1}
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, PermissionError])
+def test_a_missing_or_locked_file_skips_the_retry_pass_but_not_the_watch(
+    tmp_path: Path,
+    error: type[OSError],
+) -> None:
+    """A shared folder that drops comes back in minutes, not in the seconds a retry pass waits."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    received: list[Any] = []
+    with (
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=error("gone")) as process,
+        pytest.raises(BatchError),
+    ):
+        run_batch(
+            [image],
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            on_complete=received.append,
+            retry_delay=0,
+        )
+
+    assert process.call_count == 1
+    assert received[0].failed_files == [str(image)]
+    assert received[0].permanently_failed_files == []
+
+
+@pytest.mark.parametrize(("status_on_retry", "permanent"), [(401, True), (503, False)])
+def test_run_batch_names_the_failures_only_the_retry_pass_showed_to_be_permanent(
+    tmp_path: Path,
+    status_on_retry: int,
+    permanent: bool,  # noqa: FBT001 - a parametrized expectation
+) -> None:
+    """A server that is down first and refuses the key next is as hopeless as one that did."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    statuses = iter([503, status_on_retry])
+
+    def failing(*_a: Any, **_kw: Any) -> bool:  # noqa: ANN401
+        raise ModelHTTPError(status_code=next(statuses), model_name="test-model")
+
+    received: list[Any] = []
+    with (
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=failing),
+        pytest.raises(BatchError),
+    ):
+        run_batch(
+            [image],
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            on_complete=received.append,
+            retry_delay=0,
+        )
+
+    totals = received[0]
+    assert totals.failed_files == [str(image)]
+    assert totals.permanently_failed_files == ([str(image)] if permanent else [])
+    assert totals.failure_types == {f"ModelHTTPError({status_on_retry})": 1}
 
 
 def test_run_batch_still_reports_on_ctrl_c_during_the_retry_pause(

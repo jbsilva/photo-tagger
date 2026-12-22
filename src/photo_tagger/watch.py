@@ -193,6 +193,12 @@ def _sleep_between_polls(seconds: float, should_stop: Callable[[], bool] | None)
 # enough that a provider that stays down for an hour fails a dozen times, not seven hundred.
 RETRY_DELAY_SECONDS = 300.0
 
+# A photo that failed inside a batch may fail every time, and each try can be a paid model call. So
+# its wait doubles after each failure, up to an hour, and after this many offers (about five hours)
+# the watch leaves it alone.
+MAX_PHOTO_RETRIES = 8
+_LONGEST_RETRY_DELAY_SECONDS = 3600.0
+
 
 class watch_batches:  # noqa: N801 - used like the generator function it replaced.
     """
@@ -201,7 +207,7 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
     Files already present when the watch starts count as new: pointing at a folder that has waited
     all afternoon should tag it, not ignore it. Every file is yielded once per watcher, so the
     caller's own skip list and cache are only a backstop, unless the caller hands it back with
-    :meth:`retry_later`.
+    :meth:`retry_later` or :meth:`retry_failed`.
 
     Polls with nothing to report yield nothing at all, so the caller's loop body runs only when
     there is work. *max_polls* bounds the loop for tests; production passes None and stops on
@@ -232,6 +238,8 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
         self._is_ready = is_ready
         self._retry_at: dict[Path, float] = {}
         self._retry_delay = retry_delay_seconds
+        # How often each photo that failed in a batch was handed back.
+        self._failures: dict[Path, int] = {}
         self._batches = self._poll(
             inputs,
             parse_extensions(image_extensions),
@@ -260,8 +268,34 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
         due = time.monotonic() + self._retry_delay
         self._retry_at.update(dict.fromkeys(paths, due))
 
+    def retry_failed(self, paths: Iterable[Path]) -> list[Path]:
+        """
+        Offer *paths*, which failed inside a batch that ran, again later; return those given up.
+
+        Each photo waits longer after each failure, and after :data:`MAX_PHOTO_RETRIES` offers it is
+        not offered again.
+        """
+        clock = time.monotonic()
+        given_up: list[Path] = []
+        for path in paths:
+            earlier = self._failures.get(path, 0)
+            if earlier >= MAX_PHOTO_RETRIES:
+                given_up.append(path)
+                continue
+            self._failures[path] = earlier + 1
+            delay = min(self._retry_delay * 2**earlier, _LONGEST_RETRY_DELAY_SECONDS)
+            self._retry_at[path] = clock + delay
+        return given_up
+
     def _release_due_retries(self) -> None:
         """Forget that the photos due for a retry were yielded, so this poll may find them."""
+        # A photo neither waiting for a retry nor settling again was tagged, given up, or deleted.
+        # Its count would grow the table for days, and count against a new file of that name.
+        self._failures = {
+            path: count
+            for path, count in self._failures.items()
+            if path in self._retry_at or path in self._state.fingerprints
+        }
         clock = time.monotonic()
         # A copy: a path that is due leaves the map inside the loop.
         for path, due in self._retry_at.copy().items():

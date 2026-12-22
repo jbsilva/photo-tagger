@@ -169,6 +169,8 @@ class BatchContext:
     # First-pass failures classified as permanent (see failures.is_permanent_failure), keyed by
     # path so run_batch can route them straight to the final tally instead of a doomed retry pass.
     permanently_failed: dict[Path, str] = field(default_factory=dict)
+    # Those of them a much later try may still save (see failures.is_out_of_reach), for a watch.
+    out_of_reach: set[Path] = field(default_factory=set)
     permanently_failed_lock: threading.Lock = field(default_factory=threading.Lock)
     # Set when --session-gap groups the batch into shoots. Photos are then analyzed a session at a
     # time and written only once the whole session agrees on its keywords.

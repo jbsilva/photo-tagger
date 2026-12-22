@@ -422,6 +422,11 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         initial_failures=len(passes.pending) + len(passes.unrecoverable),
         retry_successes=passes.retry_successes,
         failed_files=[str(path) for path in still_failing],
+        permanently_failed_files=[
+            str(path)
+            for path in still_failing
+            if path in ctx.permanently_failed and path not in ctx.out_of_reach
+        ],
         successful_files=[str(path) for path in successful_files],
         input_tokens=usage.input_tokens,
         output_tokens=usage.output_tokens,

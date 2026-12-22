@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from photo_tagger.watch import _PollState, _settled_files, watch_batches
+from photo_tagger.watch import (
+    MAX_PHOTO_RETRIES,
+    _PollState,
+    _settled_files,
+    watch_batches,
+)
 
 
 def _make_photo(path: Path, *, age_seconds: float = 10.0, content: str = "x") -> Path:
@@ -70,6 +75,51 @@ def test_a_photo_handed_back_is_offered_again_after_the_delay(
             watcher.retry_later(batch)
 
     assert seen == [[photo]] * offers
+
+
+def test_a_photo_that_always_fails_waits_longer_each_time_and_is_then_given_up(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each try can be a paid model call, so a hopeless photo must not be tried for ever."""
+    clock = 0.0
+    waits: list[float] = []
+    monkeypatch.setattr("photo_tagger.watch.time.monotonic", lambda: clock)
+    photo = _make_photo(tmp_path / "a.jpg")
+    other = tmp_path / "b.jpg"
+    watcher = watch_batches([tmp_path], "jpg")
+
+    for _ in range(MAX_PHOTO_RETRIES):
+        assert watcher.retry_failed([photo]) == []
+        waits.append(watcher._retry_at[photo] - clock)  # noqa: SLF001
+
+    assert waits == [300, 600, 1200, 2400, 3600, 3600, 3600, 3600]
+    # One photo out of tries takes nothing from another.
+    assert watcher.retry_failed([photo, other]) == [photo]
+    assert watcher._retry_at[other] == 300  # noqa: PLR2004, SLF001 - the first wait
+
+
+def test_a_new_file_under_an_old_name_starts_with_all_its_retries(tmp_path: Path) -> None:
+    """The count outlived the photo it was for: a camera reuses names, and the table only grew."""
+    photo = _make_photo(tmp_path / "a.jpg")
+    watcher = watch_batches(
+        [tmp_path],
+        "jpg",
+        interval_seconds=0,
+        settle_seconds=0,
+        retry_delay_seconds=0,
+        max_polls=8,
+    )
+    assert next(watcher) == [photo]
+    assert watcher.retry_failed([photo]) == []
+    assert next(watcher) == [photo]
+    assert watcher.retry_failed([photo]) == []
+    assert watcher._failures == {photo: 2}  # noqa: SLF001 - counted across its own retries
+
+    assert next(watcher) == [photo]  # and this time it is tagged
+    list(watcher)
+
+    assert watcher._failures == {}  # noqa: SLF001
 
 
 def test_watch_waits_for_a_file_to_stop_changing(tmp_path: Path) -> None:

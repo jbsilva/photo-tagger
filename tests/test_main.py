@@ -2507,6 +2507,107 @@ def test_watch_keeps_going_after_a_batch_that_could_not_run(tmp_path: Path) -> N
     assert len(calls) == expected_batches
 
 
+def test_watch_offers_only_the_photos_a_retry_may_save_again(tmp_path: Path) -> None:
+    """A photo that failed waited for the next start of the watch; a broken file still does."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    timed_out = _settled_photo(inbox / "a.cr3")
+    broken = _settled_photo(inbox / "b.cr3")
+    tagged = _settled_photo(inbox / "c.cr3")
+    calls: list[list[Path]] = []
+
+    def failing_once(image_files: list[Path], _setup: object, **_kwargs: object) -> None:
+        calls.append(list(image_files))
+        if len(calls) == 1:
+            raise BatchError(
+                BatchTotals(
+                    total_files=3,
+                    success=1,
+                    failed_files=[str(timed_out), str(broken)],
+                    permanently_failed_files=[str(broken)],
+                ),
+            )
+
+    def no_retry_delay(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passthrough shim
+        return _bounded_watch(*args, retry_delay_seconds=0, **kwargs)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch", side_effect=failing_once),
+        patch.object(cli_watch, "watch_batches", side_effect=no_retry_delay),
+    ):
+        _run_app(["watch", "--input", str(inbox)])
+
+    assert calls == [[timed_out, broken, tagged], [timed_out]]
+
+
+@pytest.mark.parametrize("could_run", [True, False])
+def test_watch_offers_a_failed_raw_again_with_its_jpeg_to_pair_with(
+    tmp_path: Path,
+    could_run: bool,  # noqa: FBT001 - a parametrized case
+) -> None:
+    """The pair was forgotten as complete, so the retried RAW paid for an answer of its own."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    jpeg = _settled_photo(inbox / "IMG_1.jpg")
+    calls: list[tuple[list[Path], tuple[Path, ...]]] = []
+
+    def fake_batch(image_files: list[Path], *_args: object, **kwargs: Any) -> None:  # noqa: ANN401
+        calls.append((list(image_files), kwargs["earlier"]))
+        if len(calls) == 1:
+            _settled_photo(inbox / "IMG_1.cr3")
+        elif len(calls) == 2:  # noqa: PLR2004 - the RAW's first try
+            if not could_run:
+                msg = "the server is down"
+                raise ProviderError(msg)
+            totals = BatchTotals(total_files=1, failed_files=[str(image_files[0])])
+            kwargs["on_complete"](totals)
+            raise BatchError(totals)
+
+    def no_retry_delay(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passthrough shim
+        from photo_tagger.watch import watch_batches as real_watch  # noqa: PLC0415
+
+        kwargs |= dict.fromkeys(("interval_seconds", "settle_seconds", "retry_delay_seconds"), 0)
+        kwargs["max_polls"] = 8
+        return real_watch(*args, **kwargs)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "notify"),
+        patch.object(cli_run, "run_batch", side_effect=fake_batch),
+        patch.object(cli_watch, "watch_batches", side_effect=no_retry_delay),
+    ):
+        _run_app(["watch", "-i", str(inbox)])
+
+    raw = inbox / "IMG_1.cr3"
+    assert [batch for batch, _earlier in calls] == [[jpeg], [raw], [raw]]
+    assert jpeg in calls[1][1]
+    assert jpeg in calls[2][1]
+
+
+def test_watch_names_the_photos_it_gives_up_on(tmp_path: Path) -> None:
+    """Out of tries, a photo must not go quiet: the log says which one it was."""
+    photo = tmp_path / "a.cr3"
+    watcher = MagicMock()
+    watcher.retry_failed.return_value = [photo]
+    records: list[Any] = []
+    handler = logger.add(lambda message: records.append(message.record), level="INFO")
+    try:
+        cli_watch._offer_failed_photos_again(  # noqa: SLF001
+            [photo],
+            BatchTotals(total_files=1, failed_files=[str(photo)]),
+            watcher,
+        )
+    finally:
+        logger.remove(handler)
+
+    assert [(record["message"], record["extra"]["files"]) for record in records] == [
+        ("watch_gave_up_on_photos", [str(photo)]),
+    ]
+
+
 def test_watch_offers_the_photos_of_a_batch_that_could_not_run_again(tmp_path: Path) -> None:
     """They were never offered again for as long as the watch ran, so they stayed untagged."""
     inbox = tmp_path / "inbox"

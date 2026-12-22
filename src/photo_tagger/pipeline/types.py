@@ -289,6 +289,9 @@ class BatchTotals:
     initial_failures: int = 0
     retry_successes: int = 0
     failed_files: list[str] = field(default_factory=list)
+    # The failed_files that fail again however often they are tried (a file that is no image, a
+    # rejected key): a watch does not offer these again.
+    permanently_failed_files: list[str] = field(default_factory=list)
     successful_files: list[str] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0

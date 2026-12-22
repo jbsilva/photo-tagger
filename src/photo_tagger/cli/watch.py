@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from photo_tagger.cli.run import RunSetup
+    from photo_tagger.pipeline import BatchTotals
 
 
 def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag group.
@@ -103,8 +104,8 @@ def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI fla
     Every flag ``photo-tagger`` itself takes works here too and applies to each batch, with one
     agent, cache, and report file shared by the whole session. Each batch records its own undo
     journal, so ``photo-tagger undo`` puts back the last import rather than every import since the
-    watch started. A batch where some photo fails is logged and the watch continues; the failure
-    does not stop the loop.
+    watch started. A batch where some photo fails is logged and the watch continues. The photo is
+    tried again after 5 minutes, then after longer waits, up to 8 times.
 
     Examples:
         photo-tagger watch -i ~/Pictures/Inbox
@@ -208,6 +209,23 @@ def _scans_videos(run: RunOptions) -> bool:
     )
 
 
+def _offer_failed_photos_again(
+    image_files: list[Path],
+    totals: BatchTotals,
+    watcher: watch_batches,
+) -> None:
+    """Hand back the photos of a batch that a later try may still tag, and name the rest."""
+    recoverable = set(totals.failed_files) - set(totals.permanently_failed_files)
+    failed = [path for path in image_files if str(path) in recoverable]
+    if not failed:
+        return
+    given_up = watcher.retry_failed(failed)
+    if len(failed) > len(given_up):
+        logger.info("watch_will_retry_photos", photos=len(failed) - len(given_up))
+    if given_up:
+        logger.warning("watch_gave_up_on_photos", files=[str(path) for path in given_up])
+
+
 def _tag_watch_batch(
     image_files: list[Path],
     setup: RunSetup,
@@ -230,7 +248,10 @@ def _tag_watch_batch(
             raise KeyboardInterrupt from exc
         # One bad batch must not end the watch: the next photo to land deserves its turn.
         logger.error("watch_batch_had_failures", error=str(exc))
-        return exc.totals.success if isinstance(exc.totals, BatchTotals) else 0
+        if not isinstance(exc.totals, BatchTotals):
+            return 0
+        _offer_failed_photos_again(image_files, exc.totals, watcher)
+        return exc.totals.success
     except ExifToolTooOldError:
         raise  # no later batch can do better: the watch would offer these photos for ever
     except PhotoTaggerError as exc:

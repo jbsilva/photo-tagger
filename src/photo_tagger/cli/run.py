@@ -9,6 +9,7 @@ import contextlib
 import sys
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
 from loguru import logger
@@ -73,7 +74,6 @@ from photo_tagger.vocabulary.sessions import plan_sessions
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
-    from pathlib import Path
     from types import TracebackType
 
     from pydantic_ai import Agent
@@ -565,6 +565,8 @@ def process_batch(
     started_at = datetime.now(tz=UTC)
     stats = PhotoStats()
     plan = plan_sessions(image_files, gap_minutes=setup.run.output.session_gap_minutes)
+    # Every photo, until the totals say which: a batch that could not run at all tagged none.
+    failed = set(image_files)
 
     def _on_complete(totals: BatchTotals) -> None:
         # Runs once before run_batch raises, so the summary file is written, the desktop alert
@@ -572,6 +574,7 @@ def process_batch(
         # partially. A run that half failed is exactly the one worth being called back for.
         totals.live_photos_skipped = live_photos_skipped
         totals.videos_without_extra = videos_without_extra
+        failed.intersection_update(map(Path, totals.failed_files))
         notify(
             APP_NAME,
             alert_message(totals),
@@ -623,7 +626,7 @@ def process_batch(
             )
     finally:
         # A failed batch's photos came first all the same: their answers are in the cache.
-        setup.earlier.add(image_files)
+        setup.earlier.add(image_files, failed=failed)
 
 
 def write_empty_summary(
