@@ -590,6 +590,38 @@ def test_a_thread_asking_after_close_gets_a_new_model() -> None:
     assert answers[0] is not answers[1]
 
 
+def test_the_photo_and_video_pools_of_a_thread_share_one_loop() -> None:
+    """
+    A worker that analyzed a photo, then a video, drove its photo client from a second loop.
+
+    The video pool set a new loop as the thread's current one, and the photo client's keep-alive
+    connections, made on the first loop, failed there ("bound to a different event loop").
+    """
+    import asyncio  # noqa: PLC0415
+
+    photos = ai_module.ThreadLocalPool(object, ai_module.client_of_model)
+    videos = ai_module.ThreadLocalPool(object, ai_module.client_of_model)
+    loops: list[asyncio.AbstractEventLoop] = []
+
+    def worker() -> None:
+        photos.get()
+        loops.append(asyncio.get_event_loop())
+        videos.get()
+        loops.append(asyncio.get_event_loop())
+        photos.get()  # the photo agent again, after the video
+        loops.append(asyncio.get_event_loop())
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+
+    assert loops[0] is loops[1] is loops[2]
+    photos.close()
+    assert not loops[0].is_closed()  # the video pool still has a client to close on it
+    videos.close()
+    assert loops[0].is_closed()
+
+
 _IMAGE = BinaryContent(data=b"\xff\xd8\xff", media_type="image/jpeg")
 
 

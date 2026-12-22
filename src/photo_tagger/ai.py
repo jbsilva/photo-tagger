@@ -104,6 +104,45 @@ def build_chat_model(
     return OpenAIChatModel(model_name=model_name, provider=provider)
 
 
+# The loop each worker thread runs its model calls on, shared by every pool that thread uses. A
+# thread that analyzed a photo and then a video got a second loop from the video pool, set as its
+# current one, and its photo client's keep-alive connections were then driven from the wrong loop
+# ("bound to a different event loop"). Each loop counts the pools that use it, and the last one to
+# close it closes it: that may happen on another thread, after the workers are done.
+class _ThreadLoop(threading.local):
+    """The calling thread's shared loop, or None before its first pool asks for one."""
+
+    loop: asyncio.AbstractEventLoop | None = None
+
+
+_THREAD_LOOP = _ThreadLoop()
+_LOOP_USERS: dict[asyncio.AbstractEventLoop, int] = {}
+_LOOP_USERS_LOCK = threading.Lock()
+
+
+def _acquire_thread_loop() -> asyncio.AbstractEventLoop:
+    """Return the calling thread's shared loop, made on first use, and set it as current."""
+    loop = _THREAD_LOOP.loop
+    if loop is None or loop.is_closed():
+        loop = asyncio.new_event_loop()
+        _THREAD_LOOP.loop = loop
+    asyncio.set_event_loop(loop)
+    with _LOOP_USERS_LOCK:
+        _LOOP_USERS[loop] = _LOOP_USERS.get(loop, 0) + 1
+    return loop
+
+
+def _release_loop(loop: asyncio.AbstractEventLoop) -> bool:
+    """Drop one use of *loop*; return True when that was the last one and the loop may close."""
+    with _LOOP_USERS_LOCK:
+        left = _LOOP_USERS.get(loop, 1) - 1
+        if left > 0:
+            _LOOP_USERS[loop] = left
+            return False
+        _LOOP_USERS.pop(loop, None)
+        return True
+
+
 class ThreadLocalPool[T]:
     """
     One model (or agent) per worker thread, each on an event loop of its own, closed together.
@@ -112,9 +151,9 @@ class ThreadLocalPool[T]:
     those loops fails ("bound to a different event loop"), so each worker thread needs its own
     client. Those clients were never closed: their sockets lingered until the garbage collector
     found them, a watch or session run piled them up, and their ResourceWarnings broke unrelated
-    tests. Here each thread gets a loop this object owns, set as the thread's loop before the first
-    call (pydantic-ai then uses it), and :meth:`close` shuts each client on its own loop once the
-    threads are done.
+    tests. Here each thread gets a loop, set as the thread's loop before the first call (pydantic-ai
+    then uses it), and :meth:`close` shuts each client on its own loop once the threads are done.
+    Pools on the same thread share that thread's loop, and the last pool to close it closes it.
     """
 
     def __init__(self, build: Callable[[], T], client_of: Callable[[T], object]) -> None:
@@ -129,13 +168,13 @@ class ThreadLocalPool[T]:
         """Return the calling thread's model, built on first use."""
         made: T | None = getattr(self._local, "model", None)
         if made is None:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
+            loop = _acquire_thread_loop()
             try:
                 made = self._build()
             except BaseException:
-                asyncio.set_event_loop(None)
-                loop.close()
+                if _release_loop(loop):
+                    asyncio.set_event_loop(None)
+                    loop.close()
                 raise
             self._local.model = made
             with self._lock:
@@ -156,12 +195,14 @@ class ThreadLocalPool[T]:
             self._local = threading.local()
         for loop, model in made:
             close = getattr(self._client_of(model), "close", None)
+            last = _release_loop(loop)
             if loop.is_running() or loop.is_closed():
                 continue
             if close is not None:
                 with contextlib.suppress(Exception):
                     loop.run_until_complete(close())
-            loop.close()
+            if last:
+                loop.close()
 
 
 def close_on_current_loop(client: object) -> None:
