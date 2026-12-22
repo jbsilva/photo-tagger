@@ -6,6 +6,10 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
+
+This release also includes everything in 0.12.0b1 below: video tagging and RAW+JPEG pairs.
+
 ### Added
 
 - `watch` tries a photo that failed again, after 5 minutes and then longer waits, up to 8 times. The

@@ -17,14 +17,12 @@ manageable, I ship security fixes only for the latest released line. Older relea
 backports (fixes copied to an older line). When a fix is ready, I ship it as a new release on that
 line. To get the fix, upgrade.
 
-| Version                | Supported          |
-| ---------------------- | ------------------ |
-| 0.12.0b1 (beta)        | :white_check_mark: |
-| 0.11.1 (latest stable) | :white_check_mark: |
-| < 0.11.1               | :x:                |
+| Version         | Supported          |
+| --------------- | ------------------ |
+| 0.12.0 (latest) | :white_check_mark: |
+| < 0.12.0        | :x:                |
 
-The current release is 0.12.0b1. It is a beta, and the latest stable release is 0.11.1. Upgrade
-with:
+The current release is 0.12.0. Upgrade with:
 
 ```bash
 uv tool upgrade photo-tagger
