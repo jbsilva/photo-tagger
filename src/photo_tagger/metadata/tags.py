@@ -153,12 +153,14 @@ TAGGED_FIELDS = frozenset({FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS})
 
 # The exiftool tags that mark each field as populated. A field counts as present when any of
 # its tags carries content, on either the image or its XMP sidecar.
-FIELD_PRESENCE_TAGS: dict[str, tuple[str, ...]] = {
-    FIELD_TITLE: TITLE_TAGS,
-    FIELD_DESCRIPTION: DESCRIPTION_TAGS,
-    FIELD_KEYWORDS: _KEYWORD_READ_TAGS,
-    FIELD_COPYRIGHT: COPYRIGHT_READ_TAGS,
-}
+FIELD_PRESENCE_TAGS: frozendict[str, tuple[str, ...]] = frozendict(
+    {
+        FIELD_TITLE: TITLE_TAGS,
+        FIELD_DESCRIPTION: DESCRIPTION_TAGS,
+        FIELD_KEYWORDS: _KEYWORD_READ_TAGS,
+        FIELD_COPYRIGHT: COPYRIGHT_READ_TAGS,
+    },
+)
 
 # How many images one presence read covers. A batch is the smallest unit a caller can report
 # progress for or stop at, so a small one keeps the GUI's scan bar moving and its Stop button
@@ -205,16 +207,18 @@ SIDECAR_FAMILIES = frozenset({"XMP", ""})
 # never reads back, the unchanged check sees it as missing on every run, and the file is rewritten
 # (and its history grows) each time. WebP was measured; the others follow ExifTool's list of the
 # groups each format can write (HEIF and AVIF, CR3, and JPEG XL hold EXIF and XMP; GIF holds XMP).
-UNWRITABLE_GROUPS: dict[str, frozenset[str]] = {
-    ".png": frozenset({"IPTC"}),
-    ".webp": frozenset({"IPTC"}),
-    ".heic": frozenset({"IPTC"}),
-    ".heif": frozenset({"IPTC"}),
-    ".avif": frozenset({"IPTC"}),
-    ".cr3": frozenset({"IPTC"}),
-    ".jxl": frozenset({"IPTC"}),
-    ".gif": frozenset({"IPTC", "EXIF"}),
-}
+UNWRITABLE_GROUPS: frozendict[str, frozenset[str]] = frozendict(
+    {
+        ".png": frozenset({"IPTC"}),
+        ".webp": frozenset({"IPTC"}),
+        ".heic": frozenset({"IPTC"}),
+        ".heif": frozenset({"IPTC"}),
+        ".avif": frozenset({"IPTC"}),
+        ".cr3": frozenset({"IPTC"}),
+        ".jxl": frozenset({"IPTC"}),
+        ".gif": frozenset({"IPTC", "EXIF"}),
+    },
+)
 
 # EXIF's family-1 group names, which a --set may use instead of EXIF itself.
 EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
@@ -224,42 +228,44 @@ EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SU
 # reads back as what was sent and the file would be rewritten on every save. photo-tagger cuts
 # first instead. Re-encoding a block to UTF-8 makes Latin-1 text longer, so every dataset that can
 # be re-encoded needs its limit here.
-_IPTC_MAX_BYTES = {
-    "ActionAdvised": 2,
-    "By-line": 32,
-    "By-lineTitle": 32,
-    "Caption-Abstract": 2000,
-    "Category": 3,
-    "City": 32,
-    "Contact": 128,
-    "ContentLocationCode": 3,
-    "ContentLocationName": 64,
-    "CopyrightNotice": 128,
-    "Country-PrimaryLocationCode": 3,
-    "Country-PrimaryLocationName": 64,
-    "Credit": 32,
-    "EditStatus": 64,
-    "FixtureIdentifier": 32,
-    "Headline": 256,
-    "ImageType": 2,
-    "Keywords": 64,
-    "LanguageIdentifier": 3,
-    "LocalCaption": 256,
-    "ObjectAttributeReference": 68,
-    "ObjectName": 64,
-    "ObjectTypeReference": 67,
-    "OriginalTransmissionReference": 32,
-    "OriginatingProgram": 32,
-    "ProgramVersion": 10,
-    "Province-State": 32,
-    "ReferenceService": 10,
-    "Source": 32,
-    "SpecialInstructions": 256,
-    "Sub-location": 32,
-    "SubjectReference": 236,
-    "SupplementalCategories": 32,
-    "Writer-Editor": 32,
-}
+_IPTC_MAX_BYTES: frozendict[str, int] = frozendict(
+    {
+        "ActionAdvised": 2,
+        "By-line": 32,
+        "By-lineTitle": 32,
+        "Caption-Abstract": 2000,
+        "Category": 3,
+        "City": 32,
+        "Contact": 128,
+        "ContentLocationCode": 3,
+        "ContentLocationName": 64,
+        "CopyrightNotice": 128,
+        "Country-PrimaryLocationCode": 3,
+        "Country-PrimaryLocationName": 64,
+        "Credit": 32,
+        "EditStatus": 64,
+        "FixtureIdentifier": 32,
+        "Headline": 256,
+        "ImageType": 2,
+        "Keywords": 64,
+        "LanguageIdentifier": 3,
+        "LocalCaption": 256,
+        "ObjectAttributeReference": 68,
+        "ObjectName": 64,
+        "ObjectTypeReference": 67,
+        "OriginalTransmissionReference": 32,
+        "OriginatingProgram": 32,
+        "ProgramVersion": 10,
+        "Province-State": 32,
+        "ReferenceService": 10,
+        "Source": 32,
+        "SpecialInstructions": 256,
+        "Sub-location": 32,
+        "SubjectReference": 236,
+        "SupplementalCategories": 32,
+        "Writer-Editor": 32,
+    },
+)
 # What ExifTool reports about a file it read, as tags of their own: a file it could not parse
 # carries an Error, and a damaged sidecar often only a Warning.
 TAG_EXIFTOOL_ERROR = "ExifTool:Error"
@@ -295,7 +301,9 @@ IPTC_UTF8_VALUES = frozenset({"\x1b%G", "UTF8"})
 IPTC_STRUCTURAL = frozenset(
     {"CodedCharacterSet", "EnvelopeRecordVersion", "ApplicationRecordVersion"},
 )
-IPTC_LIMITS_BY_NAME = {name.casefold(): limit for name, limit in _IPTC_MAX_BYTES.items()}
+IPTC_LIMITS_BY_NAME: frozendict[str, int] = frozendict(
+    {name.casefold(): limit for name, limit in _IPTC_MAX_BYTES.items()},
+)
 # The MD5 of the IPTC block that the last XMP-aware editor (Lightroom, Photoshop) saw. When it no
 # longer matches the block, those editors take the IPTC as changed by another program, and ExifTool
 # warns that the XMP may be out of sync. ExifTool reports the block's real digest as File:Current.
@@ -306,16 +314,18 @@ IPTC_DIGEST_NEW = "new"
 # Each IPTC tag that photo-tagger writes with an XMP partner, by the keys a read reports, casefolded
 # as ExifTool matches names. Only a write whose IPTC changes all have their partner beside them
 # leaves IPTC and XMP in step.
-IPTC_XMP_MIRRORS = {
-    iptc.casefold(): xmp.casefold()
-    for iptc, xmp in (
-        (TAG_IPTC_KEYWORDS, TAG_XMP_SUBJECT),
-        (TAG_IPTC_OBJECT_NAME, TAG_XMP_TITLE),
-        (TAG_IPTC_CAPTION, TAG_XMP_DESCRIPTION),
-        (TAG_IPTC_BY_LINE, READ_XMP_CREATOR),
-        (TAG_IPTC_COPYRIGHT_NOTICE, READ_XMP_RIGHTS),
-    )
-}
+IPTC_XMP_MIRRORS: frozendict[str, str] = frozendict(
+    {
+        iptc.casefold(): xmp.casefold()
+        for iptc, xmp in (
+            (TAG_IPTC_KEYWORDS, TAG_XMP_SUBJECT),
+            (TAG_IPTC_OBJECT_NAME, TAG_XMP_TITLE),
+            (TAG_IPTC_CAPTION, TAG_XMP_DESCRIPTION),
+            (TAG_IPTC_BY_LINE, READ_XMP_CREATOR),
+            (TAG_IPTC_COPYRIGHT_NOTICE, READ_XMP_RIGHTS),
+        )
+    },
+)
 
 # The name every save stamps into the files it changes, as digiKam and Lightroom do.
 SOFTWARE_AGENT = f"photo-tagger {__version__}"
@@ -334,7 +344,7 @@ IGNORE_MINOR_ERRORS = "-m"
 # The family-0 group ExifTool reports a written group under (its default -G read spelling).
 # Groups not listed here cannot be matched to what a read returns, so their tags always count as
 # changed and are written.
-READ_GROUPS = {"EXIF": "EXIF", "IPTC": "IPTC", "XMP": "XMP"}
+READ_GROUPS: frozendict[str, str] = frozendict({"EXIF": "EXIF", "IPTC": "IPTC", "XMP": "XMP"})
 
 
 class WriteResult(IntEnum):

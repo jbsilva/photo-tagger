@@ -39,7 +39,9 @@ lazy from photo_tagger.gui_state.settings_file import GuiConfigValues
 
 
 # How the OS color scheme reads in the launch and session beacons.
-_COLOR_SCHEMES = {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}
+_COLOR_SCHEMES: frozendict[Qt.ColorScheme, str] = frozendict(
+    {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"},
+)
 
 
 @dataclass(slots=True, frozen=True)

@@ -194,10 +194,12 @@ def keyword_diff(
 
 
 # How keyword_diff_html draws each state: the inline style, then the marker before the keyword.
-_DIFF_STYLE = {
-    ADDED: ("color:#3fb950", "+&nbsp;"),
-    REMOVED: ("color:#f85149;text-decoration:line-through", "&minus;&nbsp;"),
-}
+_DIFF_STYLE: frozendict[str, tuple[str, str]] = frozendict(
+    {
+        ADDED: ("color:#3fb950", "+&nbsp;"),
+        REMOVED: ("color:#f85149;text-decoration:line-through", "&minus;&nbsp;"),
+    },
+)
 
 
 _UNCHANGED_STYLE = ("color:#8a8a8a", "&nbsp;&nbsp;&nbsp;")

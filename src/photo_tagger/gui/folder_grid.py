@@ -61,15 +61,17 @@ _THUMB_STOP_TIMEOUT_MS = 250
 
 # Thumbnail badge rendering: fill color and glyph per badge name. The lifecycle badge (first
 # three) draws top-right; the informational ones stack top-left.
-_BADGE_STYLE = {
-    BADGE_FAILED: ("#f85149", "✗"),  # red cross
-    BADGE_SAVED: ("#3fb950", "✓"),  # green check
-    BADGE_UNSAVED: ("#6366f1", "•"),  # indigo dot: generated, not saved yet
-    BADGE_METADATA: ("#8a8a8a", "M"),  # file already carries metadata
-    BADGE_COPYRIGHT: ("#8957e5", "C"),  # purple: the file carries a copyright notice
-    BADGE_SIDECAR: ("#0e7490", "S"),  # an XMP sidecar exists
-    BADGE_MIXED_SCRIPT: ("#d29922", "!"),  # amber: the text mixes writing systems
-}
+_BADGE_STYLE: frozendict[str, tuple[str, str]] = frozendict(
+    {
+        BADGE_FAILED: ("#f85149", "✗"),  # red cross
+        BADGE_SAVED: ("#3fb950", "✓"),  # green check
+        BADGE_UNSAVED: ("#6366f1", "•"),  # indigo dot: generated, not saved yet
+        BADGE_METADATA: ("#8a8a8a", "M"),  # file already carries metadata
+        BADGE_COPYRIGHT: ("#8957e5", "C"),  # purple: the file carries a copyright notice
+        BADGE_SIDECAR: ("#0e7490", "S"),  # an XMP sidecar exists
+        BADGE_MIXED_SCRIPT: ("#d29922", "!"),  # amber: the text mixes writing systems
+    },
+)
 _LIFECYCLE_BADGES = frozenset({BADGE_FAILED, BADGE_SAVED, BADGE_UNSAVED})
 
 

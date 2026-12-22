@@ -277,13 +277,17 @@ class WriteTarget:
 
 # What each --sidecar-override target writes, as use_sidecar values: photo before sidecar, the
 # order metadata_targets reads them in.
-_TARGET_SIDECARS: dict[FileTypeTarget, tuple[bool, ...]] = {
-    "photo": (False,),
-    "sidecar": (True,),
-    "both": (False, True),
-}
+_TARGET_SIDECARS: frozendict[FileTypeTarget, tuple[bool, ...]] = frozendict(
+    {
+        "photo": (False,),
+        "sidecar": (True,),
+        "both": (False, True),
+    },
+)
 # The same keys by their spelling, so a parsed string comes out typed without a cast.
-_TARGET_NAMES: dict[str, FileTypeTarget] = {name: name for name in _TARGET_SIDECARS}
+_TARGET_NAMES: frozendict[str, FileTypeTarget] = frozendict(
+    {name: name for name in _TARGET_SIDECARS},
+)
 
 
 def parse_sidecar_overrides(entries: Iterable[str] | None) -> dict[str, FileTypeTarget]:

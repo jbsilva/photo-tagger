@@ -37,22 +37,24 @@ from photo_tagger.settings import (
 
 # The config-file tables and the option group each one feeds. Drives the translation of
 # config field names into CLI option names inside `ConfigFileSource`.
-_CONFIG_TABLES: dict[str, type] = {
-    "provider": ProviderConfig,
-    "output": OutputConfig,
-    # After [output], which inherits these same fields: later tables win, and [copyright] is the
-    # table the docs name and the GUI saves, so a change made there must not lose to a stale
-    # [output] key.
-    "copyright": CopyrightConfig,
-    "inference": InferenceConfig,
-    "log": LogConfig,
-    "display": DisplayConfig,
-    "artifacts": ArtifactConfig,
-    "filter": FilterConfig,
-    "telemetry": TelemetryConfig,
-    "pacing": PacingConfig,
-    "video": VideoConfig,
-}
+_CONFIG_TABLES: frozendict[str, type] = frozendict(
+    {
+        "provider": ProviderConfig,
+        "output": OutputConfig,
+        # After [output], which inherits these same fields: later tables win, and [copyright] is the
+        # table the docs name and the GUI saves, so a change made there must not lose to a stale
+        # [output] key.
+        "copyright": CopyrightConfig,
+        "inference": InferenceConfig,
+        "log": LogConfig,
+        "display": DisplayConfig,
+        "artifacts": ArtifactConfig,
+        "filter": FilterConfig,
+        "telemetry": TelemetryConfig,
+        "pacing": PacingConfig,
+        "video": VideoConfig,
+    },
+)
 
 
 @functools.cache
@@ -76,44 +78,46 @@ def _cli_option_names(cls: type) -> dict[str, str]:
 # list against the command's real flags, so a new flag must be added here or excluded on purpose.
 # The video flags of a scan, which the commands that only call ExifTool take as well.
 _VIDEO_SCAN_OPTIONS = ("videos", "video-ext", "video-live-photos")
-_COMMAND_ALLOWED_OPTIONS: dict[str, frozenset[str]] = {
-    "doctor": frozenset({"model", "provider", "url", "api-key"}),
-    "show": frozenset({"extensions", "recursive", *_VIDEO_SCAN_OPTIONS}),
-    "set": frozenset(
-        {
-            "extensions",
-            "recursive",
-            "artist",
-            "copyright",
-            "rights",
-            "marked",
-            "preserve-copyright",
-            "preserve-copyright-from-photo",
-            "set",
-            "backup-xmp",
-            "sidecar-mode",
-            "write-sidecar",
-            "sidecar-override",
-            "undo-log",
-            *_VIDEO_SCAN_OPTIONS,
-        },
-    ),
-    "undo": frozenset(),
-    "vocabulary": frozenset(
-        {
-            "extensions",
-            "recursive",
-            "model",
-            "provider",
-            "url",
-            "api-key",
-            "retries",
-            "output-language",
-            *_VIDEO_SCAN_OPTIONS,
-        },
-    ),
-    "gui": frozenset(),
-}
+_COMMAND_ALLOWED_OPTIONS: frozendict[str, frozenset[str]] = frozendict(
+    {
+        "doctor": frozenset({"model", "provider", "url", "api-key"}),
+        "show": frozenset({"extensions", "recursive", *_VIDEO_SCAN_OPTIONS}),
+        "set": frozenset(
+            {
+                "extensions",
+                "recursive",
+                "artist",
+                "copyright",
+                "rights",
+                "marked",
+                "preserve-copyright",
+                "preserve-copyright-from-photo",
+                "set",
+                "backup-xmp",
+                "sidecar-mode",
+                "write-sidecar",
+                "sidecar-override",
+                "undo-log",
+                *_VIDEO_SCAN_OPTIONS,
+            },
+        ),
+        "undo": frozenset(),
+        "vocabulary": frozenset(
+            {
+                "extensions",
+                "recursive",
+                "model",
+                "provider",
+                "url",
+                "api-key",
+                "retries",
+                "output-language",
+                *_VIDEO_SCAN_OPTIONS,
+            },
+        ),
+        "gui": frozenset(),
+    },
+)
 
 
 def cli_config_overrides(

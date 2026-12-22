@@ -14,10 +14,12 @@ from photo_tagger.metadata import (
 
 
 # The metadata package keeps the sources as stable identifiers; only the window puts them in words.
-_SOURCE_LABELS = {
-    SOURCE_IMAGE: gettext_noop("image file"),
-    SOURCE_SIDECAR: gettext_noop("XMP sidecar"),
-}
+_SOURCE_LABELS: frozendict[str, str] = frozendict(
+    {
+        SOURCE_IMAGE: gettext_noop("image file"),
+        SOURCE_SIDECAR: gettext_noop("XMP sidecar"),
+    },
+)
 
 
 def source_label(source: str) -> str:

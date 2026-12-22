@@ -154,11 +154,13 @@ def svg_icon(name: str) -> QIcon:
 
 # One icon per SaveMark: gray for a sidecar, amber for a write into the photo, red for one with no
 # backup. The list, the detail pane, and the run bar all use the same three.
-_SAVE_MARK_ICONS = {
-    SaveMark.SIDECAR: "save-sidecar.svg",
-    SaveMark.INTO_PHOTO: "save-into-photo.svg",
-    SaveMark.NO_BACKUP: "save-no-backup.svg",
-}
+_SAVE_MARK_ICONS: frozendict[SaveMark, str] = frozendict(
+    {
+        SaveMark.SIDECAR: "save-sidecar.svg",
+        SaveMark.INTO_PHOTO: "save-into-photo.svg",
+        SaveMark.NO_BACKUP: "save-no-backup.svg",
+    },
+)
 
 
 def save_mark_icon(mark: SaveMark) -> QIcon:

@@ -69,22 +69,24 @@ class _Tag(IntEnum):
     BASELINE_EXPOSURE = 50730
 
 
-_BYTE_ORDERS: dict[bytes, _Order] = {b"II": "<", b"MM": ">"}
+_BYTE_ORDERS: frozendict[bytes, _Order] = frozendict({b"II": "<", b"MM": ">"})
 _TIFF_MAGIC = 42
 # TIFF field type -> (struct code, codes per value). A rational is a numerator and a denominator.
-_FORMATS = {
-    1: ("B", 1),
-    3: ("H", 1),
-    4: ("I", 1),
-    5: ("I", 2),
-    7: ("B", 1),
-    8: ("h", 1),
-    9: ("i", 1),
-    10: ("i", 2),
-    11: ("f", 1),
-    12: ("d", 1),
-    13: ("I", 1),
-}
+_FORMATS: frozendict[int, tuple[str, int]] = frozendict(
+    {
+        1: ("B", 1),
+        3: ("H", 1),
+        4: ("I", 1),
+        5: ("I", 2),
+        7: ("B", 1),
+        8: ("h", 1),
+        9: ("i", 1),
+        10: ("i", 2),
+        11: ("f", 1),
+        12: ("d", 1),
+        13: ("I", 1),
+    },
+)
 _RATIONALS = frozenset({5, 10})
 # A tag value larger than this comes from a damaged count, not from a camera.
 _MAX_VALUE_BYTES = 1 << 24
@@ -112,15 +114,17 @@ _SRGB_TO_XYZ = np.array(
     [[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]],
 )
 # Orientation tag -> the transpose that makes the image upright, as in PIL's exif_transpose.
-_UPRIGHT = {
-    2: Image.Transpose.FLIP_LEFT_RIGHT,
-    3: Image.Transpose.ROTATE_180,
-    4: Image.Transpose.FLIP_TOP_BOTTOM,
-    5: Image.Transpose.TRANSPOSE,
-    6: Image.Transpose.ROTATE_270,
-    7: Image.Transpose.TRANSVERSE,
-    8: Image.Transpose.ROTATE_90,
-}
+_UPRIGHT: frozendict[int, Image.Transpose] = frozendict(
+    {
+        2: Image.Transpose.FLIP_LEFT_RIGHT,
+        3: Image.Transpose.ROTATE_180,
+        4: Image.Transpose.FLIP_TOP_BOTTOM,
+        5: Image.Transpose.TRANSPOSE,
+        6: Image.Transpose.ROTATE_270,
+        7: Image.Transpose.TRANSVERSE,
+        8: Image.Transpose.ROTATE_90,
+    },
+)
 
 
 def open_deflate_dng(path: Path, max_size: int) -> Image.Image:

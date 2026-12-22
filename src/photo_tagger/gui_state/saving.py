@@ -575,11 +575,13 @@ def load_sidecar_overrides(
 
 # How the Save tooltip names each override target. The same words as the Write To summaries in the
 # Qt shell, so they share one translation.
-_OVERRIDE_SUMMARIES: dict[FileTypeTarget, str] = {
-    "photo": gettext_noop("into the image file"),
-    "sidecar": gettext_noop("to an XMP sidecar"),
-    "both": gettext_noop("into the image file and an XMP sidecar"),
-}
+_OVERRIDE_SUMMARIES: frozendict[FileTypeTarget, str] = frozendict(
+    {
+        "photo": gettext_noop("into the image file"),
+        "sidecar": gettext_noop("to an XMP sidecar"),
+        "both": gettext_noop("into the image file and an XMP sidecar"),
+    },
+)
 
 
 def sidecar_overrides_summary(overrides: SidecarOverrides) -> str:

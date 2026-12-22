@@ -25,10 +25,12 @@ AUTO = "auto"
 # Languages with a shipped catalog (plus the source language). Values are the native-language
 # labels the GUI shows in its Language menu, so a user who cannot read the current language can
 # still find their own.
-SUPPORTED_LANGUAGES: dict[str, str] = {
-    "en": "English",
-    "pt_BR": "Português (Brasil)",
-}
+SUPPORTED_LANGUAGES: frozendict[str, str] = frozendict(
+    {
+        "en": "English",
+        "pt_BR": "Português (Brasil)",
+    },
+)
 
 _FALLBACK = "en"
 # The top-level config key that picks the window's language. Named apart from the [inference]

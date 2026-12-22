@@ -68,7 +68,9 @@ _SCRIPTS = frozenset(
 
 # Scripts that belong to one writing system. Japanese prose mixes Han with both kana and Korean
 # mixes Hangul with Han, so counting them apart would make perfectly ordinary text look mixed.
-_FAMILIES = {"HIRAGANA": "CJK", "KATAKANA": "CJK", "HANGUL": "CJK"}
+_FAMILIES: frozendict[str, str] = frozendict(
+    {"HIRAGANA": "CJK", "KATAKANA": "CJK", "HANGUL": "CJK"},
+)
 
 # Compatibility forms put a width in front of the script word ("FULLWIDTH LATIN CAPITAL LETTER A",
 # "HALFWIDTH KATAKANA LETTER A"). They are the same script, so the width is dropped.

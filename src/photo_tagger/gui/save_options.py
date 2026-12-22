@@ -78,12 +78,14 @@ _OVERWRITE_CHOICES: tuple[tuple[str, str, str], ...] = (
 
 # How each Write To mode reads inside the Save buttons' "Currently writes ..." sentence. Lambdas,
 # not strings: the sentence is built on demand, so each phrase has to be translated on demand too.
-_WRITE_TO_SUMMARIES: dict[SidecarMode, Callable[[], str]] = {
-    "all": lambda: _("to an XMP sidecar"),
-    "none": lambda: _("into the image file"),
-    "raw": lambda: _("to a sidecar for RAW, into the image file otherwise"),
-    "both": lambda: _("into the image file and an XMP sidecar"),
-}
+_WRITE_TO_SUMMARIES: frozendict[SidecarMode, Callable[[], str]] = frozendict(
+    {
+        "all": lambda: _("to an XMP sidecar"),
+        "none": lambda: _("into the image file"),
+        "raw": lambda: _("to a sidecar for RAW, into the image file otherwise"),
+        "both": lambda: _("into the image file and an XMP sidecar"),
+    },
+)
 
 
 class SaveConfigValues(TypedDict):

@@ -249,7 +249,9 @@ def _to_rgb(img: Image.Image) -> Image.Image:
 # The color spaces an embedded profile can be converted from, with the mode the result keeps. Gray
 # becomes RGB: LittleCMS cannot build a transform that writes one channel through the sRGB profile,
 # so "L" to "L" failed on every gray scan with a profile, and left it unconverted.
-_PROFILE_MODES = {"RGB": "RGB", "RGBA": "RGBA", "CMYK": "RGB", "L": "RGB"}
+_PROFILE_MODES: frozendict[str, str] = frozendict(
+    {"RGB": "RGB", "RGBA": "RGBA", "CMYK": "RGB", "L": "RGB"},
+)
 
 
 def _to_srgb(img: Image.Image) -> Image.Image:

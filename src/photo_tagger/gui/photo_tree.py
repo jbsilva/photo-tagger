@@ -39,7 +39,9 @@ from photo_tagger.i18n import _
 
 
 # Status colors: failures pop red, saved photos settle green; other states use the palette.
-_STATUS_COLOR = {FAILED: QColor("#f85149"), SAVED: QColor("#3fb950")}
+_STATUS_COLOR: frozendict[str, QColor] = frozendict(
+    {FAILED: QColor("#f85149"), SAVED: QColor("#3fb950")},
+)
 
 
 class PhotoTree(QTreeWidget):

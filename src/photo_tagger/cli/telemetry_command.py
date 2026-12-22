@@ -13,17 +13,19 @@ from photo_tagger.config import state_dir
 type TelemetryAction = Literal["status", "on", "off", "preview"]
 
 # Why telemetry is on or off, in the words of the switch that decided it.
-_REASONS = {
-    telemetry.CONSENT_DEFAULT: "Nobody turned it off. It is on by default, as the first-run notice "
-    "said.",
-    telemetry.CONSENT_ENV_OPT_IN: "PHOTO_TAGGER_TELEMETRY is set to on.",
-    telemetry.CONSENT_GUI_OPT_IN: "You turned it on with 'photo-tagger telemetry on' or in the "
-    "GUI.",
-    telemetry.CONSENT_ENV_OPT_OUT: "PHOTO_TAGGER_TELEMETRY (or the old PHOTO_TAGGER_NO_TELEMETRY) "
-    "turns it off. Unset it to change this.",
-    telemetry.CONSENT_DO_NOT_TRACK: "DO_NOT_TRACK is set. Run 'photo-tagger telemetry on' to send "
-    "anyway.",
-}
+_REASONS: frozendict[str, str] = frozendict(
+    {
+        telemetry.CONSENT_DEFAULT: "Nobody turned it off. It is on by default, as the first-run "
+        "notice said.",
+        telemetry.CONSENT_ENV_OPT_IN: "PHOTO_TAGGER_TELEMETRY is set to on.",
+        telemetry.CONSENT_GUI_OPT_IN: "You turned it on with 'photo-tagger telemetry on' or in the "
+        "GUI.",
+        telemetry.CONSENT_ENV_OPT_OUT: "PHOTO_TAGGER_TELEMETRY (or the old "
+        "PHOTO_TAGGER_NO_TELEMETRY) turns it off. Unset it to change this.",
+        telemetry.CONSENT_DO_NOT_TRACK: "DO_NOT_TRACK is set. Run 'photo-tagger telemetry on' to "
+        "send anyway.",
+    },
+)
 _STORED_OFF = "You turned it off with 'photo-tagger telemetry off' or in the GUI."
 _CONFIG_OFF = "The configuration file says enabled = false under [telemetry]."
 

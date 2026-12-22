@@ -101,6 +101,7 @@ fromarray
 frombuffer
 frontends
 frontmatter
+frozendict
 fstat
 fstrings
 ftruncate

@@ -227,21 +227,25 @@ BUILTIN_LLAMACPP_BASE_URL = "http://localhost:8080/v1"
 # local providers this one needs a key, so there is no usable local default.
 BUILTIN_OPENAI_BASE_URL = "https://api.openai.com/v1"
 
-PROVIDER_BASE_URL_ENV: dict[str, str] = {
-    "ollama": "OLLAMA_BASE_URL",
-    "lmstudio": "LM_STUDIO_BASE_URL",
-    "llamacpp": "LLAMA_CPP_BASE_URL",
-    "openai": "OPENAI_BASE_URL",
-}
+PROVIDER_BASE_URL_ENV: frozendict[str, str] = frozendict(
+    {
+        "ollama": "OLLAMA_BASE_URL",
+        "lmstudio": "LM_STUDIO_BASE_URL",
+        "llamacpp": "LLAMA_CPP_BASE_URL",
+        "openai": "OPENAI_BASE_URL",
+    },
+)
 # Each backend reads only its own key. LM Studio deliberately does not fall back to OPENAI_API_KEY:
 # it is the default provider, and a real OpenAI key sitting in the environment for unrelated
 # tooling must never be sent, as a Bearer token, to whatever host --url happens to point at.
-PROVIDER_API_KEY_ENV: dict[str, str] = {
-    "ollama": "OLLAMA_API_KEY",
-    "lmstudio": "LM_STUDIO_API_KEY",
-    "llamacpp": "LLAMA_CPP_API_KEY",
-    "openai": "OPENAI_API_KEY",
-}
+PROVIDER_API_KEY_ENV: frozendict[str, str] = frozendict(
+    {
+        "ollama": "OLLAMA_API_KEY",
+        "lmstudio": "LM_STUDIO_API_KEY",
+        "llamacpp": "LLAMA_CPP_API_KEY",
+        "openai": "OPENAI_API_KEY",
+    },
+)
 
 DEFAULT_MODEL_NAME = "qwen/qwen3-vl-30b"
 DEFAULT_JPEG_QUALITY = 80
@@ -338,26 +342,28 @@ SETTING_ENV_VARS: tuple[str, ...] = (
 # ones. Never read: `doctor` names the ones still set, since a run silently ignores them. A fixed
 # list: a variable added later never had a bare name, and VIDEO_FRAMES set for another tool is no
 # leftover of ours.
-LEGACY_SETTING_ENV_VARS: dict[str, str] = {
-    "MODEL_NAME": MODEL_NAME_ENV,
-    **{
-        name: f"PHOTO_TAGGER_{name}"
-        for name in (
-            "RETRIES",
-            "MAX_TOKENS",
-            "JPEG_DIMENSIONS",
-            "JPEG_QUALITY",
-            "DUTY_PERCENT",
-            "BATTERY_FLOOR",
-            "BATTERY_RESUME",
-            "TEMPERATURE",
-            "TIMEOUT_SECONDS",
-            "FREQUENCY_PENALTY",
-            "WORK_MINUTES",
-            "MAX_PAUSE_MINUTES",
-        )
+LEGACY_SETTING_ENV_VARS: frozendict[str, str] = frozendict(
+    {
+        "MODEL_NAME": MODEL_NAME_ENV,
+        **{
+            name: f"PHOTO_TAGGER_{name}"
+            for name in (
+                "RETRIES",
+                "MAX_TOKENS",
+                "JPEG_DIMENSIONS",
+                "JPEG_QUALITY",
+                "DUTY_PERCENT",
+                "BATTERY_FLOOR",
+                "BATTERY_RESUME",
+                "TEMPERATURE",
+                "TIMEOUT_SECONDS",
+                "FREQUENCY_PENALTY",
+                "WORK_MINUTES",
+                "MAX_PAUSE_MINUTES",
+            )
+        },
     },
-}
+)
 
 
 def legacy_env_vars_set() -> list[tuple[str, str]]:
@@ -602,16 +608,18 @@ _SYSTEM_PROMPT_TEMPLATE = (
 # What the model looks at. A video reaches it as one contact sheet, and a model told it sees "a
 # single photograph" describes the grid ("a collage of nine shots"): a video gets its own opening.
 type MediaKind = Literal["photo", "video"]
-_OPENINGS: dict[MediaKind, str] = {
-    "photo": "You generate structured metadata for a single photograph.",
-    "video": (
-        "You generate structured metadata for a single video. You see frames sampled from it in "
-        "time order, as one contact sheet (a grid) or as separate images. Describe the video as a "
-        "whole: what happens, where, and who or what appears. Never describe how the frames are "
-        "shown: no field may mention a grid, collage, contact sheet, split screen, panels, or "
-        "frames."
-    ),
-}
+_OPENINGS: frozendict[MediaKind, str] = frozendict(
+    {
+        "photo": "You generate structured metadata for a single photograph.",
+        "video": (
+            "You generate structured metadata for a single video. You see frames sampled from it "
+            "in time order, as one contact sheet (a grid) or as separate images. Describe the "
+            "video as a whole: what happens, where, and who or what appears. Never describe how "
+            "the frames are shown: no field may mention a grid, collage, contact sheet, split "
+            "screen, panels, or frames."
+        ),
+    },
+)
 
 
 def build_system_prompt(

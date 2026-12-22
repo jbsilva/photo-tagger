@@ -221,7 +221,9 @@ KNOWN_OUTPUT_LANGUAGES = (
     "Ukrainian",
     "Vietnamese",
 )
-_LANGUAGE_BY_KEY = {name.casefold(): name for name in KNOWN_OUTPUT_LANGUAGES}
+_LANGUAGE_BY_KEY: frozendict[str, str] = frozendict(
+    {name.casefold(): name for name in KNOWN_OUTPUT_LANGUAGES},
+)
 OTHER_LANGUAGE = "other"
 
 # A model id is a name the server chose, but some servers choose a file path (llama-server reports

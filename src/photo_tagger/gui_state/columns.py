@@ -46,13 +46,15 @@ def status_sort_rank(status: str) -> int:
 
 
 # Short status word shown in the tree's Status column. A photo not generated yet shows nothing.
-_STATUS_LABELS = {
-    PENDING: "",
-    WORKING: gettext_noop("working..."),
-    READY: gettext_noop("ready"),
-    SAVED: gettext_noop("saved ✓"),
-    FAILED: gettext_noop("failed ✗"),
-}
+_STATUS_LABELS: frozendict[str, str] = frozendict(
+    {
+        PENDING: "",
+        WORKING: gettext_noop("working..."),
+        READY: gettext_noop("ready"),
+        SAVED: gettext_noop("saved ✓"),
+        FAILED: gettext_noop("failed ✗"),
+    },
+)
 
 
 def status_label(item: PhotoItem) -> str:
@@ -252,15 +254,17 @@ def thumb_badges(item: PhotoItem, *, has_sidecar: bool) -> list[str]:
 
 
 # What each badge means, for the thumbnail's tooltip: the glyphs alone are too small to explain.
-_BADGE_NOTES = {
-    BADGE_FAILED: gettext_noop("generation failed"),
-    BADGE_SAVED: gettext_noop("saved"),
-    BADGE_UNSAVED: gettext_noop("generated, not saved yet"),
-    BADGE_METADATA: gettext_noop("already has metadata"),
-    BADGE_COPYRIGHT: gettext_noop("has a copyright notice"),
-    BADGE_SIDECAR: gettext_noop("has an XMP sidecar"),
-    BADGE_MIXED_SCRIPT: gettext_noop("mixes writing systems"),
-}
+_BADGE_NOTES: frozendict[str, str] = frozendict(
+    {
+        BADGE_FAILED: gettext_noop("generation failed"),
+        BADGE_SAVED: gettext_noop("saved"),
+        BADGE_UNSAVED: gettext_noop("generated, not saved yet"),
+        BADGE_METADATA: gettext_noop("already has metadata"),
+        BADGE_COPYRIGHT: gettext_noop("has a copyright notice"),
+        BADGE_SIDECAR: gettext_noop("has an XMP sidecar"),
+        BADGE_MIXED_SCRIPT: gettext_noop("mixes writing systems"),
+    },
+)
 
 
 # The failed badge on a photo whose generation worked but whose save did not.

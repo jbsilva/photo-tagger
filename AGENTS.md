@@ -119,6 +119,8 @@ people maintain by hand agree with it.
   `@dataclass` reads the types of its fields when the class is created, which loads a lazy import.
   For a heavy type, add an alias (`type _Stats = Stats`) and use the alias in the field. One case
   still needs the old form, with a comment: a `try` that must catch the failed import.
+- Make a constant lookup table a `frozendict`, so no caller can change it for the rest of the run. A
+  `frozendict` is not a `dict`: check for `Mapping` where either can arrive.
 - Keep code, comments, and docstrings within 100 columns.
 - Write comments and docstrings in plain, simple language. Explain the _why_, not the _what_.
 - Never use an em-dash (`—`) or an en-dash (`–`). Rephrase instead: use a colon, a semicolon,

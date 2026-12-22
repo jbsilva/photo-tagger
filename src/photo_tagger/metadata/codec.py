@@ -663,7 +663,7 @@ def _to_latin_bytes(text: str) -> bytes:
             out.extend(char.encode("cp1252"))
         except UnicodeEncodeError:
             out.extend(char.encode("latin-1"))
-    return bytes(out)
+    return out.take_bytes()
 
 
 def _recovered(value: Any) -> Any:  # noqa: ANN401 - an exiftool value of any JSON type.

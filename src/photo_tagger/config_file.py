@@ -148,19 +148,21 @@ def _parse_uncached(path: Path) -> tuple[dict[str, Any] | None, str | None]:
 
 # The keys that hold a file or folder, by table ("" is the top level). A test keeps this list in
 # step with the Path fields of the settings classes.
-PATH_KEYS: dict[str, tuple[str, ...]] = {
-    "output": ("vocabulary",),
-    "log": ("log_folder",),
-    "artifacts": (
-        "skip_from",
-        "append_to_skip_file",
-        "prompt_file",
-        "summary_file",
-        "csv_file",
-        "cache_file",
-        "lock_file",
-    ),
-}
+PATH_KEYS: frozendict[str, tuple[str, ...]] = frozendict(
+    {
+        "output": ("vocabulary",),
+        "log": ("log_folder",),
+        "artifacts": (
+            "skip_from",
+            "append_to_skip_file",
+            "prompt_file",
+            "summary_file",
+            "csv_file",
+            "cache_file",
+            "lock_file",
+        ),
+    },
+)
 
 
 def resolve_config_paths(data: dict[str, Any], base: Path) -> dict[str, Any]:
@@ -317,21 +319,25 @@ def _coerce_field(annotation: object, value: object) -> object:
 
 # What a raw TOML value must be to stand for a field of each plain type: a string for a Path, an
 # int for a float, and never a bool for a number (TOML's true is no count).
-_SCALAR_FITS: dict[object, Callable[[object], bool]] = {
-    bool: lambda value: isinstance(value, bool),
-    int: lambda value: isinstance(value, int) and not isinstance(value, bool),
-    float: lambda value: isinstance(value, int | float) and not isinstance(value, bool),
-    str: lambda value: isinstance(value, str),
-    Path: lambda value: isinstance(value, str | Path),
-    type(None): lambda value: value is None,
-}
-_CONTAINER_FITS: dict[object, tuple[type, ...]] = {
-    list: (list, tuple),
-    tuple: (list, tuple),
-    set: (list, tuple),
-    frozenset: (list, tuple),
-    dict: (dict,),
-}
+_SCALAR_FITS: frozendict[object, Callable[[object], bool]] = frozendict(
+    {
+        bool: lambda value: isinstance(value, bool),
+        int: lambda value: isinstance(value, int) and not isinstance(value, bool),
+        float: lambda value: isinstance(value, int | float) and not isinstance(value, bool),
+        str: lambda value: isinstance(value, str),
+        Path: lambda value: isinstance(value, str | Path),
+        type(None): lambda value: value is None,
+    },
+)
+_CONTAINER_FITS: frozendict[object, tuple[type, ...]] = frozendict(
+    {
+        list: (list, tuple),
+        tuple: (list, tuple),
+        set: (list, tuple),
+        frozenset: (list, tuple),
+        dict: (dict,),
+    },
+)
 
 
 def _fits(annotation: object, value: object) -> bool:

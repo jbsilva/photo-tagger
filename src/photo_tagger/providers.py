@@ -384,50 +384,54 @@ class ProviderBackend:
         return self.make_provider(base_url, api_key)
 
 
-_BACKENDS: dict[str, ProviderBackend] = {
-    backend.name: backend
-    for backend in (
-        ProviderBackend(
-            name="ollama",
-            label="Ollama",
-            builtin_base_url=BUILTIN_OLLAMA_BASE_URL,
-            build_listing_url=_ollama_listing_url,
-            parse_models=_ollama_model_names,
-            make_provider=_make_ollama,
-        ),
-        ProviderBackend(
-            name="lmstudio",
-            label="LM Studio",
-            builtin_base_url=BUILTIN_LMSTUDIO_BASE_URL,
-            build_listing_url=_openai_listing_url,
-            parse_models=_openai_model_ids,
-            make_provider=_make_openai,
-        ),
-        ProviderBackend(
-            name="llamacpp",
-            label="llama.cpp",
-            builtin_base_url=BUILTIN_LLAMACPP_BASE_URL,
-            build_listing_url=_openai_listing_url,
-            parse_models=_openai_model_ids,
-            make_provider=_make_openai,
-        ),
-        ProviderBackend(
-            name="openai",
-            label="OpenAI",
-            builtin_base_url=BUILTIN_OPENAI_BASE_URL,
-            build_listing_url=_openai_listing_url,
-            parse_models=_openai_model_ids,
-            make_provider=_make_openai,
-            requires_api_key=True,
-        ),
-    )
-}
+_BACKENDS: frozendict[str, ProviderBackend] = frozendict(
+    {
+        backend.name: backend
+        for backend in (
+            ProviderBackend(
+                name="ollama",
+                label="Ollama",
+                builtin_base_url=BUILTIN_OLLAMA_BASE_URL,
+                build_listing_url=_ollama_listing_url,
+                parse_models=_ollama_model_names,
+                make_provider=_make_ollama,
+            ),
+            ProviderBackend(
+                name="lmstudio",
+                label="LM Studio",
+                builtin_base_url=BUILTIN_LMSTUDIO_BASE_URL,
+                build_listing_url=_openai_listing_url,
+                parse_models=_openai_model_ids,
+                make_provider=_make_openai,
+            ),
+            ProviderBackend(
+                name="llamacpp",
+                label="llama.cpp",
+                builtin_base_url=BUILTIN_LLAMACPP_BASE_URL,
+                build_listing_url=_openai_listing_url,
+                parse_models=_openai_model_ids,
+                make_provider=_make_openai,
+            ),
+            ProviderBackend(
+                name="openai",
+                label="OpenAI",
+                builtin_base_url=BUILTIN_OPENAI_BASE_URL,
+                build_listing_url=_openai_listing_url,
+                parse_models=_openai_model_ids,
+                make_provider=_make_openai,
+                requires_api_key=True,
+            ),
+        )
+    },
+)
 
 # Names in CLI/registration order, handy for help text and the consistency test.
 PROVIDER_NAMES: tuple[str, ...] = tuple(_BACKENDS)
 
 # Human spellings of the internal names, for anything user-facing (GUI combo, doctor output).
-PROVIDER_LABELS: dict[str, str] = {name: backend.label for name, backend in _BACKENDS.items()}
+PROVIDER_LABELS: frozendict[str, str] = frozendict(
+    {name: backend.label for name, backend in _BACKENDS.items()},
+)
 
 
 def get_backend(name: str) -> ProviderBackend:

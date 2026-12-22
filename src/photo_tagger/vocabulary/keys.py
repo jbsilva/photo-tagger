@@ -198,48 +198,50 @@ def loose_key(term: str, *, fold_plurals: bool = True) -> str:
 
 # Words the plural rules below get wrong, with the answer for each. "Glasses" (spectacles) is not
 # more than one glass and "news" is not more than one new, so they stay as they are.
-_FIXED_SINGULAR = {
-    **{word: word for word in ("glasses", "news", "series", "species", "means", "physics")},
-    "buses": "bus",
-    "cookies": "cookie",
-    "gases": "gas",
-    "hoodies": "hoodie",
-    "lenses": "lens",
-    "movies": "movie",
-    "selfies": "selfie",
-    "smoothies": "smoothie",
-    "zombies": "zombie",
-    # Irregular plurals that photo keywords use: the rules made "leaves" into "leave".
-    "calves": "calf",
-    "elves": "elf",
-    "halves": "half",
-    "knives": "knife",
-    "leaves": "leaf",
-    "lives": "life",
-    "loaves": "loaf",
-    "scarves": "scarf",
-    "shelves": "shelf",
-    "wives": "wife",
-    "wolves": "wolf",
-    "children": "child",
-    "feet": "foot",
-    "geese": "goose",
-    "mice": "mouse",
-    "oxen": "ox",
-    "teeth": "tooth",
-    "cacti": "cactus",
-    "fungi": "fungus",
-    "echoes": "echo",
-    "heroes": "hero",
-    "mangoes": "mango",
-    "potatoes": "potato",
-    "tomatoes": "tomato",
-    "volcanoes": "volcano",
-}
+_SINGULARS: frozendict[str, str] = frozendict(
+    {
+        **{word: word for word in ("glasses", "news", "series", "species", "means", "physics")},
+        "buses": "bus",
+        "cookies": "cookie",
+        "gases": "gas",
+        "hoodies": "hoodie",
+        "lenses": "lens",
+        "movies": "movie",
+        "selfies": "selfie",
+        "smoothies": "smoothie",
+        "zombies": "zombie",
+        # Irregular plurals that photo keywords use: the rules made "leaves" into "leave".
+        "calves": "calf",
+        "elves": "elf",
+        "halves": "half",
+        "knives": "knife",
+        "leaves": "leaf",
+        "lives": "life",
+        "loaves": "loaf",
+        "scarves": "scarf",
+        "shelves": "shelf",
+        "wives": "wife",
+        "wolves": "wolf",
+        "children": "child",
+        "feet": "foot",
+        "geese": "goose",
+        "mice": "mouse",
+        "oxen": "ox",
+        "teeth": "tooth",
+        "cacti": "cactus",
+        "fungi": "fungus",
+        "echoes": "echo",
+        "heroes": "hero",
+        "mangoes": "mango",
+        "potatoes": "potato",
+        "tomatoes": "tomato",
+        "volcanoes": "volcano",
+    },
+)
 
 # Each answer is its own singular too: the rules read "lens" as a plural and made it "len", so
 # "Lens" and "Lenses" got different keys and never matched.
-_FIXED_SINGULAR |= {singular: singular for singular in _FIXED_SINGULAR.values()}
+_FIXED_SINGULAR = _SINGULARS | {singular: singular for singular in _SINGULARS.values()}
 
 
 def _singularize(text: str) -> str:

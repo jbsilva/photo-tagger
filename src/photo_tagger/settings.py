@@ -286,22 +286,24 @@ class PacingSettings:
 
 
 # The config-file tables and the settings dataclass each one feeds.
-CONFIG_TABLES: dict[str, type] = {
-    "provider": ProviderSettings,
-    "output": OutputSettings,
-    # After [output], which inherits these same fields: later tables win, and [copyright] is the
-    # table the docs name and the GUI saves, so a change made there must not lose to a stale
-    # [output] key.
-    "copyright": CopyrightSettings,
-    "inference": InferenceSettings,
-    "log": LogSettings,
-    "display": DisplaySettings,
-    "artifacts": ArtifactSettings,
-    "filter": FilterSettings,
-    "telemetry": TelemetrySettings,
-    "pacing": PacingSettings,
-    "video": VideoSettings,
-}
+CONFIG_TABLES: frozendict[str, type] = frozendict(
+    {
+        "provider": ProviderSettings,
+        "output": OutputSettings,
+        # After [output], which inherits these same fields: later tables win, and [copyright] is the
+        # table the docs name and the GUI saves, so a change made there must not lose to a stale
+        # [output] key.
+        "copyright": CopyrightSettings,
+        "inference": InferenceSettings,
+        "log": LogSettings,
+        "display": DisplaySettings,
+        "artifacts": ArtifactSettings,
+        "filter": FilterSettings,
+        "telemetry": TelemetrySettings,
+        "pacing": PacingSettings,
+        "video": VideoSettings,
+    },
+)
 
 # Top-level config keys that are plain flags on `tag` (their config key equals the CLI name).
 # `exiftool_path` is deliberately absent: it has no flag and is bridged into the environment.
@@ -318,7 +320,7 @@ def known_config_keys() -> dict[str, frozenset[str]]:
 
 
 # Keys an earlier release read, mapped to the key that took their place, as ``table.key``.
-RENAMED_CONFIG_KEYS = {"language": "interface_language"}
+RENAMED_CONFIG_KEYS: frozendict[str, str] = frozendict({"language": "interface_language"})
 
 
 def ignored_config_keys(config: Mapping[str, object]) -> list[tuple[str, str | None]]:

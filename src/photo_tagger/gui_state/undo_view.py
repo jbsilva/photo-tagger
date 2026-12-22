@@ -20,19 +20,23 @@ from photo_tagger.metadata.undo import (
 # How to read the timestamp a journal's filename starts with, by its width. The shorter one is a
 # journal written before the stamp carried microseconds. Width decides, because strptime is happy
 # to read the second-only stamp under the longer format and land on the wrong time.
-_JOURNAL_STAMP_FORMATS = {20: "%Y%m%d%H%M%S%f", 14: "%Y%m%d%H%M%S"}
+_JOURNAL_STAMP_FORMATS: frozendict[int, str] = frozendict(
+    {20: "%Y%m%d%H%M%S%f", 14: "%Y%m%d%H%M%S"},
+)
 
 
 # What each undo outcome is called in the window. The module's own constants are log-facing
 # identifiers; these are the phrases a user reads next to a file name.
-_UNDO_ACTION_LABELS = {
-    RESTORED: gettext_noop("restored"),
-    DELETED: gettext_noop("deleted"),
-    MISSING: gettext_noop("no longer there"),
-    CHANGED: gettext_noop("changed since the run"),
-    NO_BACKUP: gettext_noop("no backup to restore from"),
-    UNDO_FAILED: gettext_noop("failed"),
-}
+_UNDO_ACTION_LABELS: frozendict[str, str] = frozendict(
+    {
+        RESTORED: gettext_noop("restored"),
+        DELETED: gettext_noop("deleted"),
+        MISSING: gettext_noop("no longer there"),
+        CHANGED: gettext_noop("changed since the run"),
+        NO_BACKUP: gettext_noop("no backup to restore from"),
+        UNDO_FAILED: gettext_noop("failed"),
+    },
+)
 
 
 # Outcomes that mean the file is back as it was; everything else was left alone.

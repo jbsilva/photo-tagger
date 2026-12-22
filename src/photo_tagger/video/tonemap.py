@@ -18,10 +18,10 @@ type Transfer = Literal["hlg", "pq"]
 type Gamut = Literal["bt2020", "bt709", "p3"]
 
 # FFmpeg's AVColorTransferCharacteristic values, as PyAV's frame.color_trc gives them.
-_TRANSFERS: dict[int, Transfer] = {16: "pq", 18: "hlg"}
+_TRANSFERS: frozendict[int, Transfer] = frozendict({16: "pq", 18: "hlg"})
 # FFmpeg's AVColorPrimaries values. HDR is BT.2020 nearly always; a few cameras pair HLG with
 # BT.709 primaries, and some phones with Display P3 (12, SMPTE EG 432).
-_GAMUTS: dict[int, Gamut] = {1: "bt709", 9: "bt2020", 12: "p3"}
+_GAMUTS: frozendict[int, Gamut] = frozendict({1: "bt709", 9: "bt2020", 12: "p3"})
 # FFmpeg's "unspecified": the frame does not say, so the stream's header decides.
 _UNSPECIFIED = 2
 
@@ -42,30 +42,32 @@ _KNEE = 0.8
 
 # Each gamut to BT.709 primaries, in linear light. BT.2020's is the inverse of ITU-R BT.2087's
 # matrix; Display P3's (D65) is the usual one. BT.709 needs none.
-_TO_BT709: dict[Gamut, np.ndarray | None] = {
-    "bt2020": np.array(
-        [
-            [1.6605, -0.5876, -0.0728],
-            [-0.1246, 1.1329, -0.0083],
-            [-0.0182, -0.1006, 1.1187],
-        ],
-    ),
-    "p3": np.array(
-        [
-            [1.2249, -0.2247, 0.0],
-            [-0.0420, 1.0419, 0.0],
-            [-0.0197, -0.0786, 1.0979],
-        ],
-    ),
-    "bt709": None,
-}
+_TO_BT709: frozendict[Gamut, np.ndarray | None] = frozendict(
+    {
+        "bt2020": np.array(
+            [
+                [1.6605, -0.5876, -0.0728],
+                [-0.1246, 1.1329, -0.0083],
+                [-0.0182, -0.1006, 1.1187],
+            ],
+        ),
+        "p3": np.array(
+            [
+                [1.2249, -0.2247, 0.0],
+                [-0.0420, 1.0419, 0.0],
+                [-0.0197, -0.0786, 1.0979],
+            ],
+        ),
+        "bt709": None,
+    },
+)
 _BT709_KNEE = 0.018
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
 
 
 # FFmpeg's AVColorSpace values to the ones swscale takes (PyAV's Colorspace): 709, FCC, 601 (BT.470
 # BG and SMPTE 170M alike), 240M, and BT.2020 (constant luminance too, which swscale lacks).
-_MATRICES = {1: 1, 4: 4, 5: 5, 6: 5, 7: 7, 9: 9, 10: 9}
+_MATRICES: frozendict[int, int] = frozendict({1: 1, 4: 4, 5: 5, 6: 5, 7: 7, 9: 9, 10: 9})
 _BT2020_MATRIX = 9
 
 
