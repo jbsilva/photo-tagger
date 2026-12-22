@@ -89,13 +89,13 @@ def read_fields(
     if not targets:
         return []
 
-    tags = list(dict.fromkeys(tag for spec in specs for tag in spec.tags))
+    tags = list(dict.fromkeys([*spec.tags for spec in specs]))
     try:
         blocks = batched_get_tags(et, files=targets, tags=tags)
     except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_read_fields", file=str(image_path), error=str(exc))
         return []
-    return [reading for spec in specs for reading in readings_for_field(spec, blocks)]
+    return [*readings_for_field(spec, blocks) for spec in specs]
 
 
 def read_all_tags(

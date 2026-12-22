@@ -212,7 +212,7 @@ def test_watch_never_yields_a_file_twice_after_it_vanishes_for_a_poll(tmp_path: 
         watch_batches([flaky, steady], "jpg", interval_seconds=0, should_stop=_stop),
     )
 
-    assert sorted(path for batch in batches for path in batch) == sorted([photo, other])
+    assert sorted([*batch for batch in batches]) == sorted([photo, other])
 
 
 def test_watch_skips_a_file_that_vanishes_between_listing_and_stat(tmp_path: Path) -> None:

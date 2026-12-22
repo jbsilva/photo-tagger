@@ -77,7 +77,7 @@ def _pack(order: _Order, kind: int, values: Sequence[float] | bytes) -> tuple[in
     if isinstance(values, bytes):
         return len(values) + 1, values + b"\0"
     if kind in {_RATIONAL, _SRATIONAL}:
-        flat = [part for value in values for part in (round(value * 1_000_000), 1_000_000)]
+        flat = [*(round(value * 1_000_000), 1_000_000) for value in values]
         return len(values), struct.pack(f"{order}{len(flat)}{_CODES[kind]}", *flat)
     return len(values), struct.pack(f"{order}{len(values)}{_CODES[kind]}", *values)
 

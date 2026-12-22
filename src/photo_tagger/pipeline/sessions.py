@@ -215,7 +215,7 @@ def run_session_passes(
             retryable.extend(
                 path for path in files if path not in settled and path not in unfinished
             )
-            done = {path for session_files in plan.sessions[: index + 1] for path in session_files}
+            done = {*session_files for session_files in plan.sessions[: index + 1]}
             retryable.extend(path for path in image_files if path not in done)
             return _SessionOutcome(successes, retryable, final_failures, interrupted=True)
     return _SessionOutcome(successes, retryable, final_failures)

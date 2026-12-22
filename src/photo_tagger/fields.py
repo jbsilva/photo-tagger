@@ -174,9 +174,7 @@ class ExtraFields:
     @property
     def source_tags(self) -> tuple[str, ...]:
         """Tags :meth:`resolve` reads: what the templates name, and what it keeps."""
-        tags = [
-            tag for template in (self._notice, self._rights) if template for tag in template.tags()
-        ]
+        tags = [*template.tags() for template in (self._notice, self._rights) if template]
         if self.preserve and self.artist:
             tags += ARTIST_READ_TAGS
         if self.preserve and self.writes_notice:
@@ -224,10 +222,7 @@ class ExtraFields:
     def preview(self, year: int) -> dict[str, str]:
         """Render the tags for a photo taken in *year* with nothing on it yet, for a preview."""
         values = {
-            tag: value
-            for template in (self._notice, self._rights)
-            if template
-            for tag, value in sample_values(template, year).items()
+            **sample_values(template, year) for template in (self._notice, self._rights) if template
         }
         return replace(self, preserve=False).resolve(values)
 

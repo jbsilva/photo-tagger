@@ -198,7 +198,7 @@ def iter_field_presence(
     first = next(batches, None)
     if first is None:
         return
-    tags = sorted({tag for tags in FIELD_PRESENCE_TAGS.values() for tag in tags})
+    tags = sorted({*tags for tags in FIELD_PRESENCE_TAGS.values()})
     try:
         with managed_helper(et) as helper:
             for chunk in chain((first,), batches):

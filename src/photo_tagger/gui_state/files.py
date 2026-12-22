@@ -177,7 +177,7 @@ def file_dialog_name_filters(extensions: str) -> list[str]:
     if configured:
         label = _("Your file types ({patterns})")
         filters.append(label.format(patterns=_glob_patterns(configured)))
-    known = sorted({ext for _name, exts in KNOWN_IMAGE_FORMATS for ext in exts})
+    known = sorted({*exts for _name, exts in KNOWN_IMAGE_FORMATS})
     filters.append(_("All known image formats ({patterns})").format(patterns=_glob_patterns(known)))
     filters.extend(f"{name} ({_glob_patterns(exts)})" for name, exts in KNOWN_IMAGE_FORMATS)
     filters.append(_("All files (*)"))

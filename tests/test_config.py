@@ -264,9 +264,8 @@ def test_every_bounded_flag_uses_the_range_of_its_setting() -> None:
             if not bounds:
                 continue
             validators = [
-                validator
+                *(getattr(parameter, "validator", None) or ())
                 for parameter in flag_hints[name].__metadata__
-                for validator in (getattr(parameter, "validator", None) or ())
             ]
             kwargs = bounds[0].validator_kwargs()
             assert any(

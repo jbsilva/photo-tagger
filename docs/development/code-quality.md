@@ -48,7 +48,7 @@ uv run poe zuban
 ```
 
 It cannot parse unpacking in a comprehension (`[*row for row in rows]`, new in Python 3.15) yet.
-Ignore the syntax errors that it reports for those lines.
+Ignore the syntax errors that it reports for those lines, and the undefined names that follow.
 
 If both checkers refuse a line for a good reason, one comment covers the two:
 `# type: ignore[arg-type, ty:invalid-argument-type]`.

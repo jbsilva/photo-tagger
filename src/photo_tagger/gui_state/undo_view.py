@@ -95,10 +95,7 @@ def reverted_images(records: Iterable[WriteRecord], results: Iterable[UndoResult
     for record in records:
         images.setdefault(Path(record.target), []).append(record.image)
     reverted = (
-        image
-        for result in results
-        if result.action in UNDO_OK_ACTIONS
-        for image in images.get(result.target, ())
+        *images.get(result.target, ()) for result in results if result.action in UNDO_OK_ACTIONS
     )
     return list(dict.fromkeys(reverted))
 

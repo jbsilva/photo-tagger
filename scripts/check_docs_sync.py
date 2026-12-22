@@ -144,7 +144,7 @@ def _stale_flags(known: set[str]) -> list[str]:
 def main() -> int:
     """Compare the docs against the live CLI and report every disagreement."""
     commands, parameters = _cli_surface()
-    known_flags = {name for names in parameters for name in names} | BUILTIN_FLAGS
+    known_flags = {*names for names in parameters} | BUILTIN_FLAGS
     # main() takes --config out before cyclopts parses, so no command declares it.
     known_flags.add(CONFIG_FLAG)
 

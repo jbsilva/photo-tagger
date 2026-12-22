@@ -266,7 +266,7 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     # A category invented by the organize pass is a legitimate parent even though it is not itself
     # a kept keyword; a parent from the census is only allowed if it (or its variant winner)
     # survived the trim.
-    organized = {segment for chain in result.chains.values() for segment in chain}
+    organized = {*chain for chain in result.chains.values()}
     aliases_of = _aliases_by_term(result, kept, winner_by_key)
     lines = []
     for term in kept:

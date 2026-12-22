@@ -209,9 +209,9 @@ uv run poe hooks        # prek run -a (all pre-commit hooks)
 ```
 
 `uv run poe zuban` is a second opinion on demand: a strict, mypy-compatible check that no hook or CI
-job runs. It cannot parse unpacking in a comprehension yet, so ignore its syntax errors there. A
-line that both checkers refuse for a good reason takes one comment for the two:
-`# type: ignore[arg-type, ty:invalid-argument-type]`.
+job runs. It cannot parse unpacking in a comprehension yet, so ignore its syntax errors there and
+the undefined names that follow from them. A line that both checkers refuse for a good reason takes
+one comment for the two: `# type: ignore[arg-type, ty:invalid-argument-type]`.
 
 The configuration of `pycroscope` is under `[tool.pycroscope]` in `pyproject.toml`. pycroscope does
 not find this file by itself. If you run it directly, always pass `--config-file pyproject.toml`.

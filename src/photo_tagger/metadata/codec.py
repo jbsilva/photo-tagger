@@ -699,10 +699,9 @@ def iptc_recoding(
     if current is None or current.get(IPTC_CHARSET_TAG) in IPTC_UTF8_VALUES:
         return {}
     iptc_values = [
-        item
+        *(value if isinstance(value, list) else [value])
         for tag, value in pending.items()
         if _tag_family(tag) == "IPTC"
-        for item in (value if isinstance(value, list) else [value])
     ]
     if all(str(item).isascii() for item in iptc_values):
         return {}

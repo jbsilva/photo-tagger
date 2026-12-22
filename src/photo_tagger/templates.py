@@ -297,9 +297,7 @@ def _parse_chain(body: str, flag: str) -> Chain:
     """Parse the text between a placeholder's braces."""
     pieces = _split_chain(body, flag)
     in_chain = len(pieces) > 1
-    sources = [
-        source for piece in pieces for source in _parse_source(piece, body, flag, in_chain=in_chain)
-    ]
+    sources = [*_parse_source(piece, body, flag, in_chain=in_chain) for piece in pieces]
     return Chain(tuple(sources), f"{{{body}}}")
 
 

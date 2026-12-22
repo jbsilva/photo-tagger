@@ -213,10 +213,9 @@ def meta_flags(tokens: list[str]) -> frozenset[str]:
         with contextlib.suppress(KeyError):
             command = app[tokens[0]]
     takes_value = {
-        name
+        *argument.names
         for argument in command.assemble_argument_collection()
         if argument.token_count() != (0, False)
-        for name in argument.names
     }
     found: set[str] = set()
     value_next = False

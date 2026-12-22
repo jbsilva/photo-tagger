@@ -462,7 +462,7 @@ class Vocabulary:
         model echoes a vocabulary line verbatim, because ``parse_hierarchical_keyword`` reads ``>``
         leaf-first and ``|`` root-first.
         """
-        paths = [chain for term in self.terms for chain in self._chains_of(term)]
+        paths = [*self._chains_of(term) for term in self.terms]
         covered = {" | ".join(chain[:depth]) for chain in paths for depth in range(1, len(chain))}
         return [line for chain in paths if (line := " | ".join(chain)) not in covered]
 

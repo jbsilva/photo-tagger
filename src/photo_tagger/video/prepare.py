@@ -195,7 +195,7 @@ def _best_of(scored: list[list[Candidate]]) -> list[Candidate]:
 
     A clip shot at night is dark from end to end: one dark tile beats no answer.
     """
-    every = [candidate for segment in scored for candidate in segment]
+    every = [*segment for segment in scored]
     return [max(every, key=lambda candidate: candidate.sharpness)] if every else []
 
 
