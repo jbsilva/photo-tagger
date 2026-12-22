@@ -148,6 +148,10 @@ def copy_with_metadata(source: Path, target: Path) -> None:
         existed = os.path.lexists(target)
         try:
             _system_copy(source, target)
+        except FileExistsError:
+            # Another process made the target after the check: copyfile left it alone, and so
+            # must this.
+            raise
         except BaseException:
             if not existed:
                 _discard_partial_copy(target)

@@ -1,5 +1,6 @@
 """Tests for the one atomic text write every report, state, and config file goes through."""
 
+import errno
 import os
 import stat
 import sys
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from photo_tagger.atomic import write_text_atomic
+from photo_tagger.atomic import copy_with_metadata, write_text_atomic
 
 
 def test_write_text_atomic_creates_parents_and_replaces_content(tmp_path: Path) -> None:
@@ -168,6 +169,30 @@ def test_a_copy_whose_source_is_gone_leaves_the_file_already_at_the_target(
     with patch.object(sys, "platform", "linux"), pytest.raises(FileNotFoundError):
         copy_with_metadata(tmp_path / "gone.jpg", target)
     assert target.read_bytes() == b"earlier backup"
+
+
+def test_a_system_copy_beaten_to_the_target_leaves_the_other_file(tmp_path: Path) -> None:
+    """
+    Another process made the target between the existence check and the copy: it is not ours.
+
+    copyfile refuses to replace it (EEXIST), and deleting the "partial copy" deleted that other
+    process's backup.
+    """
+    source = tmp_path / "a.jpg"
+    source.write_bytes(b"photo")
+    target = tmp_path / "a.jpg_original"
+
+    def beaten(_source: Path, destination: Path) -> None:
+        destination.write_bytes(b"the other process's backup")
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(destination))
+
+    with (
+        patch.object(sys, "platform", "darwin"),
+        patch("photo_tagger.atomic._system_copy", beaten),
+        pytest.raises(FileExistsError),
+    ):
+        copy_with_metadata(source, target)
+    assert target.read_bytes() == b"the other process's backup"
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the system copyfile is macOS only")
