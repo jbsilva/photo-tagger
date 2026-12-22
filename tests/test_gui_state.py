@@ -2509,7 +2509,8 @@ def test_photos_for_pass_picks_what_each_extra_pass_re_runs() -> None:
         proposal=ProposalSnapshot(),
     )
     clean = PhotoItem(path=Path("/c.jpg"), status=READY, proposal=ProposalSnapshot())
-    batch = [failed, mixed, clean]
+    edited = replace(mixed, path=Path("/d.jpg"), edited_fields={"title"})
+    batch = [failed, mixed, clean, edited]
 
     assert photos_for_pass(RERUN_FAILED, batch) == [failed]
     assert photos_for_pass(RERUN_MIXED_SCRIPT, batch) == [mixed]

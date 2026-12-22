@@ -332,11 +332,12 @@ def photos_for_pass(name: str, items: Iterable[PhotoItem]) -> list[PhotoItem]:
 
     The failed ones (excluding permanent failures that a retry cannot fix), or the ones whose
     generated text mixes writing systems: a second answer often comes back in one script, the way a
-    second attempt often succeeds.
+    second attempt often succeeds. A photo edited by hand is left out: the answer would replace the
+    edit, and nobody asked for this pass.
     """
     if name == RERUN_FAILED:
         return [item for item in failed_generations(items) if not item.permanent_failure]
-    return [item for item in items if item.foreign_terms]
+    return [item for item in items if item.foreign_terms and not item.edited]
 
 
 def failed_generations(items: Iterable[PhotoItem]) -> list[PhotoItem]:
