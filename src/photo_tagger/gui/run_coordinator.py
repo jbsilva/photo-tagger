@@ -1272,18 +1272,22 @@ class RunCoordinator(QObject):
         if self._harmonize_job.running or self.busy() or gap <= 0:
             return False
         self._host.commit_current()
-        keywords = {
-            item.path: list(item.keywords)
-            for item in self._host.items.values()
-            if item.has_proposal
-        }
-        if not keywords:
+        items = self._host.items
+        keywords = {item.path: list(item.keywords) for item in items.values() if item.has_proposal}
+        # A chained step belongs to its batch: photos of an earlier run (a SAVED one would go back
+        # to READY) must not change under the chained save. They still have their say in what their
+        # shoot calls a thing, or a retried photo would keep "Ospreys" beside their "Osprey".
+        only = set(keywords)
+        if chained:
+            only &= {item.path for item in self._chain.batch_items(items)}
+        if not only:
             if announce:
                 self.status.emit(harmonize_summary(HarmonizeResult()))
             return False
         self._harmonize_chained = chained
         worker = HarmonizeWorker(
             keywords,
+            only=only,
             gap_minutes=gap,
             output_language=(
                 plan.options.output_language

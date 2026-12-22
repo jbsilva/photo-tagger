@@ -1838,6 +1838,30 @@ def test_harmonizing_makes_a_shoot_agree_with_itself(
     assert "harmonized" in window._status.text()  # noqa: SLF001
 
 
+@pytest.mark.parametrize("in_batch", [0, 1])
+def test_a_chained_harmonization_leaves_photos_outside_its_batch(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    in_batch: int,
+) -> None:
+    """The chain after a run changes that run's photos, not every proposal in the window."""
+    a, b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window._items[str(a)].keywords = ["Osprey"]  # noqa: SLF001
+    window._items[str(b)].keywords = ["Ospreys"]  # noqa: SLF001
+    monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
+    window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+    mine, other = (a, b) if in_batch == 0 else (b, a)
+    before = list(window._items[str(other)].keywords)  # noqa: SLF001
+    window.runs._chain.generated_keys = [str(mine)]  # noqa: SLF001 - a batch of one
+
+    assert window.runs._start_harmonize(announce=False, chained=True)  # noqa: SLF001
+    _drain_harmonize(window)
+
+    # One of the two spellings loses the vote; only a photo of the batch may be the one to change.
+    assert window._items[str(other)].keywords == before  # noqa: SLF001
+
+
 def test_cancel_during_a_manual_harmonize_keeps_the_keywords(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -1889,6 +1913,7 @@ def test_a_finished_run_harmonizes_when_a_gap_is_set(
     window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
+    window.runs._chain.generated_keys = [str(a), str(b)]  # noqa: SLF001
 
     window.runs._after_generation()  # noqa: SLF001
     _drain_harmonize(window)
@@ -1913,7 +1938,8 @@ def test_a_chained_harmonize_uses_the_gap_its_batch_began_with(
         trigger=TRIGGER_BATCH,
         paths=[a, b],
     )
-    window.runs._chain.begin([], use_cache=True, plan=plan)  # noqa: SLF001
+    batch = [window._items[str(a)], window._items[str(b)]]  # noqa: SLF001
+    window.runs._chain.begin(batch, use_cache=True, plan=plan)  # noqa: SLF001
     window._keyword_rules_dialog._session_gap_box.setValue(0.0)  # noqa: SLF001 - changed mid-run
 
     window.runs._after_generation()  # noqa: SLF001
@@ -1942,7 +1968,8 @@ def test_a_chained_harmonize_raises_the_alert_when_it_ends(
         trigger=TRIGGER_BATCH,
         paths=[a, b],
     )
-    window.runs._chain.begin([], use_cache=True, plan=plan)  # noqa: SLF001
+    batch = [window._items[str(a)], window._items[str(b)]]  # noqa: SLF001
+    window.runs._chain.begin(batch, use_cache=True, plan=plan)  # noqa: SLF001
 
     window.runs._on_generate_finished()  # noqa: SLF001
     assert raised == []  # the shoot is still to be harmonized

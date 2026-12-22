@@ -16,7 +16,7 @@ from photo_tagger.vocabulary.sessions import harmonize_shoot, plan_sessions
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from pathlib import Path
 
     from photo_tagger.vocabulary import Vocabulary
@@ -105,6 +105,7 @@ def harmonize_sessions(
     gap_minutes: float,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     user_vocabulary: Vocabulary | None = None,
+    only: Collection[Path] | None = None,
 ) -> HarmonizeResult:
     """
     Group the generated photos into shoots and make each shoot's keywords agree with itself.
@@ -114,6 +115,9 @@ def harmonize_sessions(
     instead. Either way the vocabulary comes from the session's own output, which is what makes it
     deterministic.
 
+    With *only*, the other photos of a shoot vote on its keywords but keep their own, and a shoot
+    with none of *only* in it is left out.
+
     Returns an empty result when the feature is off (*gap_minutes* of zero) or there is nothing to
     group.
     """
@@ -122,7 +126,12 @@ def harmonize_sessions(
     if plan is None:
         return HarmonizeResult()
     changed: dict[str, list[str]] = {}
-    for session in plan.sessions:
+    sessions = [
+        session
+        for session in plan.sessions
+        if only is None or any(path in only for path in session)
+    ]
+    for session in sessions:
         _vocabulary, snapped = harmonize_shoot(
             keywords_by_path,
             session,
@@ -130,9 +139,11 @@ def harmonize_sessions(
             user_vocabulary=user_vocabulary,
         )
         changed.update(
-            (str(path), words) for path, words in snapped.items() if words != keywords_by_path[path]
+            (str(path), words)
+            for path, words in snapped.items()
+            if words != keywords_by_path[path] and (only is None or path in only)
         )
-    return HarmonizeResult(keywords=changed, sessions=len(plan.sessions))
+    return HarmonizeResult(keywords=changed, sessions=len(sessions))
 
 
 def harmonize_summary(result: HarmonizeResult, *, applied: int | None = None) -> str:

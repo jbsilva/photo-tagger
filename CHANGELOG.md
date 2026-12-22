@@ -44,6 +44,7 @@ This file lists all notable changes to this project. The format follows the
   `--max-terms`, keeps the synonyms of terms that `--organize` folds, and counts the files of one
   shot once.
 - GUI: undo refreshes both photos of a RAW+JPEG pair.
+- GUI: the harmonization after a run changes only the photos of that run.
 
 ### Changed
 

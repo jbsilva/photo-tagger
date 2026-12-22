@@ -2308,6 +2308,28 @@ def test_harmonize_sessions_keeps_separate_shoots_apart(tmp_path: Path) -> None:
     assert (result.sessions, result.keywords) == (2, {})
 
 
+def test_harmonize_sessions_changes_only_the_photos_asked_for(tmp_path: Path) -> None:
+    """The rest of the shoot votes, so a retried photo joins it, but keeps its own keywords."""
+    first = _photo(tmp_path / "a.jpg", 0)
+    second = _photo(tmp_path / "b.jpg", 3)
+    retried = _photo(tmp_path / "c.jpg", 6)
+    outlier = _photo(tmp_path / "d.jpg", 9)
+    evening = _photo(tmp_path / "e.jpg", 300)
+    keywords = {
+        first: ["Osprey"],
+        second: ["Osprey"],
+        retried: ["Ospreys"],
+        outlier: ["Ospreys"],
+        evening: ["Sunset"],
+    }
+    keywords[_photo(tmp_path / "f.jpg", 12)] = ["Osprey"]
+
+    result = harmonize_sessions(keywords, gap_minutes=30, only={retried})
+
+    # The outlier would change too in a run of its own, and the evening is another shoot.
+    assert (result.sessions, result.keywords) == (1, {str(retried): ["Osprey"]})
+
+
 def test_harmonize_summary_describes_each_outcome() -> None:
     """The status line has to say something useful whether or not anything moved."""
     assert "generate some photos first" in harmonize_summary(HarmonizeResult())

@@ -830,10 +830,12 @@ class HarmonizeWorker(QObject):
         gap_minutes: float,
         output_language: str,
         vocabulary: Vocabulary | None = None,
+        only: set[Path] | None = None,
     ) -> None:
         """Store the generated keywords to harmonize; nothing runs until :meth:`run`."""
         super().__init__()
         self._keywords = keywords_by_path
+        self._only = only
         self._gap_minutes = gap_minutes
         self._output_language = output_language
         self._vocabulary = vocabulary
@@ -846,6 +848,7 @@ class HarmonizeWorker(QObject):
                 gap_minutes=self._gap_minutes,
                 output_language=self._output_language,
                 user_vocabulary=self._vocabulary,
+                only=self._only,
             )
         except Exception as exc:  # noqa: BLE001
             # Harmonization is a refinement of proposals that are already usable; a broken
