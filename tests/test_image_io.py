@@ -297,6 +297,21 @@ def test_an_image_with_premultiplied_alpha_is_put_on_white() -> None:
     assert _to_rgb(clear).getpixel((0, 0)) == (255, 255, 255)
 
 
+@pytest.mark.parametrize("with_profile", [False, True])
+def test_an_rgb_png_with_a_color_key_is_put_on_white(tmp_path: Path, *, with_profile: bool) -> None:
+    """A tRNS color key makes an RGB pixel clear: it must not come out as its stored red."""
+    img = Image.new("RGB", (16, 16), (255, 0, 0))
+    path = tmp_path / "keyed.png"
+    from PIL import ImageCms  # noqa: PLC0415
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    img.save(path, transparency=(255, 0, 0), icc_profile=profile if with_profile else None)
+
+    content = prepare_image_for_agent(path)
+
+    assert _decoded_pixel(content) == pytest.approx((255, 255, 255), abs=_JPEG_TOLERANCE)
+
+
 def _png_header_only(path: Path, width: int, height: int) -> Path:
     """
     Write a PNG that claims *width* x *height* but holds no pixels.

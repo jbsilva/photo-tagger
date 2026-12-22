@@ -227,7 +227,8 @@ def _lab_to_rgb(img: Image.Image) -> Image.Image:
 
 def _to_rgb(img: Image.Image) -> Image.Image:
     """Convert to RGB for the JPEG, compositing any transparency onto white rather than black."""
-    if img.mode == "RGB":
+    # An RGB image can still have a color key (a PNG's tRNS) that makes some pixels clear.
+    if img.mode == "RGB" and "transparency" not in img.info:
         return img
     if img.mode in _WIDE_GRAY_MODES:
         logger.info("scaling_16_bit_grayscale")
@@ -311,9 +312,10 @@ def _shrink_then_convert(img: Image.Image, max_size: int) -> Image.Image:
     The color conversion ran on every pixel of the full image before the scale-down: seconds and
     hundreds of megabytes for a 200 MP TIFF headed for a 640 px JPEG. An indexed image is expanded
     first, keeping its profile: as indexes it was never converted, and a Display P3 GIF or PNG
-    reached the model with its colors read as sRGB.
+    reached the model with its colors read as sRGB. An RGB image with a color key is expanded too:
+    the resize blends the key color away, and the profile step drops the key.
     """
-    if img.mode in {"P", "PA", "RGBa"}:
+    if img.mode in {"P", "PA", "RGBa"} or (img.mode == "RGB" and "transparency" in img.info):
         img = img.convert("RGBA")  # RGBa is RGBA with premultiplied alpha
     img = _to_8bit_keeping_profile(img)
     logger.info("resizing_image", max_size=max_size)
