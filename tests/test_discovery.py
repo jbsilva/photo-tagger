@@ -757,3 +757,12 @@ def test_a_skip_list_that_is_not_utf8_is_a_clean_error(tmp_path: Path) -> None:
     assert appender is not None
     appender(tmp_path / "a.jpg")
     assert skip_file.read_bytes().endswith(b"a.jpg" + os.linesep.encode())
+
+
+def test_an_appender_that_cannot_make_its_lock_file_does_not_raise(tmp_path: Path) -> None:
+    """The photo is already tagged; the lock's OSError counted it as failed."""
+    appender = make_skip_list_appender(tmp_path / "skip.txt")
+    assert appender is not None
+    with patch("filelock.FileLock.acquire", side_effect=PermissionError("read-only")):
+        appender(tmp_path / "a.jpg")
+    assert not (tmp_path / "skip.txt").exists()

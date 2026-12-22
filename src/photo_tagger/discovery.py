@@ -643,6 +643,16 @@ def make_skip_list_appender(skip_file: Path | None) -> Callable[[Path], None] | 
                 error=str(exc),
             )
             return
+        except OSError as exc:
+            # The lock file cannot be made (a folder that is missing or read-only): the photo is
+            # tagged, and a list that cannot be kept must not turn that into a failure.
+            logger.warning(
+                "append_skip_file_write_failed",
+                file=str(skip_file),
+                entry=entry,
+                error=str(exc),
+            )
+            return
         logger.debug("appended_to_skip_file", file=str(skip_file), entry=entry)
 
     return append
