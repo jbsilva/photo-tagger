@@ -2,8 +2,8 @@
 // README at: https://github.com/devcontainers/templates/tree/main/src/python
 {
   "name": "photo-tagger",
-  // Matches requires-python (>=3.14) in pyproject.toml.
-  "image": "mcr.microsoft.com/devcontainers/python:3.14-bookworm",
+  // Matches requires-python (>=3.15) in pyproject.toml.
+  "image": "mcr.microsoft.com/devcontainers/python:3.15-bookworm",
 
   // Install uv + ExifTool, sync the dev/test deps from uv.lock, and install the git hooks.
   "postCreateCommand": "bash scripts/dev-setup.sh",

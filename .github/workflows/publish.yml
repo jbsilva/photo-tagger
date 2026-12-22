@@ -19,6 +19,11 @@ concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
 
+# pycroscope is pinned to a commit (see pyproject.toml), which uv must build from source. Nothing
+# here runs it, and the release job builds no third-party source.
+env:
+  UV_NO_GROUP: pycroscope
+
 jobs:
   build:
     name: Build distribution

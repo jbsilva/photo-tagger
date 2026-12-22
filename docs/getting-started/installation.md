@@ -4,7 +4,7 @@ icon: lucide/download
 
 # Installation
 
-photo-tagger is a Python 3.14+ command-line tool. Install it once with the tool manager that you
+photo-tagger is a Python 3.15+ command-line tool. Install it once with the tool manager that you
 prefer. Then make sure that ExifTool is on your `PATH`. After that, you can start to tag photos.
 
 ## End-user install
@@ -33,6 +33,13 @@ ExifTool separately.
 
     ```bash
     uv tool upgrade photo-tagger
+    ```
+
+    If you installed photo-tagger under Python 3.14, uv keeps that Python and the last release that
+    supports it. Move the tool to Python 3.15 once:
+
+    ```bash
+    uv tool upgrade --python 3.15 photo-tagger
     ```
 
 === "pixi"
@@ -149,7 +156,8 @@ checks to run before committing.
 
 ## System requirements
 
-photo-tagger needs Python 3.14 or newer plus two external libraries that are not Python packages.
+photo-tagger needs Python 3.15 plus two external libraries that are not Python packages. uv, pixi,
+and conda install Python 3.15 for you if you do not have it.
 
 [ExifTool](https://exiftool.org/) does the actual metadata reading and writing. photo-tagger drives
 the `exiftool` binary through pyexiftool, and needs ExifTool 13.00 or later. The conda-forge

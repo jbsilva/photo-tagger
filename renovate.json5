@@ -112,7 +112,7 @@
       enabled: false,
     },
     // requires-python is a deliberate minimum-supported-version decision, not a routine dependency
-    // floor: bumping it to the latest patch (e.g. >=3.14,<4 -> >=3.14.7,<4) would needlessly narrow
+    // floor: bumping it to the latest patch (e.g. >=3.15,<4 -> >=3.15.3,<4) would needlessly narrow
     // who can install the package. "replace" is what holds it back: the global "bump" strategy
     // above would otherwise raise the floor even though the range already covers the new release.
     // dependencyDashboardApproval alone gates the pull request, not the lookup, so a

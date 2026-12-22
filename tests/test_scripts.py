@@ -186,13 +186,15 @@ def test_macos_bundle_version_rejects_non_version() -> None:
         ("cat notes | git apply --check", True),
         ("If git is not set up, pass --no-cache.", False),
         ("The brew formula works; --dry-run shows the plan.", False),
+        ("uv run photo-tagger --dry-run", False),
+        ("    uv tool upgrade --python 3.15 photo-tagger", True),
     ],
 )
 def test_only_a_command_of_another_tool_hides_its_flags(line: str, *, skipped: bool) -> None:
     """Prose that names git or brew must not hide a stale photo-tagger flag on the same line."""
     mod = _load_script("check_docs_sync")
 
-    assert bool(mod._FOREIGN_COMMAND_RE.search(line)) is skipped  # noqa: SLF001
+    assert mod._is_foreign_command(line) is skipped  # noqa: SLF001
 
 
 def test_compiling_reports_fuzzy_entries_and_refuses_an_orphan_catalog(

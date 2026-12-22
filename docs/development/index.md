@@ -20,7 +20,7 @@ directly on your machine.
     Open the repository in VS Code with the Dev Containers extension, or start a GitHub Codespace.
     [`.devcontainer/devcontainer.json`](https://github.com/jbsilva/photo-tagger/blob/main/.devcontainer/devcontainer.json)
     describes the container. This file builds the container from the
-    `mcr.microsoft.com/devcontainers/python:3.14-bookworm` image and runs
+    `mcr.microsoft.com/devcontainers/python:3.15-bookworm` image and runs
     [`scripts/dev-setup.sh`](https://github.com/jbsilva/photo-tagger/blob/main/scripts/dev-setup.sh) as
     its `postCreateCommand`.
 
@@ -50,7 +50,7 @@ directly on your machine.
 
 !!! warning
 
-    photo-tagger requires Python 3.14+ and ExifTool. RAW decoding also needs libraw. The rawpy wheels
+    photo-tagger requires Python 3.15+ and ExifTool. RAW decoding also needs libraw. The rawpy wheels
     include it. An Intel Mac may need `brew install libraw`. See
     [Installation](../getting-started/installation.md) for the full list of requirements.
 

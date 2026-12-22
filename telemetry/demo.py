@@ -109,7 +109,7 @@ def _demo_envelope(
         "arch": arch,
         "os": install["os"],
         "os_release": "24.3.0" if install["os"] == "Darwin" else "6.8.0",
-        "python_version": "3.14.0",
+        "python_version": "3.15.3",
         "cpu": cpu,
         "gpu": gpu,
         "cpu_count": cpu_count,

@@ -16,6 +16,11 @@ concurrency:
 permissions:
   contents: read
 
+# pycroscope is pinned to a commit (see pyproject.toml), which uv must build from source. Only the step
+# that runs it may do so; --no-build refuses it everywhere else.
+env:
+  UV_NO_GROUP: pycroscope
+
 jobs:
   unit-tests:
     runs-on: ${{ matrix.os }}
@@ -185,8 +190,11 @@ jobs:
 
       - name: pycroscope static analysis
         # Same invocation as the pre-commit hook; a hookless fork PR must not bypass it.
+        env:
+          UV_NO_GROUP: ""
         run: >-
-          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
+          uv run --locked --no-build --no-binary-package photo-tagger
+          --no-binary-package pycroscope --extra gui --extra video
           pycroscope --config-file pyproject.toml
 
       - name: import-linter layering

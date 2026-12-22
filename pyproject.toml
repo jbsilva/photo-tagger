@@ -3,7 +3,7 @@ name = "photo-tagger"
 version = "0.12.0b1"
 description = "CLI tool to describe photos and add keywords using AI"
 readme = "README.md"
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.15,<3.16"
 authors = [{ name = "Julio Batista Silva", email = "python@juliobs.com" }]
 license = "MIT"
 license-files = ["LICENSE"]
@@ -22,7 +22,7 @@ classifiers = [
     "Intended Audience :: End Users/Desktop",
     "Natural Language :: English",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Multimedia",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Image Recognition",
@@ -66,7 +66,6 @@ dev = [
     "bandit>=1.9.4",
     "import-linter>=2.18",
     "poethepoet>=0.49.0",
-    "pycroscope>=0.5.0",
     "ruff>=0.17.8",
     "zizmor>=1.33.1",
     "zuban>=0.11.2",
@@ -76,6 +75,11 @@ docs = [
 ]
 mutation = [
     "mutmut>=3.10.0",
+]
+# Apart from dev while [tool.uv.sources] pins it to a commit: uv must build it from source, and CI
+# builds no third-party source, except in the one step that runs pycroscope.
+pycroscope = [
+    "pycroscope>=0.5.0",
 ]
 package = [
     "pyinstaller>=6.22.3",
@@ -108,6 +112,13 @@ photo-tagger-gui = "photo_tagger.gui:launch"
 
 [tool.uv]
 exclude-newer = "1 day"
+default-groups = ["dev", "pycroscope"]
+
+# The fixes for Python 3.15's lazy imports are merged but not released: 0.5.0 reports every use of a
+# lazily imported name as an error. Drop this at the next release and raise the floor to it,
+# and move pycroscope back into the dev group.
+[tool.uv.sources]
+pycroscope = { git = "https://github.com/JelleZijlstra/pycroscope", rev = "5791a9c11a1ef0ef1122ddb0b66645d6e10d9ce4" }
 
 [tool.uv.exclude-newer-package]
 cyclopts = "6 hours"
@@ -252,7 +263,7 @@ cmd = "node --experimental-detect-module --test telemetry/worker.test.mjs"
 [tool.ruff]
 line-length = 100
 indent-width = 4
-target-version = "py314"
+target-version = "py315"
 fix = true
 unsafe-fixes = false
 

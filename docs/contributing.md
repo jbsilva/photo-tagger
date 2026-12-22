@@ -12,15 +12,15 @@ pull request must pass.
 
 Before you write any code, set up a working environment. Install the dependencies and the git hooks
 in it. The [Development](development/index.md) section gives the steps for both the dev container
-and the local setup. It also lists the requirements: Python 3.14+, ExifTool, and libraw for RAW
+and the local setup. It also lists the requirements: Python 3.15+, ExifTool, and libraw for RAW
 decoding.
 
 ## Code style
 
 The code follows a few conventions that the linters and reviewers expect:
 
-- Python 3.14+ modern syntax: PEP 695 generics, `match` and structural pattern matching, and
-    `except` without parentheses are all permitted.
+- Python 3.15+ modern syntax: PEP 695 generics, `match` and structural pattern matching, `lazy`
+    imports, and `except` without parentheses are all permitted.
 - 100-column width for code, comments, and docstrings.
 - Plain, simple language in comments and docstrings. Explain the *why*, not the *what*.
 - Small, focused functions: if a function grows deeply nested or hard to test, refactor it before

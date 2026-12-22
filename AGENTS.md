@@ -112,7 +112,7 @@ people maintain by hand agree with it.
 
 ## Code style
 
-- Python 3.14: use modern syntax. PEP 695 generics, `match`, structural pattern matching, and PEP
+- Python 3.15: use modern syntax. PEP 695 generics, `match`, structural pattern matching, and PEP
   758 `except` without parentheses (`except ValueError, TypeError:`) are all fine.
 - Keep code, comments, and docstrings within 100 columns.
 - Write comments and docstrings in plain, simple language. Explain the _why_, not the _what_.

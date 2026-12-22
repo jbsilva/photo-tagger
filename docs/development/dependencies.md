@@ -38,10 +38,10 @@ The project splits its non-core dependencies in two ways. Each way has a differe
     PyPI wheels of PyAV bundle an FFmpeg built with libx264 and libx265, so that FFmpeg is under the
     GPL. A user who installs the extra accepts that. A bundle that we ship (the PyInstaller app)
     must not include it without a decision on the license.
-- `[dependency-groups]` (`dev`, `test`, `docs`, `package`) are contributor tooling. `package` holds
-    PyInstaller, for the macOS app bundle. The project does not publish them to end users. You sync
-    them with `uv sync --group dev --group test`. CI installs the linters, type checker, test
-    runner, and docs builder the same way.
+- `[dependency-groups]` (`dev`, `pycroscope`, `test`, `docs`, `package`) are contributor tooling.
+    `package` holds PyInstaller, for the macOS app bundle. The project does not publish them to end
+    users. You sync them with `uv sync --group dev --group test`. CI installs the linters, type
+    checker, test runner, and docs builder the same way.
 
 To work on the GUI or the video code locally, sync the extras alongside the dev groups. The poe
 tasks `test`, `test-gui`, `typecheck`, and `pycroscope` install the extras they need themselves:

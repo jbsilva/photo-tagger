@@ -1,7 +1,7 @@
 # Photo Tagger
 
 [![MIT License](https://img.shields.io/badge/license-MIT-007EC7.svg?style=flat-square)](https://github.com/jbsilva/photo-tagger/blob/main/LICENSE)
-[![Python 3.14+](https://img.shields.io/badge/python-3.14+-blue.svg?style=flat-square)](https://www.python.org/downloads/)
+[![Python 3.15+](https://img.shields.io/badge/python-3.15+-blue.svg?style=flat-square)](https://www.python.org/downloads/)
 [![PyPI version](https://img.shields.io/pypi/v/photo-tagger.svg?style=flat-square)](https://pypi.org/project/photo-tagger)
 [![Documentation](https://img.shields.io/badge/docs-docs.tagger.photo-blue.svg?style=flat-square)](https://docs.tagger.photo/)
 [![Conda Forge version](https://anaconda.org/conda-forge/photo-tagger/badges/version.svg)](https://anaconda.org/conda-forge/photo-tagger)
@@ -57,7 +57,7 @@ Full documentation: <https://docs.tagger.photo/>
 
 ## Requirements
 
-- Python 3.14+
+- Python 3.15+
 - [ExifTool](https://exiftool.org/) 13.00 or later, available on `PATH`, or its path in the
   `exiftool_path` key or the `PHOTO_TAGGER_EXIFTOOL` variable
 - A vision-language model (for example Qwen-VL). It can run in Ollama, LM Studio, or llama.cpp on

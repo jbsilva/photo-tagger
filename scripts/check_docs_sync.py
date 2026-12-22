@@ -16,13 +16,10 @@ imports the app. Exits 0 when the docs agree with the CLI, 1 otherwise.
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+lazy from cyclopts import App
 
 from photo_tagger.cli.app import CONFIG_FLAG, app
-
-
-if TYPE_CHECKING:
-    from cyclopts import App
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +54,8 @@ _FOREIGN_COMMAND_RE = re.compile(
     r"(?:^\s*|[`|;&(]\s*|\$\s+)"
     r"(?:uv|uvx|pip|pipx|conda|mamba|pixi|brew|pybabel|exiftool|zensical|prek|git|gpgconf)\b",
 )
+# Here photo-tagger is the package uv acts on, not the command that takes the flags.
+_UV_TOOL_RE = re.compile(r"\buv tool (?:install|upgrade)\b")
 
 
 def _flag_names(target: App) -> list[tuple[str, ...]]:
@@ -122,12 +121,19 @@ def _missing_flags(parameters: list[tuple[str, ...]]) -> list[str]:
     ]
 
 
+def _is_foreign_command(line: str) -> bool:
+    """Say whether *line* runs another tool, so its flags are not ours."""
+    if not _FOREIGN_COMMAND_RE.search(line):
+        return False
+    return "photo-tagger" not in line or _UV_TOOL_RE.search(line) is not None
+
+
 def _stale_flags(known: set[str]) -> list[str]:
     """Report flag-shaped tokens in the user-facing docs that the CLI no longer accepts."""
     problems = []
     for path in _doc_paths():
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if _FOREIGN_COMMAND_RE.search(line) and "photo-tagger" not in line:
+            if _is_foreign_command(line):
                 continue
             for token in sorted(set(_FLAG_RE.findall(line)) - known):
                 rel = path.relative_to(ROOT)
