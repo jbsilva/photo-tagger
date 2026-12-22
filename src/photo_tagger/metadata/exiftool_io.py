@@ -17,6 +17,7 @@ from exiftool.exceptions import ExifToolException, ExifToolExecuteError, ExifToo
 from loguru import logger
 
 from photo_tagger.config import exiftool_executable
+from photo_tagger.errors import PhotoTaggerError
 from photo_tagger.metadata.codec import escaped_line_breaks
 from photo_tagger.metadata.tags import IGNORE_MINOR_ERRORS, MINOR_ERROR_MARKER
 from photo_tagger.metadata.write_plan import existing_sidecar
@@ -187,6 +188,15 @@ def parse_exiftool_version(text: str) -> tuple[int, int]:
         return (0, 0)
 
 
+class ExifToolTooOldError(PhotoTaggerError, ExifToolVersionError):
+    """
+    The ExifTool found is older than :data:`MINIMUM_EXIFTOOL_VERSION`.
+
+    A domain error, so each command ends with exit 1 and this message: as pyexiftool's own error, it
+    ended them with a traceback and a crash report. Ubuntu 24.04 ships such an ExifTool (12.76).
+    """
+
+
 def check_exiftool_version(text: str) -> None:
     """
     Refuse an ExifTool older than :data:`MINIMUM_EXIFTOOL_VERSION`.
@@ -199,7 +209,7 @@ def check_exiftool_version(text: str) -> None:
             f"ExifTool {text.strip()} is too old: photo-tagger needs {MINIMUM_EXIFTOOL_VERSION} "
             "or later (https://exiftool.org)"
         )
-        raise ExifToolVersionError(msg)
+        raise ExifToolTooOldError(msg)
 
 
 def metadata_targets(image_path: Path) -> list[str]:

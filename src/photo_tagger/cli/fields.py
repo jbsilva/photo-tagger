@@ -57,6 +57,7 @@ from photo_tagger.errors import (
     DiscoveryError,
     FieldError,
     MetadataReadError,
+    PhotoTaggerError,
 )
 from photo_tagger.fields import SHOWN_FIELDS
 from photo_tagger.logging_setup import quiet_console_logging
@@ -74,6 +75,7 @@ from photo_tagger.metadata import (
     write_photo,
 )
 from photo_tagger.metadata.codec import one_spelling_each
+from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
 from photo_tagger.metadata.undo import open_journal
 from photo_tagger.metadata.write_plan import plan_writes
 
@@ -121,6 +123,12 @@ def _stop_on_missing_file(console: Console, exc: FileNotFoundError) -> NoReturn:
         console.print(f"[red]ExifTool not found: {escape_markup(str(exc))}[/red]")
     else:
         console.print(f"[red]File not found: {escape_markup(os.fsdecode(exc.filename))}[/red]")
+    raise SystemExit(1) from exc
+
+
+def _stop_on_error(console: Console, exc: PhotoTaggerError) -> NoReturn:
+    """End the command with exit 1 and the error's own message."""
+    console.print(f"[red]{escape_markup(str(exc))}[/red]")
     raise SystemExit(1) from exc
 
 
@@ -235,6 +243,8 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
                 _show_one(console, image_file, all_tags=all_tags, as_json=as_json, et=helper)
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
+    except ExifToolTooOldError as exc:
+        _stop_on_error(errors, exc)
 
 
 @dataclass(slots=True)
@@ -421,9 +431,8 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
             _preview_fields(console, image_files, fields, output)
         except FileNotFoundError as exc:
             _stop_on_missing_file(errors, exc)
-        except MetadataReadError as exc:
-            errors.print(f"[red]{escape_markup(str(exc))}[/red]")
-            raise SystemExit(1) from exc
+        except (MetadataReadError, ExifToolTooOldError) as exc:
+            _stop_on_error(errors, exc)
         return
 
     journal = open_journal(datetime.now(tz=UTC), enabled=undo_log)
@@ -432,6 +441,8 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
         _write_fields(image_files, fields, output=output, journal=journal, tally=tally)
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
+    except ExifToolTooOldError as exc:
+        _stop_on_error(errors, exc)
     except KeyboardInterrupt as exc:
         # The photos written so far stay written: say how many, and where undo finds them.
         telemetry.note(written=tally.written, failed=len(tally.failed))

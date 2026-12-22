@@ -55,6 +55,7 @@ from photo_tagger.errors import (
     BatchError,
     PhotoTaggerError,
 )
+from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
 from photo_tagger.settings import resolve_sidecar_mode
 from photo_tagger.watch import watch_batches
 
@@ -230,6 +231,8 @@ def _tag_watch_batch(
         # One bad batch must not end the watch: the next photo to land deserves its turn.
         logger.error("watch_batch_had_failures", error=str(exc))
         return exc.totals.success if isinstance(exc.totals, BatchTotals) else 0
+    except ExifToolTooOldError:
+        raise  # no later batch can do better: the watch would offer these photos for ever
     except PhotoTaggerError as exc:
         # A batch that could not run at all (a provider gone for a while, a folder that
         # could not be read) is the same: the watch waits for the next photo. Its photos

@@ -55,6 +55,7 @@ from photo_tagger.metadata import (
     PhotoChanges,
     WritePolicy,
 )
+from photo_tagger.metadata.exiftool_io import check_exiftool_version
 from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal
 from photo_tagger.metadata.write_plan import WriteTarget
 from photo_tagger.pacing import SECONDS_PER_MINUTE
@@ -2457,6 +2458,29 @@ def test_watch_keeps_going_after_a_batch_with_failures(tmp_path: Path) -> None:
     assert len(calls) == expected_batches
 
 
+def test_watch_stops_on_an_exiftool_that_is_too_old(tmp_path: Path) -> None:
+    """Every batch would fail the same way, and the watch offered the same photos for ever."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    _settled_photo(inbox / "a.cr3")
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(
+            cli_run,
+            "process_batch",
+            side_effect=lambda *_a, **_k: check_exiftool_version("12.76"),
+        ) as process,
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.app(["watch", "--input", str(inbox)])
+
+    assert stopped.value.code == 1
+    process.assert_called_once()
+
+
 def test_watch_keeps_going_after_a_batch_that_could_not_run(tmp_path: Path) -> None:
     """A provider gone for a while ended the whole watch on its first batch."""
     inbox = tmp_path / "inbox"
@@ -4260,6 +4284,40 @@ def test_show_and_set_name_a_missing_exiftool(
 
     assert exit_info.value.code == 1
     assert "ExifTool not found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["show"],
+        ["set", "--artist", "Ada"],
+        ["set", "--artist", "Ada", "--dry-run"],
+        ["vocabulary", "--output", "keywords.txt"],
+    ],
+)
+def test_a_command_names_an_exiftool_that_is_too_old(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    """Ubuntu 24.04's ExifTool 12.76 ended these with a traceback and a crash report."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    monkeypatch.chdir(tmp_path)
+
+    @contextlib.contextmanager
+    def too_old(_et: object) -> Iterator[None]:
+        check_exiftool_version("12.76")
+        yield
+
+    monkeypatch.setattr(cli_fields, "managed_helper", too_old)
+    monkeypatch.setattr("photo_tagger.vocabulary.build.managed_helper", too_old)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app([*command, "--input", str(image)])
+
+    assert exit_info.value.code == 1
+    assert "12.76 is too old" in " ".join(capsys.readouterr().err.split())
 
 
 def test_show_names_a_vanished_photo_rather_than_exiftool(

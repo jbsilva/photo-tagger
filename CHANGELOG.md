@@ -19,6 +19,8 @@ This file lists all notable changes to this project. The format follows the
 - A run with several workers on photos and videos no longer fails photos with "bound to a different
   event loop" after a worker analyzed a video.
 - `--duty` rests during a `watch` that tags one photo per batch; it never rested before.
+- `tag`, `watch`, `show`, `set`, and `vocabulary` stop with a clear message when ExifTool is older
+  than 13.00, as Ubuntu 24.04's is; they crashed before.
 - A telemetry state file that is not UTF-8 no longer stops `tag`, `watch`, or `telemetry off`.
 - A write that raises fails one photo, not its whole shoot batch.
 

@@ -39,6 +39,7 @@ from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import managed_helper, read_keyword_sets
+from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
 from photo_tagger.vocabulary.matcher import (
     extract_lightroom_csv_keywords,
     loose_key,
@@ -133,7 +134,7 @@ def census_from_photos(
                 for path, keywords in read.items():
                     shots.setdefault(path.with_suffix(""), []).extend(_chains_of(keywords))
                 logger.debug("keyword_census_progress", read=start + len(batch), total=len(paths))
-    except OSError as exc:
+    except (OSError, ExifToolTooOldError) as exc:
         msg = f"could not read keywords from photos: {exc}"
         raise DiscoveryError(msg) from exc
     census = KeywordCensus()
