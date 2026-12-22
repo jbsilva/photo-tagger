@@ -82,6 +82,22 @@ def test_journal_is_created_on_the_first_record(tmp_path: Path) -> None:
     assert payload["size"] == len("xmp")
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["a\u2028b.cr3", "a\x85b.cr3", f"a{chr(0xDCFF)}b.cr3"],
+    ids=["line-separator", "next-line", "undecodable"],
+)
+def test_journal_keeps_a_photo_with_an_unusual_name(tmp_path: Path, name: str) -> None:
+    """Reading splits on more than a newline, and a name that is not UTF-8 cannot be encoded."""
+    target = tmp_path / "a.xmp"
+    target.write_text("xmp")
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    journal.record(tmp_path / name, target, created=True)
+
+    assert [Path(record.image) for record in read_journal(journal.path)] == [tmp_path / name]
+
+
 def test_journal_records_an_exiftool_backup_when_one_exists(tmp_path: Path) -> None:
     """An overwritten file is recorded with the backup that can restore it."""
     target = tmp_path / "a.xmp"

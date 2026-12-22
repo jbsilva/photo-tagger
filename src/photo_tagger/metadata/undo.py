@@ -486,7 +486,7 @@ class UndoJournal:
 
     def _append_locked(self, record: WriteRecord) -> None:
         """Serialize one record to the journal while holding ``self._lock``."""
-        line = json.dumps(asdict(record), ensure_ascii=False) + "\n"
+        line = _journal_line(record)
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             # Owner only: a journal names every photo a run wrote, with its folders.
@@ -513,6 +513,16 @@ def open_journal(started_at: datetime, *, enabled: bool = True) -> UndoJournal |
     journal = UndoJournal(runs_dir() / _journal_name(started_at))
     logger.debug("undo_journal_ready", file=str(journal.path))
     return journal
+
+
+def _journal_line(record: WriteRecord) -> str:
+    """
+    Serialize one record as a line of plain ASCII.
+
+    JSON escapes what a file name may hold and a text file may not: a Unicode line separator would
+    split the line on reading, and a name that is not UTF-8 could not be written at all.
+    """
+    return json.dumps(asdict(record)) + "\n"
 
 
 def read_journal(path: Path) -> list[WriteRecord]:
@@ -796,7 +806,7 @@ def settle_journal(
     remaining = [record for record in records if record.target not in put_back]
     if not remaining:
         return _retire_journal(path)
-    text = "".join(json.dumps(asdict(record), ensure_ascii=False) + "\n" for record in remaining)
+    text = "".join(_journal_line(record) for record in remaining)
     try:
         write_text_atomic(path, text)
     except OSError as exc:

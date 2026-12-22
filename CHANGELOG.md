@@ -24,6 +24,7 @@ This file lists all notable changes to this project. The format follows the
 - `tag`, `watch`, `show`, `set`, and `vocabulary` stop with a clear message when ExifTool is older
   than 13.00, as Ubuntu 24.04's is; they crashed before.
 - A telemetry state file that is not UTF-8 no longer stops `tag`, `watch`, or `telemetry off`.
+- Undo no longer skips a photo whose name holds a Unicode line separator.
 - Undo restores a photo that a failed or interrupted write had already changed, and no longer fails
   for good on a photo of another owner in a shared folder.
 - A write that raises fails one photo, not its whole shoot batch.
