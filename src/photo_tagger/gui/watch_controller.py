@@ -259,3 +259,5 @@ class WatchController(QObject):
             timeout_ms=_WATCH_STOP_TIMEOUT_MS,
             detached_event="gui_watch_stop_timed_out",
         )
+        # The window closing never runs stop(), which is the other place the cache is closed.
+        self._memory.close()

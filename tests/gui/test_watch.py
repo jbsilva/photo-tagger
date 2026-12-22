@@ -503,6 +503,16 @@ def test_a_watch_batch_borrows_the_watch_s_earlier_photos_and_cache(
     assert (manual.earlier, manual.shared_cache) == ((), None)
 
 
+def test_closing_the_window_closes_the_watch_cache(window: gui.MainWindow) -> None:
+    """Close runs teardown, not stop: the in-memory cache of an active watch must close there."""
+    _earlier, cache = window._watch._memory.lend([Path("/a.jpg")], namespace="ns")  # noqa: SLF001
+    assert cache is not None
+
+    window._watch.teardown()  # noqa: SLF001
+
+    assert window._watch._memory._cache is None  # noqa: SLF001
+
+
 def test_a_watch_batch_pairs_with_earlier_photos_and_leaves_the_cache_open(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
