@@ -160,7 +160,9 @@ def _candidates(
 
     Keyframes first: each decodes alone. A keyframe seek lands at or before its time, so with
     sparse keyframes it can land in an earlier segment; when none lands inside this one, one exact
-    seek to the segment's middle decodes forward instead (slower, so only one).
+    seek to the segment's middle decodes forward instead (slower, so only one). A clip of one frame
+    has nothing at or after that middle, and its frame sits before the first segment: when no
+    segment of the clip has a frame yet, the first frame of the clip stands in.
     """
     found: list[Candidate] = []
     for target in segment.times:
@@ -170,6 +172,10 @@ def _candidates(
     if not found:
         middle = segment.times[len(segment.times) // 2]
         frame = reader.frame_at(middle, exact=True, tile_side=tile_side)
+        if frame is not None:
+            _keep(frame, frames, found)
+    if not found and not frames:
+        frame = reader.frame_at(0.0, exact=False, tile_side=tile_side)
         if frame is not None:
             _keep(frame, frames, found)
     return found

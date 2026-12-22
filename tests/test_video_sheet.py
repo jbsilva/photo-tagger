@@ -127,6 +127,23 @@ def test_a_half_second_clip_gets_one_tile() -> None:
     assert len(prepared.times) == 1
 
 
+def test_a_clip_of_one_frame_gets_one_tile(tmp_path: Path) -> None:
+    """Its only frame is at 0 s, before the first segment starts, and it is still the answer."""
+    av = pytest.importorskip("av")
+    path = tmp_path / "one_frame.mp4"
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream("mpeg4", rate=10)
+        stream.codec_context.width, stream.codec_context.height = 64, 48
+        stream.codec_context.pix_fmt = "yuv420p"
+        frame = av.VideoFrame.from_ndarray(np.full((48, 64, 3), 120, np.uint8), format="rgb24")
+        container.mux(stream.encode(frame))
+        container.mux(stream.encode(None))
+
+    prepared = prepare_video_for_agent(path)
+
+    assert len(prepared.times) == 1
+
+
 def test_the_settings_reach_the_sheet() -> None:
     """A smaller sheet is a smaller JPEG, and a lower quality gives other bytes."""
     clip = VIDEOS / "landscape.mp4"
