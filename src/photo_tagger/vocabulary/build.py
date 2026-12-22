@@ -40,9 +40,9 @@ from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import managed_helper, read_keyword_sets
 from photo_tagger.metadata.exiftool_io import ExifToolTooOldError
-from photo_tagger.vocabulary.matcher import (
+from photo_tagger.vocabulary.keys import loose_key
+from photo_tagger.vocabulary.keyword_file import (
     extract_lightroom_csv_keywords,
-    loose_key,
     parse_keyword_lines,
     read_vocabulary_text,
 )

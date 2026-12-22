@@ -3778,7 +3778,7 @@ def test_a_generation_plan_gives_each_pass_its_own_hints_and_cache_rule() -> Non
     from photo_tagger.gui_state.connection import Connection  # noqa: PLC0415
     from photo_tagger.gui_state.runs import GenerateOptions, GenerationPlan  # noqa: PLC0415
     from photo_tagger.vocabulary import Vocabulary  # noqa: PLC0415
-    from photo_tagger.vocabulary.matcher import parse_keyword_lines  # noqa: PLC0415
+    from photo_tagger.vocabulary.keyword_file import parse_keyword_lines  # noqa: PLC0415
 
     vocabulary = Vocabulary.from_entries(parse_keyword_lines("gegenlicht\n"))
     plan = GenerationPlan(

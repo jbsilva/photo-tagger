@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from photo_tagger.vocabulary import Vocabulary
-from photo_tagger.vocabulary.matcher import is_inflection
+from photo_tagger.vocabulary.keys import is_inflection
 from photo_tagger.vocabulary.sessions import (
     SessionPlan,
     _most_common_chain,

@@ -594,6 +594,7 @@ source_modules = [
     "photo_tagger.templates",
     "photo_tagger.video.quality",
     "photo_tagger.video.sampling",
+    "photo_tagger.vocabulary.keys",
     "photo_tagger.vocabulary.trim",
 ]
 forbidden_modules = [
@@ -621,12 +622,15 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 # The build may call the model's organize pass; that pass only reads the trim's result types. An
 # import from organize back into build would bring the old cycle back.
-name = "The vocabulary build sits on the organize pass, which sits on the trim"
+name = "The vocabulary modules import only the ones below them"
 type = "layers"
 layers = [
     "photo_tagger.vocabulary.build",
     "photo_tagger.vocabulary.organize",
     "photo_tagger.vocabulary.trim",
+    "photo_tagger.vocabulary.matcher",
+    "photo_tagger.vocabulary.keyword_file",
+    "photo_tagger.vocabulary.keys",
 ]
 
 [[tool.importlinter.contracts]]

@@ -27,7 +27,8 @@ from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
 from photo_tagger.metadata.write_plan import pairs_by_name
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
-from photo_tagger.vocabulary.matcher import _Entry, is_inflection
+from photo_tagger.vocabulary.keys import is_inflection
+from photo_tagger.vocabulary.keyword_file import KeywordEntry
 
 
 if TYPE_CHECKING:
@@ -305,7 +306,7 @@ def build_session_vocabulary(
     for concept, count in totals.items():
         canonical_totals[canonical[concept]] += count
 
-    entries: list[_Entry] = []
+    entries: list[KeywordEntry] = []
     for concept, _count in sorted(canonical_totals.items(), key=lambda item: (-item[1], item[0])):
         if (seen := merged_chains.get(concept)) is not None and seen:
             chain = _spell(_most_common_chain(seen), spellings)
@@ -315,7 +316,7 @@ def build_session_vocabulary(
         # distance, so "Landschaften" finds "Landschaft" only by being named. Built as an entry,
         # not a "{...}" line, so a brace or a "|" in a spelling cannot break the parse.
         variants = [spelling for spelling in spellings[concept] if spelling != chain[-1]]
-        entries.append(_Entry(chain=chain, synonyms=variants))
+        entries.append(KeywordEntry(chain=chain, synonyms=variants))
     return Vocabulary.from_entries(entries, fold_plurals=fold_plurals)
 
 

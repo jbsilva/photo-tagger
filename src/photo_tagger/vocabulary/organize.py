@@ -52,7 +52,7 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, one_line
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
-from photo_tagger.vocabulary.matcher import is_word_mark
+from photo_tagger.vocabulary.keys import is_word_mark
 from photo_tagger.vocabulary.trim import (
     DROP_SYNONYM,
     Dropped,

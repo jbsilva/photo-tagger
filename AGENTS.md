@@ -49,10 +49,11 @@ module owns one part of that pipeline:
   saves all pass it a `PhotoChanges` and a `WritePolicy`. `prompt_context.py` turns what a photo
   already carries into the prompt's metadata section. `keywords.py`: the merge logic for
   hierarchical keywords.
-- `vocabulary/`: controlled vocabulary matching (`matcher.py`), the library census and shared
-  `build_vocabulary()` (`build.py`), the pure trimming rules (`trim.py`), optional model
-  organization (`organize.py`), and shoot harmonization (`sessions.py`). `build.py` may import
-  `organize.py`, and both import `trim.py`, never the other way (an import-linter contract).
+- `vocabulary/`: controlled vocabulary matching (`matcher.py`), the keys it compares by (`keys.py`),
+  the file reader (`keyword_file.py`), the library census and shared `build_vocabulary()`
+  (`build.py`), the pure trimming rules (`trim.py`), optional model organization (`organize.py`),
+  and shoot harmonization (`sessions.py`). `build.py` may import `organize.py`, and both import
+  `trim.py`, never the other way (an import-linter contract).
 - `script_guard.py`: flags generated text that mixes writing systems (a CJK word in English output).
   It is pure and knows no languages. It reads the dominant script from the text itself and does not
   map `--output-language` to a script. Thus callers run it again on cache replays, and the cache

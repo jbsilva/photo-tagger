@@ -12,66 +12,44 @@ subject agree with each other. Both then run through the same matcher.
 
 Matching is deliberately layered, cheapest first: exact (case-insensitive), then a loose key that
 ignores punctuation and spacing. A model's keyword is never matched by edit distance: no such rule
-tells a typo from another real word ("Bride" is not "Bridge"). Session clustering still uses the
-bounded fuzzy ratio below, among a shoot's own words. Only the loose key is language-specific, and
-only in one place: folding an English plural onto its singular. That folding is applied for English
-output and skipped for every other language, because its rules are wrong elsewhere (German "Alles"
-would collapse onto "Alle") and useless in a script they cannot even see (Russian "птицы").
-Everything else here is language-neutral: case folding, punctuation, and the fuzzy ratio work the
-same on any script.
+tells a typo from another real word ("Bride" is not "Bridge"). The keys, the English plural rules,
+and the bounded fuzzy ratio that session clustering uses among a shoot's own words are in
+:mod:`photo_tagger.vocabulary.keys`; :mod:`photo_tagger.vocabulary.keyword_file` reads the file.
 
 Languages that inflect more than English get less unification for free, so the vocabulary file's
 ``{synonym}`` syntax is the reliable way to declare that "птицы" is "Птица".
 """
 
-import csv
 import difflib
-import io
-import re
-import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
 from loguru import logger
 
-from photo_tagger.config import CONFIG_PATH_HINT, DEFAULT_OUTPUT_LANGUAGE
-from photo_tagger.errors import PhotoTaggerError
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
 from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
+from photo_tagger.vocabulary.keys import (
+    folds_plurals,
+    fuzzy_key_match,
+    is_inflection,
+    loose_key,
+    singular_alternatives,
+    strip_accents,
+)
+from photo_tagger.vocabulary.keyword_file import (
+    KeywordEntry,
+    VocabularyError,
+    entry_from_string,
+    extract_lightroom_csv_keywords,
+    parse_keyword_lines,
+    read_vocabulary_text,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-
-class VocabularyError(PhotoTaggerError):
-    """The vocabulary file is missing, unreadable, or contains no usable terms."""
-
-
-# Past this size the file is the wrong file rather than a big catalog. It is generous on purpose:
-# a Lightroom catalog that has been tagged by a tool rather than by hand runs to six figures of
-# keywords, and refusing one of those would be refusing the very catalog a vocabulary is for.
-# Whatever the limit, checking it early beats reading a gigabyte of something else into memory.
-_MAX_FILE_CHARS = 5_000_000
-# What the on-disk size has to be divided by before it can be compared with a character count.
-_UTF8_MAX_BYTES_PER_CHAR = 4
-
-# Similarity a fuzzy candidate must reach to count as the same term, and the rule that it must
-# start with the same letter. Session clustering uses them to fold one word's variants among a
-# shoot's own keywords, without folding genuinely different concepts together. The ratio is
-# length-aware by construction: one wrong letter in "Osprey" scores 0.83 and passes, while the
-# same edit in "Duck" scores 0.75 and does not, which is the behavior we want on short words. The
-# first-letter rule covers what the ratio alone misses, where an extra leading letter makes
-# another real word ("Eagle" and "Beagle" score 0.91).
-_FUZZY_CUTOFF = 0.82
-
-# Shortest the longer of two keys must be before the fuzzy pass will compare them at all. A short
-# word has too few characters for the ratio to mean much: German "Alles" and "Alle" score 0.89, as
-# would any short word next to itself plus a letter. Long words are where the ratio earns its keep,
-# and that holds in any language ("Landschaften" and "Landschaft" score 0.91, "Закаты" and "Закат"
-# 0.91). The measure is the pair, not the query: which of the two is being looked up says nothing
-# about how much signal they carry between them.
-_FUZZY_MIN_CHARS = 6
 
 # How many times the prompt's listing a catalog must be before loading it warns that the model sees
 # only a small part of it.
@@ -81,66 +59,10 @@ _LARGE_FACTOR = 40
 # so it is capped to keep the token cost bounded on a large catalog.
 _PROMPT_MAX_ENTRIES = 120
 
-# Shortest last word the plural rules touch. "s" and "as" are a letter and a word, not plurals, and
-# stripping the "s" of "Bird's" (key "bird s") left a key that ends in a space: a second pass over
-# that key gave another key, so the same term could index and look up under two keys.
-_MIN_PLURAL_CHARS = 3
-
-# A comment needs a space after the hash. Lightroom catalogs are full of hashtag-shaped keywords
-# ("#Diversity", "#1"), and dropping those as comments loses real terms; nobody writes a comment
-# without the space.
-_COMMENT_RE = re.compile(r"^#(\s|$)")
-
-_SYNONYM_RE = re.compile(r"\{([^{}]*)\}")
-# Python's "\w" leaves out the combining marks (Unicode Mn and Mc): the vowel signs and the vowel
-# killer of Devanagari, the tone marks of Thai, the points of Arabic and Hebrew. They are part of
-# the word, so a key may not turn them into spaces (see _blank_symbols).
-_NON_ALPHANUMERIC_RE = re.compile(r"[^\w\s]+|_+", re.UNICODE)
-_WHITESPACE_RE = re.compile(r"\s+")
-
-
-def fuzzy_key_match(key: str, candidates: Iterable[str]) -> str | None:
-    """
-    Return the candidate closest to *key*, or None when none is close enough to trust.
-
-    Both inputs are loose keys (see :func:`loose_key`). Used by session clustering, to fold the
-    inflected forms of one word among a shoot's own keywords.
-    """
-    pool = [
-        other
-        for other in candidates
-        if other[:1] == key[:1] and max(len(key), len(other)) >= _FUZZY_MIN_CHARS
-    ]
-    close = difflib.get_close_matches(key, pool, n=1, cutoff=_FUZZY_CUTOFF)
-    return close[0] if close else None
-
-
 # How alike an unmatched keyword and a term must be for the run to name the pair. Loose on
 # purpose: it only feeds a report that a person reads, and a typo of a short word (Ospray, 0.83)
 # scores lower than many pairs of real words.
 _NEAR_MATCH_CUTOFF = 0.8
-
-# How alike a word and its two-letter-longer form must be to count as one word. "Landschaft" and
-# "Landschaften" (0.91) are; "Architekt" and "Architektur" (0.90), and "Fotograf" and "Fotografie"
-# (0.89), are two words that happen to share a stem.
-_TWO_LETTER_ENDING_SIMILARITY = 0.9
-
-
-def is_inflection(word: str, other: str) -> bool:
-    """
-    Say whether one of *word* and *other* is the other with an inflectional ending added.
-
-    One letter always may be (a plural, a case). Two may only on a long stem, since that is where a
-    derivation (Fotograf, Fotografie) looks most like an inflection. Three or more never are.
-    """
-    shorter, longer = sorted((word, other), key=len)
-    if not longer.startswith(shorter):
-        return False
-    added = len(longer) - len(shorter)
-    if added <= 1:
-        return True
-    similarity = 2 * len(shorter) / (len(shorter) + len(longer))
-    return added == 2 and similarity > _TWO_LETTER_ENDING_SIMILARITY  # noqa: PLR2004 - two letters
 
 
 def _distinct_levels(chain: list[str], *, fold_plurals: bool) -> list[str]:
@@ -160,427 +82,6 @@ def _distinct_levels(chain: list[str], *, fold_plurals: bool) -> list[str]:
             seen.add(key)
             kept.append(level)
     return kept[::-1]
-
-
-def folds_plurals(output_language: str) -> bool:
-    """
-    Report whether *output_language* is one this module knows how to singularize.
-
-    English only, and deliberately so: :func:`_singularize` encodes English morphology, which is
-    wrong for other languages rather than merely unhelpful. The name is matched loosely because
-    ``--output-language`` is free text ("English", "british english", "en", "en-US").
-
-    Examples:
-        >>> folds_plurals("English"), folds_plurals("en")
-        (True, True)
-        >>> folds_plurals("German"), folds_plurals("Русский")
-        (False, False)
-    """
-    normalized = output_language.strip().casefold()
-    return (
-        "english" in normalized
-        or normalized in ("en", "eng")
-        or normalized.startswith(("en-", "en_"))
-    )
-
-
-def _is_selector(char: str) -> bool:
-    """Say whether *char* is a variation selector, which only picks how the one before is drawn."""
-    return "\ufe00" <= char <= "\ufe0f" or "\U000e0100" <= char <= "\U000e01ef"
-
-
-def is_word_mark(char: str) -> bool:
-    """
-    Say whether *char* is a combining mark that is part of a word: a vowel sign, a tone, a point.
-
-    A variation selector is a mark too, but no part of the word. Kept, the one in most emoji was all
-    that was left of "❤️" and of "☀️", and the two were one keyword.
-    """
-    return unicodedata.category(char) in {"Mn", "Mc"} and not _is_selector(char)
-
-
-def _blank_symbols(text: str) -> str:
-    """
-    Replace each symbol or punctuation character of *text* with a space, and keep the word marks.
-
-    Examples:
-        >>> _blank_symbols("bird-of-prey")
-        'bird of prey'
-        >>> _blank_symbols("ป่า")
-        'ป่า'
-    """
-    if text.isascii():
-        return _NON_ALPHANUMERIC_RE.sub(" ", text)
-    return "".join(
-        char if char.isalnum() or char.isspace() or is_word_mark(char) else " "
-        for char in text
-        if not _is_selector(char)
-    )
-
-
-def _is_accent(char: str) -> bool:
-    """
-    Say whether *char* is a mark that a missing accent may leave out.
-
-    Only the marks of the scripts that are written with and without them (Latin, Greek, Cyrillic,
-    Arabic, Hebrew), and the dot under some Hindi letters, which many leave out. A Thai tone
-    mark or a Devanagari vowel killer changes the word: "ป่า" (forest) and "ปา" (to throw) are two
-    words.
-    """
-    return unicodedata.combining(char) > 0 and (
-        char < "\u0370"
-        or "\u0483" <= char <= "\u0487"
-        or "\u0591" <= char <= "\u05c7"
-        or "\u064b" <= char <= "\u065f"
-        or char in "\u0670\u093c"
-        or "\u1ab0" <= char <= "\u1dff"
-        or "\u20d0" <= char <= "\u20ff"
-        or "\ufe20" <= char <= "\ufe2f"
-    )
-
-
-def strip_accents(text: str) -> str:
-    """
-    Drop the accents of *text*, for a match that a model's missing accent must not break.
-
-    Only the marks that Unicode splits off a letter go: "ß" and "ø" are letters of their own.
-
-    Examples:
-        >>> strip_accents("são paulo")
-        'sao paulo'
-        >>> strip_accents("straße")
-        'straße'
-    """
-    split = unicodedata.normalize("NFD", text)
-    return unicodedata.normalize("NFC", "".join(c for c in split if not _is_accent(c)))
-
-
-def loose_key(term: str, *, fold_plurals: bool = True) -> str:
-    """
-    Return a comparison key that ignores case, punctuation, and spacing.
-
-    With *fold_plurals* (English output) a trailing plural is folded too. Case folding is Unicode
-    aware, so this is as useful for "ПТИЦА" or "STRASSE" as for "Osprey".
-
-    Examples:
-        >>> loose_key("Bird-of-Prey")
-        'bird of prey'
-        >>> loose_key("Ospreys")
-        'osprey'
-        >>> loose_key("Alles", fold_plurals=False)
-        'alles'
-    """
-    # NFC first: an accent typed as its own mark (e + U+0301) is the same letter as é.
-    cleaned = _blank_symbols(unicodedata.normalize("NFC", term).casefold())
-    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
-    return _singularize(cleaned) if fold_plurals else cleaned
-
-
-# Words the plural rules below get wrong, with the answer for each. "Glasses" (spectacles) is not
-# more than one glass and "news" is not more than one new, so they stay as they are.
-_FIXED_SINGULAR = {
-    **{word: word for word in ("glasses", "news", "series", "species", "means", "physics")},
-    "buses": "bus",
-    "cookies": "cookie",
-    "gases": "gas",
-    "hoodies": "hoodie",
-    "lenses": "lens",
-    "movies": "movie",
-    "selfies": "selfie",
-    "smoothies": "smoothie",
-    "zombies": "zombie",
-    # Irregular plurals that photo keywords use: the rules made "leaves" into "leave".
-    "calves": "calf",
-    "elves": "elf",
-    "halves": "half",
-    "knives": "knife",
-    "leaves": "leaf",
-    "lives": "life",
-    "loaves": "loaf",
-    "scarves": "scarf",
-    "shelves": "shelf",
-    "wives": "wife",
-    "wolves": "wolf",
-    "children": "child",
-    "feet": "foot",
-    "geese": "goose",
-    "mice": "mouse",
-    "oxen": "ox",
-    "teeth": "tooth",
-    "cacti": "cactus",
-    "fungi": "fungus",
-    "echoes": "echo",
-    "heroes": "hero",
-    "mangoes": "mango",
-    "potatoes": "potato",
-    "tomatoes": "tomato",
-    "volcanoes": "volcano",
-}
-# Each answer is its own singular too: the rules read "lens" as a plural and made it "len", so
-# "Lens" and "Lenses" got different keys and never matched.
-_FIXED_SINGULAR |= {singular: singular for singular in _FIXED_SINGULAR.values()}
-# How far a tab indents a vocabulary line (see _indent_width).
-_TAB_WIDTH = 4
-
-
-def _singularize(text: str) -> str:
-    """
-    Strip a naive English plural ending from the last word of *text*.
-
-    Only ever used to build comparison keys, never to produce output. Callers must gate it on
-    :func:`folds_plurals`: applied to German these rules turn "Alles" into "Alle" and "Gras" into
-    "Gra", which merges words that are not the same word.
-
-    Examples:
-        >>> _singularize("berries")
-        'berry'
-        >>> _singularize("churches")
-        'church'
-        >>> _singularize("bird s")
-        'bird s'
-    """
-    head, _, last_word = text.rpartition(" ")
-    if (singular := _FIXED_SINGULAR.get(last_word)) is not None:
-        return f"{head} {singular}" if head else singular
-    if len(last_word) < _MIN_PLURAL_CHARS:
-        return text
-    if text.endswith("ies") and len(last_word) > 4:  # noqa: PLR2004 - "ies" plus a stem character
-        return text[:-3] + "y"
-    if text.endswith("es") and text[:-2].endswith(("ch", "sh", "ss", "x", "z")):
-        return text[:-2]
-    if text.endswith("s") and not text.endswith(("ss", "us", "is")):
-        return text[:-1]
-    return text
-
-
-def _singular_alternatives(text: str) -> list[str]:
-    """
-    Return the other singulars that the plural *text* may have, which :func:`_singularize` misses.
-
-    The rules in :func:`_singularize` pick one singular per ending, so "brownies" became "browny"
-    and "axes" became "ax", and neither found the term "Brownie" or "Axe". Each of these is tried
-    only after the first singular found nothing, and only against terms the vocabulary has. Thus
-    it can add a match but never take one away.
-
-    Examples:
-        >>> _singular_alternatives("brownies")
-        ['brownie']
-        >>> _singular_alternatives("axes")
-        ['axe', 'ax']
-        >>> _singular_alternatives("bird")
-        []
-        >>> _singular_alternatives("glasses")
-        []
-    """
-    head, _, last_word = text.rpartition(" ")
-    if (
-        len(last_word) <= _MIN_PLURAL_CHARS
-        or not last_word.endswith("es")
-        or last_word in _FIXED_SINGULAR
-    ):
-        return []
-    stem = last_word[:-2]
-    # "axes" is "axe" (drop the s), "irises" is "iris", "quizzes" is "quiz" (drop "es" and a
-    # doubled z). "brownies" is "brownie" by the first of these.
-    options = [last_word[:-1]]
-    if stem.endswith(("s", "x", "z", "ch", "sh")):
-        options.append(stem)
-    if stem.endswith("zz"):
-        options.append(stem[:-1])
-    prefix = f"{head} " if head else ""
-    return [prefix + option for option in options]
-
-
-def _clean_segment(segment: str) -> str:
-    """
-    Strip whitespace and Lightroom's "do not export" brackets from one chain segment.
-
-    Examples:
-        >>> _clean_segment("  [Private]  ")
-        'Private'
-    """
-    stripped = segment.strip()
-    if stripped.startswith("[") and stripped.endswith("]"):
-        stripped = stripped[1:-1].strip()
-    return stripped
-
-
-@dataclass(slots=True)
-class _Entry:
-    """One parsed vocabulary line: its root-to-leaf chain and any synonyms of the leaf."""
-
-    chain: list[str]
-    synonyms: list[str] = field(default_factory=list)
-
-
-def _split_synonyms(line: str) -> tuple[str, list[str]]:
-    """
-    Pull ``{synonym}`` groups off *line*, returning the bare name and the synonyms.
-
-    Examples:
-        >>> _split_synonyms("Osprey {Sea Hawk} {Fish Hawk}")
-        ('Osprey', ['Sea Hawk', 'Fish Hawk'])
-    """
-    synonyms = [syn.strip() for syn in _SYNONYM_RE.findall(line) if syn.strip()]
-    return _SYNONYM_RE.sub("", line).strip(), synonyms
-
-
-def _explicit_chain(name: str) -> list[str] | None:
-    """
-    Read a one-line hierarchy path, or None when *name* is a plain term.
-
-    Accepts Lightroom's ``Animal|Bird|Osprey`` and the model's leaf-first ``Osprey<Bird<Animal``.
-
-    Examples:
-        >>> _explicit_chain("Animal|Bird|Osprey")
-        ['Animal', 'Bird', 'Osprey']
-        >>> _explicit_chain("Osprey<Bird<Animal")
-        ['Animal', 'Bird', 'Osprey']
-        >>> _explicit_chain("Osprey") is None
-        True
-    """
-    if "<" in name or ">" in name:
-        _, parts = parse_hierarchical_keyword(name)
-        return [seg for seg in (_clean_segment(p) for p in parts) if seg] or None
-    if "|" in name:
-        return [seg for seg in (_clean_segment(p) for p in name.split("|")) if seg] or None
-    return None
-
-
-def _indent_width(line: str) -> int:
-    """
-    Return the width of *line*'s indentation, a tab counting as the run up to the next 4 columns.
-
-    Counted as one character each, a tab and a space were the same depth, so a file indented with
-    tabs in one place and spaces in another put children under the wrong parent.
-    """
-    expanded = line.expandtabs(_TAB_WIDTH)
-    return len(expanded) - len(expanded.lstrip())
-
-
-def _flag_prefix_len(row: list[str]) -> int:
-    """
-    Count the leading single-letter option columns of a CSV row.
-
-    The last field is never counted, so a row whose keyword is itself one letter still has a
-    keyword.
-    """
-    length = 0
-    while length < len(row) - 1 and len(row[length].strip()) <= 1:
-        length += 1
-    return length
-
-
-def extract_lightroom_csv_keywords(text: str) -> str | None:
-    """
-    Lift the keyword column out of a Lightroom CSV keyword export, or return None.
-
-    Lightroom's *Metadata > Export Keywords* offers two shapes of the same list. The ``.txt`` is the
-    indented list :func:`parse_keyword_lines` reads as-is; the ``.csv`` wraps it in four option
-    columns ("Include On Export" and friends) and hides the indentation inside the last field. So
-    without this, the CSV parses into terms like ``Y,Y,Y,N,Osprey`` that match nothing, and the
-    whole hierarchy is lost: a vocabulary that silently snaps no keyword at all, which strict mode
-    turns into a run that drops every one.
-
-    Detection reads the shape rather than the header text, which Lightroom translates: every data
-    row must open with the same run of single-letter flags. Column *count* is no help, because
-    Lightroom does not quote a keyword that contains a comma ("Gdansk, Poland" arrives as two
-    fields), so everything from the flags to the end of the row is joined back together.
-    """
-    if "," not in text.lstrip().partition("\n")[0]:
-        return None
-    try:
-        rows = [row for row in csv.reader(io.StringIO(text)) if any(f.strip() for f in row)]
-    except csv.Error:
-        return None
-    if len(rows) < 2:  # noqa: PLR2004 - a header and one keyword is the smallest real export
-        return None
-
-    prefixes = [_flag_prefix_len(row) for row in rows]
-    # The header names its columns, so it has no flag prefix. Drop it only when it looks like one.
-    if prefixes[0] == 0 and all(length > 0 for length in prefixes[1:]):
-        rows, prefixes = rows[1:], prefixes[1:]
-    if (columns := min(prefixes)) == 0:
-        return None
-
-    # A quoted field can hold a line break, which would otherwise split one keyword into two.
-    keywords = [",".join(row[columns:]).replace("\r", " ").replace("\n", " ") for row in rows]
-    return "\n".join(keywords) if any(keyword.strip() for keyword in keywords) else None
-
-
-def read_vocabulary_text(path: Path) -> str:
-    """Read a UTF-8 vocabulary or keyword-export file while enforcing :data:`_MAX_FILE_CHARS`."""
-    try:
-        # Size before contents: len(text) can only be measured once the whole file is in memory,
-        # and pointing --vocabulary at a disk image should not cost a gigabyte of it. UTF-8 never
-        # spends more than four bytes on a character, so a file this big is over the limit too.
-        if path.stat().st_size > _MAX_FILE_CHARS * _UTF8_MAX_BYTES_PER_CHAR:
-            logger.error("vocabulary_file_too_large", file=str(path), bytes=path.stat().st_size)
-            msg = f"Vocabulary file {path} is larger than {_MAX_FILE_CHARS} characters"
-            raise VocabularyError(msg)
-        # utf-8-sig, not utf-8: Notepad and Excel write a BOM, and read as plain UTF-8 it becomes
-        # part of the first keyword, which then goes back onto photos as a near-duplicate.
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
-        logger.error("vocabulary_read_failed", file=str(path), error=str(exc))
-        msg = f"Could not read vocabulary file {path}: {exc}. {CONFIG_PATH_HINT}."
-        raise VocabularyError(msg) from exc
-    except UnicodeDecodeError as exc:
-        logger.error("vocabulary_decode_failed", file=str(path), error=str(exc))
-        msg = f"Vocabulary file {path} is not valid UTF-8 text"
-        raise VocabularyError(msg) from exc
-
-    if len(text) > _MAX_FILE_CHARS:
-        logger.error("vocabulary_file_too_large", file=str(path), chars=len(text))
-        msg = f"Vocabulary file {path} is larger than {_MAX_FILE_CHARS} characters"
-        raise VocabularyError(msg)
-    return text
-
-
-def _unwind_stack(stack: list[tuple[int, str]], indent: int) -> None:
-    """Drop ancestors at or deeper than *indent* so sibling or shallower lines attach cleanly."""
-    while stack and stack[-1][0] >= indent:
-        stack.pop()
-
-
-def parse_keyword_lines(text: str) -> list[_Entry]:
-    """
-    Parse a vocabulary file into entries.
-
-    Handles both shapes a photographer is likely to have: Lightroom's indented keyword export (one
-    keyword per line, children indented under their parent, ``{braces}`` for synonyms and
-    ``[brackets]`` for keywords marked "do not export") and a plain list where each line is a term
-    or a full path. Blank lines are ignored, and so is a ``#`` comment: a hash *followed by a
-    space*, which leaves hashtag-style keywords like ``#Diversity`` as the keywords they are.
-
-    Indentation is compared by raw width rather than counted in levels, so tabs and any consistent
-    number of spaces both describe the same tree.
-    """
-    entries: list[_Entry] = []
-    stack: list[tuple[int, str]] = []
-    for raw_line in text.splitlines():
-        stripped = raw_line.lstrip()
-        if not stripped or _COMMENT_RE.match(stripped):
-            continue
-        indent = _indent_width(raw_line)
-        name, synonyms = _split_synonyms(raw_line)
-        if path := _explicit_chain(name):
-            # A full path on one line stands alone; unwind any stale parent at or deeper than
-            # this indent so a subsequent line does not inherit an unrelated ancestor.
-            _unwind_stack(stack, indent)
-            entries.append(_Entry(path, synonyms))
-            continue
-        term = _clean_segment(name)
-        if not term:
-            # A line holding nothing but synonyms belongs to the keyword above it.
-            if synonyms and entries:
-                entries[-1].synonyms.extend(synonyms)
-            continue
-        _unwind_stack(stack, indent)
-        chain = [parent for _, parent in stack] + [term]
-        stack.append((indent, term))
-        entries.append(_Entry(chain, synonyms))
-    return entries
 
 
 @dataclass(slots=True, frozen=True)
@@ -697,7 +198,7 @@ class Vocabulary:
     @classmethod
     def from_entries(
         cls,
-        entries: Iterable[str | _Entry],
+        entries: Iterable[str | KeywordEntry],
         *,
         fold_plurals: bool = True,
     ) -> Self:
@@ -731,7 +232,7 @@ class Vocabulary:
         deferred_synonyms: list[tuple[list[str], str]] = []
         placements: dict[str, list[list[str]]] = {}
         for entry in entries:
-            parsed = entry if isinstance(entry, _Entry) else _entry_from_string(entry)
+            parsed = entry if isinstance(entry, KeywordEntry) else entry_from_string(entry)
             if parsed is None:
                 continue
             canonical_chain = _distinct_levels(
@@ -801,7 +302,7 @@ class Vocabulary:
         if not self.fold_plurals:
             return None
         plain = loose_key(term, fold_plurals=False)
-        for option in _singular_alternatives(plain):
+        for option in singular_alternatives(plain):
             # Through the key again, as the terms went in: "Canvas" is indexed without its "s".
             if (hit := self.loose.get(loose_key(option))) is not None:
                 return hit
@@ -1062,15 +563,6 @@ def prompt_with_vocabulary(base_prompt: str, vocabulary: Vocabulary | None) -> s
     if not vocabulary:
         return base_prompt
     return f"{base_prompt.strip()}\n\n{vocabulary.prompt_section()}"
-
-
-def _entry_from_string(raw: str) -> _Entry | None:
-    """Parse one ``A|B|C``, ``C<B<A``, or plain-term string into an entry."""
-    name, synonyms = _split_synonyms(raw)
-    if chain := _explicit_chain(name):
-        return _Entry(chain, synonyms)
-    term = _clean_segment(name)
-    return _Entry([term], synonyms) if term else None
 
 
 def load_vocabulary(path: Path, *, output_language: str = DEFAULT_OUTPUT_LANGUAGE) -> Vocabulary:
