@@ -67,6 +67,7 @@ dev = [
     "import-linter>=2.18",
     "poethepoet>=0.49.0",
     "ruff>=0.17.8",
+    "ty>=1.5.0",
     "zizmor>=1.33.1",
     "zuban>=0.11.2",
 ]
@@ -123,6 +124,7 @@ pycroscope = { git = "https://github.com/JelleZijlstra/pycroscope", rev = "5791a
 [tool.uv.exclude-newer-package]
 cyclopts = "6 hours"
 ruff = "6 hours"
+ty = "6 hours"
 zensical = "6 hours"
 zuban = "0 hours"
 
@@ -144,10 +146,15 @@ help = "Format the code with ruff"
 cmd = "ruff format ."
 
 [tool.poe.tasks.typecheck]
-help = "Strict type check with zuban"
+help = "Type check with ty"
+cmd = "ty check"
+# ty checks tests/ too, and pytest is not in the default groups. The gui extra brings PySide6, whose
+# stubs ty needs to check the gui package; the video extra brings PyAV's.
+executor = { extra = ["gui", "video"], group = "test" }
+
+[tool.poe.tasks.zuban]
+help = "Strict type check with zuban, which no hook or CI job runs"
 cmd = "zuban check"
-# zuban checks tests/ too, and pytest is not in the default groups. The gui extra brings PySide6,
-# whose stubs zuban needs to check the gui package; the video extra brings PyAV's.
 executor = { extra = ["gui", "video"], group = "test" }
 
 [tool.poe.tasks.pycroscope]
@@ -345,6 +352,24 @@ pre-summary-newline = true
 # for a field list). Same width, so the two tools never rewrite each other.
 [tool.docstring-reflow]
 wrap-length = 100
+
+[tool.ty.environment]
+# The scripts with inline metadata too: ty looks for an environment of their own otherwise.
+python = ".venv"
+# Both CI and every developer check the same branches: without it, ty takes the platform it runs on.
+python-platform = "all"
+
+[tool.ty.src]
+# Test doubles stand in for Qt objects in the GUI tests, the packaging scripts are small PySide6
+# tools, and the dashboard has an environment of its own. zuban skips the same files through their
+# `# mypy: ignore-errors` header.
+exclude = [
+    "packaging/make_icns.py",
+    "packaging/photo_tagger_gui.py",
+    "telemetry/dashboard.py",
+    "tests/gui",
+    "tests/gui_helpers.py",
+]
 
 [tool.zuban]
 strict = true

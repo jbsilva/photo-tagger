@@ -35,7 +35,8 @@ def _no_death_signal(sig: object) -> Callable[..., Any] | None:  # noqa: ARG001 
 # Python code between fork and exec can block for good when other threads run: two workers that
 # started ExifTool at once hung, and so did their parents. ExifTool needs no signal to stop. It
 # exits when its stdin closes, and the death of this process closes it.
-pyexiftool_process._set_pdeathsig = _no_death_signal  # noqa: SLF001 - the hook has no public API.
+# ty takes a module function for a constant; the hook has no public API either.
+pyexiftool_process._set_pdeathsig = _no_death_signal  # ty: ignore[invalid-assignment]  # noqa: SLF001
 
 
 class ExifToolLike(Protocol):

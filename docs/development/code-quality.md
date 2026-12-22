@@ -24,23 +24,38 @@ uv run ruff check --fix .
 uv run ruff format .
 ```
 
-### zuban
+### ty
 
-`zuban` is the strict, mypy-compatible type checker. It catches type mismatches that ruff does not
-catch.
+[`ty`](https://docs.astral.sh/ty/) is the type checker. It catches type mismatches that ruff does
+not catch. A warning fails the check, as an error does.
 
 ```bash
-uv run zuban check
+uv run poe typecheck
 ```
 
 !!! note
 
-    Use `uv run`, not a bare `zuban check`. A global `uv tool install zuban` on `PATH` can shadow the
-    version pinned in `uv.lock`.
+    Use `uv run`, not a bare `ty check`. A global `uv tool install ty` on `PATH` can shadow the version
+    pinned in `uv.lock`.
+
+### zuban
+
+`zuban` is a strict, mypy-compatible type checker. No hook or CI job runs it. Use it when you want a
+second opinion:
+
+```bash
+uv run poe zuban
+```
+
+It cannot parse unpacking in a comprehension (`[*row for row in rows]`, new in Python 3.15) yet.
+Ignore the syntax errors that it reports for those lines.
+
+If both checkers refuse a line for a good reason, one comment covers the two:
+`# type: ignore[arg-type, ty:invalid-argument-type]`.
 
 ### pycroscope
 
-`pycroscope` is a semi-static analyzer that complements `zuban` with more checks. Its configuration
+`pycroscope` is a semi-static analyzer that complements `ty` with more checks. Its configuration
 lives under `[tool.pycroscope]` in `pyproject.toml`.
 
 ```bash
@@ -61,8 +76,8 @@ uv run pycroscope --config-file pyproject.toml
     module in the package starts with a `# static analysis: ignore` header. `[tool.coverage.run].omit`
     excludes the whole package from coverage.
 
-    `zuban` checks the package strictly. It reads PySide6's stubs, so `poe typecheck`, the zuban hook,
-    and the CI lint job install the `[gui]` extra.
+    `ty` checks the package too. It reads PySide6's stubs, so `poe typecheck`, the ty hook, and the CI
+    lint job install the `[gui]` extra.
 
     The testable, Qt-free logic lives in the `gui_state` package. The analyzer and coverage treat that
     package normally. This is the documented exception to the "fix, do not silence" rule below. You
@@ -155,7 +170,7 @@ The configured hooks are:
 | typos                      | Catches common typos.                                         |
 | renovate-config-validator  | Makes sure that the Renovate configuration is valid.          |
 | zizmor                     | Audits the GitHub Actions workflows for security.             |
-| zuban (local)              | Strict type check.                                            |
+| ty (local)                 | Type check.                                                   |
 | pycroscope (local)         | Semi-static analysis with the project configuration.          |
 | import-linter (local)      | Checks the import layering contracts.                         |
 | check-version-sync (local) | Keeps the package version consistent across project files.    |
@@ -184,7 +199,7 @@ The `check` task runs these tasks in order and stops at the first failure:
 ```bash
 uv run poe lint         # ruff check --fix .
 uv run poe format       # ruff format .
-uv run poe typecheck    # zuban check
+uv run poe typecheck    # ty check
 uv run poe pycroscope   # pycroscope --config-file pyproject.toml
 uv run poe imports      # lint-imports
 uv run poe hooks        # prek run -a

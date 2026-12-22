@@ -74,7 +74,7 @@ def test_the_log_file_is_owner_only_before_loguru_opens_it(
     def _add(sink: object, **kwargs: object) -> int:
         if isinstance(sink, Path):
             modes.append(sink.stat().st_mode & 0o777)
-        return add(sink, **kwargs)  # type: ignore[call-overload,no-any-return]
+        return add(sink, **kwargs)  # type: ignore[call-overload,no-any-return, ty:no-matching-overload]
 
     monkeypatch.setattr(logger, "add", _add)
     setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=tmp_path / "logs")

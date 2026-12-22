@@ -57,12 +57,12 @@ def _fake_replies(categories: list[str], groups: list[KeywordGroup]) -> Any:  # 
         **_kwargs: object,
     ) -> object:
         del chat_model, output_type, system_prompt, prompt
-        run.calls += 1  # type: ignore[attr-defined]
-        if run.calls == 1:  # type: ignore[attr-defined]
+        run.calls += 1  # type: ignore[attr-defined, ty:missing-attribute]
+        if run.calls == 1:  # type: ignore[attr-defined, ty:missing-attribute]
             return CategoryList(categories=categories)
         return OrganizedChunk(groups=groups)
 
-    run.calls = 0  # type: ignore[attr-defined]
+    run.calls = 0  # type: ignore[attr-defined, ty:missing-attribute]
     return patch("photo_tagger.vocabulary.organize._request", side_effect=run)
 
 

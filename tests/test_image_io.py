@@ -350,7 +350,7 @@ def test_a_lab_image_is_converted_as_color_not_as_alpha() -> None:
     rgb = _to_rgb(img)
 
     assert rgb.mode == "RGB"
-    red, green, blue = rgb.getpixel((0, 0))  # type: ignore[misc]
+    red, green, blue = rgb.getpixel((0, 0))  # type: ignore[misc, ty:not-iterable]
     assert max(red, green, blue) - min(red, green, blue) < 8  # noqa: PLR2004 - still gray
 
 
@@ -433,7 +433,7 @@ def test_a_linear_16_bit_gray_scan_gets_its_profile_applied(mode: str) -> None:
     scan = Image.new(mode, (8, 8), 32768)
     scan.info["icc_profile"] = _gray_profile(gamma=0x0100)
 
-    red, green, blue = _shrink_then_convert(scan, 640).getpixel((0, 0))  # type: ignore[misc]
+    red, green, blue = _shrink_then_convert(scan, 640).getpixel((0, 0))  # type: ignore[misc, ty:not-iterable]
 
     # Half the light is 128 as written, and about 188 in sRGB's curve.
     assert red == green == blue

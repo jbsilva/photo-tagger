@@ -171,8 +171,8 @@ jobs:
           python-version-file: "pyproject.toml"
 
       - name: Install dev dependencies
-        # The gui extra brings PySide6, whose stubs zuban needs to check the gui package; the video
-        # extra brings PyAV, which zuban and pycroscope need for the video package.
+        # The gui extra brings PySide6, whose stubs ty needs to check the gui package; the video
+        # extra brings PyAV, which ty and pycroscope need for the video package.
         run: >-
           uv sync --locked --no-build --no-binary-package photo-tagger --group dev --group test
           --extra gui --extra video
@@ -183,10 +183,10 @@ jobs:
       - name: ruff format
         run: uv run --locked --no-build --no-binary-package photo-tagger ruff format --check .
 
-      - name: zuban type check
+      - name: ty type check
         run: >-
           uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
-          zuban check
+          ty check
 
       - name: pycroscope static analysis
         # Same invocation as the pre-commit hook; a hookless fork PR must not bypass it.

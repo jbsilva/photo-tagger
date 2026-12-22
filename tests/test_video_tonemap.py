@@ -61,7 +61,7 @@ def test_reference_white_is_white_and_black_is_black(transfer: str, white: float
     """The HDR reference white lands near SDR white, and no signal stays black."""
     frame = np.array([[[0, 0, 0], [round(white * 65535)] * 3]], dtype=np.uint16)
 
-    out = tone_map(frame, transfer)  # type: ignore[arg-type]
+    out = tone_map(frame, transfer)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert out[0, 0].tolist() == [0, 0, 0]
     assert out[0, 1].min() >= _NEAR_WHITE
@@ -71,8 +71,8 @@ def test_reference_white_is_white_and_black_is_black(transfer: str, white: float
 def test_highlights_roll_off_in_order_and_keep_their_hue(transfer: str) -> None:
     """Brighter in, brighter or equal out, up to white; a bright red stays red."""
     ramp = np.linspace(0, 65535, 64).astype(np.uint16)
-    gray = tone_map(np.stack([ramp] * 3, axis=-1)[None], transfer)[0, :, 0]  # type: ignore[arg-type]
-    red = tone_map(np.array([[[65535, 20000, 20000]]], dtype=np.uint16), transfer)  # type: ignore[arg-type]
+    gray = tone_map(np.stack([ramp] * 3, axis=-1)[None], transfer)[0, :, 0]  # type: ignore[arg-type, ty:invalid-argument-type]
+    red = tone_map(np.array([[[65535, 20000, 20000]]], dtype=np.uint16), transfer)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert np.all(np.diff(gray.astype(int)) >= 0)
     assert gray[-1] >= _BRIGHTEST

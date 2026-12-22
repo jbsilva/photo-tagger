@@ -3,6 +3,7 @@
 import dataclasses
 import inspect
 import typing
+from typing import Any
 
 import pytest
 
@@ -39,7 +40,10 @@ def test_every_flag_group_builds_on_a_settings_dataclass() -> None:
     _settings_pairs(),
     ids=lambda cls: cls.__name__,
 )
-def test_flag_defaults_match_the_settings_defaults(config_cls: type, settings_cls: type) -> None:
+def test_flag_defaults_match_the_settings_defaults(
+    config_cls: type[Any],
+    settings_cls: type[Any],
+) -> None:
     """
     A flag re-declares its field to add the annotation, and must keep the default with it.
 
@@ -137,7 +141,10 @@ def test_each_command_takes_every_config_option_it_has_a_flag_for(command: str) 
     _settings_pairs(),
     ids=lambda cls: cls.__name__,
 )
-def test_flag_types_match_the_settings_types(config_cls: type, settings_cls: type) -> None:
+def test_flag_types_match_the_settings_types(
+    config_cls: type[Any],
+    settings_cls: type[Any],
+) -> None:
     """
     A flag re-declares its field with the settings type, only wrapped in its annotation.
 

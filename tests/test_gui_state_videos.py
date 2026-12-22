@@ -108,7 +108,7 @@ def _values(**changes: object) -> GuiConfigValues:
         "telemetry_enabled": False,
     }
     values.update(changes)
-    return GuiConfigValues(**values)  # type: ignore[arg-type]
+    return GuiConfigValues(**values)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_the_box_is_saved_as_the_cli_setting() -> None:

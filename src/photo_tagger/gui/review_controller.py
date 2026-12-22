@@ -525,7 +525,7 @@ class ReviewController(QWidget):
         self._host.library.syncing = True
         try:
             # None clears the highlight, which Qt allows and its stubs leave out.
-            self._host.library.tree.setCurrentItem(self._host.library.tree.row_for(location))  # type: ignore[arg-type]
+            self._host.library.tree.setCurrentItem(self._host.library.tree.row_for(location))  # type: ignore[arg-type, ty:invalid-argument-type]
         finally:
             self._host.library.syncing = False
         self._open_location(location)

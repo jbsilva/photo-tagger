@@ -4,7 +4,7 @@ import importlib.util
 import subprocess
 import sys
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -53,7 +53,7 @@ def test_video_support_lists_the_decoders_its_ffmpeg_lacks(monkeypatch: pytest.M
 
     real_codec = av.Codec
 
-    def codec(name: str, mode: str = "r") -> object:
+    def codec(name: str, mode: Literal["r", "w"] = "r") -> object:
         if name in {"hevc", "prores"}:
             raise UnknownCodecError(name)
         return real_codec(name, mode)

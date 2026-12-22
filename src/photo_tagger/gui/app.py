@@ -92,7 +92,7 @@ def launch(argv: list[str] | None = None) -> int:
 
     def _crash_hook(exc_type: type[BaseException], exc: BaseException, tb: object) -> None:
         crashes.report(exc, block=False)
-        previous_hook(exc_type, exc, tb)  # type: ignore[arg-type]
+        previous_hook(exc_type, exc, tb)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     sys.excepthook = _crash_hook
 

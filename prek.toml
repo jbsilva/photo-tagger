@@ -120,22 +120,20 @@ rev = "c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8"  # frozen: v1.33.1
 hooks = [{ id = "zizmor" }]
 
 # Local hooks run the tool already installed in the project venv, so the hook, CI, and the commands
-# AGENTS.md documents all execute the same locked version. zuban and pycroscope additionally need
+# AGENTS.md documents all execute the same locked version. ty and pycroscope additionally need
 # that venv to resolve the project's own third-party imports.
 [[repos]]
 repo = "local"
 
-# Whole-project, never a file list: handed a subset, zuban resolves imports it cannot see
-# and invents errors (a chunk holding only ai.py misreads pydantic-ai's two-parameter Agent
-# as taking one). It is also the `uv run zuban check` AGENTS.md tells contributors to run.
-# Through `uv run`: a bare `zuban` off PATH may be a global uv tool, not the locked one.
-# `--group test`: zuban checks tests/ too, and pytest is not in the default groups.
+# Whole-project, never a file list: a change in one file can break a caller in another.
+# Through `uv run`: a bare `ty` off PATH may be a global uv tool, not the locked one.
+# `--group test`: ty checks tests/ too, and pytest is not in the default groups.
 # `--extra gui`: PySide6's stubs, without which the gui package cannot be checked.
 # `--extra video`: PyAV's types, for the video package. Without it, uv also syncs PyAV away.
 [[repos.hooks]]
-id = "zuban"
-name = "zuban type check"
-entry = "uv run --group test --extra gui --extra video zuban check"
+id = "ty"
+name = "ty type check"
+entry = "uv run --group test --extra gui --extra video ty check"
 language = "system"
 types = ["python"]
 pass_filenames = false
@@ -153,7 +151,7 @@ pass_filenames = false
 require_serial = true
 always_run = true
 
-# Whole-project, like zuban: a contract is about the import graph, not one file.
+# Whole-project, like ty: a contract is about the import graph, not one file.
 [[repos.hooks]]
 id = "import-linter"
 name = "import-linter layering"

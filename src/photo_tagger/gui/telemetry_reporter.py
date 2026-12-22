@@ -11,7 +11,7 @@ lazy from collections.abc import Callable, Iterable, Mapping
 from loguru import logger
 from PySide6 import __version__ as pyside_version
 from PySide6.QtCore import Qt, qVersion
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QMessageBox, QWidget
 
 from photo_tagger import i18n, telemetry
 from photo_tagger.config_file import config_file_kind
@@ -116,7 +116,7 @@ class GuiTelemetryReporter:
         self._input_watcher = InputWatcher(self._touch, self._parent)
         for widget in widgets:
             widget.installEventFilter(self._input_watcher)
-            if hasattr(widget, "viewport"):
+            if isinstance(widget, QAbstractScrollArea):
                 widget.viewport().installEventFilter(self._input_watcher)
         app = QApplication.instance()
         if isinstance(app, QApplication):

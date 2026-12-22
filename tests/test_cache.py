@@ -345,8 +345,8 @@ def _baseline_namespace_kwargs() -> dict[str, object]:
 def test_build_cache_namespace_is_stable_for_same_inputs() -> None:
     """Two calls with identical arguments return the same namespace string."""
     kwargs = _baseline_namespace_kwargs()
-    a = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type]
-    b = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type]
+    a = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
+    b = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
     assert a == b
     assert a.startswith("qwen/qwen3-vl-30b#")
 
@@ -355,7 +355,7 @@ def test_build_cache_namespace_changes_with_each_input() -> None:
     """Changing any single argument produces a distinct namespace."""
     baseline = build_cache_namespace(
         "qwen/qwen3-vl-30b",
-        **_baseline_namespace_kwargs(),  # type: ignore[arg-type]
+        **_baseline_namespace_kwargs(),  # type: ignore[arg-type, ty:invalid-argument-type]
     )
 
     variants = [
@@ -371,7 +371,7 @@ def test_build_cache_namespace_changes_with_each_input() -> None:
     seen = {baseline}
     for override in variants:
         kwargs = _baseline_namespace_kwargs() | override
-        ns = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type]
+        ns = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
         assert ns not in seen, f"namespace collision on override {override}: {ns}"
         seen.add(ns)
 
@@ -382,10 +382,10 @@ def test_inference_cache_namespace_isolates_configs(
 ) -> None:
     """A hash stored under one namespace is invisible under a different one."""
     db = tmp_path / "cache.sqlite3"
-    ns_a = build_cache_namespace("m", **_baseline_namespace_kwargs())  # type: ignore[arg-type]
+    ns_a = build_cache_namespace("m", **_baseline_namespace_kwargs())  # type: ignore[arg-type, ty:invalid-argument-type]
     ns_b = build_cache_namespace(
         "m",
-        **(_baseline_namespace_kwargs() | {"temperature": 0.9}),  # type: ignore[arg-type]
+        **(_baseline_namespace_kwargs() | {"temperature": 0.9}),  # type: ignore[arg-type, ty:invalid-argument-type]
     )
     make_cache(db, model_name=ns_a).put("hash-1", _sample_result(title="under-a"))
     # The same hash under a config with a different temperature must miss.
@@ -518,16 +518,16 @@ def test_build_cache_namespace_reads_whole_numbers_like_floats() -> None:
     Both frontends must land on the same namespace, or each pays again for what the other cached.
     """
     kwargs = _baseline_namespace_kwargs()
-    as_floats = build_cache_namespace("m", **(kwargs | {"temperature": 1.0}))  # type: ignore[arg-type]
-    as_ints = build_cache_namespace("m", **(kwargs | {"temperature": 1}))  # type: ignore[arg-type]
+    as_floats = build_cache_namespace("m", **(kwargs | {"temperature": 1.0}))  # type: ignore[arg-type, ty:invalid-argument-type]
+    as_ints = build_cache_namespace("m", **(kwargs | {"temperature": 1}))  # type: ignore[arg-type, ty:invalid-argument-type]
     assert as_floats == as_ints
 
 
 def test_build_cache_namespace_ignores_a_blank_hint() -> None:
     """A hint of only spaces adds nothing to the prompt, so it must not move the namespace."""
     kwargs = _baseline_namespace_kwargs()
-    plain = build_cache_namespace("m", **kwargs)  # type: ignore[arg-type]
-    assert build_cache_namespace("m", **(kwargs | {"hint": "  "})) == plain  # type: ignore[arg-type]
+    plain = build_cache_namespace("m", **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
+    assert build_cache_namespace("m", **(kwargs | {"hint": "  "})) == plain  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_vocabulary_fingerprint_ignores_the_order_of_the_file() -> None:

@@ -71,7 +71,7 @@ def _run(
     config: AnalysisConfig | None = None,
     model: str = "m",
 ) -> None:
-    namespace = build_video_cache_namespace(model, **_NAMESPACE_INPUTS)  # type: ignore[arg-type]
+    namespace = build_video_cache_namespace(model, **_NAMESPACE_INPUTS)  # type: ignore[arg-type, ty:invalid-argument-type]
     with Analyzer(
         recorder.agent("photo"),
         config or AnalysisConfig(),
@@ -104,7 +104,7 @@ def test_a_rerun_replays_with_no_decode(
 def test_a_rerun_with_no_decode_still_reports_the_frames(clip: Path, cache: InferenceCache) -> None:
     """The prompt's preface and the report's frame times come from the remembered sheet."""
     recorder = _Recorder()
-    namespace = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type]
+    namespace = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type, ty:invalid-argument-type]
     with Analyzer(
         recorder.agent("photo"),
         AnalysisConfig(),

@@ -63,7 +63,7 @@ def _proposal(path: Path, **overrides: object) -> Proposal:
         "total_tokens": 100,
     }
     fields.update(overrides)
-    return Proposal(**fields)  # type: ignore[arg-type]
+    return Proposal(**fields)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def _generated(path: Path, *, at: float = 0.0, **overrides: object) -> PhotoItem:
@@ -350,7 +350,7 @@ def _config_values(**overrides: object) -> GuiConfigValues:
         "telemetry_enabled": True,
     }
     fields.update(overrides)
-    return GuiConfigValues(**fields)  # type: ignore[arg-type]
+    return GuiConfigValues(**fields)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 _FACTS = WindowFacts(

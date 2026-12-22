@@ -9,7 +9,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
-lazy from collections.abc import Iterator
+lazy from collections.abc import Generator, Iterator
 lazy from pathlib import Path
 
 import pytest
@@ -69,14 +69,14 @@ def _ctx(
     """Build a minimal BatchContext for unit tests."""
     options = options or ProcessingOptions()
     return BatchContext(
-        analyzer=Analyzer(_FAKE_AGENT, options.analysis_config(""), cache=cache),  # type: ignore[arg-type]
+        analyzer=Analyzer(_FAKE_AGENT, options.analysis_config(""), cache=cache),  # type: ignore[arg-type, ty:invalid-argument-type]
         options=options,
         usage=usage or UsageAccumulator(),
     )
 
 
 @contextlib.contextmanager
-def _stub_helper(_et: object | None = None) -> Iterator[object]:
+def _stub_helper(_et: object | None = None) -> Generator[object]:
     """Stand-in for photo_tagger.metadata.managed_helper that never spawns an exiftool process."""
     yield object()
 
@@ -86,7 +86,7 @@ _HELPER_MODULES = ("batch", "passes", "photo", "sessions")
 
 
 @contextlib.contextmanager
-def _patch_helpers(fake: object) -> Iterator[None]:
+def _patch_helpers(fake: object) -> Generator[None]:
     """Stand *fake* in for managed_helper in every batch module that opens a helper."""
     with contextlib.ExitStack() as stack:
         for name in _HELPER_MODULES:
@@ -255,7 +255,7 @@ def test_process_photo_keeps_only_a_caption_in_a_file_it_writes(
     """In raw mode a JPEG writes into itself, so its RAW's title in IMG.xmp is not its own."""
     image = tmp_path / "img.jpg"
     image.write_text("x")
-    options = ProcessingOptions(preserve_existing_title=True, sidecar_mode=mode)  # type: ignore[arg-type]
+    options = ProcessingOptions(preserve_existing_title=True, sidecar_mode=mode)  # type: ignore[arg-type, ty:invalid-argument-type]
     context = ImageContext(
         existing_title="RAW Title",
         captions={FIELD_TITLE: [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)]},
@@ -389,7 +389,7 @@ def test_run_model_folds_partial_usage_when_the_call_fails(
         exc = ValueError("model returned invalid structured output")
         _attach_partial_usage(
             exc,
-            SimpleNamespace(input_tokens=50, output_tokens=10, total_tokens=60),  # type: ignore[arg-type]
+            SimpleNamespace(input_tokens=50, output_tokens=10, total_tokens=60),  # type: ignore[arg-type, ty:invalid-argument-type]
         )
         raise exc
 
@@ -3530,7 +3530,7 @@ def test_worker_helper_pool_gives_each_thread_one_helper_and_closes_them_all() -
     closed: list[object] = []
 
     @contextlib.contextmanager
-    def fake_helper(_et: object | None) -> Iterator[object]:
+    def fake_helper(_et: object | None) -> Generator[object]:
         helper = object()
         opened.append(helper)
         yield helper
@@ -3575,7 +3575,7 @@ def test_a_batch_of_sessions_opens_its_helpers_once_whatever_the_sessions(
     closed: list[object] = []
 
     @contextlib.contextmanager
-    def fake_helper(et: object | None) -> Iterator[object]:
+    def fake_helper(et: object | None) -> Generator[object]:
         if et is not None:
             yield et
             return
@@ -3877,7 +3877,7 @@ def test_a_failure_text_hides_the_key_the_agent_sends(tmp_path: Path) -> None:
 
     ctx = _ctx()
     client = SimpleNamespace(api_key="sk-run")
-    ctx.analyzer.agent = SimpleNamespace(model=SimpleNamespace(client=client))  # type: ignore[assignment]
+    ctx.analyzer.agent = SimpleNamespace(model=SimpleNamespace(client=client))  # type: ignore[assignment, ty:invalid-assignment]
     record = PhotoRecord()
     exc = RuntimeError("401 from proxy: Authorization: Bearer sk-run")
 

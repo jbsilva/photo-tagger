@@ -310,7 +310,7 @@ def test_make_skip_list_appender_survives_parent_mkdir_failure(tmp_path: Path) -
         msg = "permission denied"
         raise OSError(msg)
 
-    path_cls.mkdir = _exploding_mkdir  # type: ignore[method-assign]
+    path_cls.mkdir = _exploding_mkdir  # type: ignore[method-assign, ty:invalid-assignment]
     try:
         appender = make_skip_list_appender(skip_file)
     finally:

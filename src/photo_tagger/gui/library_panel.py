@@ -13,7 +13,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Protocol
-lazy from collections.abc import Callable, Iterable, Iterator
+lazy from collections.abc import Callable, Generator, Iterable
 
 from loguru import logger
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
@@ -640,7 +640,7 @@ class LibraryPanel(QWidget):
         self.set_items_checked(items, checked=True)
 
     @contextmanager
-    def sync_guard(self) -> Iterator[None]:
+    def sync_guard(self) -> Generator[None]:
         """
         Hold ``syncing`` while the panel changes the tree itself, and drop it even on an error.
 

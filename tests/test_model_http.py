@@ -48,7 +48,7 @@ class _Handler(BaseHTTPRequestHandler):
     """An OpenAI-compatible chat endpoint that always calls the output tool with one answer."""
 
     protocol_version = "HTTP/1.1"  # keep-alive, where a shared pool goes wrong
-    server: _Server
+    server: _Server  # ty: ignore[incompatible-mutable-override] - narrowed, as typeshed says to
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base name.
         """Stay quiet: the suite's output is pytest's."""
@@ -118,9 +118,9 @@ def test_workers_each_get_an_agent_and_no_call_fails(server: _Server) -> None:
         return create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
 
     analyzer = Analyzer(
-        build(),  # type: ignore[arg-type]
+        build(),  # type: ignore[arg-type, ty:invalid-argument-type]
         ProcessingOptions().analysis_config("Describe the photo."),
-        agent_factory=build,  # type: ignore[arg-type]
+        agent_factory=build,  # type: ignore[arg-type, ty:invalid-argument-type]
     )
 
     def one(_index: int) -> str:
@@ -139,9 +139,9 @@ def test_the_workers_clients_are_closed_with_the_batch(server: _Server) -> None:
         return create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
 
     analyzer = Analyzer(
-        build(),  # type: ignore[arg-type]
+        build(),  # type: ignore[arg-type, ty:invalid-argument-type]
         ProcessingOptions().analysis_config(""),
-        agent_factory=build,  # type: ignore[arg-type]
+        agent_factory=build,  # type: ignore[arg-type, ty:invalid-argument-type]
     )
     with ThreadPoolExecutor(max_workers=2) as pool:
         agents = list(pool.map(lambda _i: analyzer.thread_agent(), range(2)))

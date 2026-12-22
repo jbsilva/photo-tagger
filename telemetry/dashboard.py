@@ -8,9 +8,9 @@
 # ]
 # ///
 # mypy: ignore-errors
-# The dependencies above live only in marimo's --sandbox venv, never in the project venv, so zuban
-# cannot resolve them here (same escape hatch as the gui package). The floor is Altair 6 because 5.x
-# failed to import on Python 3.14.
+# The dependencies above live only in marimo's --sandbox venv, never in the project venv, so no type
+# checker can resolve them here ([tool.ty.src] leaves this file out). The floor is Altair 6 because
+# 5.x failed to import on Python 3.14.
 """
 Marimo dashboard over the photo-tagger telemetry events.
 

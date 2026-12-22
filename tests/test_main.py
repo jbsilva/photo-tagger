@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
-lazy from collections.abc import Iterator
+lazy from collections.abc import Generator, Iterator
 
 import cyclopts
 import pytest
@@ -420,7 +420,7 @@ def test_cli_csv_file_writes_streamed_report(tmp_path: Path) -> None:
     ) -> object:
         callback = kwargs.get("on_image_result")
         assert callback is not None
-        callback(_rich_outcome(image))  # type: ignore[operator]
+        callback(_rich_outcome(image))  # type: ignore[operator, ty:not-callable]
         return None
 
     with (
@@ -1134,7 +1134,7 @@ def _run_batch_firing_complete(
     """Stand-in for run_batch that drives the on_complete callback so the beacon fires."""
     on_complete = kwargs.get("on_complete")
     if on_complete is not None:
-        on_complete(BatchTotals(total_files=len(image_files)))  # type: ignore[operator]
+        on_complete(BatchTotals(total_files=len(image_files)))  # type: ignore[operator, ty:not-callable]
     return None
 
 
@@ -1214,7 +1214,7 @@ def _run_with_notify(tmp_path: Path, args: list[str], totals: BatchTotals) -> di
     def fake_run_batch(image_files: list[Path], *_args: object, **kwargs: object) -> None:
         on_complete = kwargs.get("on_complete")
         if on_complete is not None:
-            on_complete(totals)  # type: ignore[operator]
+            on_complete(totals)  # type: ignore[operator, ty:not-callable]
         assert image_files
 
     def fake_notify(title: str, message: str, **kwargs: object) -> None:
@@ -1511,7 +1511,7 @@ def test_resolve_sidecar_mode_precedence(
     """--sidecar-mode wins; --write-sidecar/--embed-in-photo stay the two-state shorthand."""
     from photo_tagger.cli.options import OutputConfig, resolve_sidecar_mode  # noqa: PLC0415
 
-    output = OutputConfig(sidecar_mode=sidecar_mode, use_sidecar=use_sidecar)  # type: ignore[arg-type]
+    output = OutputConfig(sidecar_mode=sidecar_mode, use_sidecar=use_sidecar)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert resolve_sidecar_mode(output) == expected
 
@@ -2739,7 +2739,7 @@ def test_watch_alerts_once_per_batch(tmp_path: Path) -> None:
             _settled_photo(inbox / "b.cr3")
         on_complete = kwargs.get("on_complete")
         if on_complete is not None:
-            on_complete(BatchTotals(total_files=len(image_files), success=len(image_files)))  # type: ignore[operator]
+            on_complete(BatchTotals(total_files=len(image_files), success=len(image_files)))  # type: ignore[operator, ty:not-callable]
 
     with (
         patch.object(cli_run, "setup_logging"),
@@ -3032,7 +3032,7 @@ def _recording_write(*results: object) -> Any:  # noqa: ANN401 - a mock side eff
         result = queue.pop(0)
         if isinstance(result, BaseException) or result is KeyboardInterrupt:
             raise result  # type: ignore[misc]
-        ok, targets = result  # type: ignore[misc]
+        ok, targets = result  # type: ignore[misc, ty:not-iterable]
         if (journal := kwargs.get("journal")) is not None:
             journal.record_writes(image, targets, backup=policy.backup)
         return ok, targets
@@ -3763,7 +3763,7 @@ def test_run_beacon_reports_a_batch_with_nothing_to_do(
         main_module.main(["--input", str(image)])
 
     assert [type(event) for event in beacons] == [telemetry.RunInfo]
-    assert beacons[0].outcome == telemetry.OUTCOME_EMPTY  # type: ignore[attr-defined]
+    assert beacons[0].outcome == telemetry.OUTCOME_EMPTY  # type: ignore[attr-defined, ty:missing-attribute]
 
 
 def test_run_beacon_reports_a_run_that_never_started(
@@ -3922,7 +3922,7 @@ def test_command_beacon_names_help_and_version(beacons: list[object]) -> None:
     """Reading the help is its own kind of invocation, not a tag run."""
     with pytest.raises(SystemExit):
         main_module.main(["--help"])
-    assert beacons[0].command == "help"  # type: ignore[attr-defined]
+    assert beacons[0].command == "help"  # type: ignore[attr-defined, ty:missing-attribute]
 
 
 def test_command_beacon_respects_the_opt_out(
@@ -3991,7 +3991,7 @@ def test_watch_reports_each_batch_and_then_the_session(
 
     assert [type(event) for event in beacons] == [telemetry.RunInfo, telemetry.SessionInfo]
     run, session = beacons
-    assert (run.command, run.trigger) == ("watch", "watch")  # type: ignore[attr-defined]
+    assert (run.command, run.trigger) == ("watch", "watch")  # type: ignore[attr-defined, ty:missing-attribute]
     assert isinstance(session, telemetry.SessionInfo)
     assert (session.command, session.runs, session.photos_generated) == ("watch", 1, 1)
     assert session.settings is not None
@@ -4451,7 +4451,7 @@ def test_a_command_names_an_exiftool_that_is_too_old(
     monkeypatch.chdir(tmp_path)
 
     @contextlib.contextmanager
-    def too_old(_et: object) -> Iterator[None]:
+    def too_old(_et: object) -> Generator[None]:
         check_exiftool_version("12.76")
         yield
 

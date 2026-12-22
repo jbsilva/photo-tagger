@@ -660,7 +660,7 @@ def test_a_subifd_list_that_repeats_one_offset_is_read_once(tmp_path: Path) -> N
     """
     dng = _Dng(_mosaic(), ifd0_tags={330: (_LONG, (8,) * 100_000)})
     started = time.perf_counter()
-    assert _decode(dng, tmp_path).size  # the raw image here is IFD0 itself
+    assert _decode(dng, tmp_path).size == _decode(_Dng(_mosaic()), tmp_path).size
     assert time.perf_counter() - started < _QUICK_SECONDS
 
 

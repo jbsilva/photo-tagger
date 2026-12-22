@@ -35,7 +35,7 @@ def _analyze(
     config: AnalysisConfig,
     cache: InferenceCache,
 ) -> None:
-    namespace = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type]
+    namespace = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type, ty:invalid-argument-type]
     with Analyzer(
         recorder.agent("photo"),
         config,
@@ -127,7 +127,7 @@ def test_one_image_or_several_reach_the_request() -> None:
 )
 def test_the_preface_names_the_layout(layout: str, expected: str) -> None:
     """The sheet is a grid read left to right; the frames are numbered images."""
-    assert expected in video_preface(4, 9.0, layout)  # type: ignore[arg-type]
+    assert expected in video_preface(4, 9.0, layout)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_one_frame_reads_the_same_in_both_layouts() -> None:

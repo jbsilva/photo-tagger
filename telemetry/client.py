@@ -259,6 +259,7 @@ def parse_json_payload(text: object) -> dict[str, Any] | None:
 def event_from_ae_row(row: Mapping[str, object], schema: TelemetrySchema) -> dict[str, Any]:
     """Rebuild one event payload from an Analytics Engine row using *schema*."""
     json_copy = parse_json_payload(row.get(f"blob{schema.json_blob}"))
+    event: dict[str, Any]
     if json_copy is not None:
         event = dict(json_copy)
     else:

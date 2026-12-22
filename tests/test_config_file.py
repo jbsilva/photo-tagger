@@ -3,7 +3,7 @@
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 from loguru import logger
@@ -156,7 +156,7 @@ def test_an_ignored_local_config_is_reported_once(
     """Older versions read ./.photo-tagger.toml, so its owner is told once how to keep it."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".photo-tagger.toml").write_text("recursive = true\n")
-    records: list[dict[str, object]] = []
+    records: list[Any] = []
     handler = logger.add(lambda message: records.append(message.record), level="WARNING")
     try:
         find_config_file()

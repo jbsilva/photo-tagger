@@ -29,6 +29,7 @@ from typing import Annotated, Any, get_args, get_origin
 lazy from collections.abc import Callable
 
 from loguru import logger
+lazy from _typeshed import DataclassInstance
 
 from photo_tagger.config import DEFAULT_USER_PROMPT, Bounds, expand_tilde
 from photo_tagger.errors import PromptFileError
@@ -391,19 +392,19 @@ def fitting_value[V](key: str, annotation: object, value: object, default: V) ->
     For the top-level keys, which have no dataclass for :func:`apply_overrides` to check them by.
     """
     if _fits(annotation, value):
-        return value  # type: ignore[return-value]
+        return value  # type: ignore[return-value, ty:invalid-explicit-return]
     logger.warning("config_value_ignored", key=key, value=repr(value)[:80])
     return default
 
 
-def apply_overrides[T](instance: T, overrides: dict[str, Any]) -> T:
+def apply_overrides[T: DataclassInstance](instance: T, overrides: dict[str, Any]) -> T:
     """
     Return a copy of *instance* with dataclass fields replaced by *overrides*.
 
     Only keys that match an existing field name are applied; unknown keys are silently skipped so
     the TOML file can contain forward-compatible entries that older versions ignore.
     """
-    valid = {f.name for f in fields(instance)}  # type: ignore[arg-type]
+    valid = {f.name for f in fields(instance)}
     applicable = {k: v for k, v in overrides.items() if k in valid}
     if not applicable:
         return instance

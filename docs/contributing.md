@@ -59,8 +59,8 @@ The hooks do many checks. These are the ones that you will hit most often:
 | -------------------- | ----------------------------------------------------- |
 | `ruff-check`         | Lints the code (selects the full rule set).           |
 | `ruff-format`        | Formats the code at 100 columns.                      |
-| `zuban`              | Strict, mypy-compatible type checking.                |
-| `pycroscope`         | Semi-static analysis that complements zuban.          |
+| `ty`                 | Type checking.                                        |
+| `pycroscope`         | Semi-static analysis that complements ty.             |
 | `bandit`             | Flags common security issues.                         |
 | `zizmor`             | Audits the GitHub Actions workflows for security.     |
 | `uv-lock`            | Keeps `uv.lock` in sync with `pyproject.toml`.        |
@@ -99,7 +99,7 @@ Run the local checks before you push, so that CI finds nothing that you can catc
     Before you commit, run the same checks that CI runs:
 
     ```bash
-    uv run poe check    # ruff, zuban, pycroscope, import-linter, then all pre-commit hooks
+    uv run poe check    # ruff, ty, pycroscope, import-linter, then all pre-commit hooks
     ```
 
 Never push secrets. Keep API keys and other credentials out of commits and pull requests. Pass them

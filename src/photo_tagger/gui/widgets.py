@@ -4,7 +4,7 @@
 
 import html
 from contextlib import contextmanager
-lazy from collections.abc import Callable, Iterator, Sequence
+lazy from collections.abc import Callable, Generator, Sequence
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
@@ -38,7 +38,7 @@ from photo_tagger.i18n import _
 
 
 @contextmanager
-def busy_cursor() -> Iterator[None]:
+def busy_cursor() -> Generator[None]:
     """Show the wait cursor while a short job blocks the UI thread, and always restore it."""
     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
     try:

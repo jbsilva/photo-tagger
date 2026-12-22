@@ -24,6 +24,8 @@ from urllib.parse import urlsplit
 lazy from collections.abc import Iterable, Mapping, Sequence
 lazy from types import TracebackType
 
+lazy from _typeshed import DataclassInstance
+
 from photo_tagger.config import VIDEO_EXTENSIONS
 
 
@@ -557,11 +559,11 @@ def joined(names: Iterable[str]) -> str:
     return ",".join(kept)
 
 
-def changed_settings(current: object, baseline: object) -> str:
+def changed_settings(current: DataclassInstance, baseline: DataclassInstance) -> str:
     """Name the dataclass fields where *current* differs from *baseline*, sorted and joined."""
     return joined(
         field.name
-        for field in fields(current)  # type: ignore[arg-type]
+        for field in fields(current)
         if getattr(current, field.name) != getattr(baseline, field.name)
     )
 

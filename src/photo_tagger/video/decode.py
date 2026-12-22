@@ -19,6 +19,7 @@ lazy from pathlib import Path
 import numpy as np
 lazy import av.container
 lazy import av.rational
+lazy import av.stream
 lazy import av.video.frame
 lazy import av.video.stream
 

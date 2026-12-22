@@ -127,7 +127,7 @@ def test_a_clip_with_one_keyframe_still_fills_its_sheet() -> None:
 
     def keep_near_copies(candidates: object) -> object:
         # The fixture's test pattern barely changes, so the usual threshold keeps one frame.
-        return choose_frames(candidates, duplicate_bits=-1)  # type: ignore[arg-type]
+        return choose_frames(candidates, duplicate_bits=-1)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     with patch.object(prepare, "choose_frames", keep_near_copies):
         prepared = prepare_video_for_agent(VIDEOS / "one_keyframe.mp4")

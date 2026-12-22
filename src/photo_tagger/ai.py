@@ -41,7 +41,7 @@ from photo_tagger.providers import SDK_MAX_RETRIES, ProviderName, get_backend, r
 # in the terminal behind the GUI window, none of which asked for it. Set here rather
 # than through the PYDANTIC_AI_NO_BANNER environment variable so it holds for every way the app is
 # started, and in this module because every path that builds an Agent imports it.
-pydantic_ai.BANNER_ENABLED = False
+pydantic_ai.BANNER_ENABLED = False  # ty: ignore[invalid-assignment] - it infers Literal[True]
 
 
 def build_chat_model(
@@ -299,7 +299,7 @@ def create_agent(  # noqa: PLR0913 - each kwarg is an independent provider/agent
     # pydantic-ai's Agent constructor does not propagate `output_type` into its
     # generic, so static analyzers see `Agent[None, str]` while the runtime
     # object actually decodes `GeneratedMetadata`. The two suppressions below
-    # cover zuban's view of the constructor arg and pycroscope's view of the
+    # cover the type checkers' view of the constructor arg and pycroscope's view of the
     # return type respectively.
     return Agent(  # static analysis: ignore[incompatible_return_value]
         chat_model,
@@ -338,7 +338,7 @@ def _attach_partial_usage(exc: BaseException, usage: RunUsage) -> None:
     # A handful of exception types use __slots__ and reject new attributes. Losing the partial
     # count in that rare case is strictly better than crashing the failure path over it.
     with contextlib.suppress(AttributeError):
-        exc._photo_tagger_partial_usage = _extract_usage(usage)  # type: ignore[attr-defined]  # noqa: SLF001
+        setattr(exc, _PARTIAL_USAGE_ATTR, _extract_usage(usage))
 
 
 def partial_usage_from(exc: BaseException) -> tuple[int, int, int] | None:

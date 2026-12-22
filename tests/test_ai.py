@@ -247,7 +247,7 @@ def test_analyze_image_folds_hierarchies_and_dedupes_keywords() -> None:
 
     result = ai_module.analyze_image_with_ai(
         image_bytes=_stub_image(),
-        agent=agent,  # type: ignore[arg-type]
+        agent=agent,  # type: ignore[arg-type, ty:invalid-argument-type]
         user_prompt="Describe.",
     )
 
@@ -267,7 +267,7 @@ def test_analyze_image_forwards_sampling_settings_and_prompt() -> None:
     image = _stub_image()
     ai_module.analyze_image_with_ai(
         image_bytes=image,
-        agent=agent,  # type: ignore[arg-type]
+        agent=agent,  # type: ignore[arg-type, ty:invalid-argument-type]
         user_prompt="Describe this photo.",
         temperature=0.7,
         max_tokens=333,
@@ -293,7 +293,7 @@ def test_analyze_image_forwards_sampling_settings_and_prompt() -> None:
 def test_analyze_image_falls_back_to_the_default_prompt() -> None:
     """An empty user prompt falls back to DEFAULT_USER_PROMPT instead of sending nothing."""
     agent = _StubAgent(GeneratedMetadata(title="T", description="D", keywords=[]))
-    ai_module.analyze_image_with_ai(image_bytes=_stub_image(), agent=agent, user_prompt="")  # type: ignore[arg-type]
+    ai_module.analyze_image_with_ai(image_bytes=_stub_image(), agent=agent, user_prompt="")  # type: ignore[arg-type, ty:invalid-argument-type]
     assert agent.calls[0]["parts"][0] == DEFAULT_USER_PROMPT
 
 
@@ -301,7 +301,7 @@ def test_analyze_image_survives_a_result_without_usage() -> None:
     """A result object lacking .usage degrades to zero token counts, not a crash."""
 
     class _NoUsageAgent(_StubAgent):
-        def run_sync(self, _prompt_parts: list[Any], **_kwargs: Any) -> Any:  # noqa: ANN401
+        def run_sync(self, prompt_parts: list[Any], **_kwargs: Any) -> Any:  # noqa: ANN401, ARG002
             class _Result:
                 output = self._output
 
@@ -315,7 +315,7 @@ def test_analyze_image_survives_a_result_without_usage() -> None:
     agent = _NoUsageAgent(GeneratedMetadata(title="T", description="D", keywords=[]))
     result = ai_module.analyze_image_with_ai(
         image_bytes=_stub_image(),
-        agent=agent,  # type: ignore[arg-type]
+        agent=agent,  # type: ignore[arg-type, ty:invalid-argument-type]
         user_prompt="p",
     )
     assert (result.input_tokens, result.output_tokens, result.total_tokens) == (0, 0, 0)
@@ -344,7 +344,7 @@ def test_analyze_image_attaches_partial_usage_when_the_call_fails() -> None:
     with pytest.raises(ValueError, match="invalid structured output") as exc_info:
         ai_module.analyze_image_with_ai(
             image_bytes=image,
-            agent=agent,  # type: ignore[arg-type]
+            agent=agent,  # type: ignore[arg-type, ty:invalid-argument-type]
             user_prompt="Describe.",
         )
 
@@ -431,7 +431,7 @@ def test_analyze_image_retries_a_run_that_hit_the_token_limit(error: BaseExcepti
     """
     agent = _LoopingAgent(_metadata(), failures=1, error=error)
 
-    result = ai_module.analyze_image_with_ai(image_bytes=_stub_image(), agent=agent)  # type: ignore[arg-type]
+    result = ai_module.analyze_image_with_ai(image_bytes=_stub_image(), agent=agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert agent.attempts == 2  # noqa: PLR2004 - one loop, then the answer.
     assert result.title == "A Title"
@@ -444,7 +444,7 @@ def test_analyze_image_gives_up_after_the_retry_budget() -> None:
     image = _stub_image()
 
     with pytest.raises(pydantic_ai.exceptions.UnexpectedModelBehavior):
-        ai_module.analyze_image_with_ai(image_bytes=image, agent=agent)  # type: ignore[arg-type]
+        ai_module.analyze_image_with_ai(image_bytes=image, agent=agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert agent.attempts == ai_module._LENGTH_RETRIES + 1  # noqa: SLF001 - the budget under test.
 
@@ -456,7 +456,7 @@ def test_analyze_image_counts_the_tokens_a_retried_loop_burned() -> None:
     image = _stub_image()
 
     with pytest.raises(pydantic_ai.exceptions.UnexpectedModelBehavior) as exc_info:
-        ai_module.analyze_image_with_ai(image_bytes=image, agent=agent)  # type: ignore[arg-type]
+        ai_module.analyze_image_with_ai(image_bytes=image, agent=agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     partial = ai_module.partial_usage_from(exc_info.value)
     assert partial is not None
@@ -470,7 +470,7 @@ def test_analyze_image_does_not_retry_an_unrelated_failure() -> None:
     image = _stub_image()
 
     with pytest.raises(ValueError, match="connection reset"):
-        ai_module.analyze_image_with_ai(image_bytes=image, agent=agent)  # type: ignore[arg-type]
+        ai_module.analyze_image_with_ai(image_bytes=image, agent=agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert agent.attempts == 1
 
@@ -644,7 +644,7 @@ def _function_agent(
         return ModelResponse(
             parts=[part],
             usage=RequestUsage(input_tokens=100, output_tokens=20),
-            finish_reason=finish_reason,  # type: ignore[arg-type]
+            finish_reason=finish_reason,  # type: ignore[arg-type, ty:invalid-argument-type]
         )
 
     agent = Agent(

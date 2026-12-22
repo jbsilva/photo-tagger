@@ -65,7 +65,7 @@ def test_analyze_image_with_ai_parses_payload() -> None:
 
     result = analyze_image_with_ai(
         image_bytes,
-        agent,  # type: ignore[arg-type]
+        agent,  # type: ignore[arg-type, ty:invalid-argument-type]
         user_prompt="Describe the photograph",
         temperature=target_temperature,
         max_tokens=target_max_tokens,
@@ -94,7 +94,7 @@ def test_analyze_image_with_ai_uses_default_user_prompt() -> None:
     agent = StubAgent(payload)
     image_bytes = BinaryContent(data=b"\xff\xd8stubjpeg", media_type="image/jpeg")
 
-    analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type]
+    analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert agent.calls[0]["items"][0] == DEFAULT_USER_PROMPT
 
@@ -105,7 +105,7 @@ def test_analyze_image_with_ai_invalid_payload_raises() -> None:
     image_bytes = BinaryContent(data=b"\xff\xd8stubjpeg", media_type="image/jpeg")
 
     with pytest.raises(ValidationError):
-        analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type]
+        analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 class _NoUsageAgent(StubAgent):
@@ -131,7 +131,7 @@ def test_analyze_image_with_ai_handles_missing_usage() -> None:
     agent = _NoUsageAgent(payload)
     image_bytes = BinaryContent(data=b"\xff\xd8stubjpeg", media_type="image/jpeg")
 
-    result = analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type]
+    result = analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert result.input_tokens == 0
     assert result.output_tokens == 0
@@ -151,7 +151,7 @@ def test_analyze_image_with_ai_folds_hierarchies_into_keywords() -> None:
     agent = StubAgent(payload)
     image_bytes = BinaryContent(data=b"\xff\xd8stubjpeg", media_type="image/jpeg")
 
-    result = analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type]
+    result = analyze_image_with_ai(image_bytes, agent)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert "Cat" in result.keywords
     assert "Domestic Cat<Cat<Mammal<Animal" in result.keywords

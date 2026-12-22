@@ -159,9 +159,9 @@ people maintain by hand agree with it.
     pycroscope imports the modules it checks, and shiboken makes Qt attributes at runtime, so it
     misreads the Qt shell.
 
-  zuban checks `gui/` strictly, like the rest of the code. It needs PySide6's stubs, so
-  `poe typecheck`, the zuban hook, and the CI lint job all install the `[gui]` extra. A new module
-  in `gui/` needs the pycroscope header. Copy it from an existing module.
+  ty checks `gui/` like the rest of the code. It needs PySide6's stubs, so `poe typecheck`, the ty
+  hook, and the CI lint job all install the `[gui]` extra. A new module in `gui/` needs the
+  pycroscope header. Copy it from an existing module.
 
   The window reaches the model, ExifTool, and the desktop's alerts through `GuiServices`
   (`gui/services.py`), one argument of `MainWindow`: a test passes fakes there (an agent on
@@ -180,11 +180,12 @@ people maintain by hand agree with it.
 
   The GUI tests live in `tests/gui/`, one file per area (generation, saving, navigation, dialogs,
   the watch, the window), with their fixtures in `tests/gui/conftest.py` and shared helpers in
-  `tests/gui_helpers.py`. Each keeps a `# mypy: ignore-errors` header: its test doubles stand in for
-  Qt threads, menus, and workers, which strict typing would refuse. To test the GUI, run
-  `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The files
-  carry the `gui` marker, so `poe test` leaves them out: several Qt processes in parallel froze the
-  desktop. Those tests call `importorskip` for PySide6, so the suite stays green without the extra.
+  `tests/gui_helpers.py`. No type checker reads them (`[tool.ty.src]`, and a `# mypy: ignore-errors`
+  header for zuban): their test doubles stand in for Qt threads, menus, and workers. To test the
+  GUI, run `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The
+  files carry the `gui` marker, so `poe test` leaves them out: several Qt processes in parallel
+  froze the desktop. Those tests call `importorskip` for PySide6, so the suite stays green without
+  the extra.
 
 ## Tasks
 
@@ -201,11 +202,16 @@ uv run poe check    # The six tasks below, in order; stops at the first failure
 ```bash
 uv run poe lint         # ruff check --fix .
 uv run poe format       # ruff format .
-uv run poe typecheck    # zuban check (strict, mypy-compatible)
-uv run poe pycroscope   # Semi-static analyzer (complements zuban)
+uv run poe typecheck    # ty check
+uv run poe pycroscope   # Semi-static analyzer (complements ty)
 uv run poe imports      # lint-imports (the layering contracts in [tool.importlinter])
 uv run poe hooks        # prek run -a (all pre-commit hooks)
 ```
+
+`uv run poe zuban` is a second opinion on demand: a strict, mypy-compatible check that no hook or CI
+job runs. It cannot parse unpacking in a comprehension yet, so ignore its syntax errors there. A
+line that both checkers refuse for a good reason takes one comment for the two:
+`# type: ignore[arg-type, ty:invalid-argument-type]`.
 
 The configuration of `pycroscope` is under `[tool.pycroscope]` in `pyproject.toml`. pycroscope does
 not find this file by itself. If you run it directly, always pass `--config-file pyproject.toml`.

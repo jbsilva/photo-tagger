@@ -439,7 +439,7 @@ def test_stack_frames_keep_functions_and_lines_only() -> None:
 
     # A frame inside photo_tagger keeps its module and function name.
     try:
-        facts.joined(None)  # type: ignore[arg-type]
+        facts.joined(None)  # type: ignore[arg-type, ty:invalid-argument-type]
     except TypeError as exc:
         package_frames = facts.stack_frames(exc.__traceback__)
     module, function, line = package_frames[-1]

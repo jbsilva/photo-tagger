@@ -1090,7 +1090,7 @@ def _config_values(**overrides: object) -> GuiConfigValues:
         "telemetry_enabled": True,
     }
     base.update(overrides)
-    return GuiConfigValues(**base)  # type: ignore[arg-type]
+    return GuiConfigValues(**base)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_config_toml_text_round_trips_through_load_defaults() -> None:
@@ -2730,7 +2730,7 @@ def _copyright_options(**kwargs: object) -> SaveOptions:
         notice=_NOTICE,
         rights="",
         marked=True,
-        **kwargs,  # type: ignore[arg-type]
+        **kwargs,  # type: ignore[arg-type, ty:invalid-argument-type]
     )
     assert error == ""
     return SaveOptions(extra_fields=fields)

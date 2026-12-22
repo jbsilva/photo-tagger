@@ -1,7 +1,7 @@
 # pycroscope imports the modules it checks, and shiboken makes Qt attributes at runtime, so it
 # misreads this Qt package. Every module here carries the header below, which keeps pycroscope out,
-# as the package is kept out of coverage. zuban does check it, strictly: it runs with the [gui]
-# extra installed (poe typecheck, the zuban hook, and the CI lint job). The Qt-free logic lives in
+# as the package is kept out of coverage. ty does check it: it runs with the [gui] extra
+# installed (poe typecheck, the ty hook, and the CI lint job). The Qt-free logic lives in
 # gui_state/ (usage.py included), where every tool runs.
 # static analysis: ignore
 """

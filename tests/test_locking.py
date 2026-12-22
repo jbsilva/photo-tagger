@@ -112,7 +112,7 @@ def test_file_lock_survives_pid_write_failure(tmp_path: Path) -> None:
         msg = "disk full"
         raise OSError(msg)
 
-    lock_path.__class__.write_text = _exploding_write  # type: ignore[assignment]
+    lock_path.__class__.write_text = _exploding_write  # type: ignore[assignment, ty:invalid-assignment]
     try:
         with FileLock(lock_path):
             pass  # Acquisition succeeds despite the failed PID write.

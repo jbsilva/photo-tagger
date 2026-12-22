@@ -15,6 +15,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import fields, replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import httpx2
@@ -481,8 +482,8 @@ def test_build_payload_nests_the_groups_a_run_carries() -> None:
     assert isinstance(settings, dict)
     assert set(settings) == {f.name for f in fields(telemetry.Settings)}
     assert settings["sidecar_mode"] == "raw"
-    assert payload["setup"]["cli_flags"] == "--dry-run"  # type: ignore[index]
-    assert payload["gui"]["hinted"] == 2  # type: ignore[index]  # noqa: PLR2004 - the sample count
+    assert payload["setup"]["cli_flags"] == "--dry-run"  # type: ignore[index, ty:not-subscriptable]
+    assert payload["gui"]["hinted"] == 2  # type: ignore[index, ty:not-subscriptable]  # noqa: PLR2004 - the sample count
     assert payload["consent"] == telemetry.CONSENT_ENV_OPT_IN
 
 
@@ -575,7 +576,7 @@ def test_session_payload_keeps_only_allowlisted_features() -> None:
     payload = telemetry.build_payload(session)
     assert payload["event"] == "session"
     assert payload["features"] == {"viewer": 3}
-    assert payload["display"]["screen"] == "1512x982@2"  # type: ignore[index]
+    assert payload["display"]["screen"] == "1512x982@2"  # type: ignore[index, ty:not-subscriptable]
     assert "settings" not in payload
 
 
@@ -683,7 +684,7 @@ def _package_exception() -> BaseException:
 
     try:
         # Deliberate misuse so a real traceback through a photo_tagger module exists.
-        parse_hierarchical_keyword(None)  # type: ignore[arg-type]
+        parse_hierarchical_keyword(None)  # type: ignore[arg-type, ty:invalid-argument-type]
     except AttributeError as exc:
         return exc
     msg = "expected parse_hierarchical_keyword(None) to raise"  # pragma: no cover
@@ -854,7 +855,7 @@ def test_emit_posts_the_payload_when_enabled(monkeypatch: pytest.MonkeyPatch) ->
     thread = telemetry.emit(_sample_run(), enabled=True, block=True)
     assert thread is not None
     assert captured["url"] == telemetry.ENDPOINT
-    assert captured["json"]["interface"] == "cli"  # type: ignore[index]
+    assert captured["json"]["interface"] == "cli"  # type: ignore[index, ty:not-subscriptable]
 
 
 def test_emit_non_blocking_returns_started_thread(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -975,7 +976,7 @@ def _documented_names() -> set[str]:
     ],
     ids=lambda event: event.__name__,
 )
-def test_every_event_field_is_documented(event: type) -> None:
+def test_every_event_field_is_documented(event: type[Any]) -> None:
     """A new field needs a line in docs/telemetry.md, which lists all that leaves the machine."""
     missing = [spec.name for spec in fields(event) if spec.name not in _documented_names()]
 

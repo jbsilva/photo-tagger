@@ -116,11 +116,11 @@ def test_saving_the_same_values_again_leaves_the_file_alone(
             "XMP-xmpRights:Marked": "True",
         },
     }
-    assert write_metadata(img, **values, backup=False, use_sidecar=use_sidecar)  # type: ignore[arg-type]
+    assert write_metadata(img, **values, backup=False, use_sidecar=use_sidecar)  # type: ignore[arg-type, ty:invalid-argument-type]
     target = img.with_suffix(".xmp") if use_sidecar else img
     before = target.stat().st_mtime_ns
 
-    again = write_metadata(img, **values, backup=False, use_sidecar=use_sidecar)  # type: ignore[arg-type]
+    again = write_metadata(img, **values, backup=False, use_sidecar=use_sidecar)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert again == WriteResult.UNCHANGED
     assert target.stat().st_mtime_ns == before
@@ -293,8 +293,8 @@ def test_a_webp_save_is_left_alone_the_second_time(tmp_path: Path) -> None:
     Image.new("RGB", (4, 4), color="red").save(img, format="WEBP")
     values = {"keywords": KeywordSet(subject=["Frog"]), "title": "A frog"}
 
-    assert write_metadata(img, **values, backup=False, use_sidecar=False)  # type: ignore[arg-type]
-    again = write_metadata(img, **values, backup=False, use_sidecar=False)  # type: ignore[arg-type]
+    assert write_metadata(img, **values, backup=False, use_sidecar=False)  # type: ignore[arg-type, ty:invalid-argument-type]
+    again = write_metadata(img, **values, backup=False, use_sidecar=False)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert again == WriteResult.UNCHANGED
 
@@ -1579,7 +1579,7 @@ def test_a_sidecar_seed_that_fails_halfway_leaves_no_partial_file(tmp_path: Path
 
     sidecar = _FullDiskPath(tmp_path / "IMG.xmp")
 
-    seeded = write_module._seed_sidecar_from_raw(_Helper(), tmp_path / "IMG.orf", sidecar)  # type: ignore[arg-type]  # noqa: SLF001
+    seeded = write_module._seed_sidecar_from_raw(_Helper(), tmp_path / "IMG.orf", sidecar)  # type: ignore[arg-type, ty:invalid-argument-type]  # noqa: SLF001
 
     assert not seeded
     assert not sidecar.exists()

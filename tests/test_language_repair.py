@@ -33,7 +33,7 @@ def _fails(_prompt: str) -> InferenceResult:
 
 
 def _repair(inference: InferenceResult, ask: object) -> tuple[InferenceResult, RepairStatus]:
-    return repair_mixed_script(inference, ask, output_language="English", file_name="a.jpg")  # type: ignore[arg-type]
+    return repair_mixed_script(inference, ask, output_language="English", file_name="a.jpg")  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_an_answer_in_one_script_asks_nothing() -> None:
@@ -96,7 +96,7 @@ def test_a_replay_with_no_answer_stays_the_cached_one(ask: object) -> None:
     """A failed call, or none needed, leaves a plain replay at what it cost back then."""
     cached = _CLEAN if ask is _never else _MIXED
 
-    result, _status = repair_replay(cached, ask, output_language="English", file_name="a.jpg")  # type: ignore[arg-type]
+    result, _status = repair_replay(cached, ask, output_language="English", file_name="a.jpg")  # type: ignore[arg-type, ty:invalid-argument-type]
 
     assert result is cached
 

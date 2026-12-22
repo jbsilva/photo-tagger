@@ -26,7 +26,7 @@ directly on your machine.
 
     That script installs uv and ExifTool, syncs the `dev` and `test` dependency groups from `uv.lock`,
     and installs the git hooks. The container also puts `.venv/bin` on `PATH`, so you can run
-    `photo-tagger`, `zuban`, and the other tools without an explicit `uv run` prefix.
+    `photo-tagger`, `ty`, and the other tools without an explicit `uv run` prefix.
 
 === "Local setup"
 
@@ -75,7 +75,7 @@ uv run poe check              # Lint, format, type check, check imports, and run
 ## In this section
 
 - [Testing](testing.md): run the suite, work with markers and coverage, and write new tests.
-- [Code quality](code-quality.md): the ruff, zuban, pycroscope, and bandit checks, and how to run
-    them before you commit.
+- [Code quality](code-quality.md): the ruff, ty, pycroscope, and bandit checks, and how to run them
+    before you commit.
 - [Dependencies](dependencies.md): how uv and Renovate keep `pyproject.toml` and `uv.lock` in sync.
 - [Documentation](documentation.md): preview and build this Zensical site.

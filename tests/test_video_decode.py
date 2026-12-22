@@ -11,6 +11,7 @@ lazy from collections.abc import Iterator
 import numpy as np
 import pytest
 lazy from av.container import InputContainer
+lazy from av.stream import Disposition
 lazy from av.video.frame import VideoFrame
 lazy from av.video.stream import VideoStream
 
@@ -241,19 +242,18 @@ def test_a_frame_at_tick_zero_after_a_negative_start_is_not_the_first() -> None:
 
 def test_a_cover_flagged_default_still_loses_to_the_movie() -> None:
     """An MKV muxer can drop the cover flag yet keep the default one on the cover's track."""
-    import av  # noqa: PLC0415 - importorskip above guards the extra.
 
-    def stream(codec: str, disposition: av.stream.Disposition) -> SimpleNamespace:
+    def stream(codec: str, disposition: Disposition) -> SimpleNamespace:
         return SimpleNamespace(
             codec_context=SimpleNamespace(name=codec),
             disposition=disposition,
         )
 
-    cover = stream("png", av.stream.Disposition.default)
-    movie = stream("h264", av.stream.Disposition(0))
+    cover = stream("png", Disposition.default)
+    movie = stream("h264", Disposition(0))
     container = SimpleNamespace(streams=SimpleNamespace(video=[cover, movie]))
 
-    assert _movie_stream(container) is movie  # type: ignore[arg-type]
+    assert _movie_stream(container) is movie  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 @pytest.mark.parametrize("time_base", [None, Fraction(0), Fraction(-1, 90_000)])
@@ -269,7 +269,7 @@ def test_a_stream_with_no_usable_time_base_is_a_decode_error(
     container = SimpleNamespace(streams=SimpleNamespace(video=[stream]))
 
     with pytest.raises(VideoDecodeError, match="time base"):
-        decode.VideoReader(Path("odd.mp4"), container)  # type: ignore[arg-type]
+        decode.VideoReader(Path("odd.mp4"), container)  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_a_playlist_named_like_a_video_is_refused_not_followed(tmp_path: Path) -> None:

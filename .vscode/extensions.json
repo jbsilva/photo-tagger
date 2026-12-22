@@ -1,10 +1,10 @@
 {
   "recommendations": [
+    "astral-sh.ty",
     "charliermarsh.ruff",
     "ms-python.python",
     "pycqa.bandit-pycqa",
     "streetsidesoftware.code-spell-checker",
-    "tamasfe.even-better-toml",
-    "zuban.zubanls"
+    "tamasfe.even-better-toml"
   ]
 }

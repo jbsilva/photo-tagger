@@ -69,7 +69,7 @@ class _Recorder:
         return Agent(  # type: ignore[return-value]
             FunctionModel(self._respond),
             output_type=GeneratedMetadata,  # type: ignore[arg-type]
-            system_prompt=build_system_prompt("English", media),  # type: ignore[arg-type]
+            system_prompt=build_system_prompt("English", media),  # type: ignore[arg-type, ty:invalid-argument-type]
         )
 
     def _respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -97,7 +97,7 @@ def _analyzer(recorder: _Recorder, **kwargs: object) -> Analyzer:
         recorder.agent("photo"),
         AnalysisConfig(),
         video_agent_factory=lambda: recorder.agent("video"),
-        **kwargs,  # type: ignore[arg-type]
+        **kwargs,  # type: ignore[arg-type, ty:invalid-argument-type]
     )
 
 
@@ -149,7 +149,7 @@ def test_a_video_answer_replays_from_the_cache_without_a_call(tmp_path: Path) ->
     """The sheet's hash keys the answer, in the video namespace of the same cache file."""
     recorder = _Recorder()
     clip = _copy("landscape.mp4", tmp_path)
-    namespace = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type]
+    namespace = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type, ty:invalid-argument-type]
     with InferenceCache(tmp_path / "cache.sqlite", model_name="photos") as cache:
         video_cache = cache.in_namespace(namespace)
         with _analyzer(recorder, cache=cache, video_cache=video_cache) as analyzer:
@@ -216,18 +216,18 @@ def test_the_video_prompts_name_a_video_and_the_photo_ones_do_not_change() -> No
 
 def test_the_video_namespace_ignores_the_photo_size_settings() -> None:
     """--jpeg-dimensions shapes a photo, not a sheet, so video answers outlive a change to it."""
-    video = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type]
+    video = build_video_cache_namespace("m", **_NAMESPACE_INPUTS)  # type: ignore[arg-type, ty:invalid-argument-type]
     photo = build_cache_namespace(
         "m",
         jpeg_dimensions=640,
         jpeg_quality=80,
-        **_NAMESPACE_INPUTS,  # type: ignore[arg-type]
+        **_NAMESPACE_INPUTS,  # type: ignore[arg-type, ty:invalid-argument-type]
     )
 
     assert video != photo
     assert video.startswith("m#")
     other_prompt = {**_NAMESPACE_INPUTS, "base_prompt": "Other."}
-    assert build_video_cache_namespace("m", **other_prompt) != video  # type: ignore[arg-type]
+    assert build_video_cache_namespace("m", **other_prompt) != video  # type: ignore[arg-type, ty:invalid-argument-type]
 
 
 def test_a_cache_view_shares_the_file_and_leaves_it_open(tmp_path: Path) -> None:

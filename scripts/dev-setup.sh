@@ -130,7 +130,7 @@ setup_python_env() {
 }
 
 # Install the git hooks defined in prek.toml. Run through "uv run" so the local
-# hooks (zuban, pycroscope) find their tools inside the synced virtual environment.
+# hooks (ty, pycroscope) find their tools inside the synced virtual environment.
 setup_hooks() {
     if [[ "$INSTALL_HOOKS" != "true" || "$SKIP_STEPS" == *"hooks"* ]]; then
         log "Skipping git hook installation"
