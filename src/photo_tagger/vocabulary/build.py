@@ -172,15 +172,24 @@ def _resolve_chain(
 ) -> list[str]:
     """Filter *term*'s hierarchy chain down to surviving kept or organized terms."""
     chain: list[str] = []
-    for segment in result.chain_for(term):
+    segments = result.chain_for(term)
+    for index, segment in enumerate(segments):
         if segment in kept or segment in organized:
             resolved = segment
         else:
             key = loose_key(segment, fold_plurals=result.fold_plurals)
             resolved = winner_by_key.get(key, "") if key else ""
+        if not resolved:
+            continue
         # Case-insensitively, so a parent spelled two ways is still one level.
-        if resolved and resolved.casefold() not in {segment.casefold() for segment in chain}:
+        seen = [level.casefold() for level in chain]
+        if (folded := resolved.casefold()) not in seen:
             chain.append(resolved)
+        elif index == len(segments) - 1:
+            # The leaf came up again as its own ancestor (Bird|Osprey|Bird). Dropping it here would
+            # hand the line, and the synonyms on it, to the wrong keyword, so the chain is cut back
+            # to the leaf's first appearance and ends on it.
+            chain = [*chain[: seen.index(folded)], resolved]
     return chain
 
 

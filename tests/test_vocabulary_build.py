@@ -552,3 +552,17 @@ def test_the_winner_of_two_spellings_does_not_depend_on_the_read_order() -> None
     rules = TrimRules(min_uses=1)
 
     assert trim(forward, rules).kept == trim(backward, rules).kept == ["Bird"]
+
+
+def test_a_leaf_that_repeats_as_its_own_ancestor_keeps_its_line() -> None:
+    """Dropping the repeated leaf gave Bird's synonym to Osprey's line."""
+    census = KeywordCensus()
+    census.add(["Bird", "Osprey", "Bird"], credit_ancestors=False)
+    census.add_synonyms("Bird", ["Fowl"])
+    census.uses.update({"Osprey": 1})
+
+    rendered = render_vocabulary(trim(census, TrimRules(min_uses=1)))
+
+    lines = rendered.splitlines()
+    assert "Bird {Fowl}" in lines
+    assert not any(line.endswith("Osprey {Fowl}") for line in lines)
