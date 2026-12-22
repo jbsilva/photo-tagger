@@ -2819,6 +2819,24 @@ def test_remove_waits_for_the_run_in_flight(
     window.runs._pending_pass = None  # noqa: SLF001
 
 
+def test_enter_in_the_hint_field_during_a_run_says_to_wait(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hint field stays live while a run holds the window: Enter must not do nothing quietly."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    window.runs._pending_pass = "failed"  # noqa: SLF001 - any busy phase will do
+
+    window._detail._hint.returnPressed.emit()  # noqa: SLF001
+
+    assert "Wait for the run in progress" in window._status.text()  # noqa: SLF001
+    window.runs._pending_pass = None  # noqa: SLF001
+
+
 def test_a_generation_sends_one_run_beacon_when_it_ends(
     window: gui.MainWindow,
     tmp_path: Path,

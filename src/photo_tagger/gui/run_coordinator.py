@@ -644,6 +644,10 @@ class RunCoordinator(QObject):
         if self._host.current is None:
             self.status.emit(_("Open a photo to generate it."))
             return
+        if self.busy():
+            # Enter in the hint field gets here while the buttons are off: say why nothing happens.
+            self.status.emit(_("Wait for the run in progress to finish first."))
+            return
         self.run_generation([self._host.current], use_cache=use_cache, trigger=trigger)
 
     def retry_failed(self) -> None:
