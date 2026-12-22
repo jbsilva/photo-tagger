@@ -143,6 +143,33 @@ def test_remove_selected_folder_drops_its_files(window: gui.MainWindow, tmp_path
     assert window._tree.topLevelItemCount() == 0  # noqa: SLF001
 
 
+def test_a_failed_tree_change_does_not_leave_the_window_ignoring_clicks(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error inside a rebuild or a check sync must still drop the syncing flag."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": a})
+
+    def boom(*_a: object, **_k: object) -> None:
+        message = "boom"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(window._tree, "rebuild", boom)  # noqa: SLF001
+    with pytest.raises(RuntimeError):
+        window.library.rebuild_tree()
+    assert window.library.syncing is False
+
+    monkeypatch.setattr(window._tree, "set_checked", boom)  # noqa: SLF001
+    with pytest.raises(RuntimeError):
+        window.library.mirror_grid_check(str(a))
+    assert window.library.syncing is False
+    with pytest.raises(RuntimeError):
+        window.library.set_items_checked(list(window._items.values()), checked=False)  # noqa: SLF001
+    assert window.library.syncing is False
+
+
 def test_remove_selected_file_drops_one(window: gui.MainWindow, tmp_path: Path) -> None:
     """Removing a single file leaf leaves the rest in place."""
     a = _jpeg(tmp_path / "a.jpg")
