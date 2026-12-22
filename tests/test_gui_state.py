@@ -4029,3 +4029,26 @@ def test_keys_for_rows_names_a_photo_once_when_its_folder_is_selected_too() -> N
     rows = [("/d", True), ("/d/a.jpg", False), ("/e/c.jpg", False)]
 
     assert keys_for_rows(rows, keys) == ["/d/a.jpg", "/d/b.jpg", "/e/c.jpg"]
+
+
+def test_clearing_a_caption_on_a_never_generated_photo_settles_the_edit(tmp_path: Path) -> None:
+    """A cleared Title is text written: the edit stops counting as unsaved, and Tagged follows."""
+    photo = tmp_path / "a.jpg"
+    item = PhotoItem(
+        path=photo,
+        disk=MetadataSnapshot(title="Old"),
+        known_fields={FIELD_TITLE},
+        edited_fields={FIELD_TITLE},
+    )
+    job = SaveJob(path=photo, keywords=KeywordSet(), title="", description=None)
+    both = [
+        WriteTarget(path=photo, use_sidecar=False, existed=True),
+        WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False),
+    ]
+
+    apply_write_result(item, with_targets_written(job, both), ok=True)
+
+    assert item.status == SAVED
+    assert item.edited_fields == set()
+    assert item.disk.title == ""
+    assert FIELD_TITLE not in (item.known_fields or set())

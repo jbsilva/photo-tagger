@@ -252,9 +252,9 @@ def reports_status(item: PhotoItem, job: SaveJob) -> bool:
     """
     return (
         item.has_proposal
-        or bool(fields_written(job.title, job.description, job.keywords))
-        # Clearing every keyword by hand is text written too, though it leaves no field behind.
-        or job.keywords.writes_something()
+        # Clearing a caption or every keyword by hand is text written too, though it leaves no
+        # field behind: the "" of a cleared caption is falsy, so it is counted by edits_written.
+        or bool(job.edits_written)
     )
 
 
@@ -311,12 +311,17 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
 
 def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     """Update the Existing column and the Tagged fields after *job* wrote, without a reread."""
+    gone: set[str] = set()
     if job.title is not None and (job.title or _clear_reached_every_holder(item, job, FIELD_TITLE)):
         item.disk = replace(item.disk, title=job.title)
+        if not job.title:
+            gone.add(FIELD_TITLE)
     if job.description is not None and (
         job.description or _clear_reached_every_holder(item, job, FIELD_DESCRIPTION)
     ):
         item.disk = replace(item.disk, description=job.description)
+        if not job.description:
+            gone.add(FIELD_DESCRIPTION)
     clears_everywhere = _cleared_every_keyword_source(item, job)
     if job.keywords.writes_something() and (not job.keywords.is_empty() or clears_everywhere):
         item.disk = replace(item.disk, keywords=job.keywords)
@@ -328,6 +333,8 @@ def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
         if clears_everywhere:
             # The save cleared every keyword, so the Tagged column must stop showing them.
             item.known_fields = item.known_fields - {FIELD_KEYWORDS}
+        # Likewise for a caption cleared from every file that held it.
+        item.known_fields = item.known_fields - gone
     # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
     # re-read them the next time this photo is opened.
     mark_for_reread(item)
