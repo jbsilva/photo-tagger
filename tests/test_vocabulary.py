@@ -929,3 +929,42 @@ def test_a_synonym_and_a_chain_are_found_through_either_spelling() -> None:
     vocab = Vocabulary.from_entries(["Animal|Café {Bistro\u0301}", "Cafe\u0301|Latte"])
     assert vocab.match("Bistro\u0301") == "Café"
     assert vocab.chain_for("Cafe\u0301") == ["Animal", "Café"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "plural"),
+    [
+        ("Brownie", "brownies"),
+        ("Quiz", "quizzes"),
+        ("Axe", "axes"),
+        ("Iris", "irises"),
+        ("Calorie", "calories"),
+        ("Canvas", "canvases"),
+        ("Atlas", "atlases"),
+        ("Animal|Bird|Cookie", "Cookies"),
+    ],
+)
+def test_a_plural_finds_its_term_whichever_way_the_ending_folds(entry: str, plural: str) -> None:
+    """The plural rules pick one singular, which was the wrong one for these words."""
+    vocab = Vocabulary.from_entries([entry])
+    assert vocab.match(plural) == entry.rsplit("|", 1)[-1]
+
+
+@pytest.mark.parametrize(
+    ("entry", "keyword"),
+    [
+        ("To", "toes"),
+        ("Glass", "glasses"),
+        ("Len", "lenses"),
+        ("Brown", "brownies"),
+        ("Qui", "quizzes"),
+    ],
+)
+def test_the_other_singulars_never_match_a_different_word(entry: str, keyword: str) -> None:
+    """The extra tries only add hits for real singulars of the word."""
+    assert Vocabulary.from_entries([entry]).match(keyword) is None
+
+
+def test_the_other_singulars_stay_off_for_other_languages() -> None:
+    """German plurals are not folded, so nothing is tried for them either."""
+    assert Vocabulary.from_entries(["Axe"], fold_plurals=False).match("axes") is None

@@ -353,6 +353,44 @@ def _singularize(text: str) -> str:
     return text
 
 
+def _singular_alternatives(text: str) -> list[str]:
+    """
+    Return the other singulars that the plural *text* may have, which :func:`_singularize` misses.
+
+    The rules in :func:`_singularize` pick one singular per ending, so "brownies" became "browny"
+    and "axes" became "ax", and neither found the term "Brownie" or "Axe". Each of these is tried
+    only after the first singular found nothing, and only against terms the vocabulary has. Thus
+    it can add a match but never take one away.
+
+    Examples:
+        >>> _singular_alternatives("brownies")
+        ['brownie']
+        >>> _singular_alternatives("axes")
+        ['axe', 'ax']
+        >>> _singular_alternatives("bird")
+        []
+        >>> _singular_alternatives("glasses")
+        []
+    """
+    head, _, last_word = text.rpartition(" ")
+    if (
+        len(last_word) <= _MIN_PLURAL_CHARS
+        or not last_word.endswith("es")
+        or last_word in _FIXED_SINGULAR
+    ):
+        return []
+    stem = last_word[:-2]
+    # "axes" is "axe" (drop the s), "irises" is "iris", "quizzes" is "quiz" (drop "es" and a
+    # doubled z). "brownies" is "brownie" by the first of these.
+    options = [last_word[:-1]]
+    if stem.endswith(("s", "x", "z", "ch", "sh")):
+        options.append(stem)
+    if stem.endswith("zz"):
+        options.append(stem[:-1])
+    prefix = f"{head} " if head else ""
+    return [prefix + option for option in options]
+
+
 def _clean_segment(segment: str) -> str:
     """
     Strip whitespace and Lightroom's "do not export" brackets from one chain segment.
@@ -755,7 +793,19 @@ class Vocabulary:
             or self.compact.get(key.replace(" ", ""))
             or self.unaccented.get(strip_accents(key))
             or self._inflected(key)
+            or self._other_singular(stripped)
         )
+
+    def _other_singular(self, term: str) -> str | None:
+        """Find *term* under a singular that the plural rules do not pick first (English only)."""
+        if not self.fold_plurals:
+            return None
+        plain = loose_key(term, fold_plurals=False)
+        for option in _singular_alternatives(plain):
+            # Through the key again, as the terms went in: "Canvas" is indexed without its "s".
+            if (hit := self.loose.get(loose_key(option))) is not None:
+                return hit
+        return None
 
     def _inflected(self, key: str) -> str | None:
         """
