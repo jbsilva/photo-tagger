@@ -53,7 +53,7 @@ ExifTool separately.
     Upgrade to the latest release with:
 
     ```bash
-    pixi global upgrade photo-tagger
+    pixi global update photo-tagger
     ```
 
 === "conda"
@@ -88,7 +88,7 @@ bundles PySide6 for you.
 === "pixi"
 
     ```bash
-    pixi global install photo-tagger-gui
+    pixi global install photo-tagger --with photo-tagger-gui
     ```
 
 === "conda"

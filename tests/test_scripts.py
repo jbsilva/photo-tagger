@@ -188,6 +188,8 @@ def test_macos_bundle_version_rejects_non_version() -> None:
         ("The brew formula works; --dry-run shows the plan.", False),
         ("uv run photo-tagger --dry-run", False),
         ("    uv tool upgrade --python 3.15 photo-tagger", True),
+        ("    pixi global install photo-tagger --with av", True),
+        ("pixi run photo-tagger --dry-run", False),
     ],
 )
 def test_only_a_command_of_another_tool_hides_its_flags(line: str, *, skipped: bool) -> None:

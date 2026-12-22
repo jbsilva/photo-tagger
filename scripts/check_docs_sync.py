@@ -54,8 +54,8 @@ _FOREIGN_COMMAND_RE = re.compile(
     r"(?:^\s*|[`|;&(]\s*|\$\s+)"
     r"(?:uv|uvx|pip|pipx|conda|mamba|pixi|brew|pybabel|exiftool|zensical|prek|git|gpgconf)\b",
 )
-# Here photo-tagger is the package uv acts on, not the command that takes the flags.
-_UV_TOOL_RE = re.compile(r"\buv tool (?:install|upgrade)\b")
+# Here photo-tagger is the package uv or pixi acts on, not the command that takes the flags.
+_TOOL_INSTALL_RE = re.compile(r"\b(?:uv tool (?:install|upgrade)|pixi global (?:install|update))\b")
 
 
 def _flag_names(target: App) -> list[tuple[str, ...]]:
@@ -125,7 +125,7 @@ def _is_foreign_command(line: str) -> bool:
     """Say whether *line* runs another tool, so its flags are not ours."""
     if not _FOREIGN_COMMAND_RE.search(line):
         return False
-    return "photo-tagger" not in line or _UV_TOOL_RE.search(line) is not None
+    return "photo-tagger" not in line or _TOOL_INSTALL_RE.search(line) is not None
 
 
 def _stale_flags(known: set[str]) -> list[str]:
