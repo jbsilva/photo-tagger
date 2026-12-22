@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from photo_tagger.vocabulary.matcher import loose_key
+from photo_tagger.vocabulary.matcher import _COMMENT_RE, loose_key
 
 
 if TYPE_CHECKING:
@@ -187,7 +187,10 @@ def _shape_reason(term: str, rules: TrimRules) -> str | None:
     """Return why *term* is not keyword-shaped, or None when it is."""
     if not rules.allow_digits and _DIGIT_RE.search(term):
         return DROP_DIGITS
-    if _ODD_PUNCTUATION_RE.search(term) or term.startswith("# ") or term == "#":
+    # The loader reads a file with splitlines() and the comment rule of the matcher: a term with
+    # any kind of line break (a vertical tab, U+2028) would be two lines there, and "#" followed
+    # by a tab is a comment. Either would vanish or split when the written file is loaded again.
+    if _ODD_PUNCTUATION_RE.search(term) or _COMMENT_RE.match(term) or len(term.splitlines()) > 1:
         return DROP_PUNCTUATION
     if len(term) > rules.max_chars:
         return DROP_TOO_LONG

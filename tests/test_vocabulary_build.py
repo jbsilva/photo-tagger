@@ -166,6 +166,10 @@ def test_trim_drops_rare_terms_and_keeps_the_rest() -> None:
         ("Bird\nRaptor", DROP_PUNCTUATION),
         ("# Heading", DROP_PUNCTUATION),
         ("#", DROP_PUNCTUATION),
+        ("#\tHidden", DROP_PUNCTUATION),
+        ("Bird\x0bRaptor", DROP_PUNCTUATION),
+        ("Bird\x85Raptor", DROP_PUNCTUATION),
+        ("Bird\u2028Raptor", DROP_PUNCTUATION),
         ("Man Riding A Bicycle", DROP_TOO_MANY_WORDS),
         ("Supercalifragilisticexpialidocious Bird", DROP_TOO_LONG),
     ],
@@ -602,3 +606,11 @@ def test_the_cap_counts_every_spelling_of_a_keyword() -> None:
     result = trim(census, TrimRules(min_uses=1, max_terms=1))
 
     assert result.kept == ["Osprey"]
+
+
+def test_a_hashtag_shaped_keyword_is_kept() -> None:
+    """Only "#" and a space (or any whitespace) is a comment: "#Diversity" is a keyword."""
+    census = KeywordCensus()
+    census.add(["#Diversity"], weight=5)
+
+    assert trim(census).kept == ["#Diversity"]
