@@ -1449,6 +1449,22 @@ def test_an_undo_thread_ends_without_the_ui_loop(
     _run_undo(window, dry_run=True)  # settles the dialog for the teardown
 
 
+def test_a_closing_window_settles_the_journal_of_the_undo_it_waited_for(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No event loop runs after close, so the worker itself must retire the reverted run."""
+    _save_two_photos(window, tmp_path, monkeypatch)
+    dialog = window._undo_dialog  # noqa: SLF001
+    dialog.refresh()
+
+    dialog._run(dry_run=False)  # noqa: SLF001
+    dialog.shutdown()  # no processEvents: no queued slot can run, as after app.exec()
+
+    assert list_journals() == []
+
+
 def test_the_end_of_a_run_keeps_save_off_for_an_unreadable_photo(
     window: gui.MainWindow,
     tmp_path: Path,

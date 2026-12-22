@@ -59,7 +59,7 @@ from photo_tagger.metadata import (
     read_image_context,
     read_metadata_sources,
 )
-from photo_tagger.metadata.undo import undo_run
+from photo_tagger.metadata.undo import settle_journal, undo_run
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
@@ -1077,16 +1077,28 @@ class UndoWorker(QObject):
 
     An undo of a large run copies every backup back into its photo, which held the window frozen for
     as long as that took. ``done`` carries the results, in the order undo_run returns them.
+
+    A real undo also settles its journal here, not in a slot on the UI thread: a window that closes
+    while the undo runs waits for this thread and then exits with no event loop left, so a queued
+    slot never ran and the reverted run stayed listed as pending.
     """
 
     done = Signal(object)  # list[UndoResult]
     failed = Signal(str)  # why the undo stopped, scrubbed for the window
     finished = Signal()
 
-    def __init__(self, records: list[WriteRecord], *, force: bool, dry_run: bool) -> None:
-        """Store what to put back and how; nothing runs until run."""
+    def __init__(
+        self,
+        records: list[WriteRecord],
+        *,
+        force: bool,
+        dry_run: bool,
+        journal: Path | None = None,
+    ) -> None:
+        """Store what to put back and how, and the journal to settle; nothing runs until run."""
         super().__init__()
         self._records = records
+        self._journal = journal
         self._force = force
         self._dry_run = dry_run
 
@@ -1094,6 +1106,8 @@ class UndoWorker(QObject):
         """Put the run back (or preview it), then report the results."""
         try:
             results = undo_run(self._records, force=self._force, dry_run=self._dry_run)
+            if self._journal is not None and not self._dry_run:
+                settle_journal(self._journal, self._records, results)
         except Exception as exc:  # noqa: BLE001 - a crash here must still end the job
             logger.exception("gui_undo_failed", error=str(exc))
             self.failed.emit(str(exc))

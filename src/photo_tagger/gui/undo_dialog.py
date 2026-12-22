@@ -35,7 +35,6 @@ from photo_tagger.metadata.undo import (
     count_targets,
     list_journals,
     read_journal,
-    settle_journal,
 )
 
 
@@ -178,7 +177,12 @@ class UndoDialog(QDialog):
     def _start(self, path: Path, records: list[WriteRecord], *, dry_run: bool) -> None:
         """Run the undo on a worker thread; its results come back to this dialog."""
         # Off the UI thread: copying every backup of a large run back held the window frozen.
-        worker = UndoWorker(records, force=self._force.isChecked(), dry_run=dry_run)
+        worker = UndoWorker(
+            records,
+            force=self._force.isChecked(),
+            dry_run=dry_run,
+            journal=path,
+        )
         # Bound methods of this dialog, so Qt delivers them on the UI thread; a lambda would run
         # where the signal is sent, on the worker's. Everything is connected before the thread
         # starts: a fast undo could otherwise finish before its signals had anyone to reach.
@@ -211,8 +215,8 @@ class UndoDialog(QDialog):
         pending, results = self._pending, self._results
         self._pending = self._results = None
         if pending is not None and results is not None:
-            path, records, dry_run = pending
-            self._on_undone(path, records, results, dry_run=dry_run)
+            _path, records, dry_run = pending
+            self._on_undone(records, results, dry_run=dry_run)
         self.idle.emit()
 
     def _on_worker_failed(self, error: str) -> None:
@@ -248,18 +252,16 @@ class UndoDialog(QDialog):
 
     def _on_undone(
         self,
-        path: Path,
         records: list[WriteRecord],
         results: list[UndoResult],
         *,
         dry_run: bool,
     ) -> None:
-        """Show what the undo did, and settle the journal it came from."""
+        """Show what the undo did; the worker already settled the journal it came from."""
         self._details.setPlainText(undo_details_text(results, dry_run=dry_run))
         summary = undo_summary(results)
         self.status.emit(_("Preview: {summary}").format(summary=summary) if dry_run else summary)
         if not dry_run:
-            settle_journal(path, records, results)
             self.undone.emit(reverted_images(records, results))
             # The list changed, but the report of what was just put back stays on screen.
             self.refresh(keep_details=True)
