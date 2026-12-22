@@ -25,6 +25,7 @@ from photo_tagger.fields import (
     COPYRIGHT_READ_TAGS,
     READ_XMP_CREATOR,
     READ_XMP_RIGHTS,
+    TAG_EXIF_COPYRIGHT,
     TAG_IPTC_BY_LINE,
     TAG_IPTC_COPYRIGHT_NOTICE,
 )
@@ -324,6 +325,19 @@ IPTC_XMP_MIRRORS: frozendict[str, str] = frozendict(
             (TAG_IPTC_BY_LINE, READ_XMP_CREATOR),
             (TAG_IPTC_COPYRIGHT_NOTICE, READ_XMP_RIGHTS),
         )
+    },
+)
+# Each tag that only repeats another one, with the main tags that say the same, by the same keys.
+# The notice repeats either of two: --rights gives the XMP tag a text of its own.
+MAIN_TAGS_OF_COPY: frozendict[str, tuple[str, ...]] = frozendict(
+    {
+        **{iptc: (xmp,) for iptc, xmp in IPTC_XMP_MIRRORS.items()},
+        TAG_IPTC_COPYRIGHT_NOTICE.casefold(): (
+            READ_XMP_RIGHTS.casefold(),
+            TAG_EXIF_COPYRIGHT.casefold(),
+        ),
+        TAG_XMP_IMAGE_DESCRIPTION.casefold(): (TAG_XMP_DESCRIPTION.casefold(),),
+        TAG_EXIF_IMAGE_DESCRIPTION.casefold(): (TAG_XMP_DESCRIPTION.casefold(),),
     },
 )
 

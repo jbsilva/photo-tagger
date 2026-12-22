@@ -16,6 +16,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A rerun with nothing new no longer rewrites a photo that Lightroom saved since. Lightroom drops
+  copies of some tags, and putting them back moved the file's modified date.
 - GUI: **Save This Photo** writes only the fields you edited on a photo you did not generate, as
   **Save Selected** does, and says when there is nothing to save.
 - `watch` and `set` read the config keys that share a command name: `vocabulary`, `set_tags`, and

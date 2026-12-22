@@ -13,6 +13,7 @@ from photo_tagger.config import (
     LANG_DEFAULT,
     TAG_GPS_POSITION,
     TAG_IPTC_KEYWORDS,
+    TAG_XMP_HIERARCHICAL_SUBJECT,
 )
 from photo_tagger.metadata.tags import (
     BINARY_MARKER,
@@ -27,6 +28,7 @@ from photo_tagger.metadata.tags import (
     IPTC_XMP_MIRRORS,
     KEYWORD_TAG_TO_FIELD,
     KEYWORD_VIEWS,
+    MAIN_TAGS_OF_COPY,
     READ_FAMILIES,
     READ_GROUPS,
     SIDECAR_FAMILIES,
@@ -855,16 +857,58 @@ def changed_payload(
     A tag the read cannot compare (see :func:`_comparable_keys`) stays in the payload. A sidecar
     drops the IPTC mirrors of the keywords and the title (it holds XMP only), so they never read
     back and cannot change it.
+
+    Nothing is left when *current* lacks only what its other tags already say (see
+    :func:`_already_said`). Lightroom drops those copies on each save, and a write that only put
+    them back moved the mtime of a photo with no new value.
     """
     if use_sidecar:
         payload = dict(_sidecar_writable(payload))
     keys = _comparable_keys(payload)
     known = {key.casefold(): value for key, value in current.items()}
-    return {
+    changed = {
         tag: value
         for tag, value in payload.items()
         if (key := keys[tag]) is None or _as_values(known.get(key)) != _as_values(value)
     }
+    held = {key: payload[tag] for tag, key in keys.items() if key and tag not in changed}
+    if all(
+        (key := keys[tag]) and _already_said(tag, value, _as_values(known.get(key)), key, held)
+        for tag, value in changed.items()
+    ):
+        return {}
+    return changed
+
+
+def _already_said(
+    tag: str,
+    value: str | list[str],
+    found: list[str],
+    key: str,
+    held: Mapping[str, str | list[str]],
+) -> bool:
+    """
+    Say whether the file lacks *value* only as a copy of what its other values already say.
+
+    True for a missing copy of a main tag in *held*, the values the file has as asked, by read key.
+    A copy that is there with another value is stale, so it is no such case. Also true for a keyword
+    hierarchy that lacks only the shorter paths of its own entries: "Animal|Bird" beside
+    "Animal|Bird|Duck". A lone "Animal" is no path but a keyword of its own, so it is never implied.
+    """
+    if key == TAG_XMP_HIERARCHICAL_SUBJECT.casefold():
+        present = {entry.casefold() for entry in found}
+        implied = {
+            entry[:end]
+            for entry in present
+            for end, character in enumerate(entry)
+            if character == "|" and "|" in entry[:end]
+        } - present
+        return [entry for entry in _as_values(value) if entry.casefold() not in implied] == found
+    return not found and any(
+        fit_iptc({tag: _as_values(held[main])}) == fit_iptc({tag: _as_values(value)})
+        for main in MAIN_TAGS_OF_COPY.get(key, ())
+        if main in held
+    )
 
 
 def unkept_tags(

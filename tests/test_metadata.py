@@ -2644,6 +2644,189 @@ def test_changed_payload_matches_tag_names_whatever_their_case() -> None:
     assert changed_payload(payload, {"XMP:Rights": "R"}, use_sidecar=False) == {}
 
 
+# A photo as Lightroom leaves it: the main tags as photo-tagger wrote them, no copies of them.
+_LIGHTROOM_SAVED: dict[str, object] = {
+    "XMP:Subject": ["Animal", "Duck"],
+    "XMP:HierarchicalSubject": "animal|Bird|Duck",
+    "XMP:WeightedFlatSubject": ["Animal", "Duck"],
+    "XMP:Title": "T" * 70,
+    "XMP:Description": "A duck.",
+    "EXIF:ImageDescription": "A duck.",
+}
+
+
+def _lightroom_rerun_payload(title: str = "T" * 70) -> dict[str, str | list[str]]:
+    """Return what a cached rerun wants on that photo, with *title* as its title."""
+    from photo_tagger.metadata.codec import build_write_payload, fit_iptc  # noqa: PLC0415
+
+    keywords = KeywordSet(
+        subject=["Animal", "Duck"],
+        hierarchical=["animal|Bird|Duck", "Animal|Bird"],
+        weighted=["Animal", "Duck"],
+    )
+    return fit_iptc(build_write_payload(keywords, "A duck.", title, use_sidecar=False))
+
+
+@pytest.mark.parametrize("use_sidecar", [False, True])
+def test_changed_payload_ignores_the_copies_lightroom_drops(*, use_sidecar: bool) -> None:
+    """A missing copy of a value the file holds is no change, so the file keeps its mtime."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload = _lightroom_rerun_payload()
+
+    assert changed_payload(payload, _LIGHTROOM_SAVED, use_sidecar=use_sidecar) == {}
+
+
+def test_changed_payload_restores_the_copies_with_a_real_change() -> None:
+    """A new title is written with every copy the file lacks, its own and the others."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload = _lightroom_rerun_payload(title="New")
+
+    assert set(changed_payload(payload, _LIGHTROOM_SAVED, use_sidecar=False)) == {
+        "XMP-dc:Title-x-default",
+        "IPTC:ObjectName",
+        "IPTC:Keywords",
+        "IPTC:Caption-Abstract",
+        "XMP-tiff:ImageDescription-x-default",
+        "XMP-lr:HierarchicalSubject",
+    }
+
+
+@pytest.mark.parametrize(
+    ("tag", "value", "written"),
+    [
+        ("IPTC:ObjectName", "Old title", "IPTC:ObjectName"),
+        ("EXIF:ImageDescription", "Camera placeholder", "EXIF:ImageDescription"),
+        ("XMP:ImageDescription", "Old text", "XMP-tiff:ImageDescription-x-default"),
+        # One entry too many, another case, the short path alone, and no hierarchy at all.
+        ("XMP:HierarchicalSubject", ["animal|Bird|Duck", "Plant|A"], "XMP-lr:HierarchicalSubject"),
+        ("XMP:HierarchicalSubject", "Animal|Bird|Duck", "XMP-lr:HierarchicalSubject"),
+        ("XMP:HierarchicalSubject", "Animal|Bird", "XMP-lr:HierarchicalSubject"),
+        ("XMP:HierarchicalSubject", None, "XMP-lr:HierarchicalSubject"),
+    ],
+)
+def test_changed_payload_keeps_a_value_that_really_differs(
+    tag: str,
+    value: object,
+    written: str,
+) -> None:
+    """A stale copy, and a hierarchy that says something else, are written."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    current = _LIGHTROOM_SAVED | {tag: value}
+
+    assert written in changed_payload(_lightroom_rerun_payload(), current, use_sidecar=False)
+
+
+@pytest.mark.parametrize(
+    ("wanted", "found", "written"),
+    [
+        # One branch has its short path and the other lacks it.
+        (["A|B", "A|B|C", "D|E", "D|E|F"], ["A|B", "A|B|C", "D|E|F"], False),
+        # Two levels missing at once.
+        (["A|B|C|D", "A|B", "A|B|C"], ["A|B|C|D"], False),
+        # A short path taken away on purpose, and one spelled in another case.
+        (["A|B|C"], ["A|B", "A|B|C"], True),
+        (["a|b", "A|B|C"], ["A|B", "A|B|C"], True),
+    ],
+)
+def test_changed_payload_compares_hierarchies_branch_by_branch(
+    wanted: list[str],
+    found: list[str],
+    *,
+    written: bool,
+) -> None:
+    """Only a short path that the file never had is implied by a longer one."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload: dict[str, str | list[str]] = {"XMP-lr:HierarchicalSubject": wanted}
+    changed = changed_payload(payload, {"XMP:HierarchicalSubject": found}, use_sidecar=False)
+
+    assert bool(changed) is written
+
+
+def test_changed_payload_clears_a_copy_whose_main_tag_is_gone() -> None:
+    """A cleared description also clears the EXIF text left without its XMP partner."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload: dict[str, str | list[str]] = {
+        "XMP-dc:Description-x-default": "",
+        "EXIF:ImageDescription": "",
+    }
+    changed = changed_payload(payload, {"EXIF:ImageDescription": "Old"}, use_sidecar=False)
+
+    assert changed == {"EXIF:ImageDescription": ""}
+
+
+def test_changed_payload_compares_a_copy_with_one_value_given_as_text() -> None:
+    """A --set gives the main tag as text where the copy is a list of one."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload: dict[str, str | list[str]] = {"IPTC:Keywords": ["Duck"], "XMP-dc:Subject": "Duck"}
+
+    assert changed_payload(payload, {"XMP:Subject": "Duck"}, use_sidecar=False) == {}
+
+
+def test_changed_payload_writes_a_top_level_keyword() -> None:
+    """A lone "Animal" is a keyword of its own, not a path that "Animal|Bird" implies."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload: dict[str, str | list[str]] = {"XMP-lr:HierarchicalSubject": ["Animal", "Animal|Bird"]}
+    current = {"XMP:HierarchicalSubject": "Animal|Bird"}
+
+    assert changed_payload(payload, current, use_sidecar=False) == payload
+
+
+def test_changed_payload_ignores_missing_copies_of_long_and_credit_values() -> None:
+    """IPTC cuts a long keyword, and the notice may repeat EXIF where XMP has rights of its own."""
+    from photo_tagger.metadata.codec import changed_payload, fit_iptc  # noqa: PLC0415
+
+    payload = fit_iptc(
+        {
+            "XMP-dc:Subject": ["K" * 70],
+            "IPTC:Keywords": ["K" * 70],
+            "XMP-dc:Description-x-default": "A duck.",
+            "EXIF:ImageDescription": "A duck.",
+            "XMP-dc:Creator": "Ada",
+            "IPTC:By-line": "Ada",
+            "EXIF:Copyright": "(c) Ada",
+            "IPTC:CopyrightNotice": "(c) Ada",
+            "XMP-dc:Rights-x-default": "© Ada",
+        },
+    )
+    current = {
+        "XMP:Subject": "K" * 70,
+        "XMP:Description": "A duck.",
+        "XMP:Creator": "Ada",
+        "EXIF:Copyright": "(c) Ada",
+        "XMP:Rights": "© Ada",
+    }
+
+    assert changed_payload(payload, current, use_sidecar=False) == {}
+
+
+def test_changed_payload_keeps_a_tag_it_cannot_compare_beside_missing_copies() -> None:
+    """A tag with no group always goes through, so the write happens."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload = _lightroom_rerun_payload() | {"Artist": "Ada"}
+
+    assert "Artist" in changed_payload(payload, _LIGHTROOM_SAVED, use_sidecar=False)
+
+
+def test_changed_payload_writes_a_set_tag_that_is_no_copy() -> None:
+    """A --set of a copy's tag to a value of its own is written, though the main tag matches."""
+    from photo_tagger.metadata.codec import changed_payload  # noqa: PLC0415
+
+    payload = _lightroom_rerun_payload() | {"IPTC:ObjectName": "Slug"}
+    alone: dict[str, str | list[str]] = {"IPTC:ObjectName": "T" * 64}
+
+    changed = changed_payload(payload, _LIGHTROOM_SAVED, use_sidecar=False)
+    assert changed["IPTC:ObjectName"] == "Slug"
+    assert changed_payload(alone, _LIGHTROOM_SAVED, use_sidecar=False) == alone
+
+
 def test_tag_family_knows_multi_group_and_family_one_names() -> None:
     """EXIF:IFD0:Copyright and IFD0:Copyright are EXIF, so a GIF drops them before comparing."""
     from photo_tagger.metadata.codec import _tag_family  # noqa: PLC0415

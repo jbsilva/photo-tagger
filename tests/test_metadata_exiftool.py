@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -124,6 +125,42 @@ def test_saving_the_same_values_again_leaves_the_file_alone(
 
     assert again == WriteResult.UNCHANGED
     assert target.stat().st_mtime_ns == before
+
+
+def test_a_photo_that_lost_only_its_copies_is_left_alone(tmp_path: Path) -> None:
+    """Lightroom drops the IPTC block and the tiff description; putting them back is no change."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    changes = PhotoChanges(
+        KeywordSet(
+            subject=["Animal", "Bird", "Duck"],
+            hierarchical=["Animal|Bird", "Animal|Bird|Duck"],
+            weighted=["Animal", "Bird", "Duck"],
+        ),
+        title="A duck",
+        description="A duck at night.",
+    )
+    policy = WritePolicy(sidecar_mode="none", backup=False, keep_current=True)
+    assert write_photo(img, changes, policy).written
+    with ExifToolHelper() as helper:
+        helper.execute(
+            "-overwrite_original",
+            "-IPTC:all=",
+            "-XMP-tiff:ImageDescription=",
+            "-XMP-lr:HierarchicalSubject=Animal|Bird|Duck",
+            str(img),
+        )
+    before = img.read_bytes(), img.stat().st_mtime_ns
+
+    again = write_photo(img, changes, policy)
+
+    assert again.saved
+    assert not again.written
+    assert (img.read_bytes(), img.stat().st_mtime_ns) == before
+
+    # A real change brings the copies back with it.
+    assert write_photo(img, replace(changes, title="A new title"), policy).written
+    assert _iptc(img)["IPTC:Keywords"] == ["Animal", "Bird", "Duck"]
+    assert _iptc(img)["IPTC:ObjectName"] == "A new title"
 
 
 def _iptc(path: Path) -> dict[str, object]:

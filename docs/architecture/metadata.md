@@ -154,6 +154,14 @@ values, which moves the file's mtime. A backup tool such as rsync then copies an
 again. A file that a save did not touch is also left out of the undo journal. A tag that the
 comparison cannot match to a read (a group other than EXIF, IPTC, or XMP) is always written.
 
+A missing copy is no change by itself. When Lightroom saves a photo, it drops the copies it does not
+need: `XMP-tiff:ImageDescription`, and the IPTC tags of a DNG. It can also leave out `Animal|Bird`
+beside `Animal|Bird|Duck`. If the main tag still has the value, photo-tagger does not write the file
+only to put these back. It adds them again with the next real change. A copy with a different value
+is out of date, and it is written. `Animal` alone is a keyword of its own, so it is also written.
+The same rule covers `EXIF:ImageDescription`, and a copy that you name with `--set` beside its main
+tag with the same value.
+
 ### Software stamp
 
 A save that writes a file also names photo-tagger and its version in that file, as digiKam and
