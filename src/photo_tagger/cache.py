@@ -368,7 +368,8 @@ class InferenceCache:
         The repair flag goes in with the answer: set in a second step, another worker could read
         the answer without it in between and pay for the same repair again.
         """
-        with self._lock:
+        # The connection's own block rolls a failed write back, as in remember_sheet.
+        with self._lock, self._conn:
             self._conn.execute(
                 "INSERT OR REPLACE INTO inference"
                 " (image_hash, model, title, description, keywords_json,"
@@ -388,7 +389,6 @@ class InferenceCache:
                     int(repair_tried),
                 ),
             )
-            self._conn.commit()
 
     def repair_tried(self, image_hash: str) -> bool:
         """Say whether a repair of the answer cached for *image_hash* came back mixed again."""
@@ -406,12 +406,11 @@ class InferenceCache:
 
     def mark_repair_tried(self, image_hash: str) -> None:
         """Note that a repair of the answer cached for *image_hash* came back mixed again."""
-        with self._lock:
+        with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE inference SET repair_tried = 1 WHERE image_hash = ? AND model = ?",
                 (image_hash, self._model),
             )
-            self._conn.commit()
 
     def known_sheet(self, fingerprint: str) -> KnownSheet | None:
         """Return what the cache remembers of the sheet of the video with *fingerprint*."""

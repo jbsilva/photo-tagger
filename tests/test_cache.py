@@ -239,6 +239,38 @@ def test_inference_cache_round_trip(
     assert got.total_tokens == _sample_result().total_tokens
 
 
+@pytest.mark.parametrize("write", ["put", "mark_repair_tried"])
+def test_a_failed_cache_write_leaves_no_transaction_open(
+    tmp_path: Path,
+    make_cache: Callable[..., InferenceCache],
+    write: str,
+) -> None:
+    """
+    A write that fails is rolled back: an open transaction held the write lock (WAL) from others.
+
+    The error is swallowed upstream (safe_cache_put), so nothing else would end the transaction.
+    """
+    cache = make_cache(tmp_path / "cache.sqlite3", model_name="m1")
+    cache.put("hash-1", _sample_result())
+    conn = cache._conn  # noqa: SLF001 - the transaction state is the subject
+    for event in ("UPDATE", "INSERT"):
+        conn.execute(
+            f"CREATE TRIGGER refuse_{event.lower()} BEFORE {event} ON inference"
+            " BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+    conn.commit()
+    attempt = (
+        (lambda: cache.put("hash-2", _sample_result()))
+        if write == "put"
+        else (lambda: cache.mark_repair_tried("hash-1"))
+    )
+
+    with pytest.raises(sqlite3.IntegrityError):
+        attempt()
+
+    assert not conn.in_transaction
+
+
 def test_inference_cache_get_returns_none_on_miss(
     tmp_path: Path,
     make_cache: Callable[..., InferenceCache],
