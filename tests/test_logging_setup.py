@@ -1,5 +1,6 @@
 """Tests for setup_logging."""
 
+import io
 import os
 import sys
 import time
@@ -119,6 +120,8 @@ def test_configure_default_console_logging_caps_at_info() -> None:
     )
     assert "hidden-debug" not in result.stderr
     assert "visible-info" in result.stderr
+    # This stderr is a pipe, as in "photo-tagger ... 2> run.log": no color codes in the file.
+    assert "\x1b[" not in result.stderr
 
 
 def test_setup_logging_off_disables_handlers(tmp_path: Path) -> None:
@@ -254,3 +257,31 @@ def test_console_sink_drops_lines_when_there_is_no_stderr(monkeypatch: pytest.Mo
     sink.write("lost")
     sink.flush()
     assert sink.isatty() is False
+
+
+def test_no_color_turns_the_console_colors_off_on_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Our sink is not the stderr that loguru knows, so it never looked at NO_COLOR."""
+
+    class _Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def shown() -> str:
+        terminal = _Terminal()
+        monkeypatch.setattr(sys, "stderr", terminal)
+        setup_logging("OFF", "INFO", Path("unused"))
+        logger.info("hello")
+        return terminal.getvalue()
+
+    # What loguru looks at besides the sink, so the answer is the same on CI and in an IDE.
+    for name in ("NO_COLOR", "FORCE_COLOR", "CI", "TF_BUILD", "GITHUB_ACTIONS", "PYCHARM_HOSTED"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    try:
+        assert "\x1b[" in shown()
+        monkeypatch.setenv("NO_COLOR", "1")
+        assert "\x1b[" not in shown()
+    finally:
+        logger.remove()

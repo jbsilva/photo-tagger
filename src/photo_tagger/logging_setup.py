@@ -62,8 +62,12 @@ class _CurrentStderr:
             sys.stderr.flush()
 
     def isatty(self) -> bool:
-        """Answer for the current stderr, so loguru colors only a terminal by default."""
-        return sys.stderr is not None and sys.stderr.isatty()
+        """
+        Answer for the current stderr, so loguru colors only a terminal by default.
+
+        loguru looks at ``NO_COLOR`` only for the real stderr, not for a sink of our own.
+        """
+        return not os.environ.get("NO_COLOR") and sys.stderr is not None and sys.stderr.isatty()
 
 
 _STDERR = _CurrentStderr()
@@ -76,7 +80,6 @@ def configure_default_console_logging() -> None:
         _STDERR,
         diagnose=False,
         level="INFO",
-        colorize=True,
         format=_CONSOLE_FORMAT,
     )
 
@@ -160,7 +163,6 @@ def setup_logging(
             _STDERR,
             diagnose=False,
             level=console_log_level,
-            colorize=True,
             format=_CONSOLE_FORMAT,
         )
     if file_log_level != "OFF":
