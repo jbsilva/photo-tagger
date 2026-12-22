@@ -153,13 +153,19 @@ def _read_gui_pref_text() -> str | None:
         return None
 
 
-def write_gui_pref(*, enabled: bool) -> None:
-    """Store a choice made by hand (the toggle, or the ``telemetry`` command) for every frontend."""
+def write_gui_pref(*, enabled: bool) -> bool:
+    """
+    Store a choice made by hand (the toggle, or the ``telemetry`` command) for every frontend.
+
+    Returns False when it could not be stored, so the next run would not know of it.
+    """
     path = state_dir() / _GUI_PREF_FILE
     try:
         write_text_atomic(path, _GUI_PREF_OPT_IN if enabled else _GUI_PREF_OFF)
     except OSError as exc:
         logger.debug("telemetry_gui_pref_persist_failed", error=str(exc))
+        return False
+    return True
 
 
 def gui_choice(*, config_enabled: bool) -> tuple[bool, bool]:

@@ -34,7 +34,8 @@ This file lists all notable changes to this project. The format follows the
   is refused.
 - A PNG with a transparent color is shown to the model on white, and a panorama DNG under Deflate no
   longer fails.
-- A skip list that is not UTF-8 is a clear error.
+- A skip list that is not UTF-8 is a clear error, and `telemetry off` fails when it cannot store the
+  choice.
 - The console log has colors only on a terminal, so `2> run.log` stays plain text, and `NO_COLOR`
   works.
 - Vocabulary: Hindi, Thai, Arabic, and Hebrew words that differ by a sign or a tone mark no longer

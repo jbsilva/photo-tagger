@@ -7,6 +7,7 @@ from rich.console import Console
 
 from photo_tagger import telemetry
 from photo_tagger.cli.telemetry import telemetry_enabled_for
+from photo_tagger.config import state_dir
 
 
 type TelemetryAction = Literal["status", "on", "off", "preview"]
@@ -48,8 +49,11 @@ def telemetry_command(action: TelemetryAction = "status", /) -> None:
         # the window writes itself) while the CLI stayed off: one choice, two answers.
         console.print(f"{_CONFIG_OFF} Set it to true there to turn telemetry on.", markup=False)
         raise SystemExit(1)
-    if action in {"on", "off"}:
-        telemetry.write_gui_pref(enabled=action == "on")
+    if action in {"on", "off"} and not telemetry.write_gui_pref(enabled=action == "on"):
+        # An opt-out that did not stick must not look like one: this said "on" and exited 0.
+        advice = " Set PHOTO_TAGGER_TELEMETRY=0 to turn telemetry off." if action == "off" else ""
+        console.print(f"Could not store your choice in {state_dir()}.{advice}", markup=False)
+        raise SystemExit(1)
     consent = current_consent()
     if action == "preview":
         console.print_json(json.dumps(_preview(consent.reason)))

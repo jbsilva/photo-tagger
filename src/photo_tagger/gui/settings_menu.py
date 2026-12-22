@@ -431,8 +431,14 @@ class SettingsMenu(QMenu):
         self._telemetry_enabled = enabled
         self._telemetry_opted_in = enabled
         self._config_telemetry_enabled = enabled
-        telemetry.write_gui_pref(enabled=enabled)
+        stored = telemetry.write_gui_pref(enabled=enabled)
         self._refresh_telemetry_action()
+        if not stored:
+            # An opt-out that will not last must not look like one that will.
+            self.status.emit(
+                _("Could not store your telemetry choice: it holds until you close the window."),
+            )
+            return
         self.status.emit(
             _("Anonymous telemetry on.") if enabled else _("Anonymous telemetry off."),
         )

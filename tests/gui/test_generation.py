@@ -826,6 +826,19 @@ def test_telemetry_toggle_defaults_on_and_persists(window: gui.MainWindow) -> No
     assert telemetry.read_gui_pref() is False  # the choice is persisted for next launch
 
 
+def test_telemetry_toggle_says_when_the_choice_cannot_be_stored(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It said "off", and the next launch sent telemetry again."""
+    monkeypatch.setattr(telemetry, "write_gui_pref", lambda **_kw: False)
+
+    window._settings_menu._telemetry_action.setChecked(False)  # noqa: SLF001
+
+    assert window._settings_menu._telemetry_enabled is False  # noqa: SLF001 - for this session
+    assert "Could not store" in window._status.text()  # noqa: SLF001
+
+
 def test_telemetry_toggle_shows_do_not_track_and_checking_it_opts_in(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,

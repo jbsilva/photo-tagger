@@ -112,3 +112,21 @@ def test_the_command_sends_no_beacon_of_its_own(capsys: pytest.CaptureFixture[st
     with patch.object(telemetry, "emit") as emit:
         _run(capsys, "status")
     emit.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["on", "off"])
+def test_a_choice_that_cannot_be_stored_fails_and_says_so(
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+) -> None:
+    """It printed "Telemetry is on" and exited 0, so a script took the opt-out as done."""
+    with (
+        patch("photo_tagger.telemetry.consent.write_text_atomic", side_effect=PermissionError),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.app(["telemetry", action])
+
+    assert stopped.value.code == 1
+    shown = " ".join(capsys.readouterr().out.split())
+    assert "Could not store your choice" in shown
+    assert ("PHOTO_TAGGER_TELEMETRY=0" in shown) is (action == "off")
