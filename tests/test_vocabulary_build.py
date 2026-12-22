@@ -566,3 +566,21 @@ def test_a_leaf_that_repeats_as_its_own_ancestor_keeps_its_line() -> None:
     lines = rendered.splitlines()
     assert "Bird {Fowl}" in lines
     assert not any(line.endswith("Osprey {Fowl}") for line in lines)
+
+
+@pytest.mark.parametrize("spelling", ["Raptor", "raptors"])
+def test_an_export_synonym_follows_a_term_the_organizer_folded(spelling: str) -> None:
+    """Raptor folded into Osprey, so the synonym of Raptor belongs on Osprey, not nowhere."""
+    census = KeywordCensus()
+    census.uses.update({"Osprey": 3, "Raptor": 2, "Bird": 4})
+    census.synonyms[spelling] = ["Hawkeye", "bird"]
+    result = TrimResult(
+        kept=["Osprey", "Bird"],
+        census=census,
+        synonyms={"Osprey": ["Raptor"]},
+    )
+
+    lines = render_vocabulary(result).splitlines()
+
+    assert "Osprey {Raptor} {Hawkeye}" in lines
+    assert not any("{bird}" in line for line in lines)

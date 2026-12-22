@@ -40,7 +40,8 @@ This file lists all notable changes to this project. The format follows the
 - Vocabulary: Hindi, Thai, Arabic, and Hebrew words that differ by a sign or a tone mark no longer
   match each other; `é` typed as two characters is one term; "brownies", "axes", and "quizzes" find
   their terms.
-- `vocabulary build` picks the same spelling on every run.
+- `vocabulary build` picks the same spelling on every run and keeps the synonyms of terms that
+  `--organize` folds.
 
 ### Changed
 

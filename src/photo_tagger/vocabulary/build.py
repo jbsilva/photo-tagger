@@ -201,18 +201,31 @@ def _aliases_by_term(
     """
     Gather each kept term's synonyms: the organize pass's, then the export's.
 
-    An export's synonym follows its term onto the spelling that won the trim, and one that is a
-    kept keyword itself is left out: a word cannot be both a term and another term's synonym.
+    An export's synonym follows its term onto the spelling that won the trim, or onto the keyword
+    that the organize pass folded the term into. One that is a kept keyword itself is left out
+    (whatever its case): a word cannot be both a term and another term's synonym.
     """
     aliases: dict[str, list[str]] = {term: list(found) for term, found in result.synonyms.items()}
+    # By key, not by spelling: the synonym may sit on "Raptors" when the organizer saw "Raptor".
+    folded_into = {
+        loose_key(alias, fold_plurals=result.fold_plurals): term
+        for term, found in result.synonyms.items()
+        for alias in found
+    }
+    folded_into.pop("", None)
+    kept_folded = {term.casefold() for term in kept}
     for term, found in result.census.synonyms.items():
         key = loose_key(term, fold_plurals=result.fold_plurals)
         winner = winner_by_key.get(key, "") if key else ""
-        target = term if term in kept else winner
+        target = term if term in kept else folded_into.get(key) or winner
         if not target:
             continue
         known = aliases.setdefault(target, [])
-        known.extend(alias for alias in found if alias not in known and alias not in kept)
+        taken = {alias.casefold() for alias in known}
+        for alias in found:
+            if alias.casefold() not in taken and alias.casefold() not in kept_folded:
+                taken.add(alias.casefold())
+                known.append(alias)
     return aliases
 
 
