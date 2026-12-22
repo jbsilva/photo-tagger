@@ -304,14 +304,23 @@ class InferenceCache:
             raise
         logger.debug("inference_cache_opened", file=str(db_path), model=model_name)
 
+    def _has_repair_tried_column(self) -> bool:
+        """Say whether the inference table already has the repair flag."""
+        with closing(self._conn.execute("PRAGMA table_info(inference)")) as cur:
+            return _REPAIR_TRIED_COLUMN in {row[1] for row in cur.fetchall()}
+
     def _add_repair_tried_column(self) -> None:
         """Add the repair flag to a cache file that an earlier release made without it."""
-        with closing(self._conn.execute("PRAGMA table_info(inference)")) as cur:
-            columns = {row[1] for row in cur.fetchall()}
-        if _REPAIR_TRIED_COLUMN not in columns:
+        if self._has_repair_tried_column():
+            return
+        try:
             self._conn.execute(
                 "ALTER TABLE inference ADD COLUMN repair_tried INTEGER NOT NULL DEFAULT 0",
             )
+        except sqlite3.OperationalError:
+            # Another run that opened the same old file added it first ("duplicate column name").
+            if not self._has_repair_tried_column():
+                raise
 
     def _prune_stale_rows(self) -> None:
         """

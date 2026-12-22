@@ -271,6 +271,38 @@ def test_a_failed_cache_write_leaves_no_transaction_open(
     assert not conn.in_transaction
 
 
+def test_two_opens_of_an_old_cache_file_both_add_the_repair_column(tmp_path: Path) -> None:
+    """
+    Two runs that opened a cache file from before the repair flag both saw the column missing.
+
+    The second ALTER TABLE failed with "duplicate column name", and that run lost its cache.
+    """
+    db = tmp_path / "cache.sqlite3"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "CREATE TABLE inference (image_hash TEXT NOT NULL, model TEXT NOT NULL,"
+            " title TEXT NOT NULL, description TEXT NOT NULL, keywords_json TEXT NOT NULL,"
+            " input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,"
+            " total_tokens INTEGER NOT NULL DEFAULT 0, seconds REAL NOT NULL DEFAULT 0.0,"
+            " created_at TEXT NOT NULL, PRIMARY KEY (image_hash, model))",
+        )
+        conn.commit()
+    first = InferenceCache(db, model_name="m1")
+    # The other run read the table before the first one's ALTER TABLE landed.
+    with patch.object(
+        InferenceCache,
+        "_has_repair_tried_column",
+        side_effect=[False, True],
+    ):
+        second = InferenceCache(db, model_name="m1")
+    try:
+        second.put("hash-1", _sample_result())
+        assert first.get("hash-1") is not None
+    finally:
+        first.close()
+        second.close()
+
+
 def test_inference_cache_get_returns_none_on_miss(
     tmp_path: Path,
     make_cache: Callable[..., InferenceCache],
