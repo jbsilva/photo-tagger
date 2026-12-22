@@ -92,6 +92,9 @@ _MIN_PLURAL_CHARS = 3
 _COMMENT_RE = re.compile(r"^#(\s|$)")
 
 _SYNONYM_RE = re.compile(r"\{([^{}]*)\}")
+# Python's "\w" leaves out the combining marks (Unicode Mn and Mc): the vowel signs and the vowel
+# killer of Devanagari, the tone marks of Thai, the points of Arabic and Hebrew. They are part of
+# the word, so a key may not turn them into spaces (see _blank_symbols).
 _NON_ALPHANUMERIC_RE = re.compile(r"[^\w\s]+|_+", re.UNICODE)
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -181,6 +184,61 @@ def folds_plurals(output_language: str) -> bool:
     )
 
 
+def _is_selector(char: str) -> bool:
+    """Say whether *char* is a variation selector, which only picks how the one before is drawn."""
+    return "\ufe00" <= char <= "\ufe0f" or "\U000e0100" <= char <= "\U000e01ef"
+
+
+def is_word_mark(char: str) -> bool:
+    """
+    Say whether *char* is a combining mark that is part of a word: a vowel sign, a tone, a point.
+
+    A variation selector is a mark too, but no part of the word. Kept, the one in most emoji was all
+    that was left of "❤️" and of "☀️", and the two were one keyword.
+    """
+    return unicodedata.category(char) in {"Mn", "Mc"} and not _is_selector(char)
+
+
+def _blank_symbols(text: str) -> str:
+    """
+    Replace each symbol or punctuation character of *text* with a space, and keep the word marks.
+
+    Examples:
+        >>> _blank_symbols("bird-of-prey")
+        'bird of prey'
+        >>> _blank_symbols("ป่า")
+        'ป่า'
+    """
+    if text.isascii():
+        return _NON_ALPHANUMERIC_RE.sub(" ", text)
+    return "".join(
+        char if char.isalnum() or char.isspace() or is_word_mark(char) else " "
+        for char in text
+        if not _is_selector(char)
+    )
+
+
+def _is_accent(char: str) -> bool:
+    """
+    Say whether *char* is a mark that a missing accent may leave out.
+
+    Only the marks of the scripts that are written with and without them (Latin, Greek, Cyrillic,
+    Arabic, Hebrew), and the dot under some Hindi letters, which many leave out. A Thai tone
+    mark or a Devanagari vowel killer changes the word: "ป่า" (forest) and "ปา" (to throw) are two
+    words.
+    """
+    return unicodedata.combining(char) > 0 and (
+        char < "\u0370"
+        or "\u0483" <= char <= "\u0487"
+        or "\u0591" <= char <= "\u05c7"
+        or "\u064b" <= char <= "\u065f"
+        or char in "\u0670\u093c"
+        or "\u1ab0" <= char <= "\u1dff"
+        or "\u20d0" <= char <= "\u20ff"
+        or "\ufe20" <= char <= "\ufe2f"
+    )
+
+
 def strip_accents(text: str) -> str:
     """
     Drop the accents of *text*, for a match that a model's missing accent must not break.
@@ -194,7 +252,7 @@ def strip_accents(text: str) -> str:
         'straße'
     """
     split = unicodedata.normalize("NFD", text)
-    return unicodedata.normalize("NFC", "".join(c for c in split if not unicodedata.combining(c)))
+    return unicodedata.normalize("NFC", "".join(c for c in split if not _is_accent(c)))
 
 
 def loose_key(term: str, *, fold_plurals: bool = True) -> str:
@@ -213,7 +271,7 @@ def loose_key(term: str, *, fold_plurals: bool = True) -> str:
         'alles'
     """
     # NFC first: an accent typed as its own mark (e + U+0301) is the same letter as é.
-    cleaned = _NON_ALPHANUMERIC_RE.sub(" ", unicodedata.normalize("NFC", term).casefold())
+    cleaned = _blank_symbols(unicodedata.normalize("NFC", term).casefold())
     cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
     return _singularize(cleaned) if fold_plurals else cleaned
 

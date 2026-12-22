@@ -186,6 +186,13 @@ def test_a_category_with_a_line_break_stays_one_line() -> None:
         assert choose_categories(_stub_model(), ["Bird"]) == ["Animal InjectedTerm"]
 
 
+def test_a_category_keeps_the_marks_of_its_script() -> None:
+    """The vowel signs of Hindi and the tone marks of Thai are part of the word."""
+    reply = CategoryList(categories=["पक्षी!", "ป่าไม้"])  # cspell:disable-line
+    with patch("photo_tagger.vocabulary.organize._request", return_value=reply):
+        assert choose_categories(_stub_model(), ["x"]) == ["पक्षी", "ป่าไม้"]  # cspell:disable-line
+
+
 def test_a_keyword_with_a_line_break_stays_on_its_line_in_the_prompts() -> None:
     """A photo's keyword is data: a line break in it could pass for a line of instructions."""
     with patch("photo_tagger.vocabulary.organize._request", return_value=None) as request:

@@ -37,6 +37,8 @@ This file lists all notable changes to this project. The format follows the
 - A skip list that is not UTF-8 is a clear error.
 - The console log has colors only on a terminal, so `2> run.log` stays plain text, and `NO_COLOR`
   works.
+- Vocabulary: Hindi, Thai, Arabic, and Hebrew words that differ by a sign or a tone mark no longer
+  match each other.
 
 ### Changed
 

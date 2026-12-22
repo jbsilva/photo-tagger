@@ -32,7 +32,6 @@ each chunk to invent its own would give "Animal" in one and "Animals" in the nex
 the sprawl this command exists to end.
 """
 
-import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -53,6 +52,7 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, one_line
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
+from photo_tagger.vocabulary.matcher import is_word_mark
 from photo_tagger.vocabulary.trim import (
     DROP_SYNONYM,
     Dropped,
@@ -265,7 +265,22 @@ def _request[T: BaseModel](
     return result.output
 
 
-_CATEGORY_CLEAN_RE = re.compile(r"[^\w\s-]", re.UNICODE)
+def _clean_category(raw: str) -> str:
+    """
+    Drop everything but letters, digits, marks, spaces, and hyphens from a category name.
+
+    The marks stay (a word-character regex leaves them out): the vowel signs of Hindi
+    and the tone marks of Thai are part of the word, and without them the name is another word.
+
+    Examples:
+        >>> _clean_category("Birds & Animals!")
+        'Birds  Animals'
+    """
+    return "".join(
+        char
+        for char in raw
+        if char in "_-" or char.isalnum() or char.isspace() or is_word_mark(char)
+    )
 
 
 def choose_categories(
@@ -297,7 +312,7 @@ def choose_categories(
     for raw in output.categories:
         # \s keeps a line break, and a category is written as a line of the vocabulary file:
         # one with a newline in it would add lines of its own. Every run of whitespace is a space.
-        name = " ".join(_CATEGORY_CLEAN_RE.sub("", raw).split())
+        name = " ".join(_clean_category(raw).split())
         key = loose_key(name, fold_plurals=fold_plurals)
         # A name that is all punctuation ("---") has no key, and is no category.
         if name and key and key not in seen:

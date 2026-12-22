@@ -868,3 +868,49 @@ def test_near_match_skips_a_keyword_the_vocabulary_matches() -> None:
     """A keyword that snaps is no gap in the catalog."""
     assert Vocabulary.from_entries(["Osprey"]).near_match("ospreys") is None
     assert Vocabulary.from_entries(["Osprey"]).near_match("") is None
+
+
+# cspell:disable - words of scripts the spell checker has no dictionary for.
+def test_loose_key_keeps_the_combining_marks_of_a_script() -> None:
+    """Python's word class leaves marks out: they must not turn into spaces."""
+    assert loose_key("पक्षी", fold_plurals=False) == "पक्षी"
+    assert loose_key("ป่า", fold_plurals=False) == "ป่า"
+    assert loose_key("Bird-of-Prey") == "bird of prey"
+
+
+@pytest.mark.parametrize("other", ["की", "के", "क"])
+def test_a_devanagari_vowel_sign_tells_two_words_apart(other: str) -> None:
+    """Each of these is another word than "कि", and none may snap to it."""
+    vocab = Vocabulary.from_entries(["कि"], fold_plurals=False)
+    assert vocab.match("कि") == "कि"
+    assert vocab.match(other) is None
+
+
+def test_a_thai_tone_mark_tells_two_words_apart() -> None:
+    """The Thai words for forest and for to throw differ by one tone mark."""
+    vocab = Vocabulary.from_entries(["ป่า"], fold_plurals=False)
+    assert vocab.match("ปา") is None
+    assert vocab.match("ป่า") == "ป่า"
+
+
+def test_a_plain_arabic_or_hebrew_word_finds_the_pointed_entry() -> None:
+    """Harakat and niqqud are often left out; that is the accent tier's job."""
+    vocab = Vocabulary.from_entries(["كَلْب", "שָׁלוֹם"], fold_plurals=False)
+    assert vocab.match("كلب") == "كَلْب"
+    assert vocab.match("שלום") == "שָׁלוֹם"
+    assert vocab.match("كَلْب") == "كَلْب"
+
+
+def test_a_hindi_word_without_its_dot_finds_the_entry() -> None:
+    """The dot under a letter is often left out, as an accent is."""
+    vocab = Vocabulary.from_entries(["बाज़ार"], fold_plurals=False)
+    assert vocab.match("बाजार") == "बाज़ार"
+
+
+def test_the_selector_in_an_emoji_is_no_part_of_a_word() -> None:
+    """Kept as a mark, it was the whole key of each emoji, so a heart matched a sun."""
+    vocab = Vocabulary.from_entries(["❤️", "Sunset", "葛城"])
+    assert vocab.match("❤️") == "❤️"
+    assert vocab.match("☀️") is None
+    assert vocab.match("Sunset 🏖️") == "Sunset"
+    assert vocab.match("葛\U000e0100城") == "葛城"
