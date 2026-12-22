@@ -13,7 +13,6 @@ from typing import Any, get_args
 
 from cyclopts import App, ArgumentCollection, Parameter
 from cyclopts.argument import Argument, update_argument_collection
-from cyclopts.config import Dict as _CycloptsDictConfig
 
 from photo_tagger.cli.options import (
     ArtifactConfig,
@@ -155,24 +154,24 @@ def cli_config_overrides(
     return flat
 
 
-def _apply_shadowed_keys(
+def _apply_config_keys(
     values: dict[str, Any],
     arguments: ArgumentCollection,
     *,
     source: str,
 ) -> None:
     """
-    Set the flags cyclopts' own config layer refuses to look at, because a command shares the name.
+    Hand each flat config key to the argument it names, with cyclopts' own matching step.
 
-    Cyclopts drops every flat-config key that names a subcommand before it matches anything (see
-    ``cyclopts.config._common.ConfigBase.__call__``), which is right for hierarchical configs and
-    wrong for ours: our keys are option names, so ``[output] vocabulary`` was silently ignored the
-    moment a ``vocabulary`` command existed. These keys are therefore handed to the argument they
-    name directly, mirroring what cyclopts would have done with them.
+    Cyclopts' ``Dict`` config layer drops every flat key that names a command of the root app
+    before it matches anything (see ``cyclopts.config._common.ConfigBase.__call__``). That is right
+    for hierarchical configs and wrong for ours: our keys are option names, so ``vocabulary``,
+    ``set_tags``, and ``telemetry`` were lost. An earlier version applied those keys by hand when
+    ``key in app``, but under ``watch`` or ``set`` the hook gets the subcommand's app, which has no
+    commands, so they were lost there (a config telemetry opt-out did not stop ``watch``).
 
-    This is cyclopts' own matching step, called directly on the keys its filter removed, rather than
-    a second implementation of it: conversion, validation, and "a flag the user passed wins" all
-    behave exactly as they do for every other key.
+    Calling the matching step for all keys keeps conversion, validation, and "a flag the user
+    passed wins" exactly as cyclopts does them, with no filter to get wrong.
     """
     if not values:
         return
@@ -321,7 +320,7 @@ class ConfigFileSource:
         """Clear the recorded invocation before a new CLI run starts."""
         self.invocation = Invocation()
 
-    def __call__(self, app: App, commands: tuple[str, ...], arguments: ArgumentCollection) -> None:
+    def __call__(self, _app: App, commands: tuple[str, ...], arguments: ArgumentCollection) -> None:
         """Feed env and config overrides to cyclopts for any argument without CLI tokens."""
         self.invocation = Invocation(
             command=commands[-1] if commands else "tag",
@@ -338,21 +337,7 @@ class ConfigFileSource:
             return
         source = find_config_file()
         source_name = str(source) if source is not None else "environment"
-        # Keys that share a name with a command never reach the delegate below, so take them out
-        # first and apply them by hand.
-        shadowed = {key: value for key, value in overrides.items() if key in app}
-        for key in shadowed:
-            del overrides[key]
-        delegate = _CycloptsDictConfig(
-            data=overrides,
-            # The keys are global option names, not per-command tables, and commands that lack a
-            # given flag (gui, doctor) must ignore it rather than error.
-            use_commands_as_keys=False,
-            allow_unknown=True,
-            source=source_name,
-        )
-        delegate(app, commands, arguments)
-        _apply_shadowed_keys(shadowed, arguments, source=source_name)
+        _apply_config_keys(overrides, arguments, source=source_name)
 
 
 # The user's TOML config (never one in the current folder) and the environment are layered onto
