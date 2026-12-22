@@ -192,7 +192,7 @@ class ReviewController(QWidget):
                 and not self._open_reads_job.running
             ):
                 self.start_open_reads(current)
-        self.detail.refresh_planned_copyright()
+        self.detail.refresh_save_plan()
 
     def _nav_action(self, label: str, shortcut: str, handler: Callable[[], None]) -> QAction:
         """Build one navigation action, shown in the Go menu and driven by its shortcut."""
@@ -407,7 +407,7 @@ class ReviewController(QWidget):
         else:
             # Only the template tags were read, for a new {tag}: the pane stayed live meanwhile,
             # and refilling it would drop what was typed there.
-            self.detail.refresh_planned_copyright()
+            self.detail.refresh_save_plan()
 
     def _template_tags(self) -> tuple[str, ...]:
         """

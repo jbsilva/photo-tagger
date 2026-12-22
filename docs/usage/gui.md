@@ -326,6 +326,10 @@ Click a photo to open it on the right. The detail pane shows two columns side by
     **New** side shows the notice that a save writes on this photo, with the year that the photo was
     taken, or `(not written)`. Both sides are read-only. To change the notice, use **Settings >
     Copyright**.
+- a note in the **New** header that says where a save of this photo writes, for example
+    `(saves to a sidecar)`. The note is amber when a save writes into the photo file itself:
+    `(saves into the photo)`. Its icon is red when **Keep ExifTool Backup** is off. Hover over the
+    note to see the names of the files.
 - a collapsible **Keyword changes** section. Its header always summarizes what a save will do, for
     example `+3 / -1` or `no change`. Expand it to see a colored diff: green for added, red and
     struck-through for removed, grey for unchanged. The section also shows the resulting keyword
@@ -371,7 +375,8 @@ those buttons spells out the current choice in its tooltip.
     - **XMP Sidecar** (the default) writes a `.xmp` file next to every photo.
     - **The Photo Itself** writes into each image file.
     - **Sidecar for RAW, Photo Otherwise** writes one of each, matched to the file type. This suits a
-        folder of RAW+JPEG pairs.
+        folder of RAW+JPEG pairs. A DNG is a RAW file, so it gets a sidecar. To write into DNG files,
+        set the `dng = photo` override described below.
     - **Both, Photo and Sidecar** writes the photo *and* a sidecar. The photo then travels tagged, and
         the sidecar stays for your catalog.
 
@@ -379,6 +384,13 @@ those buttons spells out the current choice in its tooltip.
     file. If one is set, the menu shows it in a grayed-out line, and the tooltip of the Save buttons
     names it. See
     [Tag DNG files for Lightroom Classic](recipes.md#tag-dng-files-for-lightroom-classic).
+
+    Two small icons next to **Generate Selected** show where a save writes. The first is gray when a
+    save writes only sidecars, amber when it writes into photo files, and red when it does so with
+    no backup. Click it to open the **Write To** menu. The second shows **Keep ExifTool Backup**:
+    amber and struck out when it is off. Click it to turn the backup on or off. In the photo list,
+    the **Type** cell of each photo that a save writes into has the same amber or red icon. Hover
+    over an icon to read what it means.
 
 - **Keep ExifTool Backup** (on by default) saves a copy of the untouched file as `*_original` before
     the first write. This is the GUI's equivalent of the CLI's `--backup-xmp` and `--no-backup-xmp`.

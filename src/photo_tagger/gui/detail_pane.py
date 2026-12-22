@@ -6,7 +6,7 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from loguru import logger
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFormLayout,
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from photo_tagger.config import is_video
 from photo_tagger.gui.common import NONE_LABEL
+from photo_tagger.gui.style import save_mark_icon
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.viewer import ImageViewerDialog
 from photo_tagger.gui.widgets import (
@@ -35,9 +36,17 @@ from photo_tagger.gui.widgets import (
     fit_text_height,
     hint_label,
     readonly_box,
+    restyle,
+    safe_tooltip,
 )
 from photo_tagger.gui.workers import ThumbnailWorker
 from photo_tagger.gui_state.copyright import keeps_copyright, planned_copyright
+from photo_tagger.gui_state.destination import (
+    Destination,
+    SaveMark,
+    mark_tooltip,
+    photo_destination,
+)
 from photo_tagger.gui_state.items import FAILED, commit_edits
 from photo_tagger.gui_state.keyword_view import (
     ADDED,
@@ -207,7 +216,14 @@ class DetailPane(QScrollArea):
             ),
         )
         new_header.addWidget(self._review_note)
-        new_header.addStretch(1)
+        # Where a save of this photo writes, set by refresh_save_plan, after the icon of its mark.
+        # The note takes the room left over and is cut short when there is too little: as wide as
+        # its text, it made the New column wider than the Existing one.
+        self._destination_icon = QLabel()
+        self._destination = _plain_label(object_name="hint", tip="")
+        self._destination.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        new_header.addWidget(self._destination_icon)
+        new_header.addWidget(self._destination, stretch=1)
         grid.addLayout(new_header, 0, 2)
 
         self._existing_title = QLineEdit()
@@ -398,7 +414,7 @@ class DetailPane(QScrollArea):
         existing_kw = format_existing_keywords(item.disk.keywords)
         self._existing_keywords.setPlainText(existing_kw or _(NONE_LABEL))
         self._existing_copyright.setText(item.disk.copyright or _(NONE_LABEL))
-        self.refresh_planned_copyright()
+        self.refresh_save_plan()
 
     def show_photo(self, item: PhotoItem) -> None:
         """
@@ -579,19 +595,42 @@ class DetailPane(QScrollArea):
         summary = f"+{added} / -{removed}" if added or removed else _("no change")
         self._details_toggle.setText(_("Keyword changes ({summary})").format(summary=summary))
 
-    def refresh_planned_copyright(self) -> None:
-        """Say in the Copyright row what a save writes on the photo on show, if anything."""
+    def refresh_save_plan(self) -> None:
+        """Say where a save of the photo on show writes, and what it writes in the Copyright row."""
         if self._item is None:
             return
         options = self._save_options()
+        targets = save_targets(options, self._item.path)
+        self._show_destination(photo_destination(targets, backup=options.backup))
         fields = options.extra_fields
         sources = self._item.field_sources
-        targets = save_targets(options, self._item.path)
         if keeps_copyright(fields, sources, targets):
             self._planned_copyright.setText(_("(keeps the notice it has)"))
             return
         planned = planned_copyright(fields, sources, targets)
         self._planned_copyright.setText(planned or _("(not written)"))
+
+    def _show_destination(self, destination: Destination) -> None:
+        """Say where a save writes, after the icon of its mark, and in amber into a photo."""
+        mark = destination.mark
+        self._destination.setText(destination.text)
+        restyle(self._destination, "hint" if mark is SaveMark.SIDECAR else "warning")
+        icon = save_mark_icon(mark)
+        self._destination_icon.setPixmap(icon.pixmap(QSize(14, 14), self.devicePixelRatioF()))
+        # Escaped: a file name may hold "<b>", which Qt would otherwise draw as rich text.
+        tip = safe_tooltip(
+            tooltip(
+                "{mark} A save of this photo writes {files}. Save Options > Write To decides "
+                "where, unless the config file's sidecar_overrides names this type. A video "
+                "always gets a sidecar.",
+                mark=mark_tooltip(mark),
+                files=destination.files,
+            ),
+        )
+        self._destination.setToolTip(tip)
+        self._destination_icon.setToolTip(tip)
+        # The icon alone tells a backed-up write from one with no backup, so name it for readers.
+        self._destination_icon.setAccessibleName(mark_tooltip(mark))
 
     def render_preview(self, item: PhotoItem) -> None:
         """

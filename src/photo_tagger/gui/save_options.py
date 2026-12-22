@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QWidget
 
 from photo_tagger.config import DEFAULT_SIDECAR_MODE, SidecarMode
+from photo_tagger.gui_state.destination import writes_into_photos
 from photo_tagger.gui_state.saving import SaveOptions, sidecar_overrides_summary
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, gettext_noop
@@ -42,8 +43,8 @@ _WRITE_TO_CHOICES: tuple[tuple[SidecarMode, str, str], ...] = (
         "raw",
         gettext_noop("Sidecar for RAW, Photo Otherwise"),
         gettext_noop(
-            "Write a .xmp file beside each RAW photo and write into everything else. For a "
-            "folder of RAW+JPEG pairs.",
+            "Write a .xmp file beside each RAW photo (DNG included) and write into everything "
+            "else. For a folder of RAW+JPEG pairs.",
         ),
     ),
     (
@@ -175,7 +176,9 @@ class SaveOptionsMenu(QMenu):
         self.backup.setCheckable(True)
         self.backup.setChecked(output.backup_xmp)
         self.addAction(self.backup)
-        self.addMenu(self._build_write_to_menu(resolve_sidecar_mode(output)))
+        # Public: the run bar's destination button opens the same submenu.
+        self.write_to_menu = self._build_write_to_menu(resolve_sidecar_mode(output))
+        self.addMenu(self.write_to_menu)
         # A config that starts with a field off must also start with its Overwrite entry grayed out.
         self._sync_overwrite_enabled()
         # Connected after the setChecked calls above so construction announces nothing.
@@ -300,6 +303,28 @@ class SaveOptionsMenu(QMenu):
             verbatim=verbatim,
             extra_fields=copyright_fields if self.write_copyright.isChecked() else None,
         )
+
+    def write_to_label(self) -> str:
+        """
+        Name the Write To choice, and any config-file override, for the run bar's button.
+
+        The words of the menu entry itself, so the button points at the entry that changes it.
+        """
+        mode = self.sidecar_mode()
+        label = next(_(text) for value, text, _hint in _WRITE_TO_CHOICES if value == mode)
+        parts = [_("Write To: {choice}").format(choice=label)]
+        if overrides := sidecar_overrides_summary(self._sidecar_overrides):
+            parts.append(_("but {overrides}").format(overrides=overrides))
+        return ", ".join(parts)
+
+    @property
+    def sidecar_overrides(self) -> SidecarOverrides:
+        """The config file's per-type answers, which win over the Write To choice."""
+        return self._sidecar_overrides
+
+    def writes_into_photos(self) -> bool:
+        """Say whether a save with the Write To choice now picked can change a photo file."""
+        return writes_into_photos(self.sidecar_mode(), self._sidecar_overrides)
 
     def config_values(self) -> SaveConfigValues:
         """Return the toggles as the config file stores them, keyed like GuiConfigValues."""

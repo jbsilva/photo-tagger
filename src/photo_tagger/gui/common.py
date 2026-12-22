@@ -36,6 +36,7 @@ DOCS_URL = "https://docs.tagger.photo/"
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
 STATUS_RANK_ROLE = Qt.ItemDataRole.UserRole + 2  # lifecycle rank for sorting the Status column
+SAVE_MARK_ROLE = Qt.ItemDataRole.UserRole + 3  # the SaveMark a row shows, to skip a no-op repaint
 DIR_MARK = "dir"  # truthy sentinel stored on folder tree items; files leave the role unset
 
 # Tree columns, in display order.

@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-06 21:25+0100\n"
+"POT-Creation-Date: 2026-12-19 19:39+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -67,6 +67,15 @@ msgstr ""
 msgid "(same as the notice)"
 msgstr ""
 
+msgid "(saves into the photo and a sidecar)"
+msgstr ""
+
+msgid "(saves into the photo)"
+msgstr ""
+
+msgid "(saves to a sidecar)"
+msgstr ""
+
 msgid "(uses provider env var)"
 msgstr ""
 
@@ -102,6 +111,17 @@ msgid ""
 "A rest falls between photos, never in the middle of one. Kept for this "
 "session; Settings > Save Settings as Defaults writes it to the config "
 "file, which CLI runs read too."
+msgstr ""
+
+msgid "A save writes an XMP sidecar and leaves this file untouched."
+msgstr ""
+
+msgid "A save writes into this file and keeps an *_original backup."
+msgstr ""
+
+msgid ""
+"A save writes into this file and keeps no backup: Keep ExifTool Backup is"
+" off."
 msgstr ""
 
 msgid "API key"
@@ -162,6 +182,13 @@ msgstr ""
 
 #, python-brace-format
 msgid "Already on the file: {fields}"
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"Also add the videos in a folder ({types}). A video is described from one "
+"sheet of its frames, and its tags go to an XMP sidecar: the video file is"
+" never written."
 msgstr ""
 
 msgid "Also keep an embedded photo notice when writing a sidecar"
@@ -237,6 +264,9 @@ msgid "Build a vocabulary"
 msgstr ""
 
 msgid "Build..."
+msgstr ""
+
+msgid "Building the contact sheet to view..."
 msgstr ""
 
 msgctxt "Tagged column letter"
@@ -374,7 +404,8 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "Click a column header to sort. Type: file extension, +xmp when a sidecar "
-"exists.\n"
+"exists, and an icon when a save writes into the file (red: with no "
+"backup).\n"
 "Tagged: metadata already on the file ({legend})."
 msgstr ""
 
@@ -638,6 +669,9 @@ msgstr[1] ""
 msgid "Generated"
 msgstr ""
 
+msgid "Generating once the Live Photo check is over..."
+msgstr ""
+
 #, python-brace-format
 msgid "Generating {n} photo..."
 msgid_plural "Generating {n} photos..."
@@ -718,6 +752,9 @@ msgstr ""
 msgid "Include subfolders"
 msgstr ""
 
+msgid "Include videos"
+msgstr ""
+
 msgid "Insert:"
 msgstr ""
 
@@ -747,6 +784,16 @@ msgid "Keep Enabled"
 msgstr ""
 
 msgid "Keep ExifTool Backup"
+msgstr ""
+
+msgid ""
+"Keep ExifTool Backup is off: a save into a photo keeps no copy of the "
+"untouched file. Click to turn it on."
+msgstr ""
+
+msgid ""
+"Keep ExifTool Backup is on: a save into a photo first keeps the untouched"
+" file as *_original. Click to turn it off."
 msgstr ""
 
 msgid "Keep a keyword when"
@@ -834,6 +881,12 @@ msgstr ""
 
 msgid "Left as it is, a run works flat out."
 msgstr ""
+
+#, python-brace-format
+msgid "Left out {n} Live Photo clip: its photo already shows the moment."
+msgid_plural "Left out {n} Live Photo clips: their photos already show the moment."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid ""
 "Let ExifTool save the untouched file as *_original before writing. "
@@ -1747,6 +1800,9 @@ msgstr ""
 msgid "Used at least this often"
 msgstr ""
 
+msgid "Videos got an XMP sidecar: photo-tagger never writes into a video file."
+msgstr ""
+
 msgid "View as List"
 msgstr ""
 
@@ -1861,9 +1917,13 @@ msgstr ""
 msgid "Write To"
 msgstr ""
 
+#, python-brace-format
+msgid "Write To: {choice}"
+msgstr ""
+
 msgid ""
-"Write a .xmp file beside each RAW photo and write into everything else. "
-"For a folder of RAW+JPEG pairs."
+"Write a .xmp file beside each RAW photo (DNG included) and write into "
+"everything else. For a folder of RAW+JPEG pairs."
 msgstr ""
 
 msgid "Write a .xmp file next to every photo, leaving the photos untouched."
@@ -2142,6 +2202,25 @@ msgid "your copyright"
 msgstr ""
 
 #, python-brace-format
+msgid ""
+"{choice}. A save writes XMP sidecars and leaves the photo files "
+"untouched. Click to change where a save writes."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"{choice}. A save writes into photo files and keeps no backup, as Keep "
+"ExifTool Backup is off: the list marks each one in red. Click to change "
+"where a save writes."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"{choice}. A save writes into photo files: the list marks each one. Click "
+"to change where a save writes."
+msgstr ""
+
+#, python-brace-format
 msgid "{elapsed} elapsed"
 msgstr ""
 
@@ -2159,6 +2238,13 @@ msgstr ""
 msgid ""
 "{mark} A plugged-in laptop is rarely that full, so the run would rest "
 "after nearly every window and wait out the cap each time."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"{mark} A save of this photo writes {files}. Save Options > Write To "
+"decides where, unless the config file's sidecar_overrides names this "
+"type. A video always gets a sidecar."
 msgstr ""
 
 #, python-brace-format

@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from photo_tagger.gui.style import backup_icon, save_mark_icon
+from photo_tagger.gui_state.destination import SaveMark
 from photo_tagger.gui_state.runs import progress_timing_text
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _
@@ -51,9 +53,11 @@ class RunBar(QWidget):
         parent: QWidget,
         *,
         save_options_menu: QMenu,
+        write_to_menu: QMenu,
         autosave_action: QAction,
+        backup_action: QAction,
     ) -> None:
-        """Build the bar; the menu and the toggle are the window's own, shared with the pane's."""
+        """Build the bar; the menus and the toggles are the window's own, shared with the pane's."""
         super().__init__(parent)
         # The window writes this line for everything it has to say, not only for runs.
         self.status = QLabel(_("Drag photos or folders here to begin."))
@@ -74,6 +78,7 @@ class RunBar(QWidget):
         self._timer.setInterval(_TIMING_TICK_MS)
         self._timer.timeout.connect(self._update_timing)
         self._build_buttons(save_options_menu, autosave_action)
+        self._build_save_marks(write_to_menu, backup_action)
 
         row = QHBoxLayout(self)
         # Flush with the window's own margins, as the row was before it had a widget of its own.
@@ -83,6 +88,8 @@ class RunBar(QWidget):
         row.addWidget(self._progress)
         row.addWidget(self.retry_button)
         row.addWidget(self.cancel_button)
+        row.addWidget(self.destination)
+        row.addWidget(self.backup_button)
         row.addWidget(self.generate_button)
         row.addWidget(self.save_button)
 
@@ -139,6 +146,56 @@ class RunBar(QWidget):
         self.save_button.clicked.connect(self.save_requested)
         self.save_button.setMenu(save_options_menu)
 
+    def _build_save_marks(self, write_to_menu: QMenu, backup_action: QAction) -> None:
+        """
+        Build the two icons that say where a batch save writes and whether it keeps a backup.
+
+        In view at all times, since a save into the photo files changes the photos and a tooltip on
+        Save was too easy to miss. Icons and not words, so the bar keeps its room. A click on the
+        first opens the Write To menu, and one on the second flips Keep ExifTool Backup.
+        """
+        self.destination = QToolButton()
+        self.destination.setObjectName("destination")
+        self.destination.setAccessibleName(_("Write To"))
+        self.destination.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.destination.setMenu(write_to_menu)
+        # Checkable, so a screen reader can tell whether the backup is on.
+        self.backup_button = QToolButton()
+        self.backup_button.setObjectName("backup")
+        self.backup_button.setAccessibleName(_("Keep ExifTool Backup"))
+        self.backup_button.setCheckable(True)
+        self.backup_button.clicked.connect(backup_action.trigger)
+
+    def show_destination(self, choice: str, *, mark: SaveMark, backup: bool) -> None:
+        """Show the Write To *choice* as the icon of its *mark*, and the *backup* toggle's state."""
+        self.destination.setIcon(save_mark_icon(mark))
+        tip = _destination_tooltip(choice, mark)
+        self.destination.setToolTip(tip)
+        self.destination.setAccessibleDescription(tip)
+        self.backup_button.setIcon(backup_icon(backup=backup))
+        self.backup_button.setChecked(backup)
+        self.backup_button.setToolTip(
+            tooltip(
+                "Keep ExifTool Backup is on: a save into a photo first keeps the untouched file "
+                "as *_original. Click to turn it off.",
+            )
+            if backup
+            else tooltip(
+                "Keep ExifTool Backup is off: a save into a photo keeps no copy of the untouched "
+                "file. Click to turn it on.",
+            ),
+        )
+
+    def set_save_marks_enabled(self, *, enabled: bool) -> None:
+        """
+        Turn the Write To and backup icons on or off: off while a run holds the window.
+
+        A run in flight writes with the options it started with, so a change made then would only
+        make the icons disagree with what is being written.
+        """
+        self.destination.setEnabled(enabled)
+        self.backup_button.setEnabled(enabled)
+
     def start_clock(self, total: int) -> None:
         """Show the bar and start the clock for a run over *total* photos."""
         self._progress.setRange(0, total)
@@ -181,3 +238,27 @@ class RunBar(QWidget):
                 time.monotonic() - self._started,
             ),
         )
+
+
+def _destination_tooltip(choice: str, mark: SaveMark) -> str:
+    """Say what the Write To icon's *mark* means, after the *choice* it shows."""
+    match mark:
+        case SaveMark.SIDECAR:
+            return tooltip(
+                "{choice}. A save writes XMP sidecars and leaves the photo files untouched. "
+                "Click to change where a save writes.",
+                choice=choice,
+            )
+        case SaveMark.INTO_PHOTO:
+            return tooltip(
+                "{choice}. A save writes into photo files: the list marks each one. Click to "
+                "change where a save writes.",
+                choice=choice,
+            )
+        case SaveMark.NO_BACKUP:
+            return tooltip(
+                "{choice}. A save writes into photo files and keeps no backup, as Keep ExifTool "
+                "Backup is off: the list marks each one in red. Click to change where a save "
+                "writes.",
+                choice=choice,
+            )

@@ -339,6 +339,26 @@ def _sidecar_choices(
     return (False, True) if mode == "both" else (use_sidecar_for(image_path, mode),)
 
 
+def writes_into_photo(
+    image_path: Path,
+    mode: SidecarMode,
+    overrides: SidecarOverrides | None = None,
+) -> bool:
+    """
+    Report whether a save under *mode* writes into *image_path* itself, by its extension alone.
+
+    The answer :func:`plan_writes` gives, with no look at the disk, so the window can mark every row
+    of a long list each time the Write To choice changes.
+
+    Examples:
+        >>> writes_into_photo(Path("/photos/image.dng"), "raw")
+        False
+        >>> writes_into_photo(Path("/photos/image.dng"), "all", {".dng": "photo"})
+        True
+    """
+    return not all(_sidecar_choices(image_path, mode, overrides))
+
+
 def plan_writes(
     image_path: Path,
     mode: SidecarMode,

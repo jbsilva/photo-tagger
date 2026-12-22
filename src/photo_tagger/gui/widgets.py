@@ -76,6 +76,21 @@ def blurb(text: str = "", *, object_name: str = "") -> QLabel:
     return label
 
 
+def restyle(widget: QWidget, object_name: str) -> None:
+    """
+    Give *widget* the style sheet's look for *object_name*, now and not on its next polish.
+
+    Qt applies the sheet's ``#name`` rules when it polishes a widget, so a name changed later shows
+    only after the widget is polished again.
+    """
+    if widget.objectName() == object_name:
+        return
+    widget.setObjectName(object_name)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    widget.update()
+
+
 def safe_tooltip(text: str) -> str:
     """Prevent Qt from parsing untrusted tooltip text as rich-text HTML."""
     if not text:

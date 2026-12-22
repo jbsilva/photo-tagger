@@ -1221,6 +1221,7 @@ class RunCoordinator(QObject):
         self._host.connection_bar.set_testable(enabled=not running)
         self._host.test_action.setEnabled(not running)
         self._host.run_bar.cancel_button.setEnabled(running)
+        self._host.run_bar.set_save_marks_enabled(enabled=not running)
         # Harmonizing rewrites the proposals a run is still producing, so it waits its turn.
         self._host.harmonize_action.setEnabled(not running)
         if running:

@@ -6,6 +6,8 @@ from pathlib import Path
 
 from PySide6.QtGui import QIcon
 
+from photo_tagger.gui_state.destination import SaveMark
+
 
 # The bundled SVGs live beside the package, in photo_tagger/resources, not inside it.
 RESOURCES = Path(__file__).parent.parent / "resources"
@@ -83,6 +85,17 @@ QToolButton#add::menu-button, QToolButton#split::menu-button {
 QToolButton#add::menu-arrow, QToolButton#split::menu-arrow {
     image: url("@CHEVRON@"); width: 10px; height: 6px;
 }
+/* Where a save writes, and the backup: icons only, so the run bar keeps its room. */
+QToolButton#destination { padding: 2px 14px 2px 4px; }
+QToolButton#destination::menu-indicator {
+    image: url("@CHEVRON@"); width: 8px; height: 5px;
+    subcontrol-origin: padding; subcontrol-position: center right;
+}
+QToolButton#backup { padding: 2px 4px; }
+QToolButton#destination:hover, QToolButton#backup:hover,
+QToolButton#destination:focus, QToolButton#backup:focus {
+    background: rgba(130, 130, 140, 26%); border-radius: 4px;
+}
 QToolButton#primarysplit {
     padding: 6px 26px 6px 12px; border-radius: 6px; font-weight: 600;
     background: #6366f1; color: white; border: 1px solid #6366f1;
@@ -137,6 +150,30 @@ def svg_icon(name: str) -> QIcon:
     """
     path = RESOURCES / name
     return QIcon(str(path)) if path.exists() else QIcon()
+
+
+# One icon per SaveMark: gray for a sidecar, amber for a write into the photo, red for one with no
+# backup. The list, the detail pane, and the run bar all use the same three.
+_SAVE_MARK_ICONS = {
+    SaveMark.SIDECAR: "save-sidecar.svg",
+    SaveMark.INTO_PHOTO: "save-into-photo.svg",
+    SaveMark.NO_BACKUP: "save-no-backup.svg",
+}
+
+
+def save_mark_icon(mark: SaveMark) -> QIcon:
+    """
+    Load the icon of a save *mark*.
+
+    Not cached here: a QIcon kept in a module global would outlive the QApplication, and Qt must
+    not free one after that. The photo list keeps its own copies for its many rows.
+    """
+    return svg_icon(_SAVE_MARK_ICONS[mark])
+
+
+def backup_icon(*, backup: bool) -> QIcon:
+    """Load the icon of Keep ExifTool Backup: gray pages when on, amber and struck out when off."""
+    return svg_icon("backup-on.svg" if backup else "backup-off.svg")
 
 
 def app_icon() -> QIcon:

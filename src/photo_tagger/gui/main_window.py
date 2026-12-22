@@ -58,6 +58,7 @@ from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui.watch_controller import WatchController
 from photo_tagger.gui.window_menus import MenuParts, build_window_menus
 from photo_tagger.gui_state.copyright import capture_year
+from photo_tagger.gui_state.destination import row_mark, save_mark
 from photo_tagger.gui_state.items import (
     PhotoItem,
     unsaved_count,
@@ -159,6 +160,8 @@ class MainWindow(QMainWindow):
         self._save_options_menu.changed.connect(self._on_save_options_changed)
         # Same here, for the one action both Generate buttons offer in their arrow menus.
         self._autosave_action = self._build_autosave_action()
+        # What the list's save marks were last painted for (see _refresh_save_tooltips).
+        self._marks_key: tuple[object, ...] | None = None
 
         self._build_central()
         self._build_dialogs()
@@ -576,7 +579,7 @@ class MainWindow(QMainWindow):
         self._count("save_options")
         self._refresh_save_tooltips()
         self._detail.refresh_derived()
-        self._detail.refresh_planned_copyright()
+        self._detail.refresh_save_plan()
 
     def _save_options_summary(self) -> str:
         """Describe what a save currently writes, for the Save and Generate buttons' tooltips."""
@@ -587,13 +590,29 @@ class MainWindow(QMainWindow):
         return self._save_options_menu.write_copyright.isChecked() and self._copyright_dialog.usable
 
     def _refresh_save_tooltips(self) -> None:
-        """Keep the Save and Generate buttons describing the options now chosen."""
+        """Keep the Save and Generate buttons, the run bar, and the list describing a save."""
         refresh_save_labels(
             detail=self._detail,
             run_bar=self._run_bar,
             options=self._save_options_summary(),
             autosave=self._autosave_action.isChecked(),
         )
+        menu = self._save_options_menu
+        backup = menu.backup.isChecked()
+        self._run_bar.show_destination(
+            menu.write_to_label(),
+            mark=save_mark(into_photo=menu.writes_into_photos(), backup=backup),
+            backup=backup,
+        )
+        mode, overrides = menu.sidecar_mode(), menu.sidecar_overrides
+        # Only when it changed: this runs on every keystroke in the Copyright dialog too, and
+        # repainting a list of thousands each time made typing lag.
+        marks_key = (mode, tuple(sorted(overrides.items())), backup)
+        if marks_key != self._marks_key:
+            self._marks_key = marks_key
+            self._tree.show_save_marks(
+                lambda path: row_mark(path, mode, overrides, backup=backup),
+            )
 
     def _build_autosave_action(self) -> QAction:
         """
@@ -735,7 +754,9 @@ class MainWindow(QMainWindow):
         bar = self._run_bar = RunBar(
             self,
             save_options_menu=self._save_options_menu,
+            write_to_menu=self._save_options_menu.write_to_menu,
             autosave_action=self._autosave_action,
+            backup_action=self._save_options_menu.backup,
         )
         # The window's one status line, which everything it has to say is written to.
         self._status = bar.status

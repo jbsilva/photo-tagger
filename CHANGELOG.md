@@ -6,6 +6,12 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Added
+
+- GUI: icons show where a save writes, per photo in the list and the detail pane, and for the batch
+  in the status bar: amber into the photo file, red with no backup. A status-bar icon flips the
+  backup.
+
 ## [0.12.0b1](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0b1) - 2026-12-19
 
 ### Added

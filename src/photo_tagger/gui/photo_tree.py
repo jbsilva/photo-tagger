@@ -2,10 +2,11 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The photo list: checkable rows, nested under folder rows or flat, found through an index."""
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtGui import QBrush, QColor, QIcon
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
 
 from photo_tagger.gui.common import (
@@ -16,8 +17,10 @@ from photo_tagger.gui.common import (
     DIR_MARK,
     IS_DIR_ROLE,
     PATH_ROLE,
+    SAVE_MARK_ROLE,
     STATUS_RANK_ROLE,
 )
+from photo_tagger.gui.style import save_mark_icon
 from photo_tagger.gui.widgets import SortableTreeItem, check_state, safe_tooltip
 from photo_tagger.gui_state.columns import (
     status_label,
@@ -26,6 +29,7 @@ from photo_tagger.gui_state.columns import (
     tagged_summary,
     tagged_tooltip,
 )
+from photo_tagger.gui_state.destination import SaveMark, mark_tooltip
 from photo_tagger.gui_state.files import file_type_label
 from photo_tagger.gui_state.items import FAILED, SAVED
 from photo_tagger.gui_state.navigation import build_tree, flat_labels
@@ -36,7 +40,7 @@ from photo_tagger.i18n import _
 
 if TYPE_CHECKING:
     # Annotation-only on Python 3.14 (lazy), so no runtime import is needed.
-    from pathlib import Path
+    from collections.abc import Callable
 
     from photo_tagger.gui_state.items import PhotoItem
     from photo_tagger.gui_state.navigation import FolderNode, Location
@@ -69,6 +73,11 @@ class PhotoTree(QTreeWidget):
         # reachable from Python while Qt is tearing it down.
         self._folder_rows: dict[str, QTreeWidgetItem] = {}
         self._leaf_rows: dict[str, QTreeWidgetItem] = {}
+        # Grades a save of each photo for the icon in its Type cell (see show_save_marks).
+        self._mark_for: Callable[[Path], SaveMark] | None = None
+        # The icon and the hover of each mark, built once for every row that shows it. Kept here
+        # and not in a module global, so they go with the tree and never outlive the QApplication.
+        self._mark_cells: dict[SaveMark, tuple[QIcon, str]] = {}
         self.setHeaderLabels([_("Photos"), _("Type"), _("Status"), _("Tagged")])
         # Extended: shift+click selects a range, Cmd/Ctrl+click adds single rows, and
         # shift+arrows grow the selection from the keyboard.
@@ -77,7 +86,8 @@ class PhotoTree(QTreeWidget):
         header.setStretchLastSection(False)
         for column, width in (
             (COL_NAME, 250),
-            (COL_TYPE, 64),
+            # Room for the save mark's icon beside "jpg+xmp".
+            (COL_TYPE, 84),
             (COL_STATUS, 80),
             (COL_TAGGED, 56),
         ):
@@ -89,11 +99,48 @@ class PhotoTree(QTreeWidget):
         header.setToolTip(
             tooltip(
                 "Click a column header to sort. Type: file extension, +xmp when a sidecar "
-                "exists.\nTagged: metadata already on the file ({legend}).",
+                "exists, and an icon when a save writes into the file (red: with no backup)."
+                "\nTagged: metadata already on the file ({legend}).",
                 legend=tagged_legend(),
             ),
         )
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+
+    def show_save_marks(self, mark_for: Callable[[Path], SaveMark]) -> None:
+        """
+        Mark each photo's Type cell with what a save does to it, graded by *mark_for*.
+
+        Called each time the save options change. The rows a later rebuild draws get their mark from
+        the same *mark_for*.
+        """
+        self._mark_for = mark_for
+        # Every cell changed fires itemChanged; none of them is a checkbox, so none is announced.
+        blocked = self.blockSignals(True)  # noqa: FBT003 - Qt's own boolean switch.
+        try:
+            for path, leaf in self._leaf_rows.items():
+                self._paint_save_mark(leaf, Path(path))
+        finally:
+            self.blockSignals(blocked)
+
+    def _paint_save_mark(self, leaf: QTreeWidgetItem, path: Path) -> None:
+        """Put the icon of the photo's save mark in its Type cell; a sidecar save gets none."""
+        if self._mark_for is None:
+            return
+        mark = self._mark_for(path)
+        if leaf.data(COL_TYPE, SAVE_MARK_ROLE) == mark:
+            return
+        icon, hover = self._mark_cell(mark)
+        leaf.setData(COL_TYPE, SAVE_MARK_ROLE, mark.value)
+        leaf.setIcon(COL_TYPE, icon)
+        leaf.setToolTip(COL_TYPE, hover)
+
+    def _mark_cell(self, mark: SaveMark) -> tuple[QIcon, str]:
+        """Return the icon and the hover of *mark*, made on first use and shared by every row."""
+        if mark not in self._mark_cells:
+            # Only the writes into a file carry an icon, so they stand out in a long mixed list.
+            icon = QIcon() if mark is SaveMark.SIDECAR else save_mark_icon(mark)
+            self._mark_cells[mark] = (icon, wrap_tooltip(mark_tooltip(mark)))
+        return self._mark_cells[mark]
 
     def leaf_for(self, path: Path) -> QTreeWidgetItem | None:
         """Return the row of the photo at *path*, or None when the list does not draw it."""
@@ -186,6 +233,7 @@ class PhotoTree(QTreeWidget):
         leaf.setCheckState(0, check_state(item.selected))
         self._leaf_rows[str(path)] = leaf
         _render_status_cells(leaf, item)
+        self._paint_save_mark(leaf, path)
         return leaf
 
     def select_row(self, path: str, *, is_dir: bool) -> None:
