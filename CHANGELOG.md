@@ -41,7 +41,8 @@ This file lists all notable changes to this project. The format follows the
   match each other; `é` typed as two characters is one term; "brownies", "axes", and "quizzes" find
   their terms.
 - `vocabulary build` picks the same spelling on every run, counts all spellings of a keyword for
-  `--max-terms`, and keeps the synonyms of terms that `--organize` folds.
+  `--max-terms`, keeps the synonyms of terms that `--organize` folds, and counts the files of one
+  shot once.
 
 ### Changed
 

@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from photo_tagger import atomic
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, is_video
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.keywords import parse_hierarchical_keyword
@@ -100,6 +100,17 @@ def _chains_of(keywords: KeywordSet) -> list[list[str]]:
     return [chain for chain in chains if chain]
 
 
+def _shot_of(path: Path) -> Path:
+    """
+    Return the key of the shot *path* belongs to: its folder and its name, without case.
+
+    Wider than the pairs a run analyzes once. A RAW beside its HEIF, TIFF, or DNG is one press of
+    the shutter too, and counted apart, its keywords passed the minimum of two uses by themselves. A
+    video is a shot of its own.
+    """
+    return path if is_video(path) else path.with_name(path.stem.casefold())
+
+
 def census_from_photos(
     image_paths: Iterable[Path],
     *,
@@ -110,8 +121,8 @@ def census_from_photos(
 
     Works with any application that writes XMP or IPTC, which is the point: only Lightroom exports a
     keyword list, while every DAM writes the keywords themselves. Photos are read in batches so the
-    exiftool cost stays flat across a large library. A RAW+JPEG pair (one folder, one stem) is one
-    shot, so it gets one vote for the keywords of both files.
+    exiftool cost stays flat across a large library. The files of one shot (see :func:`_shot_of`)
+    get one vote for the keywords of them all.
 
     Raises :class:`~photo_tagger.errors.DiscoveryError` when a batch cannot be read at all.
     ``read_keyword_sets`` maps every path it was given, so an empty result means exiftool never ran,
@@ -132,7 +143,7 @@ def census_from_photos(
                     )
                     raise DiscoveryError(msg)
                 for path, keywords in read.items():
-                    shots.setdefault(path.with_suffix(""), []).extend(_chains_of(keywords))
+                    shots.setdefault(_shot_of(path), []).extend(_chains_of(keywords))
                 logger.debug("keyword_census_progress", read=start + len(batch), total=len(paths))
     except (OSError, ExifToolTooOldError) as exc:
         msg = f"could not read keywords from photos: {exc}"

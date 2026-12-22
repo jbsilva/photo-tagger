@@ -107,6 +107,26 @@ def test_census_counts_a_raw_and_jpeg_pair_as_one_photo(monkeypatch: pytest.Monk
     assert dict(census.uses) == {"Osprey": 2, "Nest": 2}
 
 
+def test_census_pairs_a_shot_by_name_without_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    """IMG_1.CR3, img_1.jpg, and IMG_1.heic are one shot; a video and its poster frame are two."""
+    photos = {
+        Path("a/IMG_1.CR3"): KeywordSet(subject=["Osprey"]),
+        Path("a/img_1.jpg"): KeywordSet(subject=["Osprey"]),
+        Path("a/IMG_1.heic"): KeywordSet(subject=["Osprey"]),
+        Path("a/clip.mp4"): KeywordSet(subject=["Dune"]),
+        Path("a/clip.jpg"): KeywordSet(subject=["Dune"]),
+    }
+
+    def fake_read(paths: Any, **_: Any) -> dict[Path, KeywordSet]:  # noqa: ANN401
+        return {path: photos[path] for path in paths}
+
+    monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", fake_read)
+    census = census_from_photos(list(photos), et=MagicMock())
+
+    assert census.photos == 3  # noqa: PLR2004 - the shot, the video, and the poster frame.
+    assert dict(census.uses) == {"Osprey": 1, "Dune": 2}
+
+
 def test_census_from_photos_reports_a_failed_read_instead_of_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
