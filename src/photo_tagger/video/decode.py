@@ -137,7 +137,12 @@ class VideoReader:
         self._path = path
         self._container = container
         self._stream: av.video.stream.VideoStream = _movie_stream(container)
-        self._time_base = self._stream.time_base
+        # PyAV gives None for a time base of 0 denominator, and a 0 one divides by zero in a seek.
+        time_base = self._stream.time_base
+        if not time_base or time_base < 0:
+            msg = f"{path.name}: the video stream has no time base; the header may be broken"
+            raise VideoDecodeError(msg)
+        self._time_base = time_base
         # Many MPEG-TS files (AVCHD) and cut clips start their timestamps far from 0, at 600 s
         # say. Times here count from the first frame, so a seek adds this back.
         self._origin: int = self._stream.start_time or 0

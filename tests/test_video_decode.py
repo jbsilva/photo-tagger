@@ -258,3 +258,19 @@ def test_a_cover_flagged_default_still_loses_to_the_movie() -> None:
     container = SimpleNamespace(streams=SimpleNamespace(video=[cover, movie]))
 
     assert _movie_stream(container) is movie  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("time_base", [None, Fraction(0), Fraction(-1, 90_000)])
+def test_a_stream_with_no_usable_time_base_is_a_decode_error(
+    time_base: Fraction | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PyAV hands over None or 0 for a broken time base; it must not reach a division."""
+    from photo_tagger.video import decode  # noqa: PLC0415 - patched here only.
+
+    stream = SimpleNamespace(time_base=time_base)
+    monkeypatch.setattr(decode, "_movie_stream", lambda _container: stream)
+    container = SimpleNamespace(streams=SimpleNamespace(video=[stream]))
+
+    with pytest.raises(VideoDecodeError, match="time base"):
+        decode.VideoReader(Path("odd.mp4"), container)  # type: ignore[arg-type]
