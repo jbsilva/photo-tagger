@@ -188,6 +188,29 @@ def test_language_choice_persists_to_the_config_file(
     assert "interface_language" not in target.read_text(encoding="utf-8")
 
 
+def test_a_config_file_that_is_not_utf8_is_reported_not_raised(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A Latin-1 comment made the read raise out of the Qt slot instead of showing a warning."""
+    target = tmp_path / "config.toml"
+    target.write_bytes(b"# \xa9 2025\nextensions = 'jpg'\n")
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    warned: list[str] = []
+    _patch_gui(
+        monkeypatch,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda *args, **_k: warned.append(str(args[-1]))),
+    )
+
+    window._settings_menu.set_language("pt_BR")  # noqa: SLF001
+    window._config_saver.save()  # noqa: SLF001
+
+    assert len(warned) == 2  # noqa: PLR2004 - one for each of the two writers
+    assert target.read_bytes().startswith(b"# \xa9")
+
+
 def test_output_language_menu_lists_english_first_then_other(window: gui.MainWindow) -> None:
     """
     The menu offers one-click language entries: English (checked) first, Other...

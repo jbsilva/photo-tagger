@@ -14,8 +14,12 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox
 
 from photo_tagger.atomic import write_text_atomic
-from photo_tagger.errors import ConfigFileError
-from photo_tagger.gui.common import CONFIG_SAVE_ERROR_TITLE, config_target, show_warning
+from photo_tagger.gui.common import (
+    CONFIG_SAVE_ERROR_TITLE,
+    CONFIG_WRITE_ERRORS,
+    config_target,
+    show_warning,
+)
 from photo_tagger.gui_state.connection import url_carries_credentials
 from photo_tagger.gui_state.settings_file import config_toml_text, merged_config_text
 from photo_tagger.i18n import _
@@ -85,8 +89,8 @@ class ConfigSaver(QObject):
                 text = config_toml_text(values)
                 note = _("Saved defaults to {target}.")
             write_text_atomic(target, text, follow_symlink=True)
-        except (OSError, ConfigFileError) as exc:
-            # ConfigFileError: the file on disk is not TOML we can rewrite in place. Reporting it
+        except CONFIG_WRITE_ERRORS as exc:
+            # Not TOML we can rewrite in place, or not UTF-8 at all. Reporting it
             # is the whole point of the dialog; letting it out of a Qt slot crashed the window.
             show_warning(self._window, _(CONFIG_SAVE_ERROR_TITLE), str(exc))
             return

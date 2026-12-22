@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from photo_tagger.config_file import find_config_file, user_config_path
+from photo_tagger.errors import ConfigFileError
 from photo_tagger.i18n import gettext_noop
 
 
@@ -55,6 +56,10 @@ NONE_LABEL = gettext_noop("(none)")
 
 # Title of the warning box shown when persisting a setting to the config file fails.
 CONFIG_SAVE_ERROR_TITLE = gettext_noop("Could not save the config file")
+
+# What a rewrite of the config file can raise that the window reports instead of crashing on: the
+# disk, a file that is not TOML we can edit, and one that is not UTF-8 (a Latin-1 comment).
+CONFIG_WRITE_ERRORS = (OSError, UnicodeDecodeError, ConfigFileError)
 
 # Shown when a save is asked for while the save options would write nothing at all.
 PICK_A_FIELD = gettext_noop("Pick at least one field to write (Title, Description, or Keywords).")
