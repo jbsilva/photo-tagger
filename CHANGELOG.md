@@ -20,6 +20,7 @@ This file lists all notable changes to this project. The format follows the
   event loop" after a worker analyzed a video.
 - `--duty` rests during a `watch` that tags one photo per batch; it never rested before.
 - A telemetry state file that is not UTF-8 no longer stops `tag`, `watch`, or `telemetry off`.
+- A write that raises fails one photo, not its whole shoot batch.
 
 ## [0.12.0b1](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0b1) - 2026-12-19
 

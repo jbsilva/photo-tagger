@@ -3718,6 +3718,55 @@ def test_a_ctrl_c_while_a_session_is_written_ends_the_run_as_interrupted(
     assert completed
 
 
+def test_a_write_that_raises_in_a_session_fails_that_photo_not_the_batch(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    An unexpected error from one photo's write escaped the shoot's flush and ended run_batch.
+
+    No totals, no on_complete, and the shoot's other analyzed photos were never written. A first-
+    pass write that raises is one failed photo; a session write is now the same.
+    """
+    first, second = tmp_path / "a.cr3", tmp_path / "b.cr3"
+    for size, path in enumerate((first, second), start=1):
+        path.write_text("x" * size)
+    patched_pipeline["write"].side_effect = [RuntimeError("a bug"), True]
+    completed: list[BatchTotals] = []
+    with pytest.raises(BatchError) as failed:
+        run_batch(
+            [first, second],
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            session_plan=_session_plan([first, second]),
+            on_complete=completed.append,
+        )
+    totals = failed.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert not totals.interrupted
+    assert totals.success == 1
+    assert len(totals.failed_files) == 1
+    assert totals.failed_files[0].endswith("a.cr3")
+    assert completed
+
+
+def test_a_write_that_raises_keeps_the_answer_for_the_retry(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The retry pass writes the answer again; it does not pay for a second model call."""
+    monkeypatch.setattr("photo_tagger.pipeline.batch.time.sleep", lambda _s: None)
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    patched_pipeline["write"].side_effect = [RuntimeError("a bug"), True]
+
+    totals = run_batch([image], agent=_FAKE_AGENT, options=ProcessingOptions(), retry_delay=5.0)
+
+    assert totals.success == 1
+    assert patched_pipeline["analyze"].call_count == 1
+
+
 def test_a_cached_answer_survives_a_repair_whose_image_cannot_be_prepared(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

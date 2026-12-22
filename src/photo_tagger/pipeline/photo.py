@@ -191,12 +191,23 @@ def _process_photo(
                 ctx.pending[image_path] = pending
             return True
 
-        written = write_pending(image_path, pending, ctx, et=helper)
-        if not written and image_path not in ctx.permanently_failed:
-            # Keep the answer: the retry pass only has to write again, not ask the model again.
-            with ctx.pending_lock:
-                ctx.unwritten[image_path] = pending
+        try:
+            written = write_pending(image_path, pending, ctx, et=helper)
+        except Exception:
+            # The same as a write that failed: the retry pass must not pay for the answer again.
+            _keep_unwritten(ctx, image_path, pending)
+            raise
+        if not written:
+            _keep_unwritten(ctx, image_path, pending)
         return written
+
+
+def _keep_unwritten(ctx: BatchContext, image_path: Path, pending: PendingWrite) -> None:
+    """Keep an answer whose write failed: the retry pass only has to write it again."""
+    if image_path in ctx.permanently_failed:
+        return
+    with ctx.pending_lock:
+        ctx.unwritten[image_path] = pending
 
 
 def _retry_write(

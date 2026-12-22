@@ -134,7 +134,7 @@ def _write_session(
             pending = collected.get(image_file)
             if pending is None:
                 continue  # Analysis failed; already counted and queued for the retry pass.
-            ok = write_pending(image_file, pending, ctx, et=helper)
+            ok = _write_one(image_file, pending, ctx, helper)
             if not ok:
                 pending.record.error = "metadata write failed"
             emit_outcome(ctx.on_image_result, image_file, pending.record, success=ok, retry=False)
@@ -149,6 +149,26 @@ def _write_session(
                 logger.error("session_write_failed", file=image_file.name)
                 ctx.usage.add_failure(FAILURE_METADATA_WRITE)
                 failures.append(image_file)
+
+
+def _write_one(
+    image_file: Path,
+    pending: PendingWrite,
+    ctx: BatchContext,
+    helper: ExifToolLike,
+) -> bool:
+    """
+    Write one photo of a session; an unexpected error fails that photo, not the whole batch.
+
+    A first-pass write that raises is one failed photo (see ``execute_process``). Here the error
+    escaped the flush and ended run_batch with no totals, and the shoot's other analyzed photos,
+    their model calls paid for, were never written.
+    """
+    try:
+        return write_pending(image_file, pending, ctx, et=helper)
+    except Exception:  # noqa: BLE001 - the same catch as a first-pass photo
+        logger.exception("session_write_raised", file=image_file.name)
+        return False
 
 
 def run_session_passes(
