@@ -56,9 +56,13 @@ The Worker refuses a request that it cannot store:
 - `429 Too Many Requests` for more than 60 beacons a minute from one IPv4 address or one IPv6 `/64`
   network, which is what one IPv6 user usually holds.
 
-The rate limiter uses the address or the network as its key and stores nothing. The Worker does not
-store IP addresses, set cookies, or send data back. The endpoint accepts writes only, and it replies
-`204 No Content`.
+Before a request reaches the Worker, a Cloudflare rate-limiting rule blocks an address for 10
+seconds after 30 requests to `/` in 10 seconds. That answer is a `429` too. The Free plan can match
+a path but not a host name, so the rule also covers the home page of `docs.tagger.photo`.
+
+The Worker's rate limiter uses the address or the network as its key and stores nothing. The Worker
+does not store IP addresses, set cookies, or send data back. The endpoint accepts writes only, and
+it replies `204 No Content`.
 
 ## Infrastructure
 
@@ -72,7 +76,8 @@ change rarely:
 - a docs deploy token for CI (`docs-production` environment), which deploys the static docs Worker
   and its custom domain. It holds no D1 permission, but it can replace any Worker of the account,
   the collector too (see `main.tf`),
-- a read-only token for the dashboard and the backfill.
+- a read-only token for the dashboard and the backfill,
+- the rate-limiting rule of the `tagger.photo` zone.
 
 Wrangler deploys the Worker from [`wrangler.toml`](wrangler.toml), with its bindings and the
 `telemetry.tagger.photo` custom domain. It also applies the migrations in
@@ -91,8 +96,8 @@ Install OpenTofu 1.8 or later, for example the `opentofu` package of Homebrew or
 export these three variables:
 
 1. `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account id.
-2. `CLOUDFLARE_API_TOKEN`: a token with D1 Write, Account API Tokens Write, and Zone Read on the
-   `tagger.photo` zone.
+2. `CLOUDFLARE_API_TOKEN`: a token with D1 Write, Account API Tokens Write, and, on the
+   `tagger.photo` zone, Zone Read and Zone WAF Write.
 3. `TF_VAR_state_passphrase`: the passphrase that encrypts the state, at least 16 characters.
 
 Then run these tasks from the root of the repository:
@@ -106,12 +111,14 @@ OpenTofu keeps its state in `infra/terraform.tfstate`, and git ignores that file
 the values of the three tokens, so OpenTofu encrypts it with a key made from the passphrase. It
 refuses to write the state or a saved plan in plain text. Keep the passphrase with your tokens.
 Without the passphrase, the state cannot be read. If you lose the state or the passphrase, import
-the database and apply again:
+the database and the rate-limiting rule, and apply again:
 
 ```bash
 export TF_VAR_account_id="$CLOUDFLARE_ACCOUNT_ID"
 tofu -chdir=telemetry/infra import cloudflare_d1_database.telemetry \
   "$CLOUDFLARE_ACCOUNT_ID/fb3c2ad8-1808-4e07-bb8e-ea5b936ad7d8"
+tofu -chdir=telemetry/infra import cloudflare_ruleset.rate_limit \
+  "zones/65d035efc9c56e66c1ea3b0595389775/995b900f49434284a6f1eb0517467e00"
 uv run poe infra-apply
 ```
 

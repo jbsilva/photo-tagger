@@ -1,9 +1,9 @@
-# The account-level parts of the telemetry collector: the D1 database that keeps every event, and
-# three narrow API tokens. The Worker, its route, and its bindings live in ../wrangler.toml, and the
+# The account-level parts of the telemetry collector: the D1 database that keeps every event,
+# three narrow API tokens, and the zone's rate-limiting rule. The Worker, its route, and its bindings live in ../wrangler.toml, and the
 # table schema in ../migrations. CI deploys both on every push, so this changes rarely.
 
-# The provider reads CLOUDFLARE_API_TOKEN. That token needs D1 Write, Account API Tokens Write, and
-# Zone Read on the zone.
+# The provider reads CLOUDFLARE_API_TOKEN. That token needs D1 Write, Account API Tokens Write, and,
+# on the zone, Zone Read and Zone WAF Write.
 provider "cloudflare" {}
 
 data "cloudflare_zone" "collector" {
@@ -114,6 +114,31 @@ resource "cloudflare_account_token" "dashboard" {
         for name in ["Account Analytics Read", "D1 Read"] : { id = local.account_permission[name] }
       ]
       resources = local.account_resources
+    },
+  ]
+}
+
+# Blocks a flood from one address before it reaches the Worker, whose own limiter still costs one
+# invocation per refused request. The Free plan allows one rule, matched by path only, with a period
+# and a block of 10 seconds. Thus it also covers the home page of docs.tagger.photo, where no reader
+# comes near the limit. This resource owns every rate-limiting rule of the zone.
+resource "cloudflare_ruleset" "rate_limit" {
+  zone_id = data.cloudflare_zone.collector.id
+  name    = "photo-tagger rate limit"
+  kind    = "zone"
+  phase   = "http_ratelimit"
+  rules = [
+    {
+      ref         = "root_path_flood"
+      description = "Block an address that floods the collector"
+      expression  = "(http.request.uri.path eq \"/\")"
+      action      = "block"
+      ratelimit = {
+        characteristics     = ["cf.colo.id", "ip.src"]
+        period              = 10
+        requests_per_period = 30
+        mitigation_timeout  = 10
+      }
     },
   ]
 }
