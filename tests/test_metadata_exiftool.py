@@ -457,6 +457,27 @@ def test_two_photos_saving_one_sidecar_at_once_keep_each_others_keywords(tmp_pat
     assert sorted(read_image_context(jpeg).existing_keywords.subject) == ["A", "B", "C"]
 
 
+def test_a_value_that_starts_with_a_space_is_written_once(tmp_path: Path) -> None:
+    """ExifTool drops one space after the "=", so the photo never matched and was always written."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    title = "XMP-dc:Title"
+
+    def save() -> WriteResult:
+        return write_metadata(
+            img,
+            KeywordSet(),
+            extra={title: "  Two & more"},
+            backup=False,
+            use_sidecar=False,
+        )
+
+    assert save() == WriteResult.WRITTEN
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        block = et.get_tags(files=[str(img)], tags=[title])[0]
+    assert block["XMP:Title"] == "  Two & more"
+    assert save() == WriteResult.UNCHANGED
+
+
 def test_both_mode_writes_the_photo_and_a_sidecar(tmp_path: Path) -> None:
     """Mode "both" leaves the metadata in two places, each readable on its own."""
     from exiftool import ExifToolHelper  # type: ignore[attr-defined]  # noqa: PLC0415

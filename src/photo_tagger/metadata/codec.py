@@ -939,27 +939,31 @@ def read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
 
 def _escape_value(value: object) -> str:
     """Spell *value* as HTML entities, the form ExifTool's ``-E`` option decodes."""
-    return html.escape(str(value), quote=False).replace("\n", "&#xa;").replace("\r", "&#xd;")
+    text = html.escape(str(value), quote=False).replace("\n", "&#xa;").replace("\r", "&#xd;")
+    return f"&#x20;{text[1:]}" if text.startswith(" ") else text
 
 
-def _has_line_break(value: object) -> bool:
-    """Report whether *value* (or any element of a list value) contains CR or LF."""
+def _needs_escape(value: object) -> bool:
+    """Report whether *value* (or any item of a list) holds CR or LF, or starts with a space."""
     if isinstance(value, (list, tuple, set)):
-        return any(_has_line_break(item) for item in value)
+        return any(_needs_escape(item) for item in value)
     text = str(value)
-    return "\n" in text or "\r" in text
+    return "\n" in text or "\r" in text or text.startswith(" ")
 
 
-def escaped_line_breaks(set_kwargs: dict[str, Any]) -> dict[str, Any]:
+def escaped_for_arguments(set_kwargs: dict[str, Any]) -> dict[str, Any]:
     """
-    Return *set_kwargs* safe to send when a value holds a line break.
+    Return *set_kwargs* safe to send when a value holds a line break or starts with a space.
 
     pyexiftool hands ExifTool one argument per line, so a line break inside a value ends it and
     turns the rest into arguments of their own: ``ok`` then ``-EXIF:all=`` wipes the EXIF block.
     With ``-E`` every value is read as HTML, so each one is escaped and a break is ``&#xa;``.
+
+    ExifTool also drops one space after the ``=`` of such a line. The file then never held the value
+    asked for, and each later run wrote it again.
     """
     tags: Mapping[str, Any] = set_kwargs["tags"]
-    if not any(_has_line_break(value) for value in tags.values()):
+    if not any(_needs_escape(value) for value in tags.values()):
         return set_kwargs
     escaped = {
         tag: [_escape_value(item) for item in value]

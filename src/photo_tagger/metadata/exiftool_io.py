@@ -18,7 +18,7 @@ from loguru import logger
 
 from photo_tagger.config import exiftool_executable
 from photo_tagger.errors import PhotoTaggerError
-from photo_tagger.metadata.codec import escaped_line_breaks
+from photo_tagger.metadata.codec import escaped_for_arguments
 from photo_tagger.metadata.tags import IGNORE_MINOR_ERRORS, MINOR_ERROR_MARKER
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
@@ -343,7 +343,7 @@ def apply_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) -
     files. Not passed up front: the check is worth having for every other photo, and each waiver is
     logged.
     """
-    set_kwargs = escaped_line_breaks(set_kwargs)
+    set_kwargs = escaped_for_arguments(set_kwargs)
     try:
         helper.set_tags(**set_kwargs)
     except ExifToolExecuteError as exc:

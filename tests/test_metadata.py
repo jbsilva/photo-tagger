@@ -3009,13 +3009,24 @@ def test_recovered_restores_utf8_bytes_undefined_in_cp1252() -> None:
         assert _recovered(garbled) == original
 
 
-def test_escaped_line_breaks_catches_whitespace_only_newline() -> None:
+def test_escaped_for_arguments_catches_whitespace_only_newline() -> None:
     """A bare newline tag value is still escaped with -E instead of splitting stdin."""
-    from photo_tagger.metadata.codec import escaped_line_breaks  # noqa: PLC0415
+    from photo_tagger.metadata.codec import escaped_for_arguments  # noqa: PLC0415
 
-    out = escaped_line_breaks({"tags": {"XMP-dc:Title": "\n"}, "params": []})
+    out = escaped_for_arguments({"tags": {"XMP-dc:Title": "\n"}, "params": []})
     assert "-E" in out["params"]
     assert out["tags"]["XMP-dc:Title"] == "&#xa;"
+
+
+def test_escaped_for_arguments_leaves_ordinary_values_alone() -> None:
+    """Only a value that a plain argument line would change costs the switch to ``-E``."""
+    from photo_tagger.metadata.codec import escaped_for_arguments  # noqa: PLC0415
+
+    plain: dict[str, object] = {
+        "tags": {"XMP-dc:Title": "a & b ", "XMP-dc:Subject": ["x y"]},
+        "params": [],
+    }
+    assert escaped_for_arguments(plain) is plain
 
 
 def test_png_drops_iptc_tags_before_write() -> None:
