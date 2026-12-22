@@ -416,3 +416,5 @@ luma
 tonemap
 zscale
 colr
+POLLERR
+POLLHUP

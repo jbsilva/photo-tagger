@@ -20,8 +20,10 @@ Requirements:
 import contextlib
 import importlib
 import os
+import select
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from cyclopts import App
 from loguru import logger
@@ -156,7 +158,9 @@ def _stdout_is_closed() -> bool:
     Say whether the reader of stdout has gone away (``| head`` has all it wanted).
 
     The data that failed to go out is still in the buffer, so a closed stdout fails again on flush.
-    A broken pipe anywhere else (ExifTool's stdin, a socket) leaves stdout able to flush.
+    A broken pipe anywhere else (ExifTool's stdin, a socket) leaves stdout able to flush. An
+    unbuffered stdout (PYTHONUNBUFFERED, common in containers) keeps nothing to flush, so the pipe
+    itself is asked too.
     """
     try:
         sys.stdout.flush()
@@ -164,7 +168,22 @@ def _stdout_is_closed() -> bool:
         return True
     except OSError, ValueError:
         return False
-    return False
+    return _reader_has_left(sys.stdout)
+
+
+def _reader_has_left(stream: TextIO) -> bool:
+    """Say whether the other end of the pipe *stream* writes to is closed."""
+    if sys.platform == "win32":  # no poll there, and it only works on sockets
+        return False
+    try:
+        poller = select.poll()
+        gone = select.POLLERR | select.POLLHUP
+        poller.register(stream.fileno(), gone)
+        # Only those two: macOS answers "not valid" for /dev/null, which is nobody leaving, and a
+        # real crash of a cron job with its output thrown away then ended with exit 0.
+        return any(event & gone for _fd, event in poller.poll(0))
+    except OSError, ValueError:  # not a real file (a captured stdout)
+        return False
 
 
 def _silence_stdout() -> None:

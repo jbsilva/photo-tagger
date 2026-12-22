@@ -4406,6 +4406,23 @@ def test_stdout_counts_as_closed_only_when_its_flush_breaks() -> None:
         stdout.flush.side_effect = ValueError("I/O operation on closed file")
         assert main_module._stdout_is_closed() is False  # noqa: SLF001
         stdout.flush.side_effect = None
+        stdout.fileno.side_effect = ValueError("a captured stdout has no file")
+        assert main_module._stdout_is_closed() is False  # noqa: SLF001
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot poll a pipe")
+def test_an_unbuffered_stdout_counts_as_closed_once_its_reader_left() -> None:
+    """Under PYTHONUNBUFFERED the flush has nothing to send, so it never fails: ask the pipe."""
+    reader, writer = os.pipe()
+    with os.fdopen(writer, "wb", buffering=0) as raw, patch.object(sys, "stdout", raw):
+        assert main_module._stdout_is_closed() is False  # noqa: SLF001
+        os.close(reader)
+        assert main_module._stdout_is_closed() is True  # noqa: SLF001
+
+
+def test_a_stdout_thrown_away_does_not_count_as_closed() -> None:
+    """No poll of /dev/null works on macOS: a crash under "> /dev/null" ended with exit 0."""
+    with Path(os.devnull).open("w", encoding="utf-8") as null, patch.object(sys, "stdout", null):
         assert main_module._stdout_is_closed() is False  # noqa: SLF001
 
 
