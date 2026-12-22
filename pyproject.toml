@@ -28,14 +28,14 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 dependencies = [
-    "cyclopts>=5.8.0",
-    "filelock>=4.6.2",
+    "cyclopts>=5.8.1",
+    "filelock>=4.7.0",
     "httpx2>=2.18.1",
     "loguru>=0.8.0",
     "numpy>=2.5.5",
     "pillow-heif>=1.9.0",
     "pillow>=13.0.0",
-    "pydantic-ai>=2.82.0",
+    "pydantic-ai>=2.83.0",
     "pydantic>=2.14.4",
     "pyexiftool>=0.5.6",
     "rawpy>=0.28.0",
@@ -56,8 +56,8 @@ video = ["av>=19.1.0"]
 # actually declare what it needs: pydantic-ai is free to drop that extra, and photo-tagger is free
 # to move to pydantic-ai-slim, without silently breaking tracing.
 otel = [
-    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
+    "opentelemetry-sdk>=1.46.2",
 ]
 
 [dependency-groups]
