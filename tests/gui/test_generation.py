@@ -2156,6 +2156,37 @@ def test_a_fix_typed_during_the_pause_keeps_its_photo_out_of_the_extra_pass(
     assert item.title == "Decorated Ocarina"
 
 
+def test_an_automatic_retry_keeps_what_was_typed_since_the_batch_began(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The retry noted the edit as its own start, so the answer replaced it and was saved."""
+    a, _b = _two_ready_photos(window, tmp_path, monkeypatch)
+    item = window._items[str(a)]  # noqa: SLF001
+    window.runs._mark_items_working([item])  # noqa: SLF001
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    window._detail._title.setText("Typed by hand")  # noqa: SLF001
+    window._detail.commit()  # noqa: SLF001
+    item.status = FAILED
+
+    window.runs._mark_items_working([item], extra_pass=True)  # noqa: SLF001
+    window.runs._on_file_done(  # noqa: SLF001
+        Proposal(
+            path=a,
+            existing_title=None,
+            existing_description=None,
+            existing_keywords=KeywordSet(),
+            title="Model title",
+            description="Desc.",
+            keywords=["Eagle"],
+        ),
+    )
+
+    assert item.title == "Typed by hand"
+    assert "title" in item.edited_fields
+
+
 def test_the_failed_pass_runs_before_the_mixed_script_one(
     window: gui.MainWindow,
     tmp_path: Path,

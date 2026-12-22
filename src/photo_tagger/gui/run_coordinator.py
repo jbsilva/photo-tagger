@@ -659,12 +659,15 @@ class RunCoordinator(QObject):
             return
         self.run_generation(failed, trigger=TRIGGER_RETRY)
 
-    def _mark_items_working(self, items: list[PhotoItem]) -> None:
+    def _mark_items_working(self, items: list[PhotoItem], *, extra_pass: bool = False) -> None:
         """Show *items* as queued, and note the edit revision each had when the run began."""
         for item in items:
+            key = str(item.path)
             # Edits made after this are the person's, typed while the run went on: its proposal
-            # leaves them be (see _on_file_done).
-            self._edits_at_start[str(item.path)] = item.edit_revision
+            # leaves them be (see _on_file_done). An extra pass belongs to the run before it, so
+            # what was typed since that one began, on a photo that failed, stays too.
+            if not extra_pass or key not in self._edits_at_start:
+                self._edits_at_start[key] = item.edit_revision
             # permanent_failure stays until the photo's new outcome sets it: a photo cancelled
             # before its turn is still the hopeless one it was, and no unattended retry may take it.
             mark_working(item)
@@ -734,7 +737,7 @@ class RunCoordinator(QObject):
                 len(items),
                 retry=extra_pass == RERUN_FAILED,
             )
-        self._mark_items_working(items)
+        self._mark_items_working(items, extra_pass=extra_pass is not None)
         self._cancelling = False
         self.set_running(running=True, total=len(items))
         # Kept so a pacing rest can report itself in the status line and hand it back afterwards.
