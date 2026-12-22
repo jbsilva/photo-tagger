@@ -197,8 +197,14 @@ def _shape_reason(term: str, rules: TrimRules) -> str | None:
 
 
 def _rank(census: KeywordCensus) -> list[tuple[str, int]]:
-    """Order the census most-used first, breaking ties alphabetically for a stable output."""
-    return sorted(census.uses.items(), key=lambda item: (-item[1], item[0].casefold()))
+    """
+    Order the census most-used first, breaking ties alphabetically for a stable output.
+
+    The spelling itself is the last tie-break: "Bird" and "bird" fold alike, and which of them wins
+    a collapse must not depend on the order the photos were read in, because a person edits the
+    file by hand and sees it change from one run to the next.
+    """
+    return sorted(census.uses.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
 
 
 def _concept_key(term: str, rules: TrimRules) -> str:

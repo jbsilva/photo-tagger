@@ -540,3 +540,15 @@ def test_two_terms_of_symbols_alone_are_not_one_concept() -> None:
     result = trim(census, TrimRules(min_uses=1, collapse_variants=True))
 
     assert sorted(result.kept) == ["🌊", "🦅"]
+
+
+def test_the_winner_of_two_spellings_does_not_depend_on_the_read_order() -> None:
+    """Two spellings of Bird tie on uses and fold alike: the same one must win either way."""
+    forward = KeywordCensus()
+    forward.uses.update({"Bird": 4, "bird": 4})
+    backward = KeywordCensus()
+    backward.uses.update({"bird": 4, "Bird": 4})
+
+    rules = TrimRules(min_uses=1)
+
+    assert trim(forward, rules).kept == trim(backward, rules).kept == ["Bird"]
