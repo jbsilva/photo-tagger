@@ -1058,6 +1058,8 @@ class RunCoordinator(QObject):
         odd photo whose text came back in two writing systems. Each pass runs once per batch, so a
         provider that is down, or a photo that really does show foreign text, cannot loop.
         """
+        # A fix typed in the open pane counts: a flag it cleared must not queue the photo again.
+        self._host.commit_current()
         wants_save = self.wants_chained_save()
         claimed = self._chain.claim_next_pass(self._host.items, wants_save=wants_save)
         if claimed is None:
@@ -1071,6 +1073,9 @@ class RunCoordinator(QObject):
         """Start the pass the pause was for, or pick the chain back up when it has no work left."""
         if self._host.closing:
             return
+        # The pause is five seconds of typing room: take the open pane's edits before the targets
+        # are picked, or the pass would write over a fix made in it.
+        self._host.commit_current()
         # Asked again: Save After Generating may have been turned off during the pause.
         wants_save = self.wants_chained_save()
         taken = self._chain.take_pending_pass(self._host.items, wants_save=wants_save)

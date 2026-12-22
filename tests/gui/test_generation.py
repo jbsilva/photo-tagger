@@ -2128,6 +2128,34 @@ def test_an_unattended_run_asks_again_for_mixed_writing_systems(
     assert runs == [([b], True)]
 
 
+def test_a_fix_typed_during_the_pause_keeps_its_photo_out_of_the_extra_pass(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The open pane holds uncommitted text: the pass must look at it, or it overwrites the fix."""
+    a, b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    _begin_batch(window, [str(a), str(b)])
+    item = window._items[str(b)]  # noqa: SLF001
+    item.title = "Decorated陶笛"
+    item.foreign_terms = ["陶笛"]
+    _select(window, window._tree.leaf_for(b))  # noqa: SLF001
+    runs: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda items, **_kw: runs.append([i.path for i in items]),
+    )
+    monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
+
+    window.runs._after_generation()  # noqa: SLF001
+    window._detail._title.setText("Decorated Ocarina")  # noqa: SLF001 - typed in the 5 s pause
+    window.runs._run_pending_pass()  # noqa: SLF001
+
+    assert runs == []
+    assert item.title == "Decorated Ocarina"
+
+
 def test_the_failed_pass_runs_before_the_mixed_script_one(
     window: gui.MainWindow,
     tmp_path: Path,
