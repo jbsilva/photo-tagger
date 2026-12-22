@@ -243,17 +243,20 @@ def _variant_map(
         return {concept: concept for concept in spellings}
     mentions = Counter({concept: counter.total() for concept, counter in spellings.items()})
     canonical: dict[str, str] = {}
-    accepted: list[str] = []
+    # Accepted concepts by first character. fuzzy_key_match only ever accepts a stem that starts
+    # like the concept, so a stem from another bucket could never have been the target: skipping
+    # those gives the same answer, and spares a large shoot a comparison with every concept.
+    accepted: dict[str, list[str]] = {}
     # Sort by (-count, concept) so ties break deterministically regardless of worker arrival order.
     for concept, _count in sorted(mentions.items(), key=lambda item: (-item[1], item[0])):
         stems = [
             other
-            for other in accepted
+            for other in accepted.get(concept[:1], ())
             if is_inflection(concept, other) and not _distinct_terms(concept, other, vocabulary)
         ]
         target = fuzzy_key_match(concept, stems)
         if target is None:
-            accepted.append(concept)
+            accepted.setdefault(concept[:1], []).append(concept)
             canonical[concept] = concept
         else:
             canonical[concept] = target

@@ -1,6 +1,7 @@
 """Tests for grouping a batch into shoots and harmonizing each shoot's keywords."""
 
 import os
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -8,9 +9,11 @@ from unittest.mock import patch
 import pytest
 
 from photo_tagger.vocabulary import Vocabulary
+from photo_tagger.vocabulary.matcher import is_inflection
 from photo_tagger.vocabulary.sessions import (
     SessionPlan,
     _most_common_chain,
+    _variant_map,
     build_session_vocabulary,
     harmonize_shoot,
     plan_sessions,
@@ -393,3 +396,17 @@ def test_a_shoot_never_merges_two_terms_the_user_vocabulary_keeps_apart() -> Non
     assert vocabulary.match("musical") == "musical"
     merged = build_session_vocabulary(words, output_language="Spanish")
     assert merged.match("musical") == "musica"
+
+
+def test_variant_map_only_compares_concepts_that_start_alike() -> None:
+    """A concept can only fold into one that starts like it, so no other pair is compared."""
+    # cspell:ignore sonnenaufgang hafen hafens - German words, to tell the buckets apart.
+    words = ["landschaft", "landschaften", "sonnenuntergang", "sonnenaufgang", "hafen", "hafens"]
+    spellings = {word: Counter({word: 1}) for word in words}
+    with patch("photo_tagger.vocabulary.sessions.is_inflection", wraps=is_inflection) as spy:
+        canonical = _variant_map(spellings, fold_plurals=False)
+
+    assert canonical["landschaften"] == "landschaft"
+    assert canonical["sonnenaufgang"] == "sonnenaufgang"
+    assert canonical["sonnenuntergang"] == "sonnenuntergang"
+    assert all(call.args[0][:1] == call.args[1][:1] for call in spy.call_args_list)
