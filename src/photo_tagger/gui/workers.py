@@ -717,6 +717,9 @@ class OpenReadWorker(QObject):
             except MetadataReadError as exc:
                 logger.warning("gui_metadata_read_failed", file=path.name, error=str(exc))
                 self._reads = replace(self._reads, unreadable=str(exc))
+                # Nothing more to read: the non-strict readers below return empty answers for a
+                # file they cannot read, and the window would then take those as read for good.
+                return
             else:
                 self._reads = replace(self._reads, context=context)
                 self._reads = replace(self._reads, captions=read_caption_values(path, et=et))

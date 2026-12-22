@@ -45,6 +45,7 @@ This file lists all notable changes to this project. The format follows the
   shot once.
 - GUI: an automatic retry keeps the edits made by hand, and undo refreshes both photos of a RAW+JPEG
   pair.
+- GUI: a photo whose metadata could not be read is read again when it is reopened.
 - GUI: the harmonization after a run changes only the photos of that run, and its closing line keeps
   the notes about failures.
 
