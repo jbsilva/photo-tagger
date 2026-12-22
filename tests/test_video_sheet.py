@@ -47,6 +47,22 @@ def test_the_sheet_fits_its_long_side_and_keeps_the_video_shape(
     )
 
 
+@pytest.mark.parametrize(
+    ("count", "frame_size", "sheet"),
+    [(9, (1, 100_000), _SHEET), (9, (100_000, 1), _SHEET), (9, (900, 1505), 1537)],
+    ids=["very-tall", "very-wide", "rounding"],
+)
+def test_the_sheet_never_passes_its_size_for_any_shape(
+    count: int,
+    frame_size: tuple[int, int],
+    sheet: int,
+) -> None:
+    """A crafted pixel aspect ratio, or plain rounding, must not make a sheet past its size."""
+    width, height = plan_layout(count, frame_size, sheet).size
+
+    assert max(width, height) <= sheet
+
+
 def test_a_3x3_sheet_has_the_shape_of_the_video() -> None:
     """Nine portrait tiles make a portrait sheet, so the model sees a phone clip's shape."""
     width, height = plan_layout(9, (1080, 1920), 1536).size

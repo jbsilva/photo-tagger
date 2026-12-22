@@ -67,9 +67,11 @@ def plan_layout(count: int, frame_size: tuple[int, int], sheet_size: int) -> She
     frame_width, frame_height = frame_size
     aspect = frame_width / frame_height
     by_width = (sheet_size - (columns + 1) * gutter) / columns
-    by_height = (sheet_size - (rows + 1) * gutter) / rows * aspect
-    tile_width = max(1, math.floor(min(by_width, by_height)))
-    tile_height = max(1, round(tile_width / aspect))
+    room_height = (sheet_size - (rows + 1) * gutter) / rows
+    tile_width = max(1, math.floor(min(by_width, room_height * aspect)))
+    # Capped by the room: rounding can add a pixel, and an extreme pixel aspect ratio (1 by 100000)
+    # would make a tile far taller than the sheet, which Pillow refuses or runs out of memory on.
+    tile_height = max(1, min(round(tile_width / aspect), math.floor(room_height)))
     return SheetLayout(columns, rows, tile_width, tile_height, gutter)
 
 
