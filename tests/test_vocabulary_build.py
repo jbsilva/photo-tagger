@@ -584,3 +584,21 @@ def test_an_export_synonym_follows_a_term_the_organizer_folded(spelling: str) ->
 
     assert "Osprey {Raptor} {Hawkeye}" in lines
     assert not any("{bird}" in line for line in lines)
+
+
+def test_a_shape_rejected_spelling_does_not_lend_its_uses_to_a_keyword() -> None:
+    """Bird used once is rare, whatever the shape-rejected "Bird&" was used."""
+    census = KeywordCensus()
+    census.uses.update({"Bird": 1, "Bird&": 9})
+
+    assert trim(census, TrimRules(min_uses=2)).kept == []
+
+
+def test_the_cap_counts_every_spelling_of_a_keyword() -> None:
+    """Osprey 3 + Ospreys 3 is used six times, more than Heron at five."""
+    census = KeywordCensus()
+    census.uses.update({"Osprey": 3, "Ospreys": 3, "Heron": 5})
+
+    result = trim(census, TrimRules(min_uses=1, max_terms=1))
+
+    assert result.kept == ["Osprey"]

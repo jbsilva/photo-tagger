@@ -259,7 +259,10 @@ def trim(census: KeywordCensus, rules: TrimRules | None = None) -> TrimResult:
     concept_uses: Counter[str] = Counter()
     if rules.collapse_variants:
         for term, uses in ranked:
-            concept_uses[_concept_key(term, rules)] += uses
+            # Only a spelling that can be a keyword counts: "Bird!" used nine times says nothing
+            # about how often "Bird" is used.
+            if _shape_reason(term, rules) is None:
+                concept_uses[_concept_key(term, rules)] += uses
     survivors: list[tuple[str, int]] = []
     dropped: list[Dropped] = []
     for term, uses in ranked:
@@ -275,6 +278,10 @@ def trim(census: KeywordCensus, rules: TrimRules | None = None) -> TrimResult:
     dropped.extend(variant_drops)
 
     if rules.max_terms is not None and len(survivors) > rules.max_terms:
+        # The cap goes by what the concept is used in all, as the minimum does: a keyword whose
+        # uses are spread over two spellings must not lose to one with fewer uses in total.
+        if rules.collapse_variants:
+            survivors.sort(key=lambda item: -concept_uses[_concept_key(item[0], rules)])
         cut = survivors[rules.max_terms :]
         survivors = survivors[: rules.max_terms]
         dropped.extend(
