@@ -486,7 +486,7 @@ class UndoJournal:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             # Owner only: a journal names every photo a run wrote, with its folders.
-            with open(self._path, "a", encoding="utf-8", opener=_owner_only) as handle:
+            with open(self._path, "a", opener=_owner_only) as handle:
                 handle.write(line)
             self._entries += 1
         except OSError as exc:

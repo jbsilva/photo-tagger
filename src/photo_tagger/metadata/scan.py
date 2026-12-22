@@ -1,6 +1,6 @@
 """Batched metadata scans: tagged detection, chunked field presence, and keyword census."""
 
-from itertools import batched, chain
+from itertools import batched
 from pathlib import Path
 from typing import Any
 lazy from collections.abc import Generator, Iterable
@@ -195,15 +195,16 @@ def iter_field_presence(
     leaves the list mid-scan).
     """
     batches = batched(image_paths, batch_size, strict=False)  # a short last batch is normal
-    first = next(batches, None)
-    if first is None:
+    batch = next(batches, None)
+    if batch is None:
         return
     tags = sorted({*tags for tags in FIELD_PRESENCE_TAGS.values()})
     try:
         with managed_helper(et) as helper:
-            for chunk in chain((first,), batches):
-                batch = list(chunk)
-                yield PresenceBatch(len(batch), _read_field_presence(batch, tags=tags, et=helper))
+            while batch is not None:
+                present = _read_field_presence(list(batch), tags=tags, et=helper)
+                yield PresenceBatch(len(batch), present)
+                batch = next(batches, None)
     except EXIFTOOL_ERRORS as exc:
         # Opening the shared helper failed (a missing binary, most likely), so no batch can be
         # read. Yielding nothing leaves every image absent from the results: unknown, not untagged.

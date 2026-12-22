@@ -148,6 +148,7 @@ INTEROPIFD
 IPTC
 iptc
 isort
+itertools
 itemsize
 jbsilva
 jfif

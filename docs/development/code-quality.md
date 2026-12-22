@@ -165,7 +165,7 @@ The configured hooks are:
 | ruff-format                | Formats code to the 100-column style.                         |
 | mdformat                   | Formats Markdown (a base pass plus a docs pass for `docs/`).  |
 | bandit                     | Scans for common security issues.                             |
-| pyupgrade                  | Rewrites code to modern syntax (`--py314-plus`).              |
+| pyupgrade                  | Rewrites code to modern syntax (`--py315-plus`).              |
 | cspell                     | Spell-checks code and docs.                                   |
 | typos                      | Catches common typos.                                         |
 | renovate-config-validator  | Makes sure that the Renovate configuration is valid.          |

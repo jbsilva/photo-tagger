@@ -283,6 +283,9 @@ ignore = [
     "D413",   # blank-line-after-last-section
 ]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"itertools.chain".msg = "Unpack with `*` instead: pyupgrade 3.22 rewrites some calls of it wrongly."
+
 [tool.ruff.lint.per-file-ignores]
 "**/tests/{**/test_*.py,**/conftest.py,fakes.py,gui_helpers.py,telemetry_samples.py}" = [
     "S101",   # Allow assert in tests
