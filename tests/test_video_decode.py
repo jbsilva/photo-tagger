@@ -49,12 +49,11 @@ _JPEG_START = b"\xff\xd8"
 
 
 def test_probe_reads_the_size_codec_and_duration_of_a_clip() -> None:
-    """The 4 s landscape fixture is 160x90 H.264 at 10 frames a second."""
+    """The 4 s landscape fixture is 160x90 H.264."""
     info = probe(VIDEOS / "landscape.mp4")
 
     assert (info.width, info.height, info.codec, info.rotation) == (160, 90, "h264", 0)
     assert info.duration == pytest.approx(4.0, abs=0.05)
-    assert info.frame_rate == pytest.approx(10.0)
 
 
 def test_a_portrait_phone_clip_is_upright() -> None:

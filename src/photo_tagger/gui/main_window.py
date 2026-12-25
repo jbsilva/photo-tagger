@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photo_tagger import __version__, telemetry
+from photo_tagger import __version__
 from photo_tagger.config_file import config_file_problem, fitting_value, load_config
 from photo_tagger.gui.common import (
     DEFAULT_CACHE_FILE,
@@ -864,10 +864,6 @@ class MainWindow(QMainWindow):
     def _count(self, feature: str) -> None:
         """Count one use of a feature, for the session beacon (names from GUI_FEATURES)."""
         self._usage.count(feature, time.monotonic())
-
-    def _telemetry_settings(self) -> telemetry.Settings:
-        """Snapshot the window's settings as the bounded values telemetry reports."""
-        return self._telemetry.telemetry_settings()
 
     def start_run(
         self,

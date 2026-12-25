@@ -315,14 +315,6 @@ class RunCoordinator(QObject):
         self._chain.generated_keys = value
 
     @property
-    def _passes_done(self) -> set[str]:
-        return self._chain.passes_done
-
-    @_passes_done.setter
-    def _passes_done(self, value: set[str]) -> None:
-        self._chain.passes_done = value
-
-    @property
     def _pending_pass(self) -> str | None:
         return self._chain.pending_pass
 
@@ -972,7 +964,7 @@ class RunCoordinator(QObject):
         permanent: bool = False,  # noqa: FBT001, FBT002 - Qt signal slot argument.
     ) -> None:
         item = self._host.items.get(path)
-        if item is not None and RERUN_MIXED_SCRIPT in self._passes_done:
+        if item is not None and RERUN_MIXED_SCRIPT in self._chain.passes_done:
             # Only the second ask for a mixed photo failed, in the last pass of its batch. The first
             # answer is still in the window, so the photo goes back to it and the save writes it.
             release_working(item)
@@ -1109,10 +1101,6 @@ class RunCoordinator(QObject):
         self.status.emit(_("Cancelled. Nothing else was generated or saved."))
         self._host.finish_run(telemetry.OUTCOME_CANCELLED)
         self.after_run()
-
-    def _next_pass(self) -> str | None:
-        """Name the next extra pass this batch owes, in order, or None when it owes none."""
-        return self._chain.next_pass(self._host.items, wants_save=self.wants_chained_save())
 
     def _start_extra_pass(self) -> bool:
         """

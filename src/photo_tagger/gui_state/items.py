@@ -202,11 +202,6 @@ class PhotoItem:
         return EditableMetadata(self.title, self.description, tuple(self.keywords))
 
     @property
-    def user_edited_fields(self) -> frozenset[str]:
-        """Name the draft's fields changed by hand and not yet on the file."""
-        return frozenset(self.edited_fields)
-
-    @property
     def is_dirty_vs_disk(self) -> bool:
         """
         Whether the draft holds a hand edit the file may not hold.

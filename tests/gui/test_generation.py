@@ -2397,9 +2397,11 @@ def test_the_failed_pass_runs_before_the_mixed_script_one(
     window._items[str(a)].foreign_terms = ["陶笛"]  # noqa: SLF001
     window._items[str(b)].status = FAILED  # noqa: SLF001
 
-    assert window.runs._next_pass() == RERUN_FAILED  # noqa: SLF001
-    window.runs._passes_done.add(RERUN_FAILED)  # noqa: SLF001 - as starting it would
-    assert window.runs._next_pass() == RERUN_MIXED_SCRIPT  # noqa: SLF001
+    chain = window.runs._chain  # noqa: SLF001
+    wants_save = window.runs.wants_chained_save()
+    assert chain.next_pass(window._items, wants_save=wants_save) == RERUN_FAILED  # noqa: SLF001
+    chain.passes_done.add(RERUN_FAILED)  # as starting it would
+    assert chain.next_pass(window._items, wants_save=wants_save) == RERUN_MIXED_SCRIPT  # noqa: SLF001
 
 
 def test_a_reviewed_run_leaves_the_mixed_script_call_to_you(
@@ -2413,7 +2415,7 @@ def test_a_reviewed_run_leaves_the_mixed_script_call_to_you(
     _begin_batch(window, [str(a)])
     window._items[str(a)].foreign_terms = ["陶笛"]  # noqa: SLF001
 
-    assert window.runs._next_pass() is None  # noqa: SLF001
+    assert window.runs._start_extra_pass() is False  # noqa: SLF001
 
 
 def test_the_retry_pass_keeps_the_batch_tallies(
@@ -2447,11 +2449,12 @@ def test_the_retry_pass_happens_once_per_batch(
     monkeypatch.setattr(window.runs, "run_generation", lambda _items, **_k: None)
 
     assert window.runs._start_extra_pass() is True  # noqa: SLF001
-    assert window.runs._next_pass() is None  # noqa: SLF001 - still failing, but that was its one go
+    # Still failing, but that was its one go.
+    assert window.runs._start_extra_pass() is False  # noqa: SLF001
 
     # A fresh run is a fresh batch, so it gets its own passes again.
-    window.runs._passes_done = set()  # noqa: SLF001 - what _run_generation does for a first pass
-    assert window.runs._next_pass() == RERUN_FAILED  # noqa: SLF001
+    _begin_batch(window, [str(a), str(b)])
+    assert window.runs._start_extra_pass() is True  # noqa: SLF001
 
 
 def test_a_reviewed_run_leaves_retrying_to_the_retry_button(
@@ -2482,7 +2485,7 @@ def test_an_extra_pass_carries_on_when_its_photos_are_gone(
         "_run_save",
         lambda items: saved.append([i.path for i in items]),
     )
-    window.runs._passes_done = set(EXTRA_PASSES)  # noqa: SLF001 - both passes already ran
+    window.runs._chain.passes_done = set(EXTRA_PASSES)  # noqa: SLF001 - both passes already ran
     window.runs._pending_pass = "failed"  # noqa: SLF001 - the pass the pause was for
 
     window.runs._run_pending_pass()  # noqa: SLF001
@@ -3357,7 +3360,7 @@ def test_gui_telemetry_reports_configured_inference_and_prompt_settings(
     }
     w = gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
     try:
-        snap = w._telemetry_settings()  # noqa: SLF001
+        snap = w._telemetry.telemetry_settings()  # noqa: SLF001
         assert snap.retries == 5  # noqa: PLR2004
         assert w._builder_dialog._retries == 5  # noqa: SLF001, PLR2004
         assert snap.temperature == pytest.approx(0.25)
@@ -3400,7 +3403,7 @@ def test_the_vocabulary_build_retries_as_often_as_generation_when_unset(
     w = gui.MainWindow(raw_config={}, defaults=load_defaults({}))
     try:
         assert w._builder_dialog._retries == GUI_GENERATE_RETRIES  # noqa: SLF001
-        assert w._telemetry_settings().retries == GUI_GENERATE_RETRIES  # noqa: SLF001
+        assert w._telemetry.telemetry_settings().retries == GUI_GENERATE_RETRIES  # noqa: SLF001
     finally:
         w.close()
 

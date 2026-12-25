@@ -63,7 +63,6 @@ class VideoInfo:
     codec: str
     # Counterclockwise degrees, as the display matrix says: 90 or -90 for a phone held upright.
     rotation: int
-    frame_rate: float | None
     # The stored picture is flipped top to bottom before that rotation: a front camera's mirror.
     mirrored: bool = False
 
@@ -191,14 +190,12 @@ class VideoReader:
             raise VideoDecodeError(msg)
         if rotation % 180:
             width, height = height, width
-        rate = stream.average_rate or stream.guessed_rate
         return VideoInfo(
             duration=max(0.0, _duration(self._container, stream)),
             width=width,
             height=height,
             codec=stream.codec_context.name,
             rotation=rotation,
-            frame_rate=float(rate) if rate else None,
             mirrored=mirrored,
         )
 

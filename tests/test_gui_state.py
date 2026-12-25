@@ -4801,7 +4801,6 @@ def test_a_photo_answers_its_questions_from_its_parts() -> None:
     edited = PhotoItem(path=Path("/a.jpg"), status=SAVED, edited_fields={FIELD_TITLE})
     assert edited.is_dirty_vs_disk
     assert edited.needs_close_prompt
-    assert edited.user_edited_fields == frozenset({FIELD_TITLE})
 
     edited.title, edited.keywords = "Heron", ["Bird"]
     assert edited.draft == EditableMetadata("Heron", "", ("Bird",))

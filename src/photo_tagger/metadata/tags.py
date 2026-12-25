@@ -44,9 +44,9 @@ class MetadataField:
     """
     One field photo-tagger reads and writes, and every tag that holds it.
 
-    The one table of these (:data:`CAPTION_FIELDS`, :data:`KEYWORD_VIEWS`) is what the readers, the
-    presence scan, and the write payload all take their tag names from, so a tag added here is read
-    and written alike.
+    The one table of these (:data:`TITLE_FIELD`, :data:`DESCRIPTION_FIELD`, :data:`KEYWORD_VIEWS`)
+    is what the readers, the presence scan, and the write payload all take their tag names from, so
+    a tag added here is read and written alike.
     """
 
     name: str
@@ -85,8 +85,6 @@ DESCRIPTION_FIELD = MetadataField(
     # caption, so IPTC readers do not show an old caption beside the new one.
     embedded_tags=(TAG_EXIF_IMAGE_DESCRIPTION, TAG_IPTC_CAPTION),
 )
-# The caption fields, title first, as the readers and the payload take them.
-CAPTION_FIELDS: tuple[MetadataField, ...] = (TITLE_FIELD, DESCRIPTION_FIELD)
 
 # The three keyword views of a KeywordSet, each named by its attribute. Only the flat subject list
 # has an IPTC mirror: Lightroom prioritizes IPTC:Keywords for JPEGs, and reads it as a fallback.

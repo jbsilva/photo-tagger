@@ -82,9 +82,10 @@ from photo_tagger.metadata.exiftool_io import (
     parse_exiftool_version,
 )
 from photo_tagger.metadata.tags import (
-    CAPTION_FIELDS,
+    DESCRIPTION_FIELD,
     KEYWORD_VIEWS,
     TAGGED_INDICATOR_TAGS,
+    TITLE_FIELD,
     block_damage,
 )
 from photo_tagger.metadata.undo import NO_BACKUP, UndoJournal, read_journal, undo_run
@@ -526,7 +527,7 @@ def test_every_tag_of_the_field_table_is_written_and_read() -> None:
     keywords = KeywordSet(subject=["a"], hierarchical=["b"], weighted=["c"])
     embedded = build_write_payload(keywords, description="d", title="t", use_sidecar=False)
     sidecar = build_write_payload(keywords, description="d", title="t", use_sidecar=True)
-    for spec in (*CAPTION_FIELDS, *KEYWORD_VIEWS):
+    for spec in (TITLE_FIELD, DESCRIPTION_FIELD, *KEYWORD_VIEWS):
         assert set(spec.xmp_tags) <= set(sidecar)
         assert set(spec.xmp_tags) | set(spec.embedded_tags) <= set(embedded)
         assert not set(spec.embedded_tags) & set(sidecar)
@@ -2765,7 +2766,8 @@ def test_read_keyword_sets_with_no_paths_reads_nothing(tmp_path: Path) -> None:
 def test_show_reads_the_same_tags_in_the_same_order_as_a_run() -> None:
     """Show answers which value a run keeps, so its first tag must be the run's first tag too."""
     shown = {spec.label: spec.tags for spec in SHOWN_FIELDS}
-    read = {spec.name: spec.read_tags for spec in (*CAPTION_FIELDS, *KEYWORD_VIEWS)}
+    fields = (TITLE_FIELD, DESCRIPTION_FIELD, *KEYWORD_VIEWS)
+    read = {spec.name: spec.read_tags for spec in fields}
 
     assert shown["Title"] == read["title"]
     assert shown["Description"] == read["description"]
