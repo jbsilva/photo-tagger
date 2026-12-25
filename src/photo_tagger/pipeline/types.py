@@ -274,6 +274,9 @@ class PhotoAnalysis:
     # For a video, its length and how long its sheet took to build, in seconds, for telemetry.
     video_seconds: float = 0.0
     decode_seconds: float = 0.0
+    # The file whose pixels the answer is cached under: the photo, or the other file of its shot
+    # that it was analyzed from. None without a cache.
+    answered_from: Path | None = None
 
 
 @dataclass(slots=True)

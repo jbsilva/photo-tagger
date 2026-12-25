@@ -61,6 +61,7 @@ from photo_tagger.gui_state.items import (
 from photo_tagger.gui_state.runs import (
     RERUN_FAILED,
     GenerateOptions,
+    WatchMemory,
     WatchSettings,
 )
 from photo_tagger.gui_state.usage import (
@@ -567,7 +568,7 @@ def test_a_watch_does_not_try_again_what_failed_in_a_batch_the_user_cancelled(
     _add_dir(window, {"a": photo})
     window._items[str(photo)].status = FAILED  # noqa: SLF001
     window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
-    window._watch.pairing_for(TRIGGER_WATCH, [photo], namespace=None)  # noqa: SLF001
+    window._watch.pairing_for(TRIGGER_WATCH, [photo], namespace="", in_memory=False)  # noqa: SLF001
     window.runs._cancelling = True  # noqa: SLF001
 
     window.runs._on_generate_finished()  # noqa: SLF001
@@ -1006,15 +1007,16 @@ def test_a_watch_batch_borrows_the_watch_s_earlier_photos_and_cache(
     manual = plan(TRIGGER_BATCH, raw)
     window._watch._memory.close()  # noqa: SLF001
 
-    assert (first.earlier, second.earlier) == ((), (jpeg,))
+    assert first.earlier is not None
+    assert second.earlier is first.earlier
     assert first.shared_cache is not None
     assert second.shared_cache is first.shared_cache
-    assert (manual.earlier, manual.shared_cache) == ((), None)
+    assert (manual.earlier, manual.shared_cache) == (None, None)
 
 
 def test_closing_the_window_closes_the_watch_cache(window: gui.MainWindow) -> None:
     """Close runs teardown, not stop: the in-memory cache of an active watch must close there."""
-    _earlier, cache = window._watch._memory.lend(namespace="ns")  # noqa: SLF001
+    _earlier, cache = window._watch._memory.lend(namespace="ns", in_memory=True)  # noqa: SLF001
     assert cache is not None
 
     window._watch.teardown()  # noqa: SLF001
@@ -1028,11 +1030,12 @@ def test_a_watch_batch_pairs_with_earlier_photos_and_leaves_the_cache_open(
 ) -> None:
     """The batch pairs against the watch's earlier photos, and the watch closes its cache."""
     services = _stub_generation(monkeypatch)
-    jpeg, raw = Path("/IMG_1.jpg"), Path("/IMG_1.cr3")
-    seen: list[tuple[Path, ...]] = []
+    raw = Path("/IMG_1.cr3")
+    earlier, _cache = WatchMemory().lend(namespace="ns", in_memory=False)
+    seen: list[object] = []
 
-    def fake_pairs(_paths: list[Path], *, earlier: tuple[Path, ...], et: object) -> dict:
-        seen.append(tuple(earlier))
+    def fake_pairs(_paths: list[Path], *, earlier: object, et: object) -> dict:
+        seen.append(earlier)
         return {}
 
     monkeypatch.setattr(workers, "raw_jpeg_pairs", fake_pairs)
@@ -1043,7 +1046,7 @@ def test_a_watch_batch_pairs_with_earlier_photos_and_leaves_the_cache_open(
         "m",
         None,
         [raw],
-        options=GenerateOptions(earlier=(jpeg,), shared_cache=cache),
+        options=GenerateOptions(earlier=earlier, shared_cache=cache),
         services=services,
     )
     worker.file_done.connect(lambda _p: None)
@@ -1051,4 +1054,4 @@ def test_a_watch_batch_pairs_with_earlier_photos_and_leaves_the_cache_open(
         worker.run()
         cache._conn.execute("SELECT 1")  # noqa: SLF001 - raises once closed
 
-    assert seen == [(jpeg,)]
+    assert seen == [earlier]

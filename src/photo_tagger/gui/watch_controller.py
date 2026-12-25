@@ -31,6 +31,7 @@ from photo_tagger.i18n import _
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.watch import PhotoRetries
 lazy from photo_tagger.cache import InferenceCache
+lazy from photo_tagger.pipeline.pairs import EarlierPhotos
 
 
 # The grace period for the folder watcher, which reacts to a stop within a fraction of a second
@@ -95,7 +96,7 @@ class WatchController(QObject):
         self._settings: WatchSettings | None = None
         # One pacer for every batch of the watch (see pacer_for), built at its first batch.
         self._pacer: Pacer | None = None
-        # The photos and answers one batch leaves to the next (see pairing_for).
+        # The answers one batch leaves to the next (see pairing_for).
         self._memory = WatchMemory()
         # The batch being generated, and when each photo that failed in one gets its next try.
         self._batch: list[Path] = []
@@ -188,23 +189,24 @@ class WatchController(QObject):
         trigger: str,
         paths: list[Path],
         *,
-        namespace: str | None,
-    ) -> tuple[tuple[Path, ...], InferenceCache | None]:
+        namespace: str,
+        in_memory: bool,
+    ) -> tuple[EarlierPhotos | None, InferenceCache | None]:
         """
-        Return the photos of the watch's earlier batches and its cache, for a batch it started.
+        Return what the watch's earlier batches got answers for and its cache, for its next batch.
 
         As in the CLI, a RAW that settles a poll after its JPEG pairs with it and replays its
-        answer. *namespace* is None for a batch with a cache file or that skips the cache. Any other
-        run gets nothing.
+        answer. *in_memory* is False for a batch with a cache file or that skips the cache. Any
+        other run gets nothing.
         """
         if trigger != TRIGGER_WATCH or self._settings is None:
-            return (), None
+            return None, None
         self._batch = paths
-        return self._memory.lend(namespace=namespace)
+        return self._memory.lend(namespace=namespace, in_memory=in_memory)
 
     def batch_ended(self, *, cancelled: bool) -> None:
         """
-        Remember the batch that just ended, if the watch had one, and what failed in it.
+        Look at what failed in the batch that just ended, if the watch had one.
 
         A photo that may still succeed gets another try after a while. Not one of a *cancelled*
         batch: the user stopped it.
@@ -213,7 +215,6 @@ class WatchController(QObject):
         if not batch or self._settings is None:
             return
         failed = [item.path for item in self._failed(batch)]
-        self._memory.remember(batch, failed=failed)
         if not cancelled:
             failed += [item.path for item in self._unsaved(batch)]
             given_up = self._retries.failed(failed)

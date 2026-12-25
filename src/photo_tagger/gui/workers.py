@@ -149,7 +149,7 @@ class GenerateWorker(QObject):
         self._cache_file = cache_file
         self._namespace = cache_namespace(model, options)
         self._video_namespace = video_cache_namespace(model, options)
-        # The photos whose own answer this run got (no hint), so their paired RAWs can replay it.
+        # The files whose pixels this run got an answer for (no hint), which a paired RAW replays.
         self._answered: set[Path] = set()
         self._retries = GUI_GENERATE_RETRIES if options.retries is None else options.retries
         # A photo's own hint goes after this one (see _config).
@@ -329,6 +329,7 @@ class GenerateWorker(QObject):
             agent,
             self._config(),
             owned=True,
+            earlier=self._options.earlier,
             # Built on the first video only: a batch of photos asks for no second agent.
             video_agent_factory=lambda: self._build_agent("video"),
         )
@@ -413,8 +414,8 @@ class GenerateWorker(QObject):
                 on_failed_usage=lambda usage: self.failed_usage.emit(*usage),
             ),
         )
-        if not hint:
-            self._answered.add(path)
+        if analysis.answered_from is not None:
+            self._answered.add(analysis.answered_from)
         context = analysis.context
         inference = analysis.inference
         return Proposal(

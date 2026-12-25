@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from photo_tagger.metadata import FieldSources
 from photo_tagger.metadata.write_plan import pairs_by_name, raws_by_jpeg
 from photo_tagger.pipeline.pairs import EarlierPhotos, jpegs_first, raw_jpeg_pairs
@@ -139,35 +141,82 @@ def test_raws_by_jpeg_maps_a_jpeg_to_the_first_raw_of_its_name() -> None:
     assert raws_by_jpeg([jpeg, dng, cr3, Path("a/IMG_2.JPG")]) == {jpeg: cr3}
 
 
+def _earlier(*files: Path, limit: int = 100) -> EarlierPhotos:
+    """Return what a watch remembers once it has an answer for each of *files*."""
+    earlier = EarlierPhotos(limit=limit)
+    for file in files:
+        earlier.add(file)
+    return earlier
+
+
 def test_raw_jpeg_pairs_finds_a_partner_from_an_earlier_batch() -> None:
     """In a watch, the later file of a pair maps to the earlier one, whichever kind it is."""
     raw, jpeg = Path("a/IMG_1.NEF"), Path("a/IMG_1.JPG")
     same_time = {raw: _TAKEN, jpeg: _TAKEN}
 
     with patch("photo_tagger.pipeline.pairs._camera_times", return_value=same_time):
-        assert raw_jpeg_pairs([raw], earlier=[jpeg]) == {raw: jpeg}
-        assert raw_jpeg_pairs([jpeg], earlier=[raw]) == {jpeg: raw}
+        assert raw_jpeg_pairs([raw], earlier=_earlier(jpeg)) == {raw: jpeg}
+        assert raw_jpeg_pairs([jpeg], earlier=_earlier(raw)) == {jpeg: raw}
         # A pair that came whole in an earlier batch is that batch's business.
-        assert raw_jpeg_pairs([Path("a/IMG_2.JPG")], earlier=[raw, jpeg]) == {}
+        assert raw_jpeg_pairs([Path("a/IMG_2.JPG")], earlier=_earlier(raw, jpeg)) == {}
 
 
-def test_earlier_photos_keep_a_pair_while_one_of_its_files_failed() -> None:
-    """Tried again without its JPEG, a RAW paid for a second and different answer."""
-    raw, jpeg = Path("a/IMG_1.NEF"), Path("a/IMG_1.JPG")
-    earlier = EarlierPhotos()
-    earlier.add([jpeg, raw], failed={raw})
-    assert earlier.snapshot() == (jpeg, raw)
+def test_the_file_with_the_answer_comes_before_the_jpeg_of_the_batch() -> None:
+    """A RAW whose write failed comes again with its JPEG: the RAW's pixels have the answer."""
+    cr3, dng, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.DNG"), Path("a/IMG_1.JPG")
+    same_time = dict.fromkeys((cr3, dng, jpeg), _TAKEN)
 
-    earlier.add([raw])  # the retry worked: the pair is done
-    assert earlier.snapshot() == ()
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value=same_time):
+        pairs = raw_jpeg_pairs([cr3, dng, jpeg], earlier=_earlier(cr3))
+
+    assert pairs == {dng: cr3, jpeg: cr3}
 
 
-def test_earlier_photos_forget_a_complete_pair_and_the_oldest() -> None:
-    """A watch's memory keeps only photos that may still pair, and no more than its limit."""
-    earlier = EarlierPhotos(limit=2)
-    earlier.add([Path("a/IMG_1.JPG"), Path("a/IMG_2.JPG")])
-    earlier.add([Path("a/IMG_1.NEF")])
-    assert earlier.snapshot() == (Path("a/IMG_2.JPG"),)
+def test_an_answered_file_of_another_shot_leaves_the_pair_of_the_batch() -> None:
+    """The camera started its numbers again, and an old DNG has the name of today's pair."""
+    old, raw, jpeg = Path("a/IMG_1.DNG"), Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG")
+    times = {old: _LATER, raw: _TAKEN, jpeg: _TAKEN}
 
-    earlier.add([Path("a/IMG_3.JPG"), Path("a/IMG_4.JPG")])
-    assert earlier.snapshot() == (Path("a/IMG_3.JPG"), Path("a/IMG_4.JPG"))
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value=times):
+        assert raw_jpeg_pairs([raw, jpeg], earlier=_earlier(old)) == {raw: jpeg}
+
+
+@pytest.mark.parametrize(("old", "new"), [("JPG", "NEF"), ("NEF", "JPG")])
+def test_a_new_shot_under_a_used_name_shares_its_answer(old: str, new: str) -> None:
+    """The camera started its numbers again: the answer the name had is of the photo moved away."""
+    first, second = Path(f"a/IMG_1.{new}"), Path(f"a/IMG_1.{old}")
+    same_time = {first: _TAKEN, second: _TAKEN}
+
+    with patch("photo_tagger.pipeline.pairs._camera_times", return_value=same_time):
+        # *second* had the answer of the old shot; of the new one, *first* came and got it.
+        assert raw_jpeg_pairs([second], earlier=_earlier(second, first)) == {second: first}
+
+
+@pytest.mark.parametrize("other", ["MOV", "HEIC", "PNG"])
+def test_a_file_that_never_pairs_hides_no_answer(other: str) -> None:
+    """The clip of a Live Photo came between the JPEG and the RAW, with an answer of its own."""
+    raw, jpeg = Path("a/IMG_1.DNG"), Path("a/IMG_1.JPG")
+    earlier = _earlier(jpeg, Path(f"a/IMG_1.{other}"))
+
+    with patch(
+        "photo_tagger.pipeline.pairs._camera_times",
+        return_value={raw: _TAKEN, jpeg: _TAKEN},
+    ):
+        assert raw_jpeg_pairs([raw], earlier=earlier) == {raw: jpeg}
+
+
+def test_a_jpeg_never_takes_the_answer_of_another_jpeg() -> None:
+    """The second one may be a crop or an edited copy, and both have the time of the shot."""
+    first, second = Path("a/IMG_1.jpg"), Path("a/IMG_1.jpeg")
+
+    with patch("photo_tagger.pipeline.pairs._camera_times") as read:
+        assert raw_jpeg_pairs([second], earlier=_earlier(first)) == {}
+
+    read.assert_not_called()
+
+
+def test_earlier_photos_forget_the_oldest() -> None:
+    """A watch that runs for days remembers no more than its limit, the latest files."""
+    first, second, third = (Path(f"a/IMG_{n}.JPG") for n in range(3))
+
+    assert _earlier(first, second, first, third, limit=2).snapshot() == (first, third)

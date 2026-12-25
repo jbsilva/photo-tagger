@@ -39,7 +39,7 @@ def is_raw_file(image_path: Path) -> bool:
 
 
 # The JPEG of a RAW+JPEG pair, the camera's own rendering of the shot.
-_JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe"})
+JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe"})
 
 
 def pairs_by_name(image_files: Iterable[Path]) -> dict[Path, Path]:
@@ -59,7 +59,7 @@ def pairs_by_name(image_files: Iterable[Path]) -> dict[Path, Path]:
         groups[path.parent, path.stem.casefold()].append(path)
     pairs: dict[Path, Path] = {}
     for members in groups.values():
-        jpegs = [path for path in members if path.suffix.lower() in _JPEG_SUFFIXES]
+        jpegs = [path for path in members if path.suffix.lower() in JPEG_SUFFIXES]
         if len(jpegs) != 1:
             continue
         pairs.update((path, jpegs[0]) for path in members if is_raw_file(path))

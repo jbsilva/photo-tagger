@@ -279,6 +279,9 @@ This file lists all notable changes to this project. The format follows the
   another folder opened.
 - With backups off, undo names the copy that photo-tagger keeps of a photo that a failed write
   damaged. Only the log named it.
+- `watch` and **Watch Folder** give a later RAW or JPEG of a shot the answer that the shot has, in
+  whatever order the files land, and also when one failed at first (a write, or a copy cut short).
+  They asked the model again.
 - Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow
   machine it outlasted the wait at the exit, and no CLI beacon arrived.
 - `config` no longer names the environment as the source of a URL and an API key that no command

@@ -221,7 +221,7 @@ class RunSetup:
     journal: UndoJournal | None = None
     # Whether writes are recorded at all, so a rotated journal knows to stay switched off.
     journal_enabled: bool = True
-    # The photos of the batches before this one: a watch pairs a RAW with a JPEG that came first.
+    # What the batches before this one got answers for: a watch gives them to the same shots.
     earlier: EarlierPhotos = field(default_factory=EarlierPhotos)
 
     def share_answers_across_batches(self) -> None:
@@ -532,8 +532,6 @@ def process_batch(
     started_at = datetime.now(tz=UTC)
     stats = PhotoStats()
     plan = plan_sessions(image_files, gap_minutes=setup.run.output.session_gap_minutes)
-    # Every photo, until the totals say which: a batch that could not run at all tagged none.
-    failed = set(image_files)
 
     def _on_complete(totals: BatchTotals) -> None:
         # Runs once before run_batch raises, so the summary file is written, the desktop alert
@@ -541,7 +539,6 @@ def process_batch(
         # partially. A run that half failed is exactly the one worth being called back for.
         totals.live_photos_skipped = live_photos_skipped
         totals.videos_without_extra = videos_without_extra
-        failed.intersection_update(map(Path, totals.failed_files))
         notify(
             APP_NAME,
             alert_message(totals),
@@ -570,30 +567,26 @@ def process_batch(
             ),
         )
 
-    try:
-        with batch_progress(len(image_files), enabled=setup.run.display.progress_bar) as progress:
-            run_batch(
-                image_files,
-                setup.agent,
-                setup.options,
-                on_success=setup.on_success,
-                on_complete=_on_complete,
-                user_prompt=setup.user_prompt,
-                workers=setup.workers,
-                progress=progress,
-                cache=setup.cache,
-                on_image_result=combine_image_result_callbacks(setup.on_image_result, stats),
-                session_plan=plan,
-                journal=setup.journal,
-                pacer=setup.pacer,
-                agent_factory=setup.agent_factory,
-                earlier=setup.earlier.snapshot(),
-                video_agent_factory=setup.video_agent_factory,
-                video_cache=setup.video_cache,
-            )
-    finally:
-        # A failed batch's photos came first all the same: their answers are in the cache.
-        setup.earlier.add(image_files, failed=failed)
+    with batch_progress(len(image_files), enabled=setup.run.display.progress_bar) as progress:
+        run_batch(
+            image_files,
+            setup.agent,
+            setup.options,
+            on_success=setup.on_success,
+            on_complete=_on_complete,
+            user_prompt=setup.user_prompt,
+            workers=setup.workers,
+            progress=progress,
+            cache=setup.cache,
+            on_image_result=combine_image_result_callbacks(setup.on_image_result, stats),
+            session_plan=plan,
+            journal=setup.journal,
+            pacer=setup.pacer,
+            agent_factory=setup.agent_factory,
+            earlier=setup.earlier,
+            video_agent_factory=setup.video_agent_factory,
+            video_cache=setup.video_cache,
+        )
 
 
 def write_empty_summary(

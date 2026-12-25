@@ -3,7 +3,7 @@
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from collections.abc import Callable, Iterable, Mapping
 lazy from pathlib import Path
 
 from loguru import logger
@@ -33,6 +33,7 @@ lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 lazy from photo_tagger.metadata.undo import UndoJournal
 lazy from photo_tagger.models import GeneratedMetadata
 lazy from photo_tagger.pacing import Pacer
+lazy from photo_tagger.pipeline.pairs import EarlierPhotos
 lazy from photo_tagger.vocabulary.sessions import SessionPlan
 
 
@@ -305,7 +306,7 @@ def _may_hold_copies(image_files: list[Path]) -> bool:
 def _stand_ins(
     image_files: list[Path],
     options: ProcessingOptions,
-    earlier: Sequence[Path],
+    earlier: EarlierPhotos | None,
 ) -> dict[Path, Path]:
     """Return each paired photo of the batch and the file it is analyzed from, if pairing is on."""
     if not options.pair_raw_jpeg:
@@ -342,10 +343,7 @@ def _warn_shared_sidecars(
     """
 
     def shot(path: Path) -> Path:
-        # In a watch, a RAW leads to its JPEG, and that one to the RAW of an earlier batch.
-        while path in paired:
-            path = paired[path]
-        return path
+        return paired.get(path, path)
 
     by_name: defaultdict[tuple[Path, str], list[Path]] = defaultdict(list)
     for path in image_files:
@@ -410,7 +408,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     pacer: Pacer | None = None,
     agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
     retry_delay: float | None = None,
-    earlier: Sequence[Path] = (),
+    earlier: EarlierPhotos | None = None,
     video_agent_factory: Callable[[], Agent[None, GeneratedMetadata]] | None = None,
     video_cache: InferenceCache | None = None,
 ) -> BatchTotals:
@@ -445,8 +443,8 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     A video is analyzed by an agent from *video_agent_factory* (its system prompt speaks of a
     video), and its answer is cached in *video_cache* when there is one (see :class:`Analyzer`).
 
-    *earlier* are the photos of a watch's earlier batches: a photo whose RAW+JPEG partner came in
-    one of them replays the answer that partner got (see :func:`raw_jpeg_pairs`).
+    *earlier* are the files that the earlier batches of a watch got an answer for: another photo of
+    their shot replays it (see :func:`raw_jpeg_pairs`). This batch adds its own.
 
     Before the retry pass the run waits *retry_delay* seconds (by default
     ``_RETRY_PASS_DELAY_SECONDS``), so a server that is overloaded or mid-restart gets a moment.
@@ -497,6 +495,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
             cache=cache,
             agent_factory=agent_factory,
             stand_ins=stand_ins,
+            earlier=earlier,
             video_agent_factory=video_agent_factory,
             video_cache=video_cache,
         ),

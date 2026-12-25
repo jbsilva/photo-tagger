@@ -1,7 +1,7 @@
 """Generate runs: their options, the extra passes, and the status-bar lines about them."""
 
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Collection, Iterable, Mapping
+lazy from collections.abc import Iterable, Mapping
 lazy from pathlib import Path
 
 from photo_tagger.cache import (
@@ -110,8 +110,8 @@ class GenerateOptions:
     pair_raw_jpeg: bool = True
     # Read past the cache and store what comes back: the cached answer is the one being replaced.
     refresh: bool = False
-    # The photos of a watch's earlier batches: a RAW pairs with a JPEG that came first.
-    earlier: tuple[Path, ...] = ()
+    # What a watch got answers for, which this batch replays and adds to. None for any other run.
+    earlier: EarlierPhotos | None = None
     # The watch's cache in memory, for a batch without a cache file. The watch closes it.
     shared_cache: InferenceCache | None = None
     # A video's contact sheet: the most frames on it, and its long side in pixels.
@@ -166,38 +166,38 @@ class WatchMemory:
         """Start empty; nothing is opened until a batch needs it."""
         self._earlier = EarlierPhotos()
         self._cache: InferenceCache | None = None
-        self._namespace = ""
+        # What the answers so far were asked with, and whether the cache here holds them.
+        self._answers: tuple[str, bool] | None = None
 
-    def lend(self, *, namespace: str | None) -> tuple[tuple[Path, ...], InferenceCache | None]:
+    def lend(
+        self,
+        *,
+        namespace: str,
+        in_memory: bool,
+    ) -> tuple[EarlierPhotos, InferenceCache | None]:
         """
-        Return the photos of the batches before this one, and the cache to lend it.
+        Return what the batches before this one got answers for, and the cache to lend it.
 
-        *namespace* is None for a batch that has a cache file, or that skips the cache. Another
-        namespace than the last batch's (a new model, prompt, or vocabulary) starts a new cache.
+        *in_memory* is False for a batch that has a cache file, or that skips the cache: it gets no
+        cache from here. Another *namespace* than the last batch's (a new model, prompt, or
+        vocabulary), or another place for the answers, starts over: no answer from before can be
+        replayed, so a photo paired with an earlier file would be analyzed from that file.
         """
-        earlier = self._earlier.snapshot()
-        if namespace is None:
-            return earlier, None
-        if self._cache is None or namespace != self._namespace:
+        if self._answers != (namespace, in_memory):
             self.close()
+            self._earlier = EarlierPhotos()
+            self._answers = (namespace, in_memory)
+        if in_memory and self._cache is None:
             self._cache = open_memory_cache(namespace)
-            self._namespace = namespace
-        return earlier, self._cache
-
-    def remember(self, batch: Iterable[Path], *, failed: Collection[Path]) -> None:
-        """
-        Add the photos of a batch that ended to the ones lent to the next.
-
-        A photo in *failed* comes back, so the partner whose answer it replays is kept for it.
-        """
-        self._earlier.add(batch, failed=failed)
+        return self._earlier, self._cache
 
     def close(self) -> None:
         """
-        Close the cache, if one is open.
+        Close the cache, if one is open, and forget what it answered.
 
         A batch still using it then just misses.
         """
+        self._answers = None
         if self._cache is not None:
             self._cache.close()
             self._cache = None

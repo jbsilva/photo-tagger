@@ -831,11 +831,11 @@ class RunCoordinator(QObject):
         )
         # A watch batch without a cache file borrows the watch's, so a RAW that comes a poll after
         # its JPEG replays the JPEG's answer.
-        lends_cache = use_cache and cache_file is None
         earlier, shared_cache = self._host.watch.pairing_for(
             trigger,
             paths,
-            namespace=cache_namespace(connection.model, options) if lends_cache else None,
+            namespace=cache_namespace(connection.model, options),
+            in_memory=use_cache and cache_file is None,
         )
         return GenerationPlan(
             connection=connection,

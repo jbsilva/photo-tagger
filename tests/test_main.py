@@ -2506,10 +2506,11 @@ def test_watch_pairs_a_raw_with_a_jpeg_from_an_earlier_batch(tmp_path: Path) -> 
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     jpeg = _settled_photo(inbox / "IMG_1.jpg")
-    seen: list[tuple[list[Path], list[Path], object]] = []
+    seen: list[tuple[list[Path], tuple[Path, ...], object]] = []
 
     def fake_run_batch(image_files: list[Path], *_args: Any, **kwargs: Any) -> None:  # noqa: ANN401
-        seen.append((list(image_files), list(kwargs["earlier"]), kwargs["cache"]))
+        seen.append((list(image_files), kwargs["earlier"].snapshot(), kwargs["cache"]))
+        kwargs["earlier"].add(image_files[0])  # as a batch does with each answer
         if len(seen) == 1:
             _settled_photo(inbox / "IMG_1.cr3")
 
@@ -2522,8 +2523,8 @@ def test_watch_pairs_a_raw_with_a_jpeg_from_an_earlier_batch(tmp_path: Path) -> 
         _run_app(["watch", "--input", str(inbox), "--ext", "cr3,jpg"])
 
     (first, before_first, cache), (second, before_second, same_cache) = seen
-    assert (first, before_first) == ([jpeg], [])
-    assert (second, before_second) == ([inbox / "IMG_1.cr3"], [jpeg])
+    assert (first, before_first) == ([jpeg], ())
+    assert (second, before_second) == ([inbox / "IMG_1.cr3"], (jpeg,))
     # No --cache-file, yet one cache for the watch: the RAW replays what the JPEG got.
     assert cache is not None
     assert same_cache is cache
@@ -2721,15 +2722,16 @@ def test_watch_offers_a_failed_raw_again_with_its_jpeg_to_pair_with(
     tmp_path: Path,
     could_run: bool,  # noqa: FBT001 - a parametrized case
 ) -> None:
-    """The pair was forgotten as complete, so the retried RAW paid for an answer of its own."""
+    """A batch that failed, or that could not run, costs the watch no answer it has."""
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     jpeg = _settled_photo(inbox / "IMG_1.jpg")
     calls: list[tuple[list[Path], tuple[Path, ...]]] = []
 
     def fake_batch(image_files: list[Path], *_args: object, **kwargs: Any) -> None:  # noqa: ANN401
-        calls.append((list(image_files), kwargs["earlier"]))
+        calls.append((list(image_files), kwargs["earlier"].snapshot()))
         if len(calls) == 1:
+            kwargs["earlier"].add(jpeg)  # as a batch does with each answer
             _settled_photo(inbox / "IMG_1.cr3")
         elif len(calls) == 2:  # noqa: PLR2004 - the RAW's first try
             if not could_run:

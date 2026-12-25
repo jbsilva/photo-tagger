@@ -54,6 +54,7 @@ from photo_tagger.pipeline.context import (
     emit_outcome,
     notify_success,
 )
+from photo_tagger.pipeline.pairs import EarlierPhotos
 from photo_tagger.pipeline.passes import _drain_after_stop, _WorkerHelperPool
 from photo_tagger.pipeline.photo import _process_photo, execute_process
 from photo_tagger.pipeline.pixels import PhotoPixels
@@ -3713,7 +3714,10 @@ def _shared_sidecar_warnings(
             patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
             contextlib.suppress(BatchError),  # a made-up clip does not decode
         ):
-            run_batch(photos, agent=_FAKE_AGENT, options=options, earlier=earlier)
+            answered = EarlierPhotos()
+            for path in earlier:
+                answered.add(path)
+            run_batch(photos, agent=_FAKE_AGENT, options=options, earlier=answered)
     finally:
         logger.remove(handler)
     return warnings
@@ -3836,31 +3840,124 @@ def test_names_that_differ_in_case_share_a_sidecar_where_the_disk_takes_them_for
     assert [warning["example"] for warning in warnings] == ([names] if one_sidecar else [])
 
 
-def test_a_raw_in_a_later_batch_replays_the_answer_its_jpeg_got(
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize(
+    ("batches", "source"),
+    [
+        (["JPG", "NEF"], "JPG"),
+        (["NEF", "JPG"], "NEF"),
+        # A file whose write failed comes again alone.
+        (["NEF:unwritten JPG", "NEF"], "JPG"),
+        (["NEF JPG:unwritten", "JPG"], "JPG"),
+        (["JPG:unwritten", "NEF", "JPG"], "JPG"),
+        (["JPG", "NEF:unwritten", "NEF"], "JPG"),
+        (["NEF:unwritten", "JPG", "NEF"], "NEF"),
+        (["NEF", "JPG:unwritten", "JPG"], "NEF"),
+        (["NEF", "JPG:unwritten", "OTHER", "JPG"], "NEF"),
+        (["NEF:unwritten", "JPG:unwritten", "NEF", "JPG"], "NEF"),
+        # A file that was cut short comes again whole.
+        (["NEF JPG:cut", "JPG"], "NEF"),
+        (["JPG:cut", "NEF", "JPG"], "NEF"),
+        (["NEF:cut", "JPG", "NEF"], "JPG"),
+        # Both come together after one of them failed.
+        (["NEF:unwritten", "NEF JPG"], "NEF"),
+        (["NEF:down", "NEF JPG", "DNG"], "JPG"),
+        # A second RAW: a DNG made from the first.
+        (["NEF JPG", "DNG"], "JPG"),
+        (["NEF", "JPG", "DNG"], "NEF"),
+        (["NEF", "DNG", "JPG"], "NEF"),
+        (["NEF JPG:cut", "DNG", "JPG"], "NEF"),
+        (["JPG:cut", "NEF:unwritten", "DNG", "NEF JPG"], "NEF"),
+    ],
+)
+def test_a_watch_asks_once_for_a_shot_however_its_files_come(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    batches: list[str],
+    source: str,
+    workers: int,
+) -> None:
+    """A second call costs money, and its answer has other words than the shot's other files."""
+    files = {kind: tmp_path / f"IMG_1.{kind}" for kind in ("NEF", "JPG", "DNG")}
+    files["OTHER"] = tmp_path / "IMG_2.JPG"
+    for size, file in enumerate(files.values(), start=1):
+        file.write_bytes(b"x" * size)
+    state = dict.fromkeys(files.values(), "")
+    asked: list[Path] = []
+    answer = patched_pipeline["analyze"].return_value
+
+    def _show(path: Path, **_kwargs: object) -> Path:
+        if state[path] == "cut":
+            msg = "image file is truncated"
+            raise OSError(msg)
+        return path
+
+    def _ask(*, image_bytes: Path, **_kwargs: object) -> InferenceResult:
+        if "down" in state.values():
+            msg = "the server is down"
+            raise ConnectionError(msg)
+        asked.append(image_bytes)
+        return answer
+
+    patched_pipeline["analyze"].side_effect = _ask
+    patched_pipeline["write"].side_effect = lambda path, *_a, **_k: state[path] != "unwritten"
+    earlier = EarlierPhotos()
+    cache = open_memory_cache()
+    assert cache is not None
+    with (
+        cache,
+        patch(
+            "photo_tagger.pipeline.pairs._camera_times",
+            side_effect=lambda paths, **_kwargs: dict.fromkeys(paths, 1),
+        ),
+        patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
+        patch(
+            "photo_tagger.pipeline.pixels.decodes",
+            side_effect=lambda path, _size: state[path] != "cut",
+        ),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", side_effect=_show),
+    ):
+        for batch in batches:
+            photos = []
+            for photo in batch.split():
+                kind, _, trouble = photo.partition(":")
+                state[files[kind]] = trouble
+                photos.append(files[kind])
+            with contextlib.suppress(BatchError):
+                run_batch(
+                    photos,
+                    agent=_FAKE_AGENT,
+                    options=ProcessingOptions(),
+                    workers=workers,
+                    agent_factory=lambda: _FAKE_AGENT,
+                    cache=cache,
+                    earlier=earlier,
+                )
+
+    assert [path for path in asked if path != files["OTHER"]] == [files[source]]
+
+
+def test_an_answer_that_is_not_cached_is_none_to_replay(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
 ) -> None:
-    """A watch's JPEG settles a poll before its RAW; the RAW replays the JPEG's answer."""
-    raw, jpeg = _pair(tmp_path)
-    cache = open_memory_cache()
-    assert cache is not None
+    """A photo with a hint of its own skips the cache, so its RAW must not look for it there."""
+    jpeg = _pair(tmp_path)[1]
+    earlier = EarlierPhotos()
+    config = replace(ProcessingOptions().analysis_config(""), hint="A heron", bypass_cache_all=True)
+    analyzer = Analyzer(
+        _FAKE_AGENT,
+        config,
+        cache=open_memory_cache(),
+        earlier=earlier,
+        owned=True,
+    )
 
-    with (
-        cache,
-        patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
-        patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
-    ):
-        run_batch([jpeg], agent=_FAKE_AGENT, options=ProcessingOptions(), cache=cache)
-        totals = run_batch(
-            [raw],
-            agent=_FAKE_AGENT,
-            options=ProcessingOptions(),
-            cache=cache,
-            earlier=[jpeg],
-        )
+    with analyzer:
+        analyzer.analyze(jpeg)
 
     assert patched_pipeline["analyze"].call_count == 1
-    assert totals.cache_hits == 1
+    assert earlier.snapshot() == ()
 
 
 def test_run_batch_keeps_a_pair_taken_at_two_times_apart(

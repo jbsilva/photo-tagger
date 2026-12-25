@@ -251,6 +251,7 @@ from photo_tagger.metadata.undo import CHANGED, DELETED, RESTORED, UndoResult, W
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
 from photo_tagger.pacing import PacingPlan
+from photo_tagger.pipeline.pairs import EarlierPhotos
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
 from photo_tagger.settings import load_defaults
 from photo_tagger.vocabulary import Vocabulary
@@ -4830,37 +4831,37 @@ def test_an_undo_under_a_hand_edit_is_dirty_until_the_photo_is_read() -> None:
     assert unsaved_count([item]) == 1
 
 
-def test_watch_memory_lends_earlier_photos_and_one_cache_per_namespace() -> None:
-    """A watch batch sees the photos before it, and shares a cache while the settings hold."""
+def test_watch_memory_shares_earlier_photos_and_one_cache() -> None:
+    """A watch batch adds to what the ones before it knew, and shares a cache with them."""
     memory = WatchMemory()
-    jpeg = Path("a/IMG_1.JPG")
 
-    earlier, cache = memory.lend(namespace="m1")
-    memory.remember([jpeg], failed=[])
-    later, same = memory.lend(namespace="m1")
-    _, renewed = memory.lend(namespace="m2")
-    _, none = memory.lend(namespace=None)  # a cache file, or no cache
-    memory.close()
-    memory.close()
-
-    assert (earlier, later) == ((), (jpeg,))
+    earlier, cache = memory.lend(namespace="m1", in_memory=True)
+    assert memory.lend(namespace="m1", in_memory=True) == (earlier, cache)
     assert cache is not None
-    assert same is cache
-    assert renewed is not cache
-    assert none is None
+    memory.close()
+    memory.close()
+    assert memory.lend(namespace="m1", in_memory=True)[0] is not earlier  # its answers are gone
+    memory.close()
 
 
-def test_watch_memory_keeps_the_partner_of_a_photo_that_failed() -> None:
-    """The watch tries the RAW again, and without its JPEG it would get a second answer."""
+@pytest.mark.parametrize("in_memory", [True, False])
+@pytest.mark.parametrize(("namespace", "switch"), [("m2", False), ("m1", True)])
+def test_watch_memory_starts_over_when_no_answer_can_be_replayed(
+    namespace: str,
+    *,
+    switch: bool,
+    in_memory: bool,
+) -> None:
+    """After a new model, or a cache file turned on or off, a late JPEG is not read from its RAW."""
     memory = WatchMemory()
-    jpeg, raw = Path("a/IMG_1.JPG"), Path("a/IMG_1.NEF")
-    memory.remember([jpeg], failed=[])
+    earlier, cache = memory.lend(namespace="m1", in_memory=in_memory)
 
-    memory.remember([raw], failed=[raw])
-    assert jpeg in memory.lend(namespace=None)[0]
+    later, renewed = memory.lend(namespace=namespace, in_memory=in_memory != switch)
 
-    memory.remember([raw], failed=[])  # tagged at last: nothing waits for the pair
-    assert memory.lend(namespace=None)[0] == ()
+    assert later is not earlier
+    assert renewed is None or renewed is not cache
+    assert (renewed is None) == (in_memory == switch)
+    memory.close()
 
 
 def test_cache_namespace_follows_only_the_settings_that_shape_an_answer() -> None:
@@ -4868,7 +4869,7 @@ def test_cache_namespace_follows_only_the_settings_that_shape_an_answer() -> Non
     base = GenerateOptions()
     key = cache_namespace("m", base)
 
-    assert cache_namespace("m", replace(base, refresh=True, earlier=(Path("a.jpg"),))) == key
+    assert cache_namespace("m", replace(base, refresh=True, earlier=EarlierPhotos())) == key
     assert cache_namespace("m", replace(base, user_prompt="Another prompt.")) != key
     assert cache_namespace("n", base) != key
 

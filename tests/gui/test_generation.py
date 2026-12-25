@@ -97,6 +97,7 @@ from photo_tagger.metadata import (
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
 from photo_tagger.pipeline import AnalysisConfig
+from photo_tagger.pipeline.pairs import EarlierPhotos
 from photo_tagger.prompt_context import prompt_with_hint
 from photo_tagger.settings import (
     InferenceSettings,
@@ -1515,11 +1516,17 @@ def _paired_run(
     *,
     options: GenerateOptions | None = None,
     cache_file: Path | None = None,
+    answered: Path | None = None,
 ) -> tuple[list[Proposal], list[Path], int]:
-    """Generate a RAW and its JPEG; return the proposals, the files shown, and the model calls."""
+    """
+    Generate a RAW and its JPEG; return the proposals, the files shown, and the model calls.
+
+    Both pair with *answered*, another file of the shot, when there is one.
+    """
     services = _stub_generation(monkeypatch)
     raw, jpeg = tmp_path / "IMG_1.NEF", _jpeg(tmp_path / "IMG_1.JPG")
     raw.write_bytes(b"raw")
+    pairs = {raw: jpeg} if answered is None else {raw: answered, jpeg: answered}
     shown: list[Path] = []
     calls: list[int] = []
 
@@ -1534,7 +1541,7 @@ def _paired_run(
     _patch_gui(monkeypatch, "prepare_image_for_agent", _show)
     _patch_gui(monkeypatch, "analyze_image_with_ai", _answer)
     _patch_gui(monkeypatch, "read_content_hash", lambda _p, **_k: None)
-    _patch_gui(monkeypatch, "raw_jpeg_pairs", lambda _paths, **_k: {raw: jpeg})
+    _patch_gui(monkeypatch, "raw_jpeg_pairs", lambda _paths, **_k: pairs)
     worker = workers.GenerateWorker(
         "lmstudio",
         "m",
@@ -1578,6 +1585,40 @@ def test_skip_cache_asks_once_for_a_raw_jpeg_pair(
 
     assert calls == 1
     assert {p.title for p in done} == {"T1"}
+
+
+def test_skip_cache_asks_once_for_a_pair_with_an_answered_file(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both read the pixels of a DNG that a watch tagged before: the second replays the first."""
+    dng = tmp_path / "IMG_1.DNG"
+    dng.write_bytes(b"a RAW")
+    _patch_gui(monkeypatch, "decodes", lambda *_a: True)
+    done, shown, calls = _paired_run(
+        monkeypatch,
+        tmp_path,
+        options=GenerateOptions(refresh=True),
+        cache_file=tmp_path / "cache.sqlite",
+        answered=dng,
+    )
+
+    assert (shown, calls) == ([dng], 1)
+    assert {p.title for p in done} == {"T1"}
+
+
+def test_generate_tells_the_watch_which_file_has_the_answer(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The window guessed it after the run, and decoded each failed photo on its own thread."""
+    earlier = EarlierPhotos()
+
+    _paired_run(monkeypatch, tmp_path, options=GenerateOptions(earlier=earlier))
+
+    assert earlier.snapshot() == (tmp_path / "IMG_1.JPG",)
 
 
 def test_generate_without_pairing_asks_for_each_file(

@@ -156,5 +156,6 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
             vocabulary_dropped=dropped,
             foreign_terms=foreign_terms,
             vocabulary_unmatched=unmatched,
+            answered_from=source.path if slot is not None else None,
             **_video_fields(source),
         )

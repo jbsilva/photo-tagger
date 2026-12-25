@@ -137,14 +137,22 @@ read, the prompt's context, and the write stay the RAW's own. The second file of
 the first file's answer from the cache, or waits for it in flight. It waits for a replay too: with
 `--repair-language`, the pair pays for one repair of a cached answer. A run without `--cache-file`
 opens an in-memory cache for this, as it does for copies. `--no-pair-raw-jpeg` turns the pairing
-off. `watch` often sees the JPEG settle a poll before its RAW. It passes the files of its earlier
-batches as `earlier`, so the RAW still pairs with its JPEG, and it keeps one cache for the whole
-watch, so the RAW replays the JPEG's answer. `EarlierPhotos` holds those files. It forgets a pair
-once both files came, and the oldest file past 10,000. The GUI's Generate pairs files the same way.
-It analyzes one photo at a time, so it puts each RAW right after its JPEG (`jpegs_first`). On a
-refresh, the RAW then replays the answer its JPEG just got instead of asking again. The GUI's watch
-lends each batch its earlier files and its in-memory cache (`WatchMemory` in `gui_state/runs.py`),
-as the CLI's watch does. A new model, prompt, or vocabulary starts a new cache.
+off.
+
+`watch` often sees the JPEG settle a poll before its RAW. It keeps one cache for all its batches,
+and one `EarlierPhotos`, which `run_batch` gets as `earlier`. When a photo has its answer, the
+`Analyzer` adds the file whose pixels the answer is cached under: the photo, or the file it was
+analyzed from. A later photo of the shot pairs with that file, RAW or JPEG, and replays the answer.
+It can be the other file of the pair, a file that failed and comes again, or a second RAW (a DNG
+made from the first). While a shot has no answer, its files pair as in any other batch.
+`EarlierPhotos` keeps the latest file of each name, since a camera that starts its numbers again
+gives a name to a second shot. It forgets the oldest file past 10,000.
+
+The GUI's Generate pairs files the same way. It analyzes one photo at a time, so it puts each RAW
+right after its JPEG (`jpegs_first`). On a refresh, the RAW then replays the answer its JPEG just
+got instead of asking again. The GUI's watch lends each batch its `EarlierPhotos` and its in-memory
+cache (`WatchMemory` in `gui_state/runs.py`), as the CLI's watch does. A new model, prompt, or
+vocabulary starts a new cache.
 
 ## Session mode
 

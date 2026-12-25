@@ -27,6 +27,7 @@ from photo_tagger.providers import sent_api_key
 lazy from photo_tagger.cache import InferenceCache
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.pipeline.pairs import EarlierPhotos
 lazy from photo_tagger.pipeline.types import AnalysisCallbacks, AnalysisConfig, PhotoAnalysis
 
 
@@ -48,7 +49,8 @@ class Analyzer:
 
     *stand_ins* maps a RAW to the JPEG of its RAW+JPEG pair: the RAW is analyzed from the JPEG's
     pixels, under the JPEG's cache key, so the two files share one answer (see
-    :mod:`photo_tagger.pipeline.pairs`).
+    :mod:`photo_tagger.pipeline.pairs`). *earlier* is told which file each answer is cached under,
+    for the next batches of a watch.
 
     A video needs an agent whose system prompt speaks of a video: *video_agent_factory* builds one
     per thread, on the first video, so a batch of photos builds none. Its answers go to
@@ -56,7 +58,7 @@ class Analyzer:
     video agents it made, whatever *owned* says.
     """
 
-    def __init__(  # noqa: PLR0913 - the agent and its settings plus four optional parts of a run.
+    def __init__(  # noqa: PLR0913 - the agent and its settings plus the optional parts of a run.
         self,
         agent: PhotoAgent,
         config: AnalysisConfig,
@@ -65,6 +67,7 @@ class Analyzer:
         agent_factory: Callable[[], PhotoAgent] | None = None,
         owned: bool = False,
         stand_ins: Mapping[Path, Path] | None = None,
+        earlier: EarlierPhotos | None = None,
         video_agent_factory: Callable[[], PhotoAgent] | None = None,
         video_cache: InferenceCache | None = None,
     ) -> None:
@@ -84,6 +87,7 @@ class Analyzer:
             else None
         )
         self.stand_ins: Mapping[Path, Path] = stand_ins or {}
+        self._earlier = earlier
         self._owned = owned
         self._owner_thread = threading.get_ident()
         self._pool = (
@@ -150,7 +154,7 @@ class Analyzer:
         this way, and a hinted photo skips the cache.
         """
         video = is_video(image_path)
-        return analyze_photo(
+        analysis = analyze_photo(
             image_path,
             self.thread_video_agent() if video else self.thread_agent(),
             config or self.config,
@@ -160,6 +164,9 @@ class Analyzer:
             callbacks=callbacks,
             stand_in=self.stand_ins.get(image_path),
         )
+        if self._earlier is not None and analysis.answered_from is not None:
+            self._earlier.add(analysis.answered_from)
+        return analysis
 
     def close(self) -> None:
         """
