@@ -131,7 +131,7 @@ configuration keys and environment variables that you set.
 | ----------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------- |
 | `session_seconds`                                                       | `36000`     | The window was open, or the watch ran, this long.                |
 | `busy_seconds`, `engaged_seconds`, `idle_seconds`, `unattended_seconds` | `7200`      | The split of that time (see above).                              |
-| `runs`, `save_runs`, `single_saves`                                     | `2`, `1`    | Generation runs, batch saves, and photos saved one at a time.    |
+| `runs`, `save_runs`, `single_saves`                                     | `2`, `1`    | Generation runs, batch saves, and photos written one at a time.  |
 | `first_run_seconds`                                                     | `45`        | The time from opening to the first run, or `-1` without a run.   |
 | `photos_added`, `photos_generated`, `photos_saved`, `photos_unsaved`    | `120`       | Photo counts.                                                    |
 | `closed_with_unsaved`                                                   | `false`     | The window closed with proposals still unsaved.                  |

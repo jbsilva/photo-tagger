@@ -164,6 +164,8 @@ This file lists all notable changes to this project. The format follows the
   longer changes the exit code of a finished run or command to 130, or hides a crash.
 - GUI: the telemetry beacon of a batch save names its failed writes `metadata-write`, as the CLI
   does. It sent only their number.
+- GUI: telemetry counts a Save This Photo only when it wrote the photo, not when it failed or had
+  nothing to write.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

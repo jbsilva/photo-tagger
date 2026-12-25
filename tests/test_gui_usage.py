@@ -320,6 +320,9 @@ def test_the_session_adds_up_runs_saves_and_features(tmp_path: Path) -> None:
         RunEnd(now=90.0, outcome=None, attended=0.0, succeeded=1, file_types="jpg", flagged=0),
     )
     usage.saved_single(_generated(a, at=90.0), ok=True, now=120.0)
+    b = _generated(tmp_path / "b.jpg", at=90.0)
+    usage.saved_single(b, ok=False, now=130.0)
+    usage.saved_single(b, ok=True, now=140.0, kept=True)
 
     session = usage.session_info(
         600.0,
@@ -329,7 +332,8 @@ def test_the_session_adds_up_runs_saves_and_features(tmp_path: Path) -> None:
         view_mode="tree",
         display=telemetry.Display(color_scheme="dark"),
     )
-    assert (session.runs, session.save_runs, session.single_saves) == (1, 0, 1)
+    assert (session.runs, session.save_runs) == (1, 0)
+    assert session.single_saves == 1, "a save that failed or had nothing to write saved no photo"
     assert (session.photos_added, session.photos_generated, session.photos_saved) == (3, 1, 1)
     assert session.first_run_seconds == 30.0  # noqa: PLR2004 - from opening to the first click
     assert session.busy_seconds == pytest.approx(60.0)

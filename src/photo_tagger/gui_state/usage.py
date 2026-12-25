@@ -577,7 +577,7 @@ class GuiUsage:
         kept: bool = False,
     ) -> None:
         """Count a photo saved on its own from the detail pane: part of the session, not a run."""
-        self.single_saves += 1
+        self.single_saves += int(ok and not kept)
         self.saved(item, ok=ok, now=now, stamp_only=stamp_only, kept=kept)
 
     def run_end(
