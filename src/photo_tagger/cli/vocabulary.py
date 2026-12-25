@@ -34,6 +34,7 @@ from photo_tagger.errors import (
 from photo_tagger.vocabulary import VocabularyError
 from photo_tagger.vocabulary.build import (
     BuildCallbacks,
+    SharedFileError,
     VocabularyBuildOutcome,
     VocabularyBuildRequest,
     build_vocabulary,
@@ -146,6 +147,10 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         # here as a DiscoveryError, so the OSError below only ever means the write failed.
         logger.error("vocabulary_source_unreadable", error=str(exc))
         errors.print(f"[red]Could not read the keyword source: {escape_markup(str(exc))}[/red]")
+        raise SystemExit(1) from exc
+    except SharedFileError as exc:
+        logger.error("vocabulary_files_shared", error=str(exc))
+        errors.print(f"[red]{escape_markup(str(exc))}[/red]")
         raise SystemExit(1) from exc
     except PhotoTaggerError as exc:
         # The trimmed list is already worth writing, but silently downgrading to it would hide

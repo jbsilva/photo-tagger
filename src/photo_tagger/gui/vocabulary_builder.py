@@ -28,6 +28,7 @@ from photo_tagger.gui.workers import VocabularyBuildWorker
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.vocabulary import folds_plurals
+from photo_tagger.vocabulary.build import SharedFileError, check_separate_files
 from photo_tagger.vocabulary.trim import TrimRules
 lazy from photo_tagger.gui_state.connection import Connection
 
@@ -318,6 +319,12 @@ class VocabularyBuilderDialog(QDialog):
             )
             return
         output = expand_tilde(self._output.text().strip() or DEFAULT_VOCABULARY_FILE)
+        try:
+            # The build checks this too; here, no question comes first that it would then refuse.
+            check_separate_files(output, report_file=report, export_file=export)
+        except SharedFileError as exc:
+            self._status.setText(str(exc))
+            return
         if not self._may_replace([output, report] if report else [output]):
             return
         # The answers cover this build only: the user may edit the file before the next one.

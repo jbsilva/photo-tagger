@@ -673,7 +673,8 @@ digiKam, darktable, Immich, PhotoPrism, Synology Photos, Piwigo and the rest all
 keywords, and only Lightroom offers a keyword-list export at all. `XMP-lr:HierarchicalSubject`
 carries the hierarchy those photos really use, so the generated file keeps it.
 
-Nothing is written to your photos or your catalog. The output is a text file to read and edit.
+Nothing is written to your photos or your catalog. The output is a text file to read and edit. The
+command stops if `--output` or `--report` names the `--from-export` file, or if both name one file.
 
 | Flag                   | Default    | Description                                                                                                 |
 | ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |

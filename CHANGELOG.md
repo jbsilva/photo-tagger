@@ -72,6 +72,8 @@ This file lists all notable changes to this project. The format follows the
   without a cache.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
+- `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the
+  report over the new file. The keywords that a build dropped were gone from the export.
 - `watch` refuses an `--interval` or a `--settle` above a day. `--interval inf` ended in a
   traceback, and with `--settle inf` no new photo was ever tagged.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot

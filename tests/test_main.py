@@ -1937,6 +1937,42 @@ def test_vocabulary_command_exits_1_on_an_export_it_cannot_decode(tmp_path: Path
     assert not output.exists()
 
 
+@pytest.mark.parametrize(
+    ("output", "report"),
+    [
+        ("keywords.txt", None),
+        ("./sub/../keywords.txt", None),
+        ("v.txt", "keywords.txt"),
+        ("v.txt", "v.txt"),
+        ("v.txt", "V.TXT"),
+    ],
+    ids=["source", "source-other-path", "report-on-source", "report", "report-other-case"],
+)
+def test_vocabulary_command_refuses_one_file_for_two_things(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    output: str,
+    report: str | None,
+) -> None:
+    """The trimmed list replaced the export it came from, or the report replaced the list."""
+    (tmp_path / "sub").mkdir()
+    export = tmp_path / "keywords.txt"
+    export.write_text("Osprey\nIMG 0042\n", encoding="utf-8")
+    files = ["--from-export", str(export), "--output", f"{tmp_path}/{output}"]
+    if report:
+        files += ["--report", f"{tmp_path}/{report}"]
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app(["vocabulary", *files])
+
+    assert exit_info.value.code == 1
+    assert export.read_text(encoding="utf-8") == "Osprey\nIMG 0042\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["keywords.txt", "sub"]
+    printed = capsys.readouterr().err
+    assert "Choose another file" in printed
+    assert "Could not read" not in printed
+
+
 def test_vocabulary_command_exits_1_when_no_keyword_is_kept(tmp_path: Path) -> None:
     """It wrote a file of comments alone, which --vocabulary then refused, and exited 0."""
     export = tmp_path / "keywords.txt"

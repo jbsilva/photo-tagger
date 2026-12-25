@@ -37,7 +37,7 @@ from loguru import logger
 from photo_tagger import atomic
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, ProviderName, is_video
 from photo_tagger.csv_report import neutralize_formula
-from photo_tagger.errors import DiscoveryError, ProviderError
+from photo_tagger.errors import DiscoveryError, PhotoTaggerError, ProviderError
 from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
 from photo_tagger.metadata import managed_helper, read_keyword_sets
 from photo_tagger.metadata.exiftool_io import ExifToolLike, ExifToolTooOldError
@@ -491,6 +491,40 @@ def _rules_for(request: VocabularyBuildRequest) -> TrimRules:
     return rules
 
 
+class SharedFileError(PhotoTaggerError):
+    """Two of the files of a build are the same one, so a write would destroy the other."""
+
+
+def _same_file(one: Path, other: Path) -> bool:
+    """Say whether two paths name one file, also when neither is there yet."""
+    try:
+        return one.samefile(other)
+    except OSError:
+        # Without case: macOS and Windows make one file of two names that differ only in case.
+        return str(one.resolve()).casefold() == str(other.resolve()).casefold()
+
+
+def check_separate_files(
+    output: Path,
+    *,
+    report_file: Path | None,
+    export_file: Path | None,
+) -> None:
+    """
+    Raise :class:`SharedFileError` when a build would write over its export or its own result.
+
+    The export may be the only file that names the keywords the build drops.
+    """
+    if export_file is not None:
+        for written in filter(None, (output, report_file)):
+            if _same_file(written, export_file):
+                msg = f"{written} is the keyword export to read. Choose another file to write."
+                raise SharedFileError(msg)
+    if report_file is not None and _same_file(output, report_file):
+        msg = f"{report_file} is the vocabulary file too. Choose another file for the report."
+        raise SharedFileError(msg)
+
+
 def build_vocabulary(
     request: VocabularyBuildRequest,
     *,
@@ -504,6 +538,11 @@ def build_vocabulary(
     size-bounded export reading, retry forwarding, parent directory creation, and atomic file writes
     behave identically everywhere.
     """
+    check_separate_files(
+        request.output,
+        report_file=request.report_file,
+        export_file=request.export_file,
+    )
     cb = callbacks or BuildCallbacks()
     census, source = _collect_census(request, cb)
     if not census.uses:

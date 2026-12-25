@@ -433,6 +433,27 @@ def test_a_file_changed_since_the_save_dialog_is_asked_about(
     assert dialog._job.thread is None  # noqa: SLF001
 
 
+@pytest.mark.parametrize("folder", ["{tmp}/", ""], ids=["absolute", "relative"])
+def test_a_build_onto_its_own_keyword_export_is_refused(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+) -> None:
+    """The save dialog does not know that the file it offers to replace is the one being read."""
+    monkeypatch.chdir(tmp_path)
+    dialog, asked = _builder_on_an_export(window, tmp_path, monkeypatch, answer="Yes")
+    dialog._export.setText(f"{folder.format(tmp=tmp_path)}export.txt")  # noqa: SLF001
+    _pick_in_save_dialog(monkeypatch, tmp_path / "export.txt")
+    dialog._choose_vocabulary_output()  # noqa: SLF001
+
+    dialog._start()  # noqa: SLF001
+
+    assert asked == []
+    assert "Choose another file" in dialog._status.text()  # noqa: SLF001
+    assert dialog._job.thread is None  # noqa: SLF001
+
+
 def test_window_reads_the_image_size_from_the_config(
     qapp: QApplication,
     tmp_path: Path,
