@@ -18,7 +18,7 @@ from photo_tagger.gui_state.runs import (
     video_cache_namespace,
     video_sidecar_note,
 )
-from photo_tagger.gui_state.saving import photo_item_to_report_row
+from photo_tagger.gui_state.saving import SaveOptions, photo_item_to_report_row
 from photo_tagger.gui_state.settings_file import GuiConfigValues, config_toml_text
 from photo_tagger.gui_state.usage import WindowFacts, window_settings
 
@@ -141,8 +141,8 @@ def test_telemetry_reports_the_window_video_settings() -> None:
 
 def test_the_window_csv_says_photo_or_video() -> None:
     """The GUI's export fills the media column the CLI's report has."""
-    video = photo_item_to_report_row(PhotoItem(path=Path("/c/CLIP.mov")), overwrite=False)
-    photo = photo_item_to_report_row(PhotoItem(path=Path("/c/IMG.jpg")), overwrite=False)
+    video = photo_item_to_report_row(PhotoItem(path=Path("/c/CLIP.mov")), SaveOptions())
+    photo = photo_item_to_report_row(PhotoItem(path=Path("/c/IMG.jpg")), SaveOptions())
 
     assert (video.media, photo.media) == ("video", "photo")
 

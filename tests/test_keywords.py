@@ -241,6 +241,41 @@ def test_merge_keywords_keeps_the_longer_chain_the_photo_already_has() -> None:
     assert merged.hierarchical == ["Animal|Bird", "Animal|Bird|Duck"]
 
 
+@pytest.mark.parametrize("own", ["Wildlife|Osprey", "Wildlife|Raptor|Osprey", "A|B|C|Osprey"])
+def test_a_fixed_chain_is_written_beside_the_one_the_photo_has(own: str) -> None:
+    """The longest chain per leaf won, so a catalog's path was lost and its parents left flat."""
+    existing = merge_keywords(KeywordSet(), ["<".join(reversed(own.split("|")))])
+    chain = "Osprey<Bird<Animal"
+
+    merged = merge_keywords(existing, [chain], fixed=[chain])
+
+    added = merged.hierarchical[len(existing.hierarchical) :]
+    assert added == ["Animal|Bird", "Animal|Bird|Osprey"]
+    assert merge_keywords(merged, [chain], fixed=[chain]) == merged
+
+
+def test_two_fixed_chains_of_one_leaf_are_both_written() -> None:
+    """Paris is a city in Texas too, and only the person who typed both chains knows it."""
+    chains = ["Paris<France", "Paris<Texas<USA"]
+
+    merged = merge_keywords(KeywordSet(), chains, fixed=chains)
+
+    assert merged.hierarchical == ["France|Paris", "USA|Texas", "USA|Texas|Paris"]
+
+
+@pytest.mark.parametrize("model", ["Duck<Bird", "Duck<Pet<Animal"])
+def test_a_model_chain_next_to_a_fixed_one_gives_way_only_when_shorter(model: str) -> None:
+    """The longest-chain rule still holds for the model's own chains, in either order."""
+    fixed = "Duck<Bird<Animal"
+    expected = {"Animal|Bird", "Animal|Bird|Duck"}
+    if model == "Duck<Pet<Animal":
+        expected |= {"Animal|Pet", "Animal|Pet|Duck"}
+
+    for lines in ([model, fixed], [fixed, model]):
+        merged = merge_keywords(KeywordSet(), lines, fixed=[fixed])
+        assert set(merged.hierarchical) == expected
+
+
 def test_merge_keywords_with_all_empty_inputs() -> None:
     """Merging an empty KeywordSet with no new keywords returns an empty KeywordSet."""
     merged = merge_keywords(KeywordSet(), [])

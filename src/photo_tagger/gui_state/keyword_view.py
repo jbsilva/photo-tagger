@@ -1,11 +1,12 @@
 """The editable keyword field: parsing it, showing hierarchies, and the diff against the photo."""
 
 import html
-lazy from collections.abc import Iterable, Mapping
+lazy from collections.abc import Collection, Iterable
 
 from photo_tagger.i18n import _
 from photo_tagger.keywords import dedupe_keywords, merge_keywords
 from photo_tagger.models import KeywordSet
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
 def parse_keyword_lines(text: str) -> list[str]:
@@ -23,27 +24,46 @@ def keywords_to_text(keywords: list[str]) -> str:
     return "\n".join(keywords)
 
 
+def _merge(
+    base: KeywordSet,
+    lines: list[str],
+    vocabulary: Vocabulary | None,
+    *,
+    typed: Collection[str] = (),
+) -> KeywordSet:
+    """
+    Merge *lines* into *base* by the CLI's own rules, with *typed* the lines a person wrote.
+
+    The merge must not touch the spelling of a *vocabulary*: a catalog that keeps its keywords in
+    lower case means it, and title-casing "gegenlicht" on the way out would write the near-duplicate
+    the vocabulary exists to prevent. The vocabulary's hierarchies are written in any case, and so
+    are the typed ones: both say where the keyword belongs, while the model only guesses.
+    """
+    if vocabulary is None:
+        return merge_keywords(base, lines, fixed=typed)
+    fixed = vocabulary.own_chains(lines, base.hierarchical).union(typed)
+    return merge_keywords(base, lines, verbatim=vocabulary.exact, fixed=fixed)
+
+
 def keywords_to_save(
     existing: KeywordSet,
     edited_keywords: list[str],
     *,
     overwrite: bool,
-    verbatim: Mapping[str, str] | None = None,
+    vocabulary: Vocabulary | None = None,
+    proposed: Collection[str] = (),
 ) -> KeywordSet:
     """
     Build the :class:`KeywordSet` to write from the edited keywords.
 
     Merges with the existing keywords unless *overwrite* is set, in which case the existing keywords
     are dropped first. Hierarchical entries (``Duck<Bird<Animal``) are parsed by
-    :func:`merge_keywords` exactly as the CLI does.
-
-    *verbatim* carries the controlled vocabulary's own spelling of each term (its ``exact`` index),
-    which the merge step must not touch: a catalog that keeps its keywords in lower case means it,
-    and title-casing "gegenlicht" on the way out would write the near-duplicate the vocabulary
-    exists to prevent. The CLI's own write path passes the same index.
+    :func:`merge_keywords` exactly as the CLI does. *proposed* are the lines the model proposed; a
+    person typed the others.
     """
     base = KeywordSet() if overwrite else existing
-    merged = merge_keywords(base, edited_keywords, verbatim=verbatim)
+    typed = set(edited_keywords).difference(proposed)
+    merged = _merge(base, edited_keywords, vocabulary, typed=typed)
     # Overwrite clears what the file holds beyond these keywords, an emptied list included.
     merged.replace = overwrite
     return merged
@@ -94,7 +114,7 @@ def format_existing_keywords(keywords: KeywordSet) -> str:
 def normalize_keyword_lines(
     keywords: list[str],
     *,
-    verbatim: Mapping[str, str] | None = None,
+    vocabulary: Vocabulary | None = None,
 ) -> list[str]:
     """
     Fold an edited keyword list into the shortest list that writes the same metadata, sorted.
@@ -104,7 +124,7 @@ def normalize_keyword_lines(
     its levels, so the bare copies were noise. Run through the save's own merge, so the field shows
     what the file would get. Applied when a proposal arrives, never while the user types.
     """
-    return keyword_lines(merge_keywords(KeywordSet(), keywords, verbatim=verbatim))
+    return keyword_lines(_merge(KeywordSet(), keywords, vocabulary))
 
 
 def _walk_tree(node: _Tree, prefix: str, lines: list[str]) -> None:
@@ -138,24 +158,6 @@ def hierarchy_tree_text(paths: Iterable[str]) -> str:
     return "\n".join(lines)
 
 
-def hierarchy_preview(
-    existing: KeywordSet,
-    edited_keywords: list[str],
-    *,
-    overwrite: bool,
-    verbatim: Mapping[str, str] | None = None,
-) -> str:
-    """Render the keyword tree that saving the edited keywords would produce."""
-    return hierarchy_tree_text(
-        keywords_to_save(
-            existing,
-            edited_keywords,
-            overwrite=overwrite,
-            verbatim=verbatim,
-        ).hierarchical,
-    )
-
-
 # Diff states for a keyword when comparing the existing flat subjects to what a save writes.
 ADDED = "added"
 
@@ -166,29 +168,17 @@ REMOVED = "removed"
 UNCHANGED = "unchanged"
 
 
-def keyword_diff(
-    existing: KeywordSet,
-    edited_keywords: list[str],
-    *,
-    overwrite: bool,
-    verbatim: Mapping[str, str] | None = None,
-) -> list[tuple[str, str]]:
+def keyword_diff(existing: KeywordSet, written: KeywordSet) -> list[tuple[str, str]]:
     """
-    Compare existing flat keywords to the result of saving the edited keywords.
+    Compare the flat keywords a photo has to those of *written* (see :func:`keywords_to_save`).
 
     Returns ``(keyword, state)`` pairs where state is :data:`ADDED`, :data:`REMOVED`, or
     :data:`UNCHANGED`. The keywords that will be written come first in write order, then any that
-    would be dropped (only possible with *overwrite*). Comparison is case-insensitive.
+    would be dropped (only possible with an overwrite). Comparison is case-insensitive.
     """
-    result = keywords_to_save(
-        existing,
-        edited_keywords,
-        overwrite=overwrite,
-        verbatim=verbatim,
-    ).subject
     existing_folds = {kw.casefold() for kw in existing.subject}
-    result_folds = {kw.casefold() for kw in result}
-    diff = [(kw, UNCHANGED if kw.casefold() in existing_folds else ADDED) for kw in result]
+    result_folds = {kw.casefold() for kw in written.subject}
+    diff = [(kw, UNCHANGED if kw.casefold() in existing_folds else ADDED) for kw in written.subject]
     diff += [(kw, REMOVED) for kw in existing.subject if kw.casefold() not in result_folds]
     return diff
 

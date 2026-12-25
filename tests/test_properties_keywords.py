@@ -129,12 +129,14 @@ def test_every_new_path_comes_with_its_parents(new: list[str]) -> None:
         assert {"|".join(levels[:depth]).casefold() for depth in range(2, len(levels))} <= written
 
 
-@given(keyword_sets, st.lists(keywords, max_size=6))
+@given(keyword_sets, st.lists(keywords, max_size=6), st.lists(keywords, max_size=3))
 def test_a_second_run_with_the_same_answer_changes_nothing(
     existing: KeywordSet,
     new: list[str],
+    fixed: list[str],
 ) -> None:
     """A re-tag that gets the same keywords back must not grow any list on the photo."""
-    once = merge_keywords(existing, new)
+    answer = [*new, *fixed]
+    once = merge_keywords(existing, answer, fixed=fixed)
 
-    assert merge_keywords(once, new) == once
+    assert merge_keywords(once, answer, fixed=fixed) == once

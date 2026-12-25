@@ -1,7 +1,7 @@
 """The state of one photo in the window, and the proposal a generation hands it."""
 
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Iterable, Mapping
+lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
 from photo_tagger.gui_state.keyword_view import (
@@ -16,6 +16,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.models import KeywordSet
 from photo_tagger.script_guard import find_foreign_script
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
 # Per-photo status values, shown as an icon/word in the tree.
@@ -53,8 +54,9 @@ class ProposalSnapshot:
     """
     What the model proposed, as the window first showed it.
 
-    Telemetry counts what was changed by hand before a save against it (the counts leave the
-    machine, never the text). *at* is a monotonic clock reading, None when it was not stamped.
+    A save tells the keyword lines typed by hand from the model's by it, and telemetry counts what
+    was changed by hand before a save against it (the counts leave the machine, never the text).
+    *at* is a monotonic clock reading, None when it was not stamped.
     """
 
     title: str = ""
@@ -182,6 +184,11 @@ class PhotoItem:
         return self.proposal is not None
 
     @property
+    def proposed_keywords(self) -> tuple[str, ...]:
+        """The keyword lines the model proposed; any other line was read or typed by hand."""
+        return self.proposal.keywords if self.proposal is not None else ()
+
+    @property
     def draft(self) -> EditableMetadata:
         """Snapshot the editable working copy: the title, description, and keywords to save."""
         return EditableMetadata(self.title, self.description, tuple(self.keywords))
@@ -278,7 +285,7 @@ def apply_proposal(
     item: PhotoItem,
     proposal: Proposal,
     *,
-    verbatim: Mapping[str, str] | None = None,
+    vocabulary: Vocabulary | None = None,
     now: float | None = None,
     keep_edits: bool = False,
 ) -> None:
@@ -289,9 +296,9 @@ def apply_proposal(
     while the run was going, after the click that asked for the proposal.
 
     The keywords are normalized on the way in (see :func:`normalize_keyword_lines`), so the field
-    shows the set a save would write rather than the model's two raw lists. *verbatim* is the
-    vocabulary's own spelling of each term, which that merge must not touch. *now* stamps when the
-    proposal arrived, for the time a review takes.
+    shows the set a save would write rather than the model's two raw lists. *vocabulary* is the one
+    the run asked with, whose spelling and hierarchies that merge must not touch. *now* stamps when
+    the proposal arrived, for the time a review takes.
     """
     item.disk = MetadataSnapshot(
         title=proposal.existing_title,
@@ -312,8 +319,9 @@ def apply_proposal(
         item.title = normalized_text(proposal.title)
     if FIELD_DESCRIPTION not in kept:
         item.description = normalized_text(proposal.description)
+    proposed = normalize_keyword_lines(list(proposal.keywords), vocabulary=vocabulary)
     if FIELD_KEYWORDS not in kept:
-        item.keywords = normalize_keyword_lines(list(proposal.keywords), verbatim=verbatim)
+        item.keywords = list(proposed)
     item.edited_fields = kept
     item.unfinished_fields = set()
     # The proposal settles what the fields hold; a comparison left over from an undo would only
@@ -334,7 +342,8 @@ def apply_proposal(
     item.proposal = ProposalSnapshot(
         title=item.title,
         description=item.description,
-        keywords=tuple(item.keywords),
+        # The model's lines also where the typed ones stay: a save must tell the two apart.
+        keywords=tuple(proposed),
         at=now,
     )
     item.hinted = proposal.hinted

@@ -65,7 +65,7 @@ from photo_tagger.gui_state.items import (
     mark_for_reread,
     unsaved_count,
 )
-from photo_tagger.gui_state.saving import photo_item_to_report_row
+from photo_tagger.gui_state.saving import SaveOptions, photo_item_to_report_row
 from photo_tagger.gui_state.selection import (
     SCAN_FILTERS,
     SelectionChange,
@@ -78,13 +78,11 @@ from photo_tagger.gui_state.selection import (
 )
 from photo_tagger.gui_state.text import tooltip, wrap_tooltip
 from photo_tagger.i18n import _, gettext_noop, ngettext
-from photo_tagger.metadata import FIELD_KEYWORDS
 from photo_tagger.video.support import install_hint, videos_available
 lazy from photo_tagger.gui.detail_pane import DetailPane
 lazy from photo_tagger.gui.folder_grid import FolderGrid
 lazy from photo_tagger.gui.run_bar import RunBar
 lazy from photo_tagger.gui.run_coordinator import RunCoordinator
-lazy from photo_tagger.gui.save_options import SaveOptionsMenu
 lazy from photo_tagger.gui_state.usage import GuiUsage
 
 
@@ -157,11 +155,6 @@ class LibraryHost(Protocol):
         ...
 
     @property
-    def save_options_menu(self) -> SaveOptionsMenu:
-        """How a save writes, which the CSV report follows."""
-        ...
-
-    @property
     def run_bar(self) -> RunBar:
         """The bar under the panes, with Retry Failed."""
         ...
@@ -175,8 +168,8 @@ class LibraryHost(Protocol):
         """Fold the open photo's visible edits into its state."""
         ...
 
-    def verbatim_spellings(self) -> dict[str, str] | None:
-        """Return the spellings of the vocabulary picked now."""
+    def save_options(self) -> SaveOptions:
+        """Return how a save writes, which the CSV report follows."""
         ...
 
     def refresh_status_cell(self, item: PhotoItem) -> None:
@@ -1172,12 +1165,8 @@ class LibraryPanel(QWidget):
             target = target.with_suffix(".csv")
         # Fold any unsaved edits in the open photo into its row before exporting.
         self._host.commit_current()
-        overwrite = self._host.save_options_menu.overwrites(FIELD_KEYWORDS)
-        verbatim = self._host.verbatim_spellings()
-        rows = [
-            photo_item_to_report_row(item, overwrite=overwrite, verbatim=verbatim)
-            for item in self._host.items.values()
-        ]
+        options = self._host.save_options()
+        rows = [photo_item_to_report_row(item, options) for item in self._host.items.values()]
         try:
             write_report(target, rows)
         except OSError as exc:

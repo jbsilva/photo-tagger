@@ -53,7 +53,7 @@ from photo_tagger.gui_state.keyword_view import (
     ADDED,
     REMOVED,
     format_existing_keywords,
-    hierarchy_preview,
+    hierarchy_tree_text,
     keyword_diff,
     keyword_diff_html,
     keywords_to_text,
@@ -61,7 +61,7 @@ from photo_tagger.gui_state.keyword_view import (
 )
 from photo_tagger.gui_state.previews import preview_jpeg
 from photo_tagger.gui_state.review import caption_source_note, foreign_terms_note, source_label
-from photo_tagger.gui_state.saving import SaveOptions, save_targets
+from photo_tagger.gui_state.saving import SaveOptions, planned_keywords, save_targets
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_HINT, TRIGGER_SINGLE
 from photo_tagger.i18n import _
@@ -572,12 +572,9 @@ class DetailPane(QScrollArea):
             self._details_toggle.setText(_("Keyword changes (not written)"))
             return
         edited = parse_keyword_lines(self._keywords.toPlainText())
-        overwrite = options.overwrite_keywords
-        existing = self._item.disk.keywords
-        verbatim = options.verbatim
-        paths = hierarchy_preview(existing, edited, overwrite=overwrite, verbatim=verbatim)
-        self._hierarchy.setPlainText(paths or _(NONE_LABEL))
-        diff = keyword_diff(existing, edited, overwrite=overwrite, verbatim=verbatim)
+        written = planned_keywords(self._item, options, edited)
+        self._hierarchy.setPlainText(hierarchy_tree_text(written.hierarchical) or _(NONE_LABEL))
+        diff = keyword_diff(self._item.disk.keywords, written)
         self._diff.setHtml(keyword_diff_html(diff))
         # A collapsed section still tells the user whether saving changes anything.
         added = sum(1 for _kw, state in diff if state == ADDED)

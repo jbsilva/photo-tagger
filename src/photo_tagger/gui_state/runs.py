@@ -194,12 +194,6 @@ class GenerationPlan:
     # The idle minutes between two shoots; zero means no harmonization.
     session_gap: float = 0.0
 
-    @property
-    def spellings(self) -> dict[str, str] | None:
-        """Return the vocabulary's own spelling of every term, or None without a vocabulary."""
-        vocabulary = self.options.vocabulary
-        return vocabulary.exact if vocabulary else None
-
     def options_for(self, hints: Mapping[str, str], *, refresh: bool) -> GenerateOptions:
         """Return the options of one pass: the plan's, with that pass's hints and cache rule."""
         # dataclasses.replace returns the class it is given.

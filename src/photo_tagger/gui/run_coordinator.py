@@ -234,10 +234,6 @@ class RunHost(Protocol):
         """Report whether a save has any field to write."""
         ...
 
-    def verbatim_spellings(self) -> dict[str, str] | None:
-        """Return the spellings of the vocabulary picked now."""
-        ...
-
     def start_run(
         self,
         job: str,
@@ -887,14 +883,16 @@ class RunCoordinator(QObject):
         if self._host.current is item:
             self._host.detail.commit()  # what is in the fields now, typed while the run went on
         start = self._edits_at_start.pop(str(item.path), item.edit_revision)
-        # Normalizing the proposal runs the save's own merge, which must not re-capitalize a
-        # catalog's terms, so the vocabulary spellings ride along.
         plan = self._chain.plan
         apply_proposal(
             item,
             proposal,
-            # The spellings of the vocabulary the batch asked with, not of one picked since.
-            verbatim=plan.spellings if plan is not None else self._host.verbatim_spellings(),
+            # The vocabulary the batch asked with, not one picked since.
+            vocabulary=(
+                plan.options.vocabulary
+                if plan is not None
+                else self._host.keyword_rules_dialog.vocabulary
+            ),
             now=time.monotonic(),
             keep_edits=item.edit_revision != start,
         )

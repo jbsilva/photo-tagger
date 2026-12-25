@@ -254,6 +254,21 @@ def test_a_shorter_path_to_the_same_leaf_is_no_homonym() -> None:
     assert vocab.cache_fingerprint() == plain.cache_fingerprint()
 
 
+def test_own_chains_are_those_of_the_file_whole_or_cut() -> None:
+    """A depth limit cuts a chain after the snap; the cut chain is still the vocabulary's."""
+    vocab = Vocabulary.from_entries(
+        ["Animal|Bird|Crane {Grus}", "Machine|Construction|Crane", "Sky"],
+    )
+    own = ["Crane<Bird<Animal", "crane<machine", "Bird<Animal"]
+    other = ["Crane", "Sky", "Crane<Bird<Wildlife", "Crane<Animal<Bird", "Grus<Bird", "Duck<Bird"]
+
+    assert vocab.own_chains([*own, *other]) == set(own)
+    # The photo has the whole of the cut chain, so only that one is left out.
+    assert vocab.own_chains(own, ["Machine|Construction|Crane"]) == set(own) - {"crane<machine"}
+    # Another catalog's tree, which only passes through "Machine", is no longer copy of it.
+    assert vocab.own_chains(own, ["Old|Machine|Crane"]) == set(own)
+
+
 def test_strict_snaps_an_unknown_leaf_to_its_nearest_known_parent() -> None:
     """A model's Bald Eagle under Animal|Bird keeps Bird instead of dropping the whole keyword."""
     vocab = Vocabulary.from_entries(["Animal|Bird"])

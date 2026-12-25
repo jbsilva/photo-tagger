@@ -28,7 +28,7 @@ lazy from pathlib import Path
 
 from loguru import logger
 
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE
+from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, MIN_HIERARCHICAL_DEPTH
 from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
 from photo_tagger.vocabulary.keys import (
     folds_plurals,
@@ -79,6 +79,16 @@ def _distinct_levels(chain: list[str], *, fold_plurals: bool) -> list[str]:
             seen.add(key)
             kept.append(level)
     return kept[::-1]
+
+
+def _holds(chain: list[str], levels: list[str]) -> bool:
+    """Say whether *levels* is *chain*, whole or without some levels between its root and leaf."""
+    whole, cut = ([fold_key(level) for level in path] for path in (chain, levels))
+    if (whole[0], whole[-1]) != (cut[0], cut[-1]):
+        return False
+    rest = iter(whole)
+    # "in" reads the iterator on from the last hit, so the order counts too.
+    return all(level in rest for level in cut)
 
 
 @dataclass(slots=True, frozen=True)
@@ -327,6 +337,31 @@ class Vocabulary:
         """Return the canonical root-to-leaf chain whose leaf is *term*, if it has one."""
         chain = self.chains.get(fold_key(term))
         return list(chain) if chain and len(chain) > 1 else None
+
+    def own_chains(
+        self,
+        keywords: Iterable[str],
+        on_photo: Iterable[str] = (),
+    ) -> frozenset[str]:
+        """
+        Pick the *keywords* that are chains of this vocabulary, whole or cut to fewer levels.
+
+        The merge writes these also where the photo files the leaf elsewhere. The keyword is asked
+        rather than :meth:`chain_for`: ``--max-keyword-depth`` cuts a chain after the snap, and
+        writing the full one would undo the cut. A cut chain is left out when a path *on_photo* has
+        all its levels: beside "Animal|Bird|Osprey", "Animal|Osprey" files one keyword twice.
+        """
+        paths = [path.split("|") for path in on_photo]
+        return frozenset(keyword for keyword in keywords if self._is_own_chain(keyword, paths))
+
+    def _is_own_chain(self, keyword: str, on_photo: list[list[str]]) -> bool:
+        """Say whether *keyword* is a chain of its leaf, or a cut one that no path holds."""
+        _, parts = parse_hierarchical_keyword(keyword)
+        if len(parts) < MIN_HIERARCHICAL_DEPTH:
+            return False
+        own = [chain for chain in self._chains_of(parts[-1]) if _holds(chain, parts)]
+        whole = any(len(chain) == len(parts) for chain in own)
+        return whole or (bool(own) and not any(_holds(path, parts) for path in on_photo))
 
     def _snap_one(self, keyword: str) -> str | None:
         """

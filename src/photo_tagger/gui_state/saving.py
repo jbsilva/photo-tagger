@@ -51,6 +51,7 @@ from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import select_camera_fields, select_location
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 lazy from photo_tagger.metadata.undo import UndoJournal
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,9 +77,9 @@ class SaveOptions:
     # The config file's sidecar_overrides (dng = photo), which win over the mode per extension.
     # The window has no control for them: they are set once, for a catalog's rules.
     sidecar_overrides: SidecarOverrides = field(default_factory=dict)
-    # The active vocabulary's own spelling of each term, keyed by casefolded term. None when no
-    # vocabulary is in force, which is the only time the merge step may capitalize freely.
-    verbatim: Mapping[str, str] | None = None
+    # The vocabulary in force: its spelling of a term and its hierarchies go on the photo as they
+    # are. None is the only time the merge step may capitalize freely.
+    vocabulary: Vocabulary | None = None
     # Copyright and credit (Settings > Copyright). Written on every save, like the CLI's own
     # [copyright] table, and dated per photo, so it is resolved at write time rather than here.
     extra_fields: ExtraFields | None = None
@@ -200,6 +201,25 @@ def _caption_on_targets(
     return caption_in_targets(values, targets)
 
 
+def planned_keywords(
+    item: PhotoItem,
+    options: SaveOptions,
+    lines: list[str] | None = None,
+) -> KeywordSet:
+    """
+    Resolve the keywords a save puts on *item*: its working lines, or *lines* still being typed.
+
+    One place, so the save, the CSV report, and the detail pane's preview cannot disagree.
+    """
+    return keywords_to_save(
+        item.disk.keywords,
+        item.keywords if lines is None else lines,
+        overwrite=options.overwrite_keywords,
+        vocabulary=options.vocabulary,
+        proposed=item.proposed_keywords,
+    )
+
+
 def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     """
     Resolve what saving *item* writes: only the checked fields, the unchecked ones left untouched.
@@ -208,16 +228,7 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     out of its payload. So does a field whose Overwrite toggle is off on a photo that already
     carries one.
     """
-    keywords = (
-        keywords_to_save(
-            item.disk.keywords,
-            item.keywords,
-            overwrite=options.overwrite_keywords,
-            verbatim=options.verbatim,
-        )
-        if options.write_keywords
-        else KeywordSet()
-    )
+    keywords = planned_keywords(item, options) if options.write_keywords else KeywordSet()
     targets = save_targets(options, item.path)
     return SaveJob(
         path=item.path,
@@ -603,26 +614,15 @@ def sidecar_overrides_summary(overrides: SidecarOverrides) -> str:
     return ", ".join(parts)
 
 
-def photo_item_to_report_row(
-    item: PhotoItem,
-    *,
-    overwrite: bool,
-    verbatim: Mapping[str, str] | None = None,
-) -> ReportRow:
+def photo_item_to_report_row(item: PhotoItem, options: SaveOptions) -> ReportRow:
     """
     Flatten a GUI :class:`PhotoItem` into a CSV :class:`ReportRow`.
 
-    The keyword columns reflect what a Save would write: the working keywords merged with (or, when
-    *overwrite*, replacing) the existing ones, exactly as :func:`keywords_to_save` computes for the
-    Save action. The EXIF and token columns are whatever was captured at generation time, and stay
-    blank for a photo that was added but never generated.
+    The keyword columns reflect what a save with *options* would write: the working keywords merged
+    with (or, on an overwrite, replacing) the existing ones. The EXIF and token columns are whatever
+    was captured at generation time, and stay blank for a photo that was added but never generated.
     """
-    to_write = keywords_to_save(
-        item.disk.keywords,
-        item.keywords,
-        overwrite=overwrite,
-        verbatim=verbatim,
-    )
+    to_write = planned_keywords(item, options)
     model, lens, captured = select_camera_fields(item.camera_info)
     city, country = select_location(item.location_tags)
     return ReportRow(

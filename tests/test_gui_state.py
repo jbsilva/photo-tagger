@@ -88,7 +88,6 @@ from photo_tagger.gui_state.keyword_view import (
     UNCHANGED,
     chain_to_display,
     format_existing_keywords,
-    hierarchy_preview,
     hierarchy_tree_text,
     keyword_diff,
     keyword_diff_html,
@@ -329,6 +328,58 @@ def test_keywords_to_save_merges_with_existing() -> None:
     assert merged.subject == ["Beach", "Bird"]
 
 
+def _filed(*lines: str) -> KeywordSet:
+    """Return the keywords of a photo that was saved with *lines*."""
+    return keywords_to_save(KeywordSet(), list(lines), overwrite=False)
+
+
+@pytest.mark.parametrize("own", ["Paris<Texas<USA", "Paris<Lamar County<Texas<USA"])
+def test_a_typed_hierarchy_is_written_beside_the_one_on_the_photo(own: str) -> None:
+    """A wrong chain could not be corrected: the typed parents went on flat, with no path."""
+    written = keywords_to_save(_filed(own), ["Paris<France<Europe"], overwrite=False)
+
+    assert keyword_lines(written) == sorted([own, "Paris<France<Europe"])
+
+
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_two_typed_hierarchies_of_one_keyword_are_both_written(*, overwrite: bool) -> None:
+    """Only the longer of the two reached the photo, though the New column showed both."""
+    typed = ["Paris<France<Europe", "Paris<Lamar County<Texas<USA"]
+
+    assert keyword_lines(keywords_to_save(KeywordSet(), typed, overwrite=overwrite)) == typed
+
+
+def test_a_hierarchy_of_the_model_adds_no_second_path_to_a_keyword() -> None:
+    """The model's parents shift from run to run: the photo keeps its longer chain, as in a run."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        disk=MetadataSnapshot(keywords=_filed("Duck<Bird<Animal")),
+        keywords=["Duck<Bird", "Duck<Toy<Bath"],
+        proposal=ProposalSnapshot(keywords=("Duck<Bird",)),
+    )
+
+    for written in (
+        build_save_job(item, SaveOptions()).keywords.hierarchical,
+        photo_item_to_report_row(item, SaveOptions()).hierarchical_keywords,
+    ):
+        assert written == ["Animal|Bird", "Animal|Bird|Duck", "Bath|Toy", "Bath|Toy|Duck"]
+
+
+def test_the_vocabulary_s_hierarchy_is_written_beside_the_one_on_the_photo() -> None:
+    """A photo tagged before the vocabulary gets the catalog's path, as it does from the CLI."""
+    vocabulary = Vocabulary.from_entries(["Animal|Bird|Osprey"])
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        disk=MetadataSnapshot(keywords=_filed("Osprey<Raptor<Wildlife")),
+        keywords=["Osprey<Bird<Animal"],
+        proposal=ProposalSnapshot(keywords=("Osprey<Bird<Animal",)),
+    )
+
+    job = build_save_job(item, SaveOptions(vocabulary=vocabulary))
+
+    assert keyword_lines(job.keywords) == ["Osprey<Bird<Animal", "Osprey<Raptor<Wildlife"]
+
+
 def test_keywords_to_save_overwrite_drops_existing() -> None:
     """With overwrite, the existing keywords are discarded before merging."""
     existing = KeywordSet(subject=["Beach"], weighted=["Beach"])
@@ -392,7 +443,7 @@ def test_photo_item_to_report_row_merges_keywords_and_reads_context() -> None:
         ),
     )
 
-    row = photo_item_to_report_row(item, overwrite=False).as_dict()
+    row = photo_item_to_report_row(item, SaveOptions()).as_dict()
 
     assert row["filename"] == "a.jpg"
     assert row["status"] == READY
@@ -421,7 +472,7 @@ def test_photo_item_to_report_row_overwrite_drops_existing_keywords() -> None:
         keywords=["Eagle"],
         disk=MetadataSnapshot(keywords=KeywordSet(subject=["Beach"])),
     )
-    row = photo_item_to_report_row(item, overwrite=True).as_dict()
+    row = photo_item_to_report_row(item, SaveOptions(overwrite_keywords=True)).as_dict()
     assert row["keywords"] == "Eagle"
     # existing_keywords column still reports what was on the file before the (hypothetical) save.
     assert row["existing_keywords"] == "Beach"
@@ -886,9 +937,17 @@ def test_normalize_keyword_lines_writes_what_the_raw_list_would_have() -> None:
 
 def test_normalize_keyword_lines_keeps_the_vocabulary_spelling() -> None:
     """The merge it runs through is the save's own, so a catalog's lower-case term is untouched."""
-    assert normalize_keyword_lines(["gegenlicht"], verbatim={"gegenlicht": "gegenlicht"}) == [
-        "gegenlicht",
-    ]
+    vocabulary = Vocabulary.from_entries(["gegenlicht"])
+
+    assert normalize_keyword_lines(["gegenlicht"], vocabulary=vocabulary) == ["gegenlicht"]
+
+
+def test_normalize_keyword_lines_keeps_both_trees_of_the_vocabulary() -> None:
+    """The model named the crane in both of its trees, and a run without the window writes both."""
+    lines = ["Crane<Bird<Animal", "Crane<Machine"]
+    vocabulary = Vocabulary.from_entries(lines)
+
+    assert normalize_keyword_lines(["Crane", *lines], vocabulary=vocabulary) == lines
 
 
 def test_apply_proposal_normalizes_the_keywords_it_seeds() -> None:
@@ -907,9 +966,9 @@ def test_apply_proposal_normalizes_the_keywords_it_seeds() -> None:
     assert item.keywords == ["Duck<Bird<Animal"]
 
 
-def test_hierarchy_preview_renders_a_guided_tree() -> None:
+def test_hierarchy_tree_text_renders_a_guided_tree() -> None:
     """The preview folds the cumulative paths a save writes into one tree with branch guides."""
-    preview = hierarchy_preview(KeywordSet(), ["Duck<Bird<Animal"], overwrite=True)
+    preview = hierarchy_tree_text(_filed("Duck<Bird<Animal").hierarchical)
     assert preview == "Animal\n└─ Bird\n   └─ Duck"
 
 
@@ -1324,6 +1383,30 @@ def test_apply_proposal_keeps_fields_edited_during_the_run() -> None:
     assert (item.title, item.edited_fields) == ("Theirs", set())
 
 
+def test_a_hierarchy_typed_during_the_run_is_not_taken_for_the_model_s() -> None:
+    """The field keeps the typed lines; the proposal still says what the model answered."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        keywords=["Paris<France<Europe"],
+        edited_fields={FIELD_KEYWORDS},
+    )
+    proposal = Proposal(
+        path=Path("/a.jpg"),
+        existing_title=None,
+        existing_description=None,
+        existing_keywords=_filed("Paris<Texas<USA"),
+        title="T",
+        description="D",
+        keywords=["Tower"],
+    )
+
+    apply_proposal(item, proposal, keep_edits=True)
+
+    assert item.proposed_keywords == ("Tower",)
+    written = build_save_job(item, SaveOptions()).keywords
+    assert keyword_lines(written) == ["Paris<France<Europe", "Paris<Texas<USA"]
+
+
 def test_status_label_words_each_lifecycle_state() -> None:
     """The Status cell names the state; a photo not generated yet shows nothing."""
     assert status_label(PhotoItem(path=Path("/a.jpg"), status=PENDING)) == ""
@@ -1395,7 +1478,8 @@ def test_thumb_badges_lifecycle_and_info_markers() -> None:
 def test_keyword_diff_merge_marks_added_and_unchanged() -> None:
     """Without overwrite, kept keywords are unchanged and new ones are added; none removed."""
     existing = KeywordSet(subject=["Beach", "Bird"])
-    diff = keyword_diff(existing, ["Bird", "Eagle"], overwrite=False)
+    written = keywords_to_save(existing, ["Bird", "Eagle"], overwrite=False)
+    diff = keyword_diff(existing, written)
     assert ("Beach", UNCHANGED) in diff
     assert ("Bird", UNCHANGED) in diff
     assert ("Eagle", ADDED) in diff
@@ -1405,7 +1489,8 @@ def test_keyword_diff_merge_marks_added_and_unchanged() -> None:
 def test_keyword_diff_overwrite_marks_removed() -> None:
     """With overwrite, keywords not in the new set are marked removed."""
     existing = KeywordSet(subject=["Beach", "Bird"])
-    diff = keyword_diff(existing, ["Bird", "Eagle"], overwrite=True)
+    written = keywords_to_save(existing, ["Bird", "Eagle"], overwrite=True)
+    diff = keyword_diff(existing, written)
     assert ("Eagle", ADDED) in diff
     assert ("Bird", UNCHANGED) in diff
     assert ("Beach", REMOVED) in diff
@@ -2243,7 +2328,7 @@ def test_apply_proposal_carries_the_review_flag() -> None:
     )
     apply_proposal(item, proposal)
     assert item.foreign_terms == ["陶笛"]
-    assert photo_item_to_report_row(item, overwrite=False).as_dict()["foreign_terms"] == "陶笛"
+    assert photo_item_to_report_row(item, SaveOptions()).as_dict()["foreign_terms"] == "陶笛"
 
 
 def test_vocabulary_summary_is_silent_when_nothing_changed() -> None:
@@ -2630,7 +2715,7 @@ def test_keywords_to_save_keeps_the_vocabulary_spelling_verbatim() -> None:
         KeywordSet(),
         ["gegenlicht"],
         overwrite=False,
-        verbatim=vocabulary.exact,
+        vocabulary=vocabulary,
     )
 
     assert written.subject == ["gegenlicht"]
@@ -2643,7 +2728,7 @@ def test_build_save_job_writes_the_declared_spelling() -> None:
     vocabulary = Vocabulary.from_entries(["gegenlicht"])
     item = PhotoItem(path=Path("/a.jpg"), keywords=["gegenlicht"])
 
-    job = build_save_job(item, SaveOptions(verbatim=vocabulary.exact))
+    job = build_save_job(item, SaveOptions(vocabulary=vocabulary))
 
     assert job.keywords.subject == ["gegenlicht"]
 
@@ -2653,11 +2738,11 @@ def test_keyword_previews_show_what_the_save_will_write() -> None:
     vocabulary = Vocabulary.from_entries(["landschaft|gegenlicht"])
     edited = ["gegenlicht<landschaft"]
 
-    diff = keyword_diff(KeywordSet(), edited, overwrite=False, verbatim=vocabulary.exact)
-    tree = hierarchy_preview(KeywordSet(), edited, overwrite=False, verbatim=vocabulary.exact)
+    written = keywords_to_save(KeywordSet(), edited, overwrite=False, vocabulary=vocabulary)
 
+    diff = keyword_diff(KeywordSet(), written)
     assert [keyword for keyword, _state in diff] == ["landschaft", "gegenlicht"]
-    assert tree == "landschaft\n└─ gegenlicht"
+    assert hierarchy_tree_text(written.hierarchical) == "landschaft\n└─ gegenlicht"
 
 
 def test_report_row_uses_the_declared_spelling(tmp_path: Path) -> None:
@@ -2665,7 +2750,7 @@ def test_report_row_uses_the_declared_spelling(tmp_path: Path) -> None:
     vocabulary = Vocabulary.from_entries(["gegenlicht"])
     item = PhotoItem(path=tmp_path / "a.jpg", keywords=["gegenlicht"], proposal=ProposalSnapshot())
 
-    row = photo_item_to_report_row(item, overwrite=False, verbatim=vocabulary.exact)
+    row = photo_item_to_report_row(item, SaveOptions(vocabulary=vocabulary))
 
     assert row.keywords == ["gegenlicht"]
 
@@ -3812,8 +3897,7 @@ def test_a_generation_plan_gives_each_pass_its_own_hints_and_cache_rule() -> Non
     assert options.output_language == "German"
     assert options.hints == {"/a.jpg": "a note"}
     assert options.refresh is True
-    assert plan.spellings == {"gegenlicht": "gegenlicht"}
-    assert GenerationPlan(Connection("openai", "m"), GenerateOptions()).spellings is None
+    assert options.vocabulary is vocabulary
 
 
 def test_a_finished_chain_forgets_its_plan() -> None:

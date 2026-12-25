@@ -271,10 +271,20 @@ def write_pending(
     # An empty set when keywords are disabled, so write_metadata emits no keyword tags and
     # leaves whatever is already on the file untouched (e.g. refresh only title/description).
     # The user's vocabulary spelled its own terms; the session vocabulary only mirrors what the
-    # model said, so only the former overrides the merge step's capitalization.
-    verbatim = options.vocabulary.exact if options.vocabulary else None
+    # model said, so only the former overrides the merge step's capitalization and the chain the
+    # photo already has for a term.
+    vocabulary = options.vocabulary
     merged_keywords = (
-        merge_keywords(pending.existing, pending.keywords, verbatim=verbatim)
+        merge_keywords(
+            pending.existing,
+            pending.keywords,
+            verbatim=vocabulary.exact if vocabulary else None,
+            fixed=(
+                vocabulary.own_chains(pending.keywords, pending.existing.hierarchical)
+                if vocabulary
+                else ()
+            ),
+        )
         if options.write_keywords
         else KeywordSet()
     )

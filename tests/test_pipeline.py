@@ -2613,6 +2613,78 @@ def test_process_photo_writes_the_vocabulary_spelling_verbatim(
     assert written.subject == ["птица", "gegenlicht"]
 
 
+@pytest.mark.parametrize(
+    ("depth", "path"),
+    [(None, ["Animal|Bird", "Animal|Bird|Osprey"]), (2, ["Animal|Osprey"])],
+)
+def test_process_photo_files_a_term_under_the_vocabulary_beside_an_older_chain(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    depth: int | None,
+    path: list[str],
+) -> None:
+    """A photo tagged before the vocabulary kept its old chain and got the new parents flat."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    old = ["Wildlife|Raptor", "Wildlife|Raptor|Osprey"]
+    context = ImageContext(
+        existing_keywords=KeywordSet(
+            subject=["Wildlife", "Raptor", "Osprey"],
+            hierarchical=list(old),
+        ),
+    )
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="T",
+        description="D",
+        keywords=["Osprey", "Osprey<Raptor<Wildlife"],
+    )
+    options = ProcessingOptions(
+        vocabulary=Vocabulary.from_entries(["Animal|Bird|Osprey"]),
+        max_keyword_depth=depth,
+    )
+
+    with patch("photo_tagger.pipeline.analysis.read_image_context", return_value=context):
+        assert _process_photo(image, _ctx(options=options)) is True
+
+    written = patched_pipeline["write"].call_args.args[1]
+    assert written.hierarchical == [*old, *path]
+
+
+@pytest.mark.parametrize(
+    ("line", "on_photo", "added"),
+    [
+        # The photo has the whole hierarchy, or a longer cut of it.
+        ("Animal|Bird|Osprey", ["Animal|Bird", "Animal|Bird|Osprey"], []),
+        ("Animal|Bird|Raptor|Osprey", ["Animal|Bird", "Animal|Bird|Osprey"], []),
+        # The vocabulary itself has the short one, so nothing was cut.
+        ("Animal|Osprey", ["Animal|Bird", "Animal|Bird|Osprey"], ["Animal|Osprey"]),
+    ],
+)
+def test_process_photo_adds_no_cut_copy_of_a_hierarchy_the_photo_has(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    line: str,
+    on_photo: list[str],
+    added: list[str],
+) -> None:
+    """A depth limit filed Osprey a second time, right under Animal, on a photo tagged before it."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    context = ImageContext(existing_keywords=KeywordSet(hierarchical=list(on_photo)))
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="T",
+        description="D",
+        keywords=["Osprey"],
+    )
+    options = ProcessingOptions(vocabulary=Vocabulary.from_entries([line]), max_keyword_depth=2)
+
+    with patch("photo_tagger.pipeline.analysis.read_image_context", return_value=context):
+        assert _process_photo(image, _ctx(options=options)) is True
+
+    written = patched_pipeline["write"].call_args.args[1].hierarchical
+    assert [path for path in written if path.endswith("|Osprey") and path not in on_photo] == added
+
+
 def test_run_batch_harmonizes_a_session_in_the_configured_language(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

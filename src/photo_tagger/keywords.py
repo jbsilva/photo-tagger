@@ -8,7 +8,7 @@ merges fresh AI keywords with whatever already lives on the photo.
 
 import unicodedata
 from dataclasses import dataclass, field
-lazy from collections.abc import Iterable, Mapping
+lazy from collections.abc import Collection, Iterable, Mapping
 
 from loguru import logger
 
@@ -290,6 +290,7 @@ def _process_new_keywords(
     chain_registry: dict[str, list[str]],
     *,
     verbatim: Mapping[str, str] | None = None,
+    fixed: Collection[str] = (),
 ) -> list[str]:
     """
     Append new flat keywords and update the longest-chain registry.
@@ -300,19 +301,30 @@ def _process_new_keywords(
         new_keywords: Flat subjects (e.g., "bird") or chains (e.g., "Duck<Bird<Animal").
         flat: The subject/weighted accumulators, each de-duplicated against its own contents.
         chain_registry: Maps casefolded leaf to longest observed chain (root-to-leaf list).
+            A *fixed* chain also gets an entry of its own, under its path.
         verbatim: Exact spellings a controlled vocabulary declared, keyed by casefolded term.
+        fixed: The new keywords whose chain is written in any case (see merge_keywords).
 
     Returns:
         Subjects appended during this call, in append order.
     """
     added_subjects: list[str] = []
+    fixed_chains: list[list[str]] = []
     for keyword in new_keywords:
         _, parts = parse_hierarchical_keyword(keyword)
         normalized = _normalize_chain_parts(parts, verbatim)
         if not normalized:
             continue
         added_subjects.extend(flat_kw for flat_kw in normalized if flat.add(flat_kw))
-        _register_chain(chain_registry, normalized)
+        if keyword in fixed and len(normalized) >= MIN_HIERARCHICAL_DEPTH:
+            # No leaf holds a "|", so the path stands beside the longest chain of its leaf.
+            chain_registry["|".join(normalized).casefold()] = normalized
+            fixed_chains.append(normalized)
+        else:
+            _register_chain(chain_registry, normalized)
+    for chain in fixed_chains:
+        # Last, so a shorter chain gives way to it wherever the two stand in the list.
+        _register_chain(chain_registry, chain)
     return added_subjects
 
 
@@ -329,7 +341,7 @@ def _collect_cumulative_entries(
     Mutates: hierarchical_seen.
 
     Args:
-        chain_registry: Maps each leaf keyword to its full root-to-leaf path.
+        chain_registry: Maps each leaf keyword (or fixed path) to its full root-to-leaf path.
         hierarchical_seen: Casefolded set for de-duplicating cumulative paths.
 
     Returns:
@@ -356,6 +368,7 @@ def merge_keywords(
     new_keywords: list[str],
     *,
     verbatim: Mapping[str, str] | None = None,
+    fixed: Collection[str] = (),
 ) -> KeywordSet:
     """
     Merge new AI-generated keywords with existing keywords, preserving hierarchy.
@@ -365,6 +378,10 @@ def merge_keywords(
         new_keywords: List of new keywords from AI (may include hierarchical format).
         verbatim: Exact spellings to keep as-is, keyed by casefolded term. A controlled
             vocabulary passes its own index here so the catalog's capitalization survives.
+        fixed: The *new_keywords* whose chain is always written, beside whatever the photo has: a
+            controlled vocabulary's own, or one a person typed. Any other chain is the model's
+            guess, and only the longest one per leaf is written: its parents shift from run to
+            run, and each run would add a path.
 
     Returns:
         A new :class:`KeywordSet` with merged views:
@@ -401,6 +418,7 @@ def merge_keywords(
         flat,
         chain_registry,
         verbatim=verbatim,
+        fixed=fixed,
     )
     new_hierarchical = _collect_cumulative_entries(chain_registry, hierarchical_seen)
 

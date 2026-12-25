@@ -642,19 +642,8 @@ class MainWindow(QMainWindow):
         """Snapshot the save toggles, so a background write never has to read a widget."""
         return self._save_options_menu.options(
             copyright_fields=self._copyright_dialog.fields,
-            verbatim=self.verbatim_spellings(),
+            vocabulary=self._keyword_rules_dialog.vocabulary,
         )
-
-    def verbatim_spellings(self) -> dict[str, str] | None:
-        """
-        Return the vocabulary's own spelling of every term, or None when there is no vocabulary.
-
-        A save merges keywords through the same step the CLI does, which title-cases anything fully
-        lower case. A catalog that writes "gegenlicht" means it, so its spellings are handed over
-        untouched; without this the window would write the near-duplicate the vocabulary prevents.
-        """
-        vocabulary = self._keyword_rules_dialog.vocabulary
-        return vocabulary.exact if vocabulary else None
 
     def write_fields_chosen(self) -> bool:
         """Report whether a save would write anything: a picked field, or the copyright block."""

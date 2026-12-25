@@ -48,6 +48,8 @@ This file lists all notable changes to this project. The format follows the
   editor replaces it). It took the list for an empty one and tagged the photos on it.
 - A `--skip-from` list behind a read error of its folder or share stops the run; it counted as
   missing, and the photos on it were tagged again.
+- The vocabulary's hierarchy, and one typed in the GUI, is written also when the photo already has
+  the keyword under other parents. Only its parents were added, as stray flat keywords.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

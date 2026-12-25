@@ -336,7 +336,9 @@ Click a photo to open it on the right. The detail pane shows two columns side by
     struck-through for removed, grey for unchanged. The section also shows the resulting keyword
     **tree**, drawn with `tree`-style branch guides (`├─`/`└─`).
 
-Keywords support hierarchy with `<` (specific to general), for example `Eagle<Bird<Animal`. The
+Keywords support hierarchy with `<` (specific to general), for example `Eagle<Bird<Animal`. A
+hierarchy that you type is always written, also when the photo already has that keyword under other
+parents. The old hierarchy stays beside it, unless **Overwrite Existing > Keywords** is on. The
 summary, diff, and tree update live as you edit. Adjust anything, then press **Save This Photo** to
 write just the open photo. Press **Save Selected** (bottom bar) to write every **checked** photo
 that has a proposal. The save scope matches *Generate Selected*: the same checkboxes decide both.

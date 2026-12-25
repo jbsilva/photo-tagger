@@ -20,6 +20,7 @@ from photo_tagger.settings import (
     resolve_sidecar_mode,
 )
 lazy from photo_tagger.fields import ExtraFields
+lazy from photo_tagger.vocabulary import Vocabulary
 
 
 # The Write To submenu, mirroring the CLI's --sidecar-mode. Each entry is (mode, menu label,
@@ -279,13 +280,13 @@ class SaveOptionsMenu(QMenu):
         self,
         *,
         copyright_fields: ExtraFields | None,
-        verbatim: dict[str, str] | None,
+        vocabulary: Vocabulary | None,
     ) -> SaveOptions:
         """
         Snapshot the toggles, so a background write never has to read a widget.
 
-        *copyright_fields* is what the Copyright dialog holds, and *verbatim* the vocabulary's own
-        spelling of each term. The fields are left out while Write Copyright is off, so an unchecked
+        *copyright_fields* is what the Copyright dialog holds, and *vocabulary* what the Keyword
+        Rules dialog holds. The fields are left out while Write Copyright is off, so an unchecked
         toggle skips the whole block without anyone having to empty the dialog that holds it.
         """
         return SaveOptions(
@@ -298,7 +299,7 @@ class SaveOptionsMenu(QMenu):
             backup=self.backup.isChecked(),
             sidecar_mode=self.sidecar_mode(),
             sidecar_overrides=self._sidecar_overrides,
-            verbatim=verbatim,
+            vocabulary=vocabulary,
             extra_fields=copyright_fields if self.write_copyright.isChecked() else None,
         )
 
