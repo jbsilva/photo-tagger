@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 lazy from collections.abc import Iterable, Sequence
 
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 
@@ -140,6 +140,22 @@ class KeywordGroup(BaseModel):
         description="A broader keyword from the list that this one is a kind or part of, or empty",
     )
     category: str = Field(default="", description="A category from the given list, or empty")
+
+    # A small model writes null for "none". Refused, one null failed the whole chunk of keywords. A
+    # null "preferred" stays an error: the group names no keyword.
+    @field_validator("parent", "category", mode="before")
+    @classmethod
+    def _read_null_text(cls, v: object) -> object:
+        """Read a null as the empty string that the prompt asks for."""
+        return "" if v is None else v
+
+    @field_validator("synonyms", mode="before")
+    @classmethod
+    def _read_null_list(cls, v: object) -> object:
+        """Read a null as no synonyms, and leave out a null among them."""
+        if v is None:
+            return []
+        return [item for item in v if item is not None] if isinstance(v, list) else v
 
 
 class OrganizedChunk(BaseModel):

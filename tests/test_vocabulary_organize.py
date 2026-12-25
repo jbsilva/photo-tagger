@@ -8,6 +8,8 @@ from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from photo_tagger.errors import ProviderError
 from photo_tagger.vocabulary import Vocabulary, parse_keyword_lines
@@ -380,6 +382,30 @@ def test_request_swallows_a_provider_failure() -> None:
 
     with patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
         assert _request(_stub_model(), CategoryList, "system", "prompt") is None
+
+
+def test_a_null_in_a_reply_is_read_as_empty() -> None:
+    """One root keyword with "parent": null cost its whole chunk of 60 its groups, after 3 calls."""
+    groups = [
+        {"preferred": "Osprey", "synonyms": ["Sea Hawk", None], "parent": None, "category": "Bird"},
+        {"preferred": "Sky", "synonyms": None, "parent": "", "category": None},
+    ]
+    calls: list[AgentInfo] = []
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        calls.append(info)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"groups": groups})])
+
+    output = _request(cast("Any", FunctionModel(reply)), OrganizedChunk, "system", "prompt")
+
+    assert output == OrganizedChunk(
+        groups=[
+            KeywordGroup(preferred="Osprey", synonyms=["Sea Hawk"], category="Bird"),
+            KeywordGroup(preferred="Sky"),
+        ],
+    )
+    assert len(calls) == 1
 
 
 def test_apply_groups_files_a_narrower_keyword_under_its_parent() -> None:

@@ -62,6 +62,8 @@ This file lists all notable changes to this project. The format follows the
   through it (`Animal|Bird|Crane|White Crane`) took even `Crane<Machine` to the birds.
 - Vocabulary: `Bird|Crane` lands under `Animal` also when `Animal|Bird|Crane|White Crane` comes
   later in the file. A photo with both cranes got two trees.
+- `vocabulary --organize` reads a `null` in the model's reply as empty. One of them failed the whole
+  request, and up to 60 keywords stayed ungrouped.
 - A `{synonym}` of the vocabulary that a photo has, or that you type in the GUI, stays as it is. A
   save added its term too, under parents that neither the photo nor the file had.
 - `vocabulary --from-export` keeps each tree (up to 5) that the export files a keyword under; it
