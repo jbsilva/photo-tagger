@@ -57,14 +57,22 @@ jobs:
         # The script pins one release and checks its SHA-256.
         run: python scripts/install_exiftool.py "$RUNNER_TEMP/exiftool"
 
-      - name: Install dependencies
-        run: uv sync --locked --no-build --no-binary-package photo-tagger --group test --extra video
+      - name: Install Qt runtime libraries
+        # Qt's offscreen platform still links EGL/xkbcommon.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libxkbcommon0
 
-      - name: Ensure PyAV is importable
-        # Fail loudly here rather than letting importorskip silently skip the video tests.
+      - name: Install dependencies
         run: >-
-          uv run --locked --no-build --no-binary-package photo-tagger --extra video
-          python -c "import av"
+          uv sync --locked --no-build --no-binary-package photo-tagger --group test --extra gui
+          --extra video
+
+      - name: Ensure PyAV and PySide6 are importable
+        # Fail loudly here rather than letting importorskip silently skip their tests.
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
+          python -c "import av, PySide6"
 
       - name: Verify version sync and tag parity
         # The script reads GITHUB_REF and GITHUB_REF_NAME, which the runner always sets.
@@ -79,6 +87,15 @@ jobs:
           # A missing ExifTool fails the run instead of quietly skipping the real-binary tests.
           PHOTO_TAGGER_REQUIRE_EXIFTOOL: "1"
         run: uv run --locked --no-build --no-binary-package photo-tagger --extra video pytest
+
+      - name: Run GUI tests
+        # The run above leaves them out. One process (-n 0), as in tests.yml: several Qt processes
+        # in parallel race and freeze.
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >-
+          uv run --locked --no-build --no-binary-package photo-tagger --extra gui --extra video
+          pytest tests/gui -m gui -n 0 --no-cov
 
       - name: Build package
         run: uv build

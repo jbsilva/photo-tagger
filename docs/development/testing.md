@@ -176,7 +176,8 @@ or not you installed the `gui` extra:
     `pytest.importorskip("PySide6")`. If the extra is absent, pytest skips the folder. The tests use
     Qt's `offscreen` platform to build widgets without a display server. The main CI test job does
     not install the extra. A separate `gui-tests` job in `tests.yml` installs it and runs the folder
-    on Linux and Windows.
+    on Linux and Windows. The release workflow, `publish.yml`, runs it on Linux before it builds the
+    package.
 
 `tests/gui/` carries the `gui` marker, and the default run leaves it out. Even offscreen, each test
 process opens a Qt app that talks to the window server. On macOS, several of them in parallel froze
