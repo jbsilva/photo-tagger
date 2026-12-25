@@ -172,6 +172,8 @@ This file lists all notable changes to this project. The format follows the
   does. It sent only their number.
 - GUI: telemetry counts a Save This Photo only when it wrote the photo, not when it failed or had
   nothing to write.
+- GUI: text typed by hand stays when a watch, **Retry Failed**, **Retry Generation**, or a
+  **Generate** that waited for the Live Photo check then generates the photo.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

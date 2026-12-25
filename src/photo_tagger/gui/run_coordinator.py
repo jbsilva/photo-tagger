@@ -275,12 +275,13 @@ class RunCoordinator(QObject):
         # update the Tagged column without re-reading the file.
         self._save_jobs: dict[str, SaveJob] = {}
         self._saved_ok = 0
-        # Each queued photo's edit count when its generation started (see _on_file_done).
+        # Each queued photo's edit count when its generation was asked for (see _edits_when_asked).
         self._edits_at_start: dict[str, int] = {}
         # Qt-free state machine for generate -> extra passes -> harmonize -> auto-save chains.
         self._chain = BatchChainState()
-        # A Generate held until the Live Photo check is over: its keys and run_generation's knobs.
-        self._waiting: tuple[list[str], bool, bool, str] | None = None
+        # A Generate held until the Live Photo check is over: the edit count of each photo at the
+        # click, by key, and run_generation's knobs.
+        self._waiting: tuple[dict[str, int], bool, bool, str] | None = None
         # One timer for that pause, so ending the chain can stop it: a stray one-shot left from a
         # cancelled chain would otherwise start the pass of the next run before its own pause.
         self._pass_timer = QTimer(self)
@@ -659,15 +660,24 @@ class RunCoordinator(QObject):
             return
         self.run_generation(failed, trigger=TRIGGER_RETRY)
 
-    def _mark_items_working(self, items: list[PhotoItem], *, extra_pass: bool = False) -> None:
-        """Show *items* as queued, and note the edit revision each had when the run began."""
+    @staticmethod
+    def _edits_when_asked(items: list[PhotoItem], trigger: str) -> dict[str, int]:
+        """
+        Return the edit count of each of *items* as its generation is asked for, by key.
+
+        What is typed after that is the person's, and the proposal leaves it be (see _on_file_done).
+        A watch asks by itself, and Retry Failed is pressed for the photos that failed, not over the
+        text typed on one of them meanwhile: -1, which no count matches, keeps every edit there.
+        """
+        keeps_all = trigger in {TRIGGER_WATCH, TRIGGER_RETRY}
+        return {str(item.path): -1 if keeps_all else item.edit_revision for item in items}
+
+    def _mark_items_working(self, items: list[PhotoItem]) -> None:
+        """Show *items* as queued, each with its edit count noted."""
         for item in items:
-            key = str(item.path)
-            # Edits made after this are the person's, typed while the run went on: its proposal
-            # leaves them be (see _on_file_done). An extra pass belongs to the run before it, so
-            # what was typed since that one began, on a photo that failed, stays too.
-            if not extra_pass or key not in self._edits_at_start:
-                self._edits_at_start[key] = item.edit_revision
+            # An extra pass belongs to the run before it, so the count of that one stands: what was
+            # typed since then, on a photo that failed, stays too.
+            self._edits_at_start.setdefault(str(item.path), item.edit_revision)
             # permanent_failure stays until the photo's new outcome sets it: a photo cancelled
             # before its turn is still the hopeless one it was, and no unattended retry may take it.
             mark_working(item)
@@ -677,7 +687,7 @@ class RunCoordinator(QObject):
             # Clear a stale failure banner the moment its photo is re-queued.
             self._host.detail.update_error(current)
 
-    def run_generation(
+    def run_generation(  # noqa: PLR0913 - what to generate, and each way to ask for it.
         self,
         items: list[PhotoItem],
         *,
@@ -685,22 +695,31 @@ class RunCoordinator(QObject):
         extra_pass: str | None = None,
         refresh: bool = False,
         trigger: str = TRIGGER_BATCH,
+        edits: dict[str, int] | None = None,
     ) -> None:
         """
         Generate *items* on a background thread, unless a run already holds the window.
 
         An *extra_pass* is the same batch having another go at part of itself: it asks with the
-        settings the batch began with. *refresh* reads past the cache.
+        settings the batch began with. *refresh* reads past the cache. *edits* are the counts of
+        :meth:`_edits_when_asked` when the click came earlier than this call.
         """
         if self.busy() or not items:
             return
-        if extra_pass is None and self._waits_for_live_check(
-            items,
-            use_cache=use_cache,
-            refresh=refresh,
-            trigger=trigger,
-        ):
-            return
+        # Fold the open photo's visible edits (most importantly a just-typed hint) into its state
+        # before the run reads it, and before its edits are counted.
+        self._host.commit_current()
+        if extra_pass is None:
+            if edits is None:
+                edits = self._edits_when_asked(items, trigger)
+            if self._waits_for_live_check(
+                edits,
+                use_cache=use_cache,
+                refresh=refresh,
+                trigger=trigger,
+            ):
+                return
+            self._edits_at_start |= edits
         # An extra pass asks what its batch asked: the window's settings may have changed since.
         plan = self._chain.plan if extra_pass is not None else None
         if plan is None:
@@ -715,9 +734,6 @@ class RunCoordinator(QObject):
                 trigger=trigger,
                 paths=[item.path for item in items],
             )
-        # Fold the open photo's visible edits (most importantly a just-typed hint) into its
-        # state before the run reads it.
-        self._host.commit_current()
         if extra_pass is None:
             # An extra pass is the same batch having another go at part of itself, so it keeps
             # the batch (and the passes still owed) the chain is working through, and adds to
@@ -737,7 +753,7 @@ class RunCoordinator(QObject):
                 len(items),
                 retry=extra_pass == RERUN_FAILED,
             )
-        self._mark_items_working(items, extra_pass=extra_pass is not None)
+        self._mark_items_working(items)
         self._cancelling = False
         self.set_running(running=True, total=len(items))
         # Kept so a pacing rest can report itself in the status line and hand it back afterwards.
@@ -883,7 +899,7 @@ class RunCoordinator(QObject):
             return
         if self._host.current is item:
             self._host.detail.commit()  # what is in the fields now, typed while the run went on
-        start = self._edits_at_start.pop(str(item.path), item.edit_revision)
+        asked = self._edits_at_start.pop(str(item.path), item.edit_revision)
         plan = self._chain.plan
         apply_proposal(
             item,
@@ -895,7 +911,7 @@ class RunCoordinator(QObject):
                 else self._host.keyword_rules_dialog.vocabulary
             ),
             now=time.monotonic(),
-            keep_edits=item.edit_revision != start,
+            keep_edits=item.edit_revision != asked,
         )
         self._chain.record_vocabulary(
             mapped=proposal.vocabulary_mapped,
@@ -1163,7 +1179,7 @@ class RunCoordinator(QObject):
 
     def _waits_for_live_check(
         self,
-        items: list[PhotoItem],
+        edits: dict[str, int],
         *,
         use_cache: bool,
         refresh: bool,
@@ -1173,13 +1189,15 @@ class RunCoordinator(QObject):
         Hold a Generate that names a clip the Live Photo check is still reading; True if held.
 
         The check may take the clip out (a model call on it would be for nothing), and it is a
-        quick read: the run starts when it is over, on the photos still in the list.
+        quick read: the run starts when it is over, on the photos still in the list. *edits* names
+        the photos (see :meth:`_edits_when_asked`). A second Generate joins the one that waits, in
+        one run that asks the way the last click did. A photo in both keeps the count of the first:
+        what was typed since then stays.
         """
-        checking = self._host.library.in_live_photo_check()
-        if not any(str(item.path) in checking for item in items):
+        if self._host.library.in_live_photo_check().isdisjoint(edits):
             return False
-        keys = [str(item.path) for item in items]
-        self._waiting = (keys, use_cache, refresh, trigger)
+        earlier = self._waiting[0] if self._waiting is not None else {}
+        self._waiting = (edits | earlier, use_cache, refresh, trigger)
         self.status.emit(_("Generating once the Live Photo check is over..."))
         return True
 
@@ -1187,10 +1205,16 @@ class RunCoordinator(QObject):
         """Start the Generate that waited for the Live Photo check, on what is left of it."""
         if self._waiting is None or self.busy():
             return
-        keys, use_cache, refresh, trigger = self._waiting
+        edits, use_cache, refresh, trigger = self._waiting
         self._waiting = None
-        items = [self._host.items[key] for key in keys if key in self._host.items]
-        self.run_generation(items, use_cache=use_cache, refresh=refresh, trigger=trigger)
+        items = [self._host.items[key] for key in edits if key in self._host.items]
+        self.run_generation(
+            items,
+            use_cache=use_cache,
+            refresh=refresh,
+            trigger=trigger,
+            edits=edits,
+        )
 
     def _after_run(self) -> None:
         """Hand the idle window on: held Live Photo clips go, then a waiting Generate or watch."""

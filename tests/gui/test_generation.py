@@ -391,6 +391,28 @@ def test_retry_failed_targets_only_failed_photos(
     assert captured == [([a], "retry")]
 
 
+def test_retry_failed_keeps_the_text_typed_on_a_failed_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The model kept failing, so its title was written by hand; the retry is for the others."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _use_services(window, _stub_generation(monkeypatch))
+    _add_dir(window, {"a": a, "b": b})
+    typed, other = (window._items[str(path)] for path in (a, b))  # noqa: SLF001
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    typed.status = other.status = FAILED
+    window._detail._title.setText("Written by hand")  # noqa: SLF001
+
+    window.runs.retry_failed()
+    _drain_generation(window)
+
+    assert (typed.title, typed.description) == ("Written by hand", "D")
+    assert (other.title, other.description) == ("T", "D")
+
+
 def test_retry_failed_with_nothing_failed_nags(window: gui.MainWindow, tmp_path: Path) -> None:
     """With no failures, Retry failed reports it instead of starting a run."""
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
@@ -2223,7 +2245,7 @@ def test_an_automatic_retry_keeps_what_was_typed_since_the_batch_began(
     window._detail.commit()  # noqa: SLF001
     item.status = FAILED
 
-    window.runs._mark_items_working([item], extra_pass=True)  # noqa: SLF001
+    window.runs._mark_items_working([item])  # noqa: SLF001 - the retry pass
     window.runs._on_file_done(  # noqa: SLF001
         Proposal(
             path=a,

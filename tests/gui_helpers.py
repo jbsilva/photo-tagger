@@ -20,7 +20,7 @@ pytest.importorskip("PySide6")
 # Must be set before the first QApplication is created.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from fakes import fake_agent_factory
+from fakes import fake_agent, fake_agent_factory
 from pydantic_ai import BinaryContent
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -416,6 +416,16 @@ def _stub_generation(monkeypatch: pytest.MonkeyPatch) -> GuiServices:
         lambda *_a, **_k: BinaryContent(data=b"x", media_type="image/jpeg"),
     )
     return _services(create_agent=fake_agent_factory(), open_exiftool=lambda: nullcontext(None))
+
+
+def _gated_agent(gate: threading.Event) -> Callable[..., object]:
+    """Return an agent factory that waits for *gate*, so a test can act while a run goes on."""
+
+    def build(*_args: object, **_kwargs: object) -> object:
+        gate.wait(10.0)
+        return fake_agent()
+
+    return build
 
 
 def _unwrapped(tip: str) -> str:

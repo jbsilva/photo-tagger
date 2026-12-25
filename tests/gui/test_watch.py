@@ -2,6 +2,8 @@
 """Headless tests of the PySide6 window: the folder watch."""
 
 import os
+import threading
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,9 +17,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from gui_helpers import (
     _add_dir,
     _begin_batch,
+    _capture_write,
     _drain_open,
     _FakeScanThread,
+    _gated_agent,
     _jpeg,
+    _pump_until,
     _run_undo,
     _save_two_photos,
     _select,
@@ -25,7 +30,9 @@ from gui_helpers import (
     _SharedPacer,
     _stub_generation,
     _stub_reads,
+    _stub_save_helper,
     _two_ready_photos,
+    _use_services,
     _window_with_missing_prompt,
 )
 from PySide6.QtWidgets import (
@@ -291,6 +298,39 @@ def test_a_watch_leaves_a_photo_the_user_added_before_it_alone(
 
     assert window._items[str(photo)] is old  # noqa: SLF001
     assert generated == []
+
+
+@pytest.mark.parametrize("save", [False, True], ids=["review", "save"])
+def test_text_typed_on_a_queued_photo_survives_its_watch_batch(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    save: bool,
+) -> None:
+    """Nobody clicked Generate after typing, so the model fills in only the other fields."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _stub_save_helper(monkeypatch)
+    written = _capture_write(monkeypatch)
+    gate = threading.Event()
+    services = _stub_generation(monkeypatch)
+    _use_services(window, replace(services, create_agent=_gated_agent(gate)))
+    window.library.add_inputs([a], picked=True)
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=save)  # noqa: SLF001
+    window.runs.run_generation([window._items[str(a)]])  # noqa: SLF001
+    window._watch._on_batch([b])  # noqa: SLF001 - queued: a run is in flight
+    item = window._items[str(b)]  # noqa: SLF001
+    _select(window, window._tree.leaf_for(b))  # noqa: SLF001
+    window._detail._title.setText("Grandma's 80th birthday")  # noqa: SLF001
+
+    gate.set()
+    done = SAVED if save else READY
+    _pump_until(lambda: item.status == done and not window.runs.busy())
+    window._watch._settings = None  # noqa: SLF001
+
+    assert (item.title, item.description) == ("Grandma's 80th birthday", "D")
+    assert written.get("title") == ("Grandma's 80th birthday" if save else None)
 
 
 def test_watching_can_save_without_reviewing(

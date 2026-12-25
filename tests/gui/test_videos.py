@@ -4,6 +4,7 @@
 import hashlib
 import os
 import shutil
+import threading
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -232,6 +233,77 @@ def test_generate_waits_for_the_live_photo_check_then_runs_without_the_clip(
 
     assert still.status == READY
     assert _names(window) == ["IMG_0001.JPG"]
+
+
+def _hold_live_check(
+    window: gui.MainWindow,
+    live_card: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> threading.Event:
+    """Add the card with the model stubbed; its Live Photo check waits for the returned event."""
+    gate = threading.Event()
+    real = workers.find_live_photo_videos
+    monkeypatch.setattr(
+        workers,
+        "find_live_photo_videos",
+        lambda paths: real(paths) if gate.wait(10.0) else [],
+    )
+    _use_services(
+        window,
+        _services(create_agent=fake_agent_factory(), open_exiftool=lambda: nullcontext(None)),
+    )
+    window.library.extensions.setText("jpg")
+    window.library.videos.setChecked(True)
+    window.library.add_inputs([live_card])
+    return gate
+
+
+@pytest.mark.parametrize("click_again", [False, True], ids=["one-click", "two-clicks"])
+def test_text_typed_while_a_generate_waits_for_the_check_stays(
+    window: gui.MainWindow,
+    live_card: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    click_again: bool,
+) -> None:
+    """The click came before the text; a second one, to add a photo, does not give the text up."""
+    gate = _hold_live_check(window, live_card, monkeypatch)
+    still, clip = (
+        window._items[str((live_card / name).resolve())]  # noqa: SLF001
+        for name in ("IMG_0001.JPG", "IMG_0001.MOV")
+    )
+    _select(window, window._tree.leaf_for(still.path))  # noqa: SLF001
+
+    window.runs.run_generation([still, clip])
+    window._detail._title.setText("Typed after the click")  # noqa: SLF001
+    if click_again:
+        window.runs.run_generation([still, clip])
+    gate.set()
+    _drain_live_check(window)
+    _drain_generation(window, timeout=30.0)
+
+    assert (still.title, still.description) == ("Typed after the click", "D")
+
+
+def test_a_second_generate_during_the_check_joins_the_first(
+    window: gui.MainWindow,
+    live_card: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It took the first one's place, and the photos of the first stayed pending for good."""
+    gate = _hold_live_check(window, live_card, monkeypatch)
+    still, clip = (
+        window._items[str((live_card / name).resolve())]  # noqa: SLF001
+        for name in ("IMG_0001.JPG", "IMG_0001.MOV")
+    )
+
+    window.runs.run_generation([still, clip])
+    window.runs.run_generation([clip])
+    gate.set()
+    _drain_live_check(window)
+    _drain_generation(window, timeout=30.0)
+
+    assert still.status == READY
 
 
 def test_a_check_that_crashes_still_lets_a_waiting_generate_run(

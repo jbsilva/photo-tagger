@@ -60,7 +60,7 @@ The third entry, **Include videos**, works like `--videos`: a folder scan also t
 the window previews, generates, and saves to a sidecar such as `clip.mp4.xmp`. It is on by default.
 Without the video extra, the entry is gray and off. As on the CLI, a scan leaves out the clips of
 iPhone Live Photos. See [Videos](videos.md). The window reads the clips after it lists them, and a
-**Generate** that includes one starts when that read ends.
+**Generate** that includes one starts when that read ends. Text that you type meanwhile stays.
 
 Photos appear in a nested tree on the left. The tree groups subfolders under their parent folder, so
 a shoot with many folder levels stays organized instead of flat.
@@ -272,6 +272,8 @@ choose **Generate**. For a failed photo, this menu shows **Retry Generation** in
 
 If several photos ended up `failed ✗`, click **Retry Failed** in the bottom bar. It runs the model
 again on all of them at once. The button stays disabled while no photo has the `failed ✗` status.
+**Retry Failed** and **Retry Generation** keep the text that you typed on a failed photo. The model
+fills in only the other fields.
 
 If the model gets a photo wrong (a deer tagged as a boar), correct it with the **Hint for the AI**
 field. This field is next to *Generate This Photo*. Type a note such as `The animal is a deer`. Then
@@ -609,11 +611,12 @@ Two toggles decide how far this goes. **Generate each new photo** (on by default
 each arrival, so a proposal is waiting for you. **Save it too, without reviewing** (off by default)
 writes each photo straight away instead. Saving is opt-in, because reviewing before writing is the
 point of the window. Turn it on for an unattended import, where it behaves like the CLI command. A
-photo that lands mid-run waits for the run already in flight, instead of starting a second one. When
-a new photo has the name of one that you moved away, it takes that one's row in the list. If the row
-still holds text that you did not save, the row stays, and the status bar names it: remove the row,
-then add the photo again. The menu entry becomes **Stop Watching** while a watch is running, and
-closing the window stops it.
+photo that lands mid-run waits for the run already in flight, instead of starting a second one. If
+you type in a photo before its turn comes, your text stays, and the model fills in only the other
+fields. When a new photo has the name of one that you moved away, it takes that one's row in the
+list. If the row still holds text that you did not save, the row stays, and the status bar names it:
+remove the row, then add the photo again. The menu entry becomes **Stop Watching** while a watch is
+running, and closing the window stops it.
 
 ### Be told when a run ends
 
