@@ -102,6 +102,11 @@ CLI stops with exit status 2. It does not fall back to the user configuration fi
 `photo-tagger doctor` still runs and reports the problem. The desktop app also opens, with the
 built-in settings, and shows a warning that names the problem.
 
+A value that its key cannot take, such as `temperature = 5` or a table in its place, stops a run
+with exit status 2 too. `photo-tagger config` and `photo-tagger doctor` name the key, and the
+desktop app uses the built-in value instead. A number or a boolean in quotes (`workers = "4"`) means
+the same as without them.
+
 If neither file exists, photo-tagger runs with the environment variables and the built-in defaults
 only.
 

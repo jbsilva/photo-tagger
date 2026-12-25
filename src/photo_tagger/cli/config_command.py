@@ -11,6 +11,7 @@ lazy import tomlkit
 from photo_tagger.cli.telemetry_command import consent_reason, current_consent
 from photo_tagger.config_file import (
     SECRET_KEYS,
+    URL_KEYS,
     find_config_file,
     load_config,
     user_config_path,
@@ -20,9 +21,6 @@ lazy from photo_tagger.providers import redact_url
 
 
 type ConfigAction = Literal["show", "path"]
-
-# A URL here can hold a password or a key, which has no place in a pasted bug report.
-_URL_KEYS = frozenset({"api_base_url", "otel_endpoint"})
 
 
 def config_command(action: ConfigAction = "show", /) -> None:
@@ -90,7 +88,9 @@ def render_settings(settings: list[EffectiveSetting]) -> str:
 
 
 def _render_line(setting: EffectiveSetting) -> str:
-    """Render one setting as a TOML line with its source; a value that is not set is a comment."""
+    """Render one setting as a TOML line with its source, or as a comment when it has no value."""
+    if setting.problem:
+        return f"# {setting.problem} ({setting.source})"
     value = _shown_value(setting.key, setting.value)
     if value is None:
         return f"# {setting.key} is not set ({setting.source})"
@@ -103,7 +103,7 @@ def _shown_value(key: str, value: object) -> object:
         return None
     if key in SECRET_KEYS:
         return "***"
-    if key in _URL_KEYS and isinstance(value, str):
+    if key in URL_KEYS and isinstance(value, str):
         return redact_url(value)
     return value
 

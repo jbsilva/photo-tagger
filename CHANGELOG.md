@@ -125,6 +125,10 @@ This file lists all notable changes to this project. The format follows the
   with each try.
 - `photo-tagger config` prints valid TOML for an emoji and an infinite number, and prints accented
   letters as themselves instead of as escapes.
+- `photo-tagger config` and the GUI read a configuration value as a run does: a quoted `"4"` or
+  `"true"` and a date count. `config` and `doctor` name a value that no run accepts.
+- A table or a nested array where a configuration key takes a plain value stops a run, as `doctor`
+  says. The run ignored it, or took `log_folder = []` as the current folder.
 - `undo`, `set`, `show`, `doctor`, `vocabulary`, and a usage error print a long path on one line.
   They broke it at 80 columns when the output went to a pipe or a file.
 - The log, `--csv-file`, `--json`, and the window show the first 500 characters of a provider's
@@ -139,8 +143,8 @@ This file lists all notable changes to this project. The format follows the
   pass had two rows, the first of them `failed`.
 - A second Ctrl-C, with `--workers` above 1, no longer costs a run its summary, or the photos then
   in flight their lines in the skip list.
-- An `api_key` in the configuration file that is not a string, such as a number without quotes, no
-  longer appears in the warning about it.
+- An `api_key`, `api_base_url`, or `otel_endpoint` of the wrong type in the configuration file, such
+  as an array, no longer appears in the warning or the usage error about it.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

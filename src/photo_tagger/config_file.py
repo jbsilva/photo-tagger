@@ -295,111 +295,134 @@ def export_exiftool_path() -> None:
         os.environ.setdefault("PHOTO_TAGGER_EXIFTOOL", path)
 
 
-def _coerce_field(annotation: object, value: object) -> object:
-    """
-    Convert a raw TOML value to the type required by *annotation*.
-
-    TOML only knows strings, ints, floats, bools, datetimes, arrays, and tables. Dataclass fields
-    typed as ``Path`` or ``Path | None`` therefore arrive as plain strings and must be wrapped
-    explicitly.
-    """
-    if get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-
-    if not isinstance(value, str):
-        return value
-
-    origin = get_origin(annotation)
-    if origin in (types.UnionType, typing.Union):
-        if Path in get_args(annotation):
-            return Path(value)
-    elif annotation is Path:
-        return Path(value)
-
-    return value
+_TRUE_TEXTS = frozenset({"yes", "y", "1", "true", "t"})
+_FALSE_TEXTS = frozenset({"no", "n", "0", "false", "f"})
 
 
-# What a raw TOML value must be to stand for a field of each plain type: a string for a Path, an
-# int for a float, and never a bool for a number (TOML's true is no count).
-_SCALAR_FITS: frozendict[object, Callable[[object], bool]] = frozendict(
+def _read_bool(text: str) -> bool:
+    """Read the words that a flag takes for a boolean."""
+    word = text.lower()
+    if word not in _TRUE_TEXTS | _FALSE_TEXTS:
+        raise ValueError
+    return word in _TRUE_TEXTS
+
+
+def _read_int(text: str) -> int:
+    """Read a whole number as a flag does: a prefix names its base, and a decimal is rounded."""
+    number = text.lower()
+    if number.lstrip("+-").startswith(("0x", "0o", "0b")):
+        return int(number, 0)
+    return round(float(number)) if "." in number or "e" in number else int(number)
+
+
+def _read_none(text: str) -> None:
+    """Read the words that a flag takes for "not set"."""
+    if text.lower() not in {"none", "null"}:
+        raise ValueError
+
+
+# How the command line reads the text of each plain type (see cyclopts' own converters).
+_READERS: frozendict[object, Callable[[str], object]] = frozendict(
     {
-        bool: lambda value: isinstance(value, bool),
-        int: lambda value: isinstance(value, int) and not isinstance(value, bool),
-        float: lambda value: isinstance(value, int | float) and not isinstance(value, bool),
-        str: lambda value: isinstance(value, str),
-        Path: lambda value: isinstance(value, str | Path),
-        type(None): lambda value: value is None,
-    },
-)
-_CONTAINER_FITS: frozendict[object, tuple[type, ...]] = frozendict(
-    {
-        list: (list, tuple),
-        tuple: (list, tuple),
-        set: (list, tuple),
-        frozenset: (list, tuple),
-        dict: (dict,),
+        bool: _read_bool,
+        int: _read_int,
+        float: float,
+        str: str,
+        Path: Path,
+        type(None): _read_none,
     },
 )
 
 
-def _fits(annotation: object, value: object) -> bool:
+def _converted(annotation: object, value: object) -> object:
     """
-    Say whether a raw TOML *value* can stand for a field typed *annotation*.
+    Convert a raw TOML *value* to the type of a field, or raise ValueError when it does not fit.
 
-    An annotation this does not know passes, so a field of a new kind is never refused by mistake. A
-    number outside the field's :class:`~photo_tagger.config.Bounds` does not fit either: the flag's
-    validator refuses it on the command line, and the GUI reads the file with no flag.
+    The CLI hands the file to cyclopts, which reads each value as the text of a flag: ``"4"`` is a
+    number, ``"yes"`` a boolean, and a date the text of one. The GUI and the ``config`` command read
+    the file here, and must get the same value. This module stays free of cyclopts, so the rules are
+    written again, and a test compares the two.
+
+    A number outside the field's :class:`~photo_tagger.config.Bounds` does not fit either: the
+    flag's validator refuses it. An annotation this does not know keeps the value as it is.
     """
     if get_origin(annotation) is Annotated:
         annotation, *metadata = get_args(annotation)
-        if (
-            isinstance(value, int | float)
-            and not isinstance(value, bool)
-            and any(isinstance(bounds, Bounds) and value not in bounds for bounds in metadata)
+        number = _converted(annotation, value)
+        if isinstance(number, int | float) and any(
+            isinstance(bounds, Bounds) and number not in bounds for bounds in metadata
         ):
-            return False
+            raise ValueError
+        return number
     origin = get_origin(annotation)
     if origin in (types.UnionType, typing.Union):
-        return any(_fits(member, value) for member in get_args(annotation))
-    if origin is typing.Literal:
-        return value in get_args(annotation)
-    if (check := _SCALAR_FITS.get(annotation)) is not None:
-        return check(value)
-    if (kinds := _CONTAINER_FITS.get(origin)) is not None:
-        return isinstance(value, kinds) and _items_fit(annotation, value)
+        for member in get_args(annotation):
+            with contextlib.suppress(ValueError, OverflowError):
+                return _converted(member, value)
+    elif origin is list:
+        # One value alone is a list of one, as for a flag typed once.
+        items = value if isinstance(value, list) else [value]
+        return [_converted(get_args(annotation)[0], item) for item in items]
+    elif origin is typing.Literal:
+        if value in get_args(annotation):
+            return value
+    elif annotation not in _READERS:
+        return value
+    elif not isinstance(value, list | dict):
+        return _READERS[annotation](str(value))
+    raise ValueError
+
+
+def fits(
+    annotation: object,
+    value: object,
+    check: Callable[[Any], object] | None = None,
+) -> bool:
+    """
+    Say whether a raw TOML *value* can stand for a field typed *annotation*.
+
+    *check* gets the converted value, and raises ValueError for one that its type does not rule out.
+    """
+    try:
+        converted = _converted(annotation, value)
+        if check is not None:
+            check(converted)
+    except ValueError, OverflowError:
+        return False
     return True
 
 
-def _items_fit(annotation: object, value: object) -> bool:
-    """
-    Say whether each item of a TOML array or table fits the type its container annotation names.
+# Shown, these would put a secret on the screen, in a log file, or in a pasted bug report. A URL can
+# hold a password or a key: as text it is shown without them, and any other value is not shown.
+SECRET_KEYS = frozenset({"api_key"})
+URL_KEYS = frozenset({"api_base_url", "otel_endpoint"})
+CREDENTIAL_KEYS = SECRET_KEYS | URL_KEYS
 
-    ``set_tags = [123, true]`` passed as a ``list[str]`` and failed later, far from the file. A
-    fixed-length tuple is not checked, as an annotation :func:`_fits` does not know.
-    """
-    args = [arg for arg in get_args(annotation) if arg is not Ellipsis]
-    if isinstance(value, dict):
-        key_type, value_type = args if len(args) == 2 else (object, object)  # noqa: PLR2004 - pair
-        return all(_fits(key_type, key) and _fits(value_type, item) for key, item in value.items())
-    if len(args) == 1 and isinstance(value, list | tuple):
-        return all(_fits(args[0], item) for item in value)
-    return True
+
+def shown_misfit(key: str, value: object) -> str:
+    """Show a value that does not fit *key* in a message, or only its type for a credential."""
+    if key in CREDENTIAL_KEYS:
+        return f"*** ({type(value).__name__})"
+    return repr(value)[:80]
+
+
+def describe_misfit(name: str, value: object) -> str:
+    """Say that *value* does not fit the setting *name* (``table.key``), for a run and doctor."""
+    return f"{name} = {shown_misfit(name.rpartition('.')[2], value)} cannot be used"
 
 
 def fitting_value[V](key: str, annotation: object, value: object, default: V) -> V:
     """
-    Return *value* when it fits *annotation* (see :func:`_fits`), else warn and return *default*.
+    Return *value* read as *annotation* (see :func:`_converted`), or warn and return *default*.
 
-    For the top-level keys, which have no dataclass for :func:`apply_overrides` to check them by.
+    A value of the wrong kind ("four" workers, sidecar_mode = "bogus") is left out this way: kept,
+    it crashed a widget or a worker long after the read.
     """
-    if _fits(annotation, value):
-        return value  # type: ignore[return-value, ty:invalid-explicit-return]
-    logger.warning("config_value_ignored", key=key, value=repr(value)[:80])
-    return default
-
-
-# Shown, these would put a secret on the screen, in a log file, or in a pasted bug report.
-SECRET_KEYS = frozenset({"api_key"})
+    try:
+        return _converted(annotation, value)  # type: ignore[return-value, ty:invalid-explicit-return]
+    except ValueError, OverflowError:
+        logger.warning("config_value_ignored", key=key, value=shown_misfit(key, value))
+        return default
 
 
 def apply_overrides[T: DataclassInstance](instance: T, overrides: dict[str, Any]) -> T:
@@ -419,20 +442,11 @@ def apply_overrides[T: DataclassInstance](instance: T, overrides: dict[str, Any]
     except NameError, AttributeError, TypeError:
         hints = {}
 
-    # A value of the wrong kind ("four" workers, sidecar_mode = "bogus") is left out with a warning,
-    # so the built-in default stands: kept, it crashed a widget or a worker long after the read.
-    fitting = {}
-    for key, value in applicable.items():
-        if key in hints and not _fits(hints[key], value):
-            secret = key in SECRET_KEYS
-            shown = f"*** ({type(value).__name__})" if secret else repr(value)[:80]
-            logger.warning("config_value_ignored", key=key, value=shown)
-            continue
-        fitting[key] = value
-    if not fitting:
-        return instance
-    coerced = {k: _coerce_field(hints.get(k, type(v)), v) for k, v in fitting.items()}
-    return replace(instance, **coerced)  # type: ignore[misc,no-any-return]
+    read = {
+        key: fitting_value(key, hints.get(key, object), value, getattr(instance, key))
+        for key, value in applicable.items()
+    }
+    return replace(instance, **read)  # type: ignore[misc,no-any-return]
 
 
 def read_prompt_file(prompt_file: Path | None) -> str:

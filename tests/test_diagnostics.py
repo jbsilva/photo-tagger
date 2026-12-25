@@ -268,6 +268,53 @@ def test_doctor_lists_the_config_keys_it_ignores(
     assert "language is now interface_language: rename it" in result.detail
 
 
+def test_doctor_fails_on_a_config_value_a_run_refuses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Doctor said OK for a temperature of 5, and then no run started."""
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[inference]\ntemperature = 5\n[provider]\nretries = "2"\n[output]\nartist = ["Old"]\n'
+        '[copyright]\nartist = "Me"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    result = diagnostics.check_config()
+
+    assert (result.ok, result.problem) == (False, diagnostics.PROBLEM_INVALID_CONFIG)
+    # A quoted number is fine, and [copyright] overrules the unusable [output] key.
+    assert result.detail == f"{config}; inference.temperature = 5 cannot be used"
+
+    monkeypatch.setenv("PHOTO_TAGGER_TEMPERATURE", "0.5")  # hides the file's value from a run
+    assert diagnostics.check_config().ok is True
+
+
+@pytest.mark.parametrize(
+    ("resume", "problem"),
+    [(40, "pacing.battery_resume = 40 cannot be used"), (0, None), (60, None)],
+)
+def test_doctor_fails_on_a_battery_level_that_a_run_refuses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    resume: int,
+    problem: str | None,
+) -> None:
+    """Each number fits on its own, but a run must not resume at or below the level it rests at."""
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f"[pacing]\nbattery_floor = 50\nbattery_resume = {resume}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    result = diagnostics.check_config()
+
+    assert result.ok is (problem is None)
+    assert result.detail == (f"{config}; {problem}" if problem else str(config))
+
+
 def test_doctor_adds_nothing_when_no_old_variable_is_set() -> None:
     """The hint is only for an upgrade that left an export behind."""
     assert "no longer reads" not in diagnostics.check_config().detail

@@ -34,10 +34,10 @@ Every command also takes `--config PATH`, which reads that configuration file in
 one. It does the same as `PHOTO_TAGGER_CONFIG=PATH`.
 
 `photo-tagger config` prints every setting as TOML, with a comment that names where its value came
-from: `file`, `environment`, or `default`. A flag that you type still wins over all three. It hides
-the API key, and the password and query values of a URL. `photo-tagger config path` prints only the
-path of the file, or where photo-tagger looks for one, so `$EDITOR "$(photo-tagger config path)"`
-opens it.
+from: `file`, `environment`, or `default`. A flag that you type still wins over all three. A value
+in the file that cannot be used is shown as a comment that says so. The API key is hidden, and so
+are the password and query values of a URL. `photo-tagger config path` prints only the path of the
+file, or where photo-tagger looks for one, so `$EDITOR "$(photo-tagger config path)"` opens it.
 
 `doctor` accepts `--provider`, `-m/--model`, `-u/--url`, and `-k/--api-key` (same meanings as below)
 and honors the same configuration file and environment variables. If a tagging run will not start,

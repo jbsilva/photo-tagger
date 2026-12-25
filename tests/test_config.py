@@ -225,8 +225,8 @@ def test_a_config_number_out_of_range_keeps_the_default(table: str, key: str, va
     [
         ({"workers": 0}, ("workers", 1)),
         ({"workers": "four"}, ("workers", 1)),
-        ({"recursive": "yes"}, ("recursive", False)),
-        ({"extensions": 3}, ("extensions", None)),
+        ({"recursive": "maybe"}, ("recursive", False)),
+        ({"extensions": ["jpg"]}, ("extensions", None)),
         ({"exiftool_path": 1}, ("exiftool_path", None)),
         ({"exiftool_path": "  "}, ("exiftool_path", None)),
     ],

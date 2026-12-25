@@ -135,6 +135,20 @@ def test_show_hides_the_api_key_and_the_credentials_in_a_url(
     assert 'api_base_url = "http://***@host/v1?key=***"  # file' in out
 
 
+def test_show_names_a_value_that_cannot_be_used(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """It showed the default, marked "file", while no run accepted the file."""
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(_write(tmp_path, "[inference]\ntemperature = 5")))
+
+    out = _main(capsys, "config")
+
+    assert "\n# inference.temperature = 5 cannot be used (file)\n" in out
+    assert "\ntemperature =" not in out
+
+
 def test_effective_settings_name_each_layer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1390,7 +1390,7 @@ def validate_pacing(_type: type, config: PacingConfig) -> None:
     fallback is right for the flag nobody set, and wrong as an answer to two numbers somebody typed
     on purpose, which is why this is a parse-time error rather than a silent correction.
     """
-    if 0 < config.battery_resume <= config.battery_floor:
+    if config.rests_again_at_once:
         msg = (
             f"--battery-resume {config.battery_resume} must be above --battery-floor "
             f"{config.battery_floor}, or 0 to sit a margin above it. As written, the run would "

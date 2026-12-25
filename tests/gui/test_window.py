@@ -1104,17 +1104,28 @@ def test_a_photo_is_read_for_every_template_tag_the_session_has_used(
     assert "XMP-photoshop:City" in window.review._template_tags()  # noqa: SLF001
 
 
+def test_a_quoted_boolean_in_the_config_counts_as_for_a_run(qapp: QApplication) -> None:
+    """A quoted "false" switched its option on, and then left the default."""
+    raw = {"recursive": "false", "video": {"videos": "no"}, "gui": {"save_after_generating": "yes"}}
+    window = gui.MainWindow(raw_config=raw)
+    try:
+        assert not window.library.recursive.isChecked()
+        assert window.library.videos_to_save() is False
+        assert window.autosave_action.isChecked()
+    finally:
+        window.close()
+
+
 @pytest.mark.parametrize(
     "raw",
     [
         {"extensions": ["jpg", "cr3"]},
-        {"extensions": 3},
-        {"recursive": "false"},
-        {"video": {"videos": "no"}},
+        {"recursive": "maybe"},
+        {"video": {"videos": "maybe"}},
         {"video": {"video_ext": ["mp4"]}},
-        {"video": {"video_live_photos": "no"}},
+        {"video": {"video_live_photos": "maybe"}},
         {"video": True},
-        {"gui": {"save_after_generating": "false"}},
+        {"gui": {"save_after_generating": "maybe"}},
         {"gui": True},
     ],
     ids=str,
@@ -1123,7 +1134,7 @@ def test_a_config_value_of_the_wrong_type_leaves_the_default(
     qapp: QApplication,
     raw: dict[str, object],
 ) -> None:
-    """A list kept the window from opening, and a quoted "false" switched its option on."""
+    """A list kept the window from opening."""
     window = gui.MainWindow(raw_config=raw)
     try:
         library = window.library

@@ -11,7 +11,7 @@ import typing
 from dataclasses import dataclass
 from typing import Any, get_args
 
-from cyclopts import App, ArgumentCollection, Parameter
+from cyclopts import App, ArgumentCollection, CycloptsError, Parameter
 from cyclopts.argument import Argument, update_argument_collection
 lazy from cyclopts.token import Token
 
@@ -28,9 +28,15 @@ from photo_tagger.cli.options import (
     TelemetryConfig,
     VideoConfig,
 )
-from photo_tagger.config_file import find_config_file, load_config, telemetry_allowed
+from photo_tagger.config_file import (
+    describe_misfit,
+    find_config_file,
+    fits,
+    load_config,
+    telemetry_allowed,
+)
 from photo_tagger.settings import (
-    TOP_LEVEL_KEYS,
+    TOP_LEVEL_TYPES,
     merge_env_overrides,
 )
 
@@ -120,6 +126,25 @@ _COMMAND_ALLOWED_OPTIONS: frozendict[str, frozenset[str]] = frozendict(
 )
 
 
+@dataclass(slots=True, frozen=True)
+class _Misfit:
+    """Stands for an array or a table that its flag cannot take, with the message that says so."""
+
+    message: str
+
+
+def _flag_value(name: str, annotation: object, value: object) -> object:
+    """
+    Return the *value* of the setting *name* for its flag, or a :class:`_Misfit`.
+
+    Cyclopts judges each plain value itself. It skips a table without a word, though, and reads an
+    array in an array as text and an empty one as the current folder.
+    """
+    if isinstance(value, list | dict) and not fits(annotation, value):
+        return _Misfit(describe_misfit(name, value))
+    return value
+
+
 def cli_config_overrides(
     file_config: dict[str, Any],
     *,
@@ -140,12 +165,13 @@ def cli_config_overrides(
         if table == "telemetry" or not isinstance(entries, dict):
             continue
         names = _cli_option_names(cls)
+        hints = typing.get_type_hints(cls, include_extras=True)
         for key, value in entries.items():
             if (option := names.get(key)) is not None:
-                flat[option] = value
-    for key in TOP_LEVEL_KEYS:
+                flat[option] = _flag_value(f"{table}.{key}", hints[key], value)
+    for key, annotation in TOP_LEVEL_TYPES.items():
         if key in file_config:
-            flat[key] = file_config[key]
+            flat[key] = _flag_value(key, annotation, file_config[key])
     if "telemetry" in file_config:
         # Read the one way every frontend reads it: a top-level `telemetry = false` counts, and a
         # value that is not a clear yes fails closed instead of stopping cyclopts.
@@ -174,6 +200,13 @@ def _apply_config_keys(
     Calling the matching step for all keys keeps conversion, validation, and "a flag the user
     passed wins" exactly as cyclopts does them, with no filter to get wrong.
     """
+    for key, value in values.items():
+        if isinstance(value, _Misfit) and any(
+            f"--{key}" in argument.names and not argument.tokens for argument in arguments
+        ):
+            msg = f"{value.message} (from {source})"
+            raise CycloptsError(msg=msg)
+    values = {key: value for key, value in values.items() if not isinstance(value, _Misfit)}
     if not values:
         return
     update_argument_collection(

@@ -18,6 +18,7 @@ from photo_tagger.config_file import (
     read_prompt_file,
     user_config_path,
 )
+from photo_tagger.settings import OutputSettings, load_defaults
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +81,7 @@ def test_apply_overrides_coerces_str_to_path() -> None:
 
 
 def test_apply_overrides_coerces_annotated_path_and_leaves_other_unions() -> None:
-    """_coerce_field unwraps Annotated, converts a bare Path, and leaves a non-Path union alone."""
+    """An annotated Path is converted, and an annotated text stays as it is."""
 
     @dataclass
     class _AnnotatedDC:
@@ -438,8 +439,6 @@ def test_a_relative_or_tilde_config_env_path_anchors_to_a_real_folder(
 
 def test_a_config_value_of_the_wrong_kind_keeps_the_default() -> None:
     """A retry count of "four" or an unknown sidecar mode reached the GUI's widgets, and crashed."""
-    from photo_tagger.settings import OutputSettings, load_defaults  # noqa: PLC0415
-
     defaults = load_defaults(
         {
             "output": {"sidecar_mode": "bogus", "backup_xmp": "maybe"},
@@ -501,23 +500,15 @@ def test_the_prompt_file_reader_has_one_rule_for_both_frontends(tmp_path: Path) 
         read_prompt_file(prompt)
 
 
-def test_container_element_types_are_validated() -> None:
-    """Non-string elements in list[str] TOML values must be rejected by _fits."""
-    from photo_tagger.config_file import _fits  # noqa: PLC0415
-
-    assert _fits(list[str], ["a", "b"])
-    assert not _fits(list[str], [123, True])
-    assert _fits(tuple[str, ...], ["a"])
-    assert not _fits(tuple[str, ...], [1])
-    assert _fits(dict[str, int], {"a": 1})
-    assert not _fits(dict[str, int], {"a": "bad"})
+@pytest.mark.parametrize("value", [[["Artist=Me"]], {"Artist": "Me"}])
+def test_a_list_setting_refuses_a_table_and_a_nested_array(value: object) -> None:
+    """Only plain values are items: a nested one failed later, far from the file."""
+    assert load_defaults({"copyright": {"set_tags": value}}).output.set_tags is None
 
 
-@pytest.mark.parametrize("value", [12345678, ["12345678"]])
+@pytest.mark.parametrize("value", [["12345678"], {"key": "12345678"}])
 def test_an_api_key_of_the_wrong_type_is_never_logged(value: object) -> None:
     """The warning ends up in log files and in bug reports, next to settings that hide the key."""
-    from photo_tagger.settings import load_defaults  # noqa: PLC0415
-
     records: list[Any] = []
     handler = logger.add(lambda message: records.append(message.record), level="WARNING")
     try:

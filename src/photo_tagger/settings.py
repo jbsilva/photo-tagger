@@ -12,7 +12,7 @@ import typing
 from dataclasses import dataclass
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
 from typing import Annotated, Any, Literal
-lazy from collections.abc import Mapping
+lazy from collections.abc import Callable, Mapping
 
 from loguru import logger
 
@@ -72,7 +72,9 @@ from photo_tagger.config import (
 from photo_tagger.config_file import (
     apply_overrides,
     config_file_problem,
+    describe_misfit,
     exiftool_path_in,
+    fits,
     fitting_value,
     load_config,
     telemetry_allowed,
@@ -284,6 +286,11 @@ class PacingSettings:
     work_minutes: Annotated[float, WORK_MINUTES_BOUNDS] = DEFAULT_WORK_MINUTES
     max_pause_minutes: Annotated[float, MAX_PAUSE_MINUTES_BOUNDS] = DEFAULT_MAX_PAUSE_MINUTES
 
+    @property
+    def rests_again_at_once(self) -> bool:
+        """Whether a run would resume at a level where it rests (0 means a bit above the floor)."""
+        return 0 < self.battery_resume <= self.battery_floor
+
 
 # The config-file tables and the settings dataclass each one feeds.
 CONFIG_TABLES: frozendict[str, type] = frozendict(
@@ -307,7 +314,10 @@ CONFIG_TABLES: frozendict[str, type] = frozendict(
 
 # Top-level config keys that are plain flags on `tag` (their config key equals the CLI name).
 # `exiftool_path` is deliberately absent: it has no flag and is bridged into the environment.
-TOP_LEVEL_KEYS = ("extensions", "workers", "recursive")
+TOP_LEVEL_TYPES: frozendict[str, object] = frozendict(
+    {"extensions": str, "workers": Annotated[int, WORKERS_BOUNDS], "recursive": bool},
+)
+TOP_LEVEL_KEYS = tuple(TOP_LEVEL_TYPES)
 
 
 def known_config_keys() -> dict[str, frozenset[str]]:
@@ -557,6 +567,11 @@ class Defaults:
     exiftool_path: str | None
 
 
+def _top_level_value[V](config: dict[str, Any], key: str, default: V) -> V:
+    """Read a top-level setting of *config*, or *default* when it is absent or does not fit."""
+    return fitting_value(key, TOP_LEVEL_TYPES[key], config.get(key, default), default)
+
+
 def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
     """
     Build the default settings groups, layering the TOML config over built-ins.
@@ -588,26 +603,55 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
         ),
         pacing=apply_overrides(PacingSettings(), table_entries(merged, "pacing")),
         video=apply_overrides(VideoSettings(), table_entries(merged, "video")),
-        extensions=fitting_value(
-            "extensions",
-            str,
-            merged.get("extensions", DEFAULT_EXTENSIONS),
-            DEFAULT_EXTENSIONS,
-        ),
-        workers=fitting_value(
-            "workers",
-            Annotated[int, WORKERS_BOUNDS],
-            merged.get("workers", DEFAULT_WORKERS),
-            DEFAULT_WORKERS,
-        ),
-        recursive=fitting_value(
-            "recursive",
-            bool,
-            merged.get("recursive", DEFAULT_RECURSIVE),
-            DEFAULT_RECURSIVE,
-        ),
+        extensions=_top_level_value(merged, "extensions", DEFAULT_EXTENSIONS),
+        workers=_top_level_value(merged, "workers", DEFAULT_WORKERS),
+        recursive=_top_level_value(merged, "recursive", DEFAULT_RECURSIVE),
         exiftool_path=exiftool_path_in(merged),
     )
+
+
+# What the flag of a field refuses beyond the type of the value.
+_CHECKS: frozendict[str, Callable[[Any], object]] = frozendict(
+    {"sidecar_overrides": parse_sidecar_overrides},
+)
+# Two numbers that fit one by one, and only make sense together.
+_BATTERY_BAND = frozenset({"battery_floor", "battery_resume"})
+
+
+def unusable_settings(config: dict[str, Any]) -> dict[str, str]:
+    """
+    Describe each setting of *config* whose value does not fit it, by the name of its field.
+
+    The CLI refuses such a value as a usage error, and the GUI goes on with the default.
+    Telemetry is not here: anything there that is not a clear yes counts as off (see
+    telemetry_allowed).
+    """
+    candidates: dict[str, tuple[str, object, object]] = {
+        key: (key, annotation, config[key])
+        for key, annotation in TOP_LEVEL_TYPES.items()
+        if key in config
+    }
+    for table, cls in CONFIG_TABLES.items():
+        hints = typing.get_type_hints(cls, include_extras=True)
+        # By field, so a [copyright] key takes the place of the [output] one it overrules.
+        candidates |= {
+            key: (f"{table}.{key}", hints[key], value)
+            for key, value in table_entries(config, table).items()
+            if key in hints and table != "telemetry"
+        }
+    unusable = {
+        key
+        for key, (_, annotation, value) in candidates.items()
+        if not fits(annotation, value, _CHECKS.get(key))
+    }
+    band = {key: candidates[key][2] for key in _BATTERY_BAND & candidates.keys()}
+    if not unusable & band.keys() and apply_overrides(PacingSettings(), band).rests_again_at_once:
+        unusable.add("battery_resume")
+    return {
+        key: describe_misfit(name, value)
+        for key, (name, _, value) in candidates.items()
+        if key in unusable
+    }
 
 
 type SettingSource = Literal["file", "environment", "default"]
@@ -621,6 +665,8 @@ class EffectiveSetting:
     key: str
     value: object
     source: SettingSource
+    # Why the value in the file is not the one shown, when it does not fit (see unusable_settings).
+    problem: str | None = None
 
 
 # The table each settings group is shown under. [copyright] shows the fields that OutputSettings
@@ -675,10 +721,11 @@ def effective_settings(file_config: dict[str, Any]) -> list[EffectiveSetting]:
     """
     List every setting with the value a command without flags uses, and where that value came from.
 
-    The environment wins over the file, as for the CLI. A value the file holds but cannot use (out
-    of range, the wrong type) still says "file": loading it already logged a warning.
+    The environment wins over the file, as for the CLI. A value the file holds but no command can
+    use (out of range, the wrong type) still says "file", and names the problem.
     """
     merged = merge_env_overrides(file_config)
+    problems = unusable_settings(merged)
     defaults = load_defaults(merged)
     env_tables = env_config_overrides(provider_name=defaults.provider.provider_name)
     groups = {table: getattr(defaults, table) for table in CONFIG_TABLES if table != "copyright"}
@@ -687,10 +734,11 @@ def effective_settings(file_config: dict[str, Any]) -> list[EffectiveSetting]:
     for table in _SHOWN_TABLES:
         for key in _shown_fields(table):
             source = _source(file_config, env_tables, table, key)
-            rows.append(EffectiveSetting(table, key, getattr(groups[table], key), source))
+            value = getattr(groups[table], key)
+            rows.append(EffectiveSetting(table, key, value, source, problems.get(key)))
     for key in TOP_LEVEL_KEYS:
         source = "file" if key in file_config else "default"
-        rows.append(EffectiveSetting("", key, getattr(defaults, key), source))
+        rows.append(EffectiveSetting("", key, getattr(defaults, key), source, problems.get(key)))
     rows.append(_exiftool_setting(file_config, defaults.exiftool_path))
     return rows
 

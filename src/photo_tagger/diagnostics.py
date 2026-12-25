@@ -33,7 +33,12 @@ from photo_tagger.metadata.exiftool_io import (
 )
 from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 from photo_tagger.providers import PROVIDER_LABELS, get_backend, redact_url
-from photo_tagger.settings import describe_ignored_key, ignored_config_keys
+from photo_tagger.settings import (
+    describe_ignored_key,
+    ignored_config_keys,
+    merge_env_overrides,
+    unusable_settings,
+)
 lazy from photo_tagger.video import video_support
 
 
@@ -168,7 +173,7 @@ PROBLEM_INVALID_CONFIG = "invalid-config"
 
 
 def check_config() -> CheckResult:
-    """Check that the config file, if there is one, is valid TOML; the CLI refuses to run if not."""
+    """Check that the config file, if there is one, is valid TOML and holds values a run can use."""
     if (problem := config_file_problem()) is not None:
         return CheckResult(
             "Configuration",
@@ -183,9 +188,18 @@ def check_config() -> CheckResult:
         # export stopped working looks here first.
         renames = ", ".join(f"{old} (now {new})" for old, new in legacy)
         notes.append(f"photo-tagger no longer reads {renames}")
-    notes += [describe_ignored_key(*entry) for entry in ignored_config_keys(load_config())]
-    detail = "; ".join([str(path) if path else "none (defaults)", *notes])
-    return CheckResult("Configuration", ok=True, detail=detail, note=bool(notes))
+    config = load_config()
+    notes += [describe_ignored_key(*entry) for entry in ignored_config_keys(config)]
+    # With the environment on top: a variable that is set hides the file's value from a run.
+    unusable = unusable_settings(merge_env_overrides(config))
+    detail = "; ".join([str(path) if path else "none (defaults)", *unusable.values(), *notes])
+    return CheckResult(
+        "Configuration",
+        ok=not unusable,
+        detail=detail,
+        problem=PROBLEM_INVALID_CONFIG if unusable else "",
+        note=bool(notes),
+    )
 
 
 def check_video() -> CheckResult:
