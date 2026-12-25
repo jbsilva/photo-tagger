@@ -249,6 +249,8 @@ This file lists all notable changes to this project. The format follows the
   quietly, as on macOS and Linux, instead of with a traceback and a crash beacon.
 - GUI: **Export CSV Report** adds `.csv` to the whole name that you type, and asks before that name
   replaces a file. `photos.2024-05` went over `photos.csv` without a word.
+- GUI: **Check**, **Uncheck**, and **Check Only** in the right-click menu no longer freeze the
+  window on a big folder. They took 3 s for 3000 photos.
 - Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow
   machine it outlasted the wait at the exit, and no CLI beacon arrived.
 - `config` no longer names the environment as the source of a URL and an API key that no command

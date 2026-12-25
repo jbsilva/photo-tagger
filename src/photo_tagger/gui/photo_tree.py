@@ -250,14 +250,13 @@ class PhotoTree(QTreeWidget):
             path = row.data(0, PATH_ROLE)
             if path is not None:
                 self._items[path].selected = row.checkState(0) == Qt.CheckState.Checked
-        self.sync_ancestors(row)
+        self.sync_folders()
 
-    def set_checked(self, path: Path, *, checked: bool) -> QTreeWidgetItem | None:
-        """Set the checkbox of the photo at *path*; return its row, or None when not drawn."""
+    def set_checked(self, path: Path, *, checked: bool) -> None:
+        """Set the checkbox of the photo at *path*, when the list draws it."""
         leaf = self.leaf_for(path)
         if leaf is not None:
             leaf.setCheckState(0, check_state(checked))
-        return leaf
 
     def _set_descendants_checked(self, folder_item: QTreeWidgetItem, state: Qt.CheckState) -> None:
         """Give every row under *folder_item* its *state*, and every photo there the same."""
@@ -270,12 +269,16 @@ class PhotoTree(QTreeWidget):
                 if path is not None:
                     self._items[path].selected = state == Qt.CheckState.Checked
 
-    def sync_ancestors(self, row: QTreeWidgetItem) -> None:
-        """Re-derive the tristate of every folder above *row* (the caller holds its guard)."""
-        parent = row.parent()
-        while parent is not None:
-            self._sync_folder_check(parent)
-            parent = parent.parent()
+    def sync_folders(self) -> None:
+        """
+        Re-derive every folder's checkbox, after all the photos of a change have theirs.
+
+        Once for each folder: again for each photo, it read every photo of the folder every time.
+        The caller holds its guard.
+        """
+        # A folder reads its subfolders' boxes, and rebuild() indexes each folder before them.
+        for folder_item in reversed(self._folder_rows.values()):
+            self._sync_folder_check(folder_item)
 
     def _sync_folder_check(self, folder_item: QTreeWidgetItem) -> None:
         """Check a folder when all of it is checked, clear it when none is, mix it otherwise."""

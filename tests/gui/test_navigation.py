@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QInputDialog,
     QToolButton,
+    QTreeWidgetItem,
 )
 
 from photo_tagger import gui, image_io
@@ -1920,6 +1921,46 @@ def test_bulk_context_menu_checks_unchecks_and_removes(
     assert str(a) not in window._items  # noqa: SLF001
     assert str(b) not in window._items  # noqa: SLF001
     assert str(c) in window._items  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    ("entry", "sub_state"),
+    [
+        ("Uncheck 3 Photos", Qt.CheckState.Unchecked),
+        ("Check Only 3 Photos", Qt.CheckState.Checked),
+    ],
+)
+def test_a_bulk_check_derives_each_folder_once(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    entry: str,
+    sub_state: Qt.CheckState,
+) -> None:
+    """Derived again for each photo, a folder of 3000 photos froze the window for 3 s."""
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    keep = _jpeg(tmp_path / "keep.jpg")
+    picked = [_jpeg(sub / f"{name}.jpg") for name in "abc"]
+    window.library.add_inputs([keep, *picked])
+    tree = window._tree  # noqa: SLF001
+    for path in picked:
+        tree.leaf_for(path).setSelected(True)
+    menu = window.library._build_tree_context_menu(tree.leaf_for(picked[0]))  # noqa: SLF001
+    derived: list[str] = []
+    derive = tree._sync_folder_check  # noqa: SLF001
+
+    def count(row: QTreeWidgetItem) -> None:
+        derived.append(row.data(0, PATH_ROLE))
+        derive(row)
+
+    monkeypatch.setattr(tree, "_sync_folder_check", count)
+
+    next(action for action in menu.actions() if action.text() == entry).trigger()
+
+    assert derived == [str(sub), str(tmp_path)]  # the parent reads what its subfolder became
+    rows = [tree.row_for(Location(path=folder, is_dir=True)) for folder in (tmp_path, sub)]
+    assert [row.checkState(0) for row in rows] == [Qt.CheckState.PartiallyChecked, sub_state]
 
 
 def test_the_context_menu_remove_drops_a_folder_and_counts_the_use(

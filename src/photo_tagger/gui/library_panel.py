@@ -655,9 +655,9 @@ class LibraryPanel(QWidget):
     def _check_only_items(self, items: list[PhotoItem]) -> None:
         """Check exactly *items*: everything else in the list is unchecked."""
         keys = {str(item.path) for item in items}
-        others = [item for item in self._host.items.values() if str(item.path) not in keys]
-        self.set_items_checked(others, checked=False)
-        self.set_items_checked(items, checked=True)
+        for key, item in self._host.items.items():
+            item.selected = key in keys
+        self._show_checks(self._host.items.values())
 
     @contextmanager
     def sync_guard(self) -> Generator[None]:
@@ -674,16 +674,16 @@ class LibraryPanel(QWidget):
 
     def set_items_checked(self, items: list[PhotoItem], *, checked: bool) -> None:
         """Check or uncheck *items* in place, keeping tree, folders, and grid in step."""
+        for item in items:
+            item.selected = checked
+        self._show_checks(items)
+
+    def _show_checks(self, items: Iterable[PhotoItem]) -> None:
+        """Paint the checkboxes of *items* in the tree, then the folders and the grid once."""
         with self.sync_guard():
-            leaves = []
             for item in items:
-                item.selected = checked
-                leaf = self.tree.set_checked(item.path, checked=checked)
-                if leaf is not None:
-                    leaves.append(leaf)
-            # Folder tristates re-derive after every leaf is set, walking each chain upward.
-            for leaf in leaves:
-                self.tree.sync_ancestors(leaf)
+                self.tree.set_checked(item.path, checked=item.selected)
+            self.tree.sync_folders()
             self._host.folder_grid.sync_checks()
         self._host.update_status()
 
@@ -1258,9 +1258,8 @@ class LibraryPanel(QWidget):
         if item is None:
             return
         with self.sync_guard():
-            leaf = self.tree.set_checked(Path(key), checked=item.selected)
-            if leaf is not None:
-                self.tree.sync_ancestors(leaf)
+            self.tree.set_checked(Path(key), checked=item.selected)
+            self.tree.sync_folders()
         self._host.update_status()
 
     def reread_undone(self, images: list[str]) -> bool:
