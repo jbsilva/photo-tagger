@@ -368,10 +368,12 @@ def join_shoot(
     """
     joined: list[str] = []
     for keyword in keywords:
-        if _is_filed(keyword, user_vocabulary):
+        snapped = vocabulary.snap([keyword])
+        # A keyword that only this photo has is not the shoot's to file under another's parents.
+        if snapped.unmatched or _is_filed(keyword, user_vocabulary):
             joined.append(keyword)
         else:
-            joined += vocabulary.snap([keyword]).keywords
+            joined += snapped.keywords
     return dedupe_keywords(joined)
 
 

@@ -281,7 +281,7 @@ def test_a_flat_copy_of_a_leaf_in_two_trees_follows_its_chain(lines: list[str], 
         # A hierarchy that ends on the term says more than one that passes through it.
         (
             ["Crane", "Common Crane<Crane<Bird", "Crane<Machine"],
-            ["Crane<Construction<Machine", "Common Crane<Crane<Bird"],
+            ["Crane<Construction<Machine", "Common Crane<Crane<Bird<Animal"],
         ),
         # Nothing names a tree: the file's first one.
         (["Crane", "Crane<Outdoors"], ["Crane<Bird<Animal"]),
@@ -442,7 +442,43 @@ def test_strict_snaps_an_unknown_leaf_to_its_nearest_known_parent() -> None:
     result = vocab.snap(["Animal|Bird|Bald Eagle"], strict=True)
     assert result.keywords == ["Bird<Animal"]
     assert result.dropped == []
-    assert vocab.snap(["Animal|Bird|Bald Eagle"]).keywords == ["Animal|Bird|Bald Eagle"]
+    assert result.unmatched == ["Animal|Bird|Bald Eagle"]
+
+
+@pytest.mark.parametrize(
+    ("keyword", "expected"),
+    [
+        ("Bald Eagle<Bird<Animal", "Bald Eagle<Bird<Animal<Nature"),
+        ("Bald Eagle<Birds<Wildlife", "Bald Eagle<Bird<Animal<Nature"),
+        # The unknown levels stay, in their order, and a synonym is a known parent.
+        ("Animal|Fish Hawk|Nest|Twig", "Twig<Nest<Osprey<Bird<Animal<Nature"),
+        ("Bald Eagle<Raptor<Wildlife", "Bald Eagle<Raptor<Wildlife"),
+        ("Bald Eagle", "Bald Eagle"),
+    ],
+)
+def test_an_unknown_leaf_is_filed_under_its_nearest_known_parent(
+    keyword: str,
+    expected: str,
+) -> None:
+    """Each new species started a second tree beside the catalog's, with "Birds" and "Animals"."""
+    vocab = Vocabulary.from_entries(["Nature|Animal|Bird|Osprey {Fish Hawk}"])
+
+    result = vocab.snap([keyword])
+
+    assert result.keywords == [expected]
+    # The near-match report still sees it.
+    assert result.unmatched == [keyword]
+
+
+def test_an_unknown_leaf_follows_its_parent_in_two_trees() -> None:
+    """The parent goes where the levels above it say, or else where the rest of the photo does."""
+    vocab = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane"])
+
+    assert vocab.snap(["Hook<Crane<Machine"]).keywords == ["Hook<Crane<Construction<Machine"]
+    assert vocab.snap(["Hook<Crane", "Crane<Machine"]).keywords == [
+        "Hook<Crane<Construction<Machine",
+        "Crane<Construction<Machine",
+    ]
 
 
 def test_prompt_section_lists_hierarchies_without_their_prefixes() -> None:

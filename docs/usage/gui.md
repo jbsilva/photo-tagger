@@ -497,13 +497,13 @@ picker then reports how many keywords the file holds, or why the GUI refused the
 The file does two things at once. First, the model sees it in the prompt, so the model prefers your
 catalog's terms from the start. Second, the GUI snaps every generated keyword onto it afterward.
 `ospreys` then becomes your `Osprey`, under your `Animal|Bird` hierarchy, no matter what the model
-said.
+said. A `Bald Eagle` that the file lacks goes under your `Bird`, if the model named that parent.
 
 Tick **Write only keywords the vocabulary covers** for
 [`--vocabulary-strict`](cli-reference.md#controlled-vocabulary). With this on, the GUI drops
-keywords that the file does not have, instead of writing them as they came from the model. The
-status bar names the most frequent rejects, so you can grow the vocabulary on purpose instead of by
-accident.
+keywords that the file does not have, instead of writing them too. Of a `Bald Eagle` under `Bird`,
+it keeps `Bird`. The status bar names the most frequent rejects, so you can grow the vocabulary on
+purpose instead of by accident.
 
 !!! note "The vocabulary is part of the cache key"
 

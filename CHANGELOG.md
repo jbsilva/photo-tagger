@@ -12,6 +12,8 @@ This file lists all notable changes to this project. The format follows the
   previews, Capture One) or a QNAP trash folder. To tag the photos in a library, name it in `-i`.
 - An install takes about 95 MB less: it no longer brings the SDKs of Anthropic and Google, logfire,
   and other packages that nothing here uses. `--otel` now fails without the `[otel]` extra.
+- `--vocabulary` files a keyword that the file lacks under its nearest parent that the file has. It
+  kept the model's own parents, so a new species started a second tree beside the catalog's.
 
 ### Fixed
 

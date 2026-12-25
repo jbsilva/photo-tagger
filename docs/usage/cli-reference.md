@@ -150,7 +150,7 @@ sidecar next to each image and leaves the original untouched.
 | `--max-keywords` N                                   | none (keep all)     | `-`     | Cap AI-generated keywords kept per photo before merging. A keyword and its hierarchy count as one.                                                                                                                                                |
 | `--max-keyword-depth` N                              | none (any depth)    | `-`     | Most levels a new keyword hierarchy keeps. `1` writes flat keywords only. `2` turns `Animal\|Bird\|Duck` into `Animal\|Duck`.                                                                                                                     |
 | `--vocabulary` PATH                                  | none                | `-`     | Restrict generated keywords to the terms in PATH (see below).                                                                                                                                                                                     |
-| `--vocabulary-strict`                                | `false`             | `-`     | Drop generated keywords the vocabulary does not cover instead of writing them as-is.                                                                                                                                                              |
+| `--vocabulary-strict`                                | `false`             | `-`     | Drop generated keywords the vocabulary does not cover instead of writing them too.                                                                                                                                                                |
 | `--session-gap` MINUTES                              | `0` (off)           | `-`     | Group photos into shoots and make each shoot's keywords agree with itself (see below).                                                                                                                                                            |
 | `--dry-run`                                          | `false`             | `-`     | Run the model and log the proposed metadata, but write nothing.                                                                                                                                                                                   |
 
@@ -188,9 +188,12 @@ not a match. A match is rewritten to the file's own spelling and hierarchy, so `
 `Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's spelling is
 used exactly as written, so a catalog that keeps its keywords in lower case stays that way.
 
-Keywords the file does not cover pass through untouched, unless `--vocabulary-strict` is set. Then
-they are dropped and reported. A generated chain whose leaf the file lacks keeps its nearest parent
-that the file has: `Animal|Bird|Bald Eagle` becomes `Animal|Bird`.
+A generated chain whose leaf the file lacks goes under its nearest parent that the file has. With
+`Nature|Animal|Bird` in the file, `Bald Eagle<Birds<Wildlife` lands as
+`Nature|Animal|Bird|Bald Eagle`. A keyword with no such parent passes through untouched.
+
+With `--vocabulary-strict`, only terms of the file are written: that `Bald Eagle` becomes its parent
+`Nature|Animal|Bird`, and a keyword with no parent in the file is dropped and reported.
 
 A term that sits in two trees of the file (`Animal|Bird|Crane` and `Machine|Construction|Crane`)
 takes the tree that the model's own parents point to. A flat `Crane`, or one whose parents fit both
@@ -200,7 +203,7 @@ keyword that is itself in two trees counts only when its own parents name one. A
 that the file has below both cranes goes with the `Crane` of the photo. With no such keyword,
 `Crane` takes the first tree. The run summary's `vocabulary_dropped` field names every rejected term
 and how often it came up: that is the list to check as you grow the vocabulary. `vocabulary_mapped`
-counts the rewrites.
+counts the rewrites, also those that change only the parents.
 
 photo-tagger never snaps a keyword to a term only because the spellings are close: `Bride` is not
 `Bridge`. Instead, the end of the run names up to 20 unmatched keywords that are close to a term, in

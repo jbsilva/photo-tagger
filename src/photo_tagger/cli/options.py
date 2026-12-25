@@ -648,7 +648,7 @@ class OutputConfig(OutputSettings, CopyrightConfig):
             name=("--vocabulary-strict",),
             help=(
                 "Drop generated keywords that --vocabulary does not cover instead of writing them "
-                "as-is. The run summary lists every dropped term and how often it came up, so the "
+                "too. The run summary lists every dropped term and how often it came up, so the "
                 "vocabulary can grow on purpose rather than by accident"
             ),
         ),

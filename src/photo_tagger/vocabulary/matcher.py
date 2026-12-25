@@ -483,8 +483,9 @@ class Vocabulary:
         Rewrite *keywords* onto the vocabulary, dropping the unmatched ones when *strict*.
 
         Matched keywords come back carrying the vocabulary's hierarchy, so the merge step writes the
-        catalog's chain rather than whatever parents the model invented. Unmatched keywords pass
-        through untouched unless *strict* is set.
+        catalog's chain rather than whatever parents the model invented. An unmatched keyword is
+        filed under its nearest parent the vocabulary has, or passes through untouched when it has
+        none. *strict* keeps only that parent, or nothing.
         """
         out: list[str] = []
         seen: set[str] = set()
@@ -497,13 +498,15 @@ class Vocabulary:
             term, parents, below = self._nearest(original)
             if term is None or below:
                 unmatched.append(original)
-            if term is None and strict:
+            if term is not None:
+                # The model's own parents give way to the catalog's hierarchy, which is the point
+                # of having a vocabulary. Left alone, those above an unknown leaf started a second
+                # tree beside the catalog's.
+                kept = [] if strict else reversed(below)
+                snapped = "<".join([*kept, self._placed(term, parents, named)])
+            elif strict:
                 dropped.append(original)
                 continue
-            # The model's own parents give way to the catalog's hierarchy, which is the point of
-            # having a vocabulary. An unknown leaf leaves its nearest known parent in strict mode.
-            if term is not None and (strict or not below):
-                snapped = self._placed(term, parents, named)
             else:
                 snapped = original
             if snapped != original:

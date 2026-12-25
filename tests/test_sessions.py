@@ -16,6 +16,7 @@ from photo_tagger.vocabulary.sessions import (
     _variant_map,
     build_session_vocabulary,
     harmonize_shoot,
+    join_shoot,
     plan_sessions,
 )
 
@@ -430,6 +431,16 @@ def test_a_shoot_leaves_the_terms_of_the_user_vocabulary_alone(
 
     # In the order each photo had them, and what the vocabulary lacks still agrees.
     assert snapped == keywords | {third: [majority, "Pond"]}
+
+
+def test_a_photo_that_joins_late_keeps_a_keyword_the_shoot_does_not_have() -> None:
+    """The shoot's machine crane is no parent for the bird of a photo the retry pass recovers."""
+    user = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane"])
+    shoot = build_session_vocabulary([["Hook<Crane<Construction<Machine"]], user_vocabulary=user)
+
+    joined = join_shoot(["Chick<Crane<Bird<Animal", "hooks"], shoot, user)
+
+    assert joined == ["Chick<Crane<Bird<Animal", "Hook<Crane<Construction<Machine"]
 
 
 def test_variant_map_only_compares_concepts_that_start_alike() -> None:

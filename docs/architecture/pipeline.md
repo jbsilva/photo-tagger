@@ -87,8 +87,9 @@ flowchart TD
     validated `InferenceResult` (title, description, keywords, token usage, seconds). On a miss the
     result is written back to the cache. See [AI providers](ai-providers.md).
 6. The vocabulary snap (only with `--vocabulary`) rewrites each generated keyword to the catalog's
-    own spelling and hierarchy. It drops what the catalog lacks under `--vocabulary-strict`. The
-    snap runs before the cap, so the cap counts keywords that will actually be written. See
+    own spelling and hierarchy. A keyword that the catalog lacks goes under its nearest parent
+    there, or is dropped under `--vocabulary-strict`. The snap runs before the cap, so the cap
+    counts keywords that will actually be written. See
     [`vocabulary.py`](../usage/cli-reference.md#controlled-vocabulary).
 7. `merge_keywords` merges the model's keywords with the existing ones. With `--preserve-keywords`
     (the default), the existing keywords form the base. With `--overwrite-keywords`, the base is

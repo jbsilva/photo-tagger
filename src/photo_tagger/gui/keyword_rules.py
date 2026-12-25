@@ -127,9 +127,9 @@ class KeywordRulesDialog(QDialog):
         self._strict_box.setChecked(self._strict)
         self._strict_box.setToolTip(
             tooltip(
-                "Drop generated keywords the vocabulary does not have instead of writing them as "
-                "they came. The status bar names what was dropped, so the vocabulary can grow on "
-                "purpose rather than by accident.",
+                "Drop generated keywords the vocabulary does not have instead of writing them too. "
+                "The status bar names what was dropped, so the vocabulary can grow on purpose "
+                "rather than by accident.",
             ),
         )
         self._strict_box.toggled.connect(self._on_strict_toggled)
