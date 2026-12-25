@@ -25,9 +25,10 @@ from loguru import logger
 
 from photo_tagger.config import exiftool_executable
 from photo_tagger.errors import PhotoTaggerError
-from photo_tagger.metadata.codec import escaped_for_arguments
+from photo_tagger.metadata.codec import escaped_for_arguments, with_utf8_iptc
 from photo_tagger.metadata.tags import (
     IGNORE_MINOR_ERRORS,
+    IPTC_CHARSET_TAG,
     MINOR_ERROR_MARKER,
     TAG_EXIFTOOL_ERROR,
     TAG_EXIFTOOL_WARNING,
@@ -400,10 +401,12 @@ def batched_get_tags(
     Every read also asks for ExifTool's complaints as tags (see
     :func:`~photo_tagger.metadata.tags.block_damage`), which keeps them off stderr. pyexiftool reads
     stderr only after the whole answer, so the warnings of one chunk could fill the pipe, and
-    ExifTool and this process then waited for each other for ever.
+    ExifTool and this process then waited for each other for ever. Every read asks for the character
+    set of IPTC too, which :func:`~photo_tagger.metadata.codec.with_utf8_iptc` needs: a tag can come
+    from the IPTC block without the group in its name (``Author:By-line``).
     """
     safe_files = safe_exiftool_paths(files)
-    read_tags = [*tags, TAG_EXIFTOOL_WARNING, TAG_EXIFTOOL_ERROR]
+    read_tags = [*tags, IPTC_CHARSET_TAG, TAG_EXIFTOOL_WARNING, TAG_EXIFTOOL_ERROR]
     all_blocks: list[dict[str, Any]] = []
     with managed_helper(et) as helper:
         for chunk in batched(safe_files, _BULK_READ_BATCH_SIZE, strict=False):
@@ -416,7 +419,7 @@ def batched_get_tags(
                 )
             except ExifToolExecuteError as exc:
                 blocks = salvage_partial_json(exc, file_count=len(chunk_files))
-            all_blocks.extend(blocks)
+            all_blocks.extend(map(with_utf8_iptc, blocks))
     return all_blocks
 
 

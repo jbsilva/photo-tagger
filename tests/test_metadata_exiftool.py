@@ -996,6 +996,130 @@ def test_the_utf8_switch_keeps_numbers_binary_and_marker_less_utf8_intact(tmp_pa
     assert iptc["IPTC:ObjectName"] == "Łódź"
 
 
+def _write_iptc(path: Path, charset: str, *assignments: str) -> None:
+    """Write IPTC as another tool would: in *charset*, and with no marker that names it."""
+    with ExifToolHelper(encoding="utf-8") as helper:
+        helper.execute(
+            "-overwrite_original",
+            "-charset",
+            f"iptc={charset}",
+            *assignments,
+            str(path),
+        )
+
+
+def test_utf8_iptc_without_the_marker_is_read_as_utf8(tmp_path: Path) -> None:
+    """A tool that writes UTF-8 IPTC with no marker gave the prompt and the window "JosÃ©"."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "UTF8", "-IPTC:Keywords=José", "-IPTC:Keywords=Łódź", "-IPTC:ObjectName=Café")
+
+    context = read_image_context(img)
+
+    assert context.existing_keywords.subject == ["José", "Łódź"]
+    assert context.existing_title == "Café"
+    assert read_all_tags(img)[str(img)]["IPTC:Keywords"] == "José, Łódź"
+
+
+@pytest.mark.parametrize("sidecar_mode", ["all", "none"])
+def test_keywords_in_utf8_iptc_without_the_marker_are_merged_whole(
+    tmp_path: Path,
+    sidecar_mode: SidecarMode,
+) -> None:
+    """The merge wrote "JosÃ©" into XMP, and over the good IPTC bytes in the photo."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "UTF8", "-IPTC:Keywords=José", "-IPTC:Keywords=Łódź")
+    keywords = merge_keywords(read_image_context(img).existing_keywords, ["Bird"])
+    policy = WritePolicy(sidecar_mode=sidecar_mode, backup=False, keep_current=True)
+
+    written, _ = write_photo(img, PhotoChanges(keywords), policy)
+
+    assert written
+    assert sorted(read_image_context(img).existing_keywords.subject) == ["Bird", "José", "Łódź"]
+    if sidecar_mode == "none":
+        assert sorted(cast("list[str]", _iptc(img)["IPTC:Keywords"])) == ["Bird", "José", "Łódź"]
+
+
+@pytest.mark.parametrize("tag", ["Author:By-line", "All:By-line"])
+def test_utf8_iptc_is_read_as_utf8_under_every_name_of_its_group(tmp_path: Path, tag: str) -> None:
+    """A copyright template may name a tag by any group of ExifTool, and only IPTC: was repaired."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "UTF8", "-IPTC:By-line=José")
+
+    assert read_field_sources([img], [tag])[img].values == {tag: "José"}
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "CAFÉ\u2019S BEST",
+        "CAFÉ…",
+        "CAFÉ\xa0: BAR",
+        "CAFÉ·BAR",
+        "MENÜ…",
+        "Strauß…",
+        "Strauß\u2019 waltz",
+        "MALMÖ…",
+        "MALMÖ\u2019S",
+        "PERÚ…",
+        "CAFFÈ…",
+        "Café…\u201d",
+        "Café\xa0»",
+        "Café\xa0\u2013 Paris",
+        "Café\xa0\u201d",
+        "Café…\xa0!",
+        "Café…\u2013 Paris",
+        "Café…\u2014 Paris",
+        "Là\xa0»",
+        "Já…\u201d",
+    ],
+)
+def test_a_latin_letter_before_a_punctuation_mark_is_not_utf8(
+    tmp_path: Path,
+    caption: str,
+) -> None:
+    """The bytes of such a pair are valid UTF-8 too, and the two became one foreign letter."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "Latin", f"-IPTC:Caption-Abstract={caption}")
+
+    assert read_image_context(img).existing_description == caption
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "HAWAI\u02bbI",
+        "BUCURE\u0218TI",
+        "CAFE\u0301",
+        "MALMÖ…",
+        "Café\xa0»",
+        "T恤",
+        "iPhone项目",
+        "USB\u0445",
+        "Gin酒",
+        "S텔",
+        "TV頻",
+        "Miso蠔",
+        "Sony研",
+        "omgㅠ",
+        "\u062e\u0628\u0631 BBC\u06d4",
+    ],
+)
+def test_a_foreign_letter_after_a_latin_one_stays_utf8(tmp_path: Path, caption: str) -> None:
+    """The guard for Latin-1 text must not keep UTF-8 garbled where a language mixes letters."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "UTF8", f"-IPTC:Caption-Abstract={caption}")
+
+    assert read_image_context(img).existing_description == caption
+
+
+def test_latin_iptc_is_read_as_it_is(tmp_path: Path) -> None:
+    """The repair of marker-less UTF-8 must not touch text that is Latin-1 for real."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "Latin", "-IPTC:Keywords=José", "-IPTC:Keywords=Ærø")
+
+    assert read_image_context(img).existing_keywords.subject == ["José", "Ærø"]
+
+
 def test_number_like_keywords_and_titles_survive_a_read_and_a_write(tmp_path: Path) -> None:
     """
     ExifTool's JSON writes number-like text as bare numbers unless reads ask for JSONQ.

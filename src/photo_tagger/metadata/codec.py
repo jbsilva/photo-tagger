@@ -1,6 +1,7 @@
 """Pure metadata value models, payload builders, IPTC recoding, and diff logic (no I/O)."""
 
 import html
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -668,21 +669,61 @@ def _to_latin_bytes(text: str) -> bytes:
     return out.take_bytes()
 
 
+# In Latin-1, the bytes of an accented letter and the marks after it can be one letter in UTF-8. The
+# word shows that the text is Latin-1: "MALMÖ…" would end in an Armenian letter, "Café »" in a lone
+# Chinese one, and none is written there. Only the marks that follow a word count. Left out are the
+# pairs that UTF-8 text does have: the leads of Greek, Cyrillic, and Hebrew letters ("Î" to "Ñ", the
+# times sign), "⅓" ("â"), a "»" before a capital (the apostrophe that Hawaiian writes), and "…" with
+# a single quote after a small letter ("Gin酒"). A small letter counts only after another one, as a
+# capital does stand right before such letters ("S텔", "TV頻").
+_LATIN_READ_AS_UTF8 = re.compile(
+    # A phonetic letter never comes after two plain capitals, whatever the mark was.
+    "[A-Z]{2}(?:É[^\x00-\x7f]|Ê[^\x00-\x7f°-¿]"
+    "|[È-ÍÒ-ÖØ-Û](?:[«®\xb4\u2018\u2019“”•\u2013\u2014™…\xa0]|»(?![A-Z])))"
+    "|[a-z][ã-ï](?:…[”»]|\xa0[«»“\u2013\u2014…])"
+    # Not after "ã", "ç", or "è": "omgㅠ", "Sony研", and "Miso蠔" are real Korean, Japanese, and
+    # Chinese text.
+    "|[a-z][ä-æé-ï](?:…[\xa0\u2013\u2014]|\xa0”)"
+    # A Syriac, Thaana, or N'Ko letter never comes right after a Latin one, and neither does a
+    # Samaritan or Mongolian one or a Korean vowel part ("Là »", "Já…”").
+    "|[A-Za-z](?:[Ü-ß]|[àá][…\xa0])[^\x00-\x7f]",
+)
+
+
 def _recovered(value: Any) -> Any:  # noqa: ANN401 - an exiftool value of any JSON type.
     """
     Undo a UTF-8 value read as Latin-1, as some tools write UTF-8 IPTC without the marker.
 
     ExifTool then reads "José" as "JosÃ©". Re-encoding that as UTF-8 would keep the garbled text for
-    good, so a value that decodes cleanly as UTF-8 once taken back to bytes is taken as UTF-8.
+    good, so a value that decodes cleanly as UTF-8 once taken back to bytes is taken as UTF-8. Real
+    Latin-1 rarely decodes: an accented letter must come right before a punctuation mark, or a
+    small one before two (see :data:`_LATIN_READ_AS_UTF8`). Any other foreign letter in the value
+    shows that it is UTF-8 after all, as in an Urdu caption that ends in "BBC" and a full stop.
     """
     if isinstance(value, list):
         return [_recovered(item) for item in value]
     if not isinstance(value, str) or value.isascii():
         return value
     try:
-        return _to_latin_bytes(value).decode("utf-8")
+        text = _to_latin_bytes(value).decode("utf-8")
     except UnicodeError:
         return value
+    return value if _LATIN_READ_AS_UTF8.sub("", value).isascii() else text
+
+
+def with_utf8_iptc(block: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return *block* with the IPTC text that another tool wrote as UTF-8 without the marker repaired.
+
+    Each read that enters the program passes here, so the keywords a save merges, the caption in the
+    prompt, and the fields of the window agree. *block* must come from a read that asked for the
+    marker (:data:`IPTC_CHARSET_TAG`): a block that names a character set is read as it says.
+    """
+    if IPTC_CHARSET_TAG in block:
+        return block
+    return {
+        tag: _recovered(value) if tag.startswith("IPTC:") else value for tag, value in block.items()
+    }
 
 
 def iptc_recoding(
@@ -696,7 +737,8 @@ def iptc_recoding(
     becomes "?ukasz". The marker alone would make the values already in the file read wrong, so each
     of them is written again with it, in the same call: the block is re-encoded whole. Needed only
     when a new IPTC value is not plain ASCII and the block is not UTF-8 yet. Nothing is re-encoded
-    when the block could not be read, since the marker alone would garble what is there.
+    when the block could not be read, since the marker alone would garble what is there. *current*
+    has its marker-less UTF-8 repaired already (see :func:`with_utf8_iptc`).
     """
     if current is None or current.get(IPTC_CHARSET_TAG) in IPTC_UTF8_VALUES:
         return {}
@@ -724,11 +766,12 @@ def iptc_recoding(
         and not all(str(item).isascii() for item in (value if isinstance(value, list) else [value]))
     ):
         # Re-encoded, a Latin-1 value grows, and with no known limit it could be cut mid-word or
-        # refused. The block stays as it is; only the new non-ASCII value may lose a character.
+        # refused. The block stays as it is; only a non-ASCII value of this write may lose a
+        # character there. A keyword or caption is whole in its XMP tag all the same.
         logger.warning("iptc_block_not_recoded", tags=unknown)
         return {}
     kept = {
-        tag: _recovered(value)
+        tag: value
         for tag, value in current.items()
         if tag.startswith("IPTC:")
         and tag.partition(":")[2] not in IPTC_STRUCTURAL

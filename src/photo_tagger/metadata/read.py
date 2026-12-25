@@ -40,6 +40,7 @@ from photo_tagger.metadata.codec import (
     printable_tags,
     readings_for_field,
     sidecar_first,
+    with_utf8_iptc,
 )
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_ERRORS,
@@ -135,7 +136,7 @@ def read_all_tags(
     for block in blocks:
         # Path() as every other reader does: ExifTool on Windows reports C:/x, not C:\x.
         source = str(Path(str(block.get("SourceFile", image_path))))
-        by_file[source] = printable_tags(block)
+        by_file[source] = printable_tags(with_utf8_iptc(block))
     return by_file
 
 

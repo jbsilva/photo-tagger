@@ -38,6 +38,7 @@
       "Composite:GPSPosition",
       "XMP-dc:Creator",
       "ImageDataHash",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -81,6 +82,7 @@
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
       "QuickTime:Keywords",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -114,6 +116,7 @@
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
       "IPTC:Caption-Abstract",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -145,6 +148,7 @@
       "IPTC:Caption-Abstract",
       "XMP:Title",
       "IPTC:ObjectName",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -181,6 +185,7 @@
       "EXIF:OffsetTimeOriginal",
       "QuickTime:CreationDate",
       "QuickTime:CreateDate",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -214,6 +219,7 @@
       "XMP:Subject",
       "XMP:Title",
       "XMP:WeightedFlatSubject",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -245,6 +251,7 @@
      "tags": [
       "EXIF:DateTimeOriginal",
       "XMP-dc:Creator",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -293,6 +300,7 @@
       "XMP:Country",
       "IPTC:Country-PrimaryLocationName",
       "Composite:GPSPosition",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -363,6 +371,7 @@
       "Composite:GPSPosition",
       "XMP-dc:Creator",
       "ImageDataHash",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -392,6 +401,7 @@
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
       "QuickTime:Keywords",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -419,6 +429,7 @@
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
       "IPTC:Caption-Abstract",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -448,6 +459,7 @@
       "IPTC:Caption-Abstract",
       "XMP:Title",
       "IPTC:ObjectName",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -476,6 +488,7 @@
       "EXIF:OffsetTimeOriginal",
       "QuickTime:CreationDate",
       "QuickTime:CreateDate",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -508,6 +521,7 @@
       "XMP:Subject",
       "XMP:Title",
       "XMP:WeightedFlatSubject",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -531,6 +545,7 @@
      "tags": [
       "EXIF:DateTimeOriginal",
       "XMP-dc:Creator",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -577,6 +592,7 @@
       "XMP:Country",
       "IPTC:Country-PrimaryLocationName",
       "Composite:GPSPosition",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -635,6 +651,7 @@
       "Composite:GPSPosition",
       "XMP-dc:Creator",
       "ImageDataHash",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -672,6 +689,7 @@
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
       "QuickTime:Keywords",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -705,6 +723,7 @@
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
       "IPTC:Caption-Abstract",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -740,6 +759,7 @@
       "IPTC:Caption-Abstract",
       "XMP:Title",
       "IPTC:ObjectName",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -776,6 +796,7 @@
       "EXIF:OffsetTimeOriginal",
       "QuickTime:CreationDate",
       "QuickTime:CreateDate",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -812,6 +833,7 @@
       "XMP:Subject",
       "XMP:Title",
       "XMP:WeightedFlatSubject",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -843,6 +865,7 @@
      "tags": [
       "EXIF:DateTimeOriginal",
       "XMP-dc:Creator",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],
@@ -893,6 +916,7 @@
       "XMP:Country",
       "IPTC:Country-PrimaryLocationName",
       "Composite:GPSPosition",
+      "IPTC:CodedCharacterSet",
       "ExifTool:Warning",
       "ExifTool:Error"
      ],

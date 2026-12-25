@@ -92,6 +92,10 @@ This file lists all notable changes to this project. The format follows the
   warns about most photos.
 - The log says why ExifTool refused a write (a PNG named `.jpg`, a file left by a crash), not only
   "a non-zero exit status".
+- Keywords and captions in UTF-8 IPTC that lacks the charset marker are read right. `José` came back
+  as `JosÃ©`, and a save wrote that into the photo or its sidecar.
+- Latin-1 IPTC such as `MALMÖ…`, `MALMÖ’S`, or `Café…”` keeps its letters in a save that turns the
+  block into UTF-8. The accented letter and the mark after it became one foreign letter.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

@@ -24,7 +24,9 @@ bakllava
 betterem
 BogoMIPS
 borderless
+BUCURE
 cacheprovider
+CAFFÈ
 calcsize
 canberra
 capsys
@@ -132,6 +134,7 @@ gtimeout
 GURMUKHI
 HALFWIDTH
 halfwidth
+HAWAI
 headerless
 headlessly
 Headwear
@@ -203,6 +206,7 @@ meminfo
 memsize
 MemTotal
 Menlo
+MENÜ
 micromamba
 migratedaplibrary
 migratedphotolibrary
@@ -244,6 +248,7 @@ palavras
 paplay
 parentless
 pdeathsig
+PERÚ
 photolibrary
 PhotoPrism
 photoslibrary
@@ -335,6 +340,7 @@ Sternbildes
 Strasse
 Straße
 Straßenfoto
+Strauß
 strerror
 stubjpeg
 subapp

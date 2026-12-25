@@ -43,6 +43,17 @@ one every XMP-aware catalog reads, and the only thing a sidecar-mode run writes.
 order, with the image first, was wrong. A camera's placeholder then hid the caption that
 photo-tagger wrote into the sidecar during an earlier run.
 
+Some tools write IPTC text as UTF-8 without the marker that says so (`IPTC:CodedCharacterSet`), and
+ExifTool then reads `José` as `JosÃ©`. Every read repairs such text (`with_utf8_iptc`). A block that
+names its character set stays as it is, and so does text that is not valid UTF-8, as Latin-1 text
+almost never is. The exceptions are an accented capital or `ß` right before a punctuation mark
+(`CAFÉ’S`, `MALMÖ…`, `Strauß’`), and a small accented letter before a no-break space or `…` and one
+more mark (`Café »`). There, the text decodes to a foreign letter that no such word ends in
+(`CAFɒS`), which shows that it is Latin-1. An accented `É` or `Ö` counts only after two plain
+capitals, and a small `é` only after a small letter, because some languages do write such a letter
+after one capital. Pairs of marks that are a common letter in UTF-8 (`Gin酒`) do not count. Any other
+foreign letter in the same text shows that it is UTF-8 after all.
+
 `build_contextual_prompt()` turns that context into a short "Existing Metadata" block appended to
 the user prompt. The model gets the first few existing keywords, a `City, Country` location hint,
 the GPS position, and the camera, lens, and capture date. Camera details are corroborative only: the

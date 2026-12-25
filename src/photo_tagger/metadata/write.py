@@ -25,6 +25,7 @@ from photo_tagger.metadata.codec import (
     read_list,
     software_stamp,
     unkept_tags,
+    with_utf8_iptc,
     writable_in,
 )
 from photo_tagger.metadata.exiftool_io import (
@@ -70,7 +71,7 @@ def _read_current(
             error=exiftool_reason(exc),
         )
         return None
-    return dict(blocks[0]) if blocks else None
+    return with_utf8_iptc(blocks[0]) if blocks else None
 
 
 def _target_payload(  # noqa: PLR0913 - the fields of one write as write_metadata takes them.
