@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
+  model check passed, then every photo failed.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot
   make the icon. It built an app with the icon of PyInstaller.
 

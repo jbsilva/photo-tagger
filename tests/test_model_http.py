@@ -19,10 +19,16 @@ import pytest
 from openai import AsyncOpenAI
 from pydantic_ai import BinaryContent
 
-from photo_tagger.ai import analyze_image_with_ai, client_of_agent, create_agent
+from photo_tagger.ai import (
+    analyze_image_with_ai,
+    client_of_agent,
+    close_on_current_loop,
+    close_thread_loop,
+    create_agent,
+)
 from photo_tagger.pipeline import ProcessingOptions
 from photo_tagger.pipeline.analyzer import Analyzer
-from photo_tagger.providers import SDK_MAX_RETRIES
+from photo_tagger.providers import PROVIDER_NAMES, SDK_MAX_RETRIES, ProviderName
 
 
 _ANSWER = json.dumps(
@@ -37,10 +43,10 @@ _PIXEL = BinaryContent(
 
 
 class _Server(ThreadingHTTPServer):
-    """Holds the per-test knobs the handler reads: how long to stall, and how many calls came."""
+    """Holds the per-test knobs the handler reads: how long to stall, and which calls came."""
 
     delay = 0.0
-    posts = 0
+    posts: list[str]
     lock = threading.Lock()
 
 
@@ -62,14 +68,14 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        """Answer the model listing the agent checks first."""
-        self._send({"object": "list", "data": [{"id": "m", "object": "model"}]})
+        """Answer the model listing the agent checks first, in OpenAI's shape and in Ollama's."""
+        self._send({"data": [{"id": "m", "object": "model"}], "models": [{"name": "m"}]})
 
     def do_POST(self) -> None:
         """Answer a chat completion with a tool call carrying the structured answer."""
         request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         with self.server.lock:
-            self.server.posts += 1
+            self.server.posts.append(self.path)
         time.sleep(self.server.delay)
         tool = request["tools"][0]["function"]["name"]
         call = {"id": "c1", "type": "function", "function": {"name": tool, "arguments": _ANSWER}}
@@ -94,6 +100,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Server]:
     """Serve the stub on a free local port for one test, and let the model listing reach it."""
     monkeypatch.setattr(httpx2, "get", _REAL_GET)
     srv = _Server(("127.0.0.1", 0), _Handler)
+    srv.posts = []
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     yield srv
@@ -175,4 +182,24 @@ def test_a_timed_out_call_is_sent_again_only_as_often_as_we_say(server: _Server)
     agent = create_agent("lmstudio", "m", api_base_url=_url(server), api_key="k", retries=0)
     with pytest.raises(Exception):  # noqa: B017, PT011 - pydantic-ai wraps the timeout its own way.
         analyze_image_with_ai(_PIXEL, agent, timeout_seconds=0.2)
-    assert server.posts == 1 + SDK_MAX_RETRIES
+    assert len(server.posts) == 1 + SDK_MAX_RETRIES
+
+
+@pytest.mark.parametrize("provider", PROVIDER_NAMES)
+def test_a_model_call_keeps_the_query_of_the_base_url(
+    server: _Server,
+    provider: ProviderName,
+) -> None:
+    """
+    A gateway can take its key in the query, and the SDK put the request path after it.
+
+    The model listing had the right URL, so the startup check passed and then every photo failed.
+    """
+    query = "?api-key=a%2Bb&preview=&api-version=2026-01-01"
+    for url in (_url(server), _url(server) + query):
+        agent = create_agent(provider, "m", api_base_url=url, api_key="k", retries=0)
+        analyze_image_with_ai(_PIXEL, agent)
+        close_on_current_loop(client_of_agent(agent))
+    close_thread_loop()
+
+    assert server.posts == ["/v1/chat/completions", f"/v1/chat/completions{query}"]

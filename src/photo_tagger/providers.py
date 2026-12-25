@@ -277,9 +277,14 @@ def _openai_client(base_url: str, api_key: str | None) -> AsyncOpenAI:
     Never hand the SDK ``None`` for the key: it then reads ``OPENAI_API_KEY`` itself, and a real
     OpenAI key would go, as a Bearer token, to the LM Studio or llama.cpp host. Hosted OpenAI is
     unaffected: its key was already resolved from ``OPENAI_API_KEY`` before this point.
+
+    The query of *base_url* (a gateway's key, say) goes to the SDK apart from the URL: the SDK puts
+    the path of each request after whatever the URL ends with.
     """
+    parts = urllib.parse.urlsplit(base_url)
     return AsyncOpenAI(
-        base_url=base_url,
+        base_url=urllib.parse.urlunsplit(parts._replace(query="", fragment="")),
+        default_query=dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True)),
         api_key=api_key or _NO_API_KEY,
         max_retries=SDK_MAX_RETRIES,
     )
