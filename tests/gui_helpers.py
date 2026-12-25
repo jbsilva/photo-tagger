@@ -351,6 +351,26 @@ def _drain_preview(window: gui.MainWindow, timeout: float = 10.0) -> None:
         QApplication.processEvents()
 
 
+def _drain_viewer(window: gui.MainWindow, timeout: float = 30.0) -> None:
+    """Pump the event loop until the viewer's picture is there (or fail on the deadline)."""
+    detail = window._detail  # noqa: SLF001
+    deadline = time.monotonic() + timeout
+    while detail._viewer_job.running or detail._viewer_wanted is not None:  # noqa: SLF001
+        assert time.monotonic() < deadline, "the viewer's picture never came"
+        QApplication.processEvents()
+
+
+def _opened_viewers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Record the title and the picture's width of each viewer, which then closes at once."""
+    opened: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        viewer.ImageViewerDialog,
+        "exec",
+        lambda self: opened.append((self.windowTitle(), self._source.width())),
+    )
+    return opened
+
+
 # Generous next to the 250 ms _stop_thumbs allows, but far under the 10 s decode the test holds
 # open: the assertion is "it detached", not a timing measurement.
 _STOP_THUMBS_BUDGET_S = 2.0

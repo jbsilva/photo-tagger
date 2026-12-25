@@ -317,7 +317,9 @@ Click a photo to open it on the right. The detail pane shows two columns side by
 **Existing** column and a **New (editable)** column.
 
 - a **preview** (RAW files are decoded just like a real run). Click it, or press ++enter++ on it, to
-    open the photo in its own window, large enough to judge what the model saw. Inside that window:
+    open the photo in its own window, large enough to judge what the model saw. The window opens
+    when the photo is decoded: until then, you can go on with your work, and opening another photo
+    cancels it. Inside that window:
     - It starts fitted to the window.
     - **Zoom in** and **Zoom out** (or `+` / `-`, or Ctrl+scroll and the trackpad pinch) magnify up to
         8:1. A large photo stops earlier, at about 4:1, to save memory.
@@ -783,8 +785,6 @@ If some photos have proposals that you did not save, closing the window asks you
     flight runs to completion** before the run halts, because a model request cannot be interrupted
     mid-call. With a slow model, that one photo can take a while.
 
-- Loading a photo's preview and existing metadata is synchronous. Selecting a large RAW file can
-    therefore pause briefly the first time. Results are cached afterward.
 - On macOS, `./packaging/build_macos_app.sh` builds a double-clickable, unsigned `Photo Tagger.app`
     with PyInstaller. On other systems, launch the GUI with `photo-tagger gui`. The app does not tag
     videos: PyAV wheels carry a GPL build of FFmpeg, which the app does not ship.

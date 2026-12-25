@@ -282,6 +282,8 @@ This file lists all notable changes to this project. The format follows the
 - GUI: the status line no longer counts the last photo after you remove it.
 - GUI: photos added from a slow network share show in the list at once. The window looked for the
   sidecar of each one first, and froze meanwhile.
+- GUI: a click on the preview of a big RAW file no longer freezes the window until the photo viewer
+  opens.
 
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 

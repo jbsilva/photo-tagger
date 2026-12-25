@@ -21,6 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from fakes import fake_agent_factory
 from gui_helpers import (
     _drain_generation,
+    _drain_viewer,
     _jpeg,
     _save_one,
     _select,
@@ -442,15 +443,6 @@ def test_the_watch_leaves_out_the_clips_unless_asked(
     worker.run()
 
     assert [len(batch) for batch in batches] == [expected]
-
-
-def _drain_viewer(window: gui.MainWindow, timeout: float = 30.0) -> None:
-    """Pump the event loop until the viewer's sheet is built (or fail on the deadline)."""
-    detail = window._detail  # noqa: SLF001
-    deadline = time.monotonic() + timeout
-    while detail._viewer_job.running or detail._viewer_wanted is not None:  # noqa: SLF001
-        assert time.monotonic() < deadline, "the viewer's sheet was never built"
-        QApplication.processEvents()
 
 
 def _spy_sheets(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int | None]]:

@@ -3,8 +3,7 @@
 """Small widgets and widget helpers the main window and its dialogs share."""
 
 import html
-from contextlib import contextmanager
-lazy from collections.abc import Callable, Generator, Sequence
+lazy from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
@@ -36,16 +35,6 @@ from photo_tagger.gui.common import (
     STATUS_RANK_ROLE,
 )
 from photo_tagger.i18n import _
-
-
-@contextmanager
-def busy_cursor() -> Generator[None]:
-    """Show the wait cursor while a short job blocks the UI thread, and always restore it."""
-    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-    try:
-        yield
-    finally:
-        QApplication.restoreOverrideCursor()
 
 
 def scale_for_screen(pixmap: QPixmap, size: QSize, ratio: float) -> QPixmap:

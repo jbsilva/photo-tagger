@@ -28,9 +28,11 @@ from gui_helpers import (
     _drain_generation,
     _drain_harmonize,
     _drain_open,
+    _drain_viewer,
     _grid_order,
     _jpeg,
     _keyword_file,
+    _opened_viewers,
     _patch_gui,
     _pump_until,
     _ready_pair_for_autosave,
@@ -2571,11 +2573,13 @@ def test_viewer_cache_holds_one_photo_at_a_time(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a, "b": b})
 
-    window._detail._viewer_pixmap(window._items[str(a)])  # noqa: SLF001
-    assert window._detail._viewer_cache[0] == str(a)  # noqa: SLF001
-
-    window._detail._viewer_pixmap(window._items[str(b)])  # noqa: SLF001
-    assert window._detail._viewer_cache[0] == str(b)  # noqa: SLF001
+    opened = _opened_viewers(monkeypatch)
+    for path in (a, b, b):
+        _select(window, window._tree.leaf_for(path))  # noqa: SLF001
+        window._detail._preview.clicked.emit()  # noqa: SLF001
+        _drain_viewer(window)
+        assert window._detail._viewer_cache[0] == str(path)  # noqa: SLF001
+    assert [title for title, _width in opened] == ["a.jpg", "b.jpg", "b.jpg"]
 
     # Removing the cached photo drops its pixmap with it.
     window.library.remove_items([str(b)])

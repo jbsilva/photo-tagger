@@ -25,12 +25,14 @@ from gui_helpers import (
     _criterion,
     _drain_open,
     _drain_preview,
+    _drain_viewer,
     _grid_order,
     _gui_modules,
     _jpeg,
     _keyword_file,
     _leaf_order,
     _open_grid,
+    _opened_viewers,
     _patch_gui,
     _raise_oserror,
     _scan_reports,
@@ -2735,21 +2737,21 @@ def test_preview_click_opens_the_viewer(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Clicking the detail pane's preview opens the full-size viewer on the open photo."""
+    """The decode of a big RAW takes seconds, and the window stayed frozen for them."""
     a = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a})
     _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    preview = window._detail._preview  # noqa: SLF001
+    opened = _opened_viewers(monkeypatch)
 
-    opened: list[Path] = []
-    monkeypatch.setattr(
-        viewer.ImageViewerDialog,
-        "exec",
-        lambda self: opened.append(self.windowTitle()),
-    )
-    window._detail._preview.clicked.emit()  # noqa: SLF001
+    preview.clicked.emit()
 
-    assert opened == ["a.jpg"]
+    assert opened == []  # still decoding, and the window goes on
+    assert preview.cursor().shape() == Qt.CursorShape.BusyCursor
+    _drain_viewer(window)
+    assert [title for title, _width in opened] == ["a.jpg"]
+    assert preview.cursor().shape() == Qt.CursorShape.PointingHandCursor
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])
@@ -2844,47 +2846,47 @@ def test_viewer_falls_back_to_the_preview_when_the_full_decode_fails(
     a = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a})
-    item = window._items[str(a)]  # noqa: SLF001
+    real = workers.preview_jpeg
 
-    def _fail_big(path: Path, max_size: int = 0, **_kwargs: object) -> object:
+    def fail_big(path: Path, *, max_size: int, sheet_frames: int | None = None) -> bytes:
         if max_size == detail_pane._VIEWER_MAX:  # noqa: SLF001
             msg = "no decoder"
             raise OSError(msg)
-        return _real_prepare(path, max_size=max_size)
+        return real(path, max_size=max_size, sheet_frames=sheet_frames)
 
-    _real_prepare = image_io.prepare_image_for_agent
-    _patch_gui(monkeypatch, "prepare_image_for_agent", _fail_big)
+    monkeypatch.setattr(workers, "preview_jpeg", fail_big)
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    _drain_preview(window)
+    opened = _opened_viewers(monkeypatch)
 
-    pixmap = window._detail._viewer_pixmap(item)  # noqa: SLF001
+    window._detail._preview.clicked.emit()  # noqa: SLF001
+    _drain_viewer(window)
 
-    assert pixmap is not None
-    assert not pixmap.isNull()
-    assert window._detail._viewer_cache is None  # noqa: SLF001 - a fallback is not cached as the full size
+    assert opened == [("a.jpg", 8)]
+    assert window._detail._viewer_cache is None  # noqa: SLF001 - not kept as the full size
 
 
-def test_undecodable_bytes_are_not_cached_as_a_preview(
+def test_a_photo_with_undecodable_bytes_has_no_preview_and_no_viewer(
     window: gui.MainWindow,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A null pixmap in the cache would block the viewer's fall back to the small preview."""
+    """A null pixmap in a cache would stand for the photo's picture for good."""
     a = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a})
-    item = window._items[str(a)]  # noqa: SLF001
-    real = detail_pane.preview_jpeg
+    monkeypatch.setattr(workers, "preview_jpeg", lambda *_args, **_kwargs: b"not a jpeg")
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    _drain_preview(window)
+    opened = _opened_viewers(monkeypatch)
 
-    def corrupt_big(path: Path, **kwargs: object) -> bytes:
-        if kwargs.get("max_size") == detail_pane._VIEWER_MAX:  # noqa: SLF001
-            return b"not a jpeg"
-        return real(path, **kwargs)
+    window._detail._preview.clicked.emit()  # noqa: SLF001
+    _drain_viewer(window)
 
-    monkeypatch.setattr(detail_pane, "preview_jpeg", corrupt_big)
-    monkeypatch.setattr(detail_pane, "_PREVIEW_MAX", detail_pane._VIEWER_MAX)  # noqa: SLF001
-
-    assert window._detail._preview_pixmap(item) is None  # noqa: SLF001
-    assert str(a) not in window._detail._preview_cache  # noqa: SLF001
-    assert window._detail._viewer_pixmap(item) is None  # noqa: SLF001
+    assert opened == []
+    assert window._detail._preview.text() == "(no preview available)"  # noqa: SLF001
+    assert window._status.text() == "That photo cannot be opened for viewing."  # noqa: SLF001
+    assert window._detail._preview_cache == {}  # noqa: SLF001
     assert window._detail._viewer_cache is None  # noqa: SLF001
 
 
