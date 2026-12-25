@@ -28,6 +28,10 @@ NC='\033[0m' # No Color
 # Restrict curl to https and TLS 1.2+ for every download in this script.
 readonly CURL_PROTO="=https"
 
+# The address behind https://astral.sh/uv/install.sh: no download here follows a redirect, and the
+# shell got the page of the redirect instead of the installer.
+readonly UV_INSTALLER="https://releases.astral.sh/installers/uv/latest/uv-installer.sh"
+
 # MINIMUM_EXIFTOOL_VERSION in src/photo_tagger/metadata/exiftool_io.py.
 readonly MINIMUM_EXIFTOOL="13.00"
 
@@ -70,9 +74,9 @@ setup_uv() {
 
     log "uv is not installed. Installing now..."
     if command -v curl &>/dev/null; then
-        curl --proto "$CURL_PROTO" --tlsv1.2 -sSf https://astral.sh/uv/install.sh | sh
+        curl --proto "$CURL_PROTO" --tlsv1.2 -sSf "$UV_INSTALLER" | sh
     elif command -v wget &>/dev/null; then
-        wget --max-redirect=0 -qO- https://astral.sh/uv/install.sh | sh
+        wget --max-redirect=0 -qO- "$UV_INSTALLER" | sh
     else
         error "Please install curl or wget so uv can be downloaded."
     fi
