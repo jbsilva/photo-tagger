@@ -29,7 +29,7 @@ from photo_tagger.cache import (
 )
 from photo_tagger.config import MediaKind, is_video
 from photo_tagger.image_io import decodes, prepare_image_for_agent
-from photo_tagger.keywords import limit_keyword_depth
+from photo_tagger.keywords import cap_keywords, limit_keyword_depth
 from photo_tagger.language_repair import RepairStatus, repair_mixed_script, repair_replay
 from photo_tagger.metadata import (
     ImageContext,
@@ -541,17 +541,12 @@ def _apply_vocabulary_and_cap(
                 mapped=snapped.mapped,
                 dropped=snapped.dropped,
             )
-    if config.max_new_keywords is not None and len(keywords) > config.max_new_keywords:
-        if log:
-            logger.info(
-                "trimming_ai_keywords",
-                returned=len(keywords),
-                cap=config.max_new_keywords,
-            )
-        keywords = keywords[: config.max_new_keywords]
+    kept = cap_keywords(keywords, config.max_new_keywords)
+    if log and len(kept) < len(keywords):
+        logger.info("trimming_ai_keywords", returned=len(keywords), cap=config.max_new_keywords)
     # After the cap, so the cap still counts what the model said: a chain that turns into flat
     # keywords at depth 1 does not crowd the other keywords out.
-    keywords = limit_keyword_depth(keywords, config.max_keyword_depth)
+    keywords = limit_keyword_depth(kept, config.max_keyword_depth)
     return keywords, mapped, dropped, unmatched
 
 

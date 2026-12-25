@@ -214,7 +214,8 @@ Key options:
 - `--dry-run`: run the model and log the proposed metadata without writing any metadata
 - `-w/--workers N`: process N photos concurrently using a thread pool (default 1)
 - `--no-progress`: hide the live rich progress bar (auto-disabled when stderr is not a terminal)
-- `--max-keywords N`: cap how many AI-generated keywords are kept per photo before merging
+- `--max-keywords N`: cap how many AI-generated keywords are kept per photo before merging. A
+  keyword and its hierarchy count as one
 - `--max-keyword-depth N`: keep at most N levels in each new keyword hierarchy. `1` writes flat
   keywords only. `2` keeps the top level and the keyword (`Animal|Bird|Duck` becomes `Animal|Duck`)
 - `--vocabulary PATH`: restrict generated keywords to the terms in a Lightroom keyword-list export.

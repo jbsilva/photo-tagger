@@ -23,6 +23,8 @@ This file lists all notable changes to this project. The format follows the
   white as 0 as a positive. The first came out almost black, the second as a negative.
 - A video whose header mirrors the picture (a flip saved without a re-encode, some front cameras) is
   shown to the model as a player shows it. It came out upside down.
+- `--max-keywords` keeps the hierarchy of each keyword it keeps, and counts the two as one. It cut
+  the hierarchies first, so a cap of 15 or less often wrote none.
 - A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
   model check passed, then every photo failed.
 - A file named `.jpg` that holds PostScript fails as unreadable; it was run through Ghostscript,

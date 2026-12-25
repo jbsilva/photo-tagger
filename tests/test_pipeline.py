@@ -1586,6 +1586,55 @@ def test_process_photo_caps_ai_keywords_before_merging(
     assert written.subject == expected_subjects
 
 
+_EAGLE_PATHS = ["Animal|Bird of Prey", "Animal|Bird of Prey|Golden Eagle"]
+
+
+@pytest.mark.parametrize(
+    ("cap", "subject", "hierarchical"),
+    [
+        (2, ["Animal", "Bird of Prey", "Golden Eagle", "Cloud"], _EAGLE_PATHS),
+        (
+            4,
+            ["Animal", "Bird of Prey", "Golden Eagle", "Cloud", "Place", "Mountain", "Fog"],
+            [*_EAGLE_PATHS, "Place|Mountain"],
+        ),
+        (
+            None,
+            ["Golden Eagle", "Cloud", "Mountain", "Fog", "Animal", "Bird of Prey", "Place"],
+            [*_EAGLE_PATHS, "Place|Mountain"],
+        ),
+    ],
+)
+def test_process_photo_keeps_the_hierarchies_of_the_keywords_under_the_cap(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    cap: int | None,
+    subject: list[str],
+    hierarchical: list[str],
+) -> None:
+    """
+    The hierarchies come last in an answer, so the cap cut every one of them first.
+
+    A keyword and its hierarchy count as one: the cap keeps both or neither.
+    """
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="T",
+        description="D",
+        keywords=[
+            *("Golden Eagle", "Cloud", "Mountain", "Fog"),
+            *("Golden Eagle<Bird of Prey<Animal", "Mountain<Place"),
+        ],
+    )
+
+    assert _process_photo(image, _ctx(options=ProcessingOptions(max_new_keywords=cap))) is True
+
+    written = patched_pipeline["write"].call_args.args[1]
+    assert written.subject == subject
+    assert written.hierarchical == hierarchical
+
+
 def test_process_photo_cuts_hierarchies_to_the_depth_limit(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

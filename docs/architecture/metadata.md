@@ -102,8 +102,10 @@ These flags control the merge:
 
 - `--preserve-keywords` (default) merges new keywords with the existing ones. `--overwrite-keywords`
     replaces them instead.
-- `--max-keywords N` caps how many AI-generated keywords are kept per photo before merging. The
-    default keeps all of them.
+- `--max-keywords N` caps how many AI-generated keywords are kept per photo before merging. A
+    keyword and its hierarchy count as one, so the cap keeps both or neither. The parents of a kept
+    hierarchy do not count, so a photo can get more than N flat keywords. The default keeps all of
+    them.
 - `--max-keyword-depth N` cuts each new hierarchy to N levels before merging. It keeps the root and
     the leaf and drops the levels between them. `1` writes no hierarchy, only flat keywords.
     Hierarchies already on the photo stay as they are.

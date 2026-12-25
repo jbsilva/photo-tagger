@@ -608,8 +608,9 @@ class OutputConfig(OutputSettings, CopyrightConfig):
             validator=validators.Number(**MAX_KEYWORDS_BOUNDS.validator_kwargs()),
             help=(
                 "Cap the number of AI-generated keywords kept per photo before merging with "
-                "existing tags. Lightroom users with already-curated catalogs typically want a "
-                "lower cap (e.g. 10) so the merged keyword cloud stays readable"
+                "existing tags. A keyword and its hierarchy count as one. Lightroom users with "
+                "already-curated catalogs typically want a lower cap (e.g. 10) so the merged "
+                "keyword cloud stays readable"
             ),
         ),
     ] = None

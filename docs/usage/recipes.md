@@ -263,8 +263,9 @@ photo-tagger \
 ```
 
 Existing photo metadata (location, GPS, camera EXIF) is still appended to your custom prompt
-automatically. `--max-keywords` caps the AI keywords before they are merged with existing ones. The
-default prompt already asks for at most 15 keywords, so a cap of 15 or more rarely has an effect.
+automatically. `--max-keywords` caps the AI keywords before they are merged with existing ones. A
+keyword and its hierarchy count as one, and the parents of a kept hierarchy come on top. The default
+prompt already asks for at most 15 keywords, so a cap of 15 or more rarely has an effect.
 
 ## Keep keywords inside your Lightroom catalog
 

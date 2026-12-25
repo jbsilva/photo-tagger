@@ -104,6 +104,30 @@ def limit_keyword_depth(keywords: Iterable[str], max_depth: int | None) -> list[
     return dedupe_keywords(limited)
 
 
+def cap_keywords(keywords: list[str], cap: int | None) -> list[str]:
+    """
+    Keep the first *cap* keywords, a keyword and its hierarchy counted as one; None keeps all.
+
+    An answer lists its chains after its flat keywords, so counted apart, the chains were cut
+    first and no hierarchy was written. Each chain takes the place of the flat keyword it ends on,
+    and one that has none stays where it is. A list within the cap keeps its order.
+
+    Examples:
+        >>> cap_keywords(["Duck", "Pond", "Reed", "Duck<Bird<Animal"], 2)
+        ['Duck<Bird<Animal', 'Pond']
+        >>> cap_keywords(["Duck", "Pond", "Duck<Bird"], 3)
+        ['Duck', 'Pond', 'Duck<Bird']
+    """
+    if cap is None or len(keywords) <= cap:
+        return list(keywords)
+    chains: dict[str, str] = {}
+    for keyword in keywords:
+        _, levels = parse_hierarchical_keyword(keyword)
+        if len(levels) > 1:
+            chains.setdefault(fold_key(levels[-1]), keyword)
+    return dedupe_keywords(chains.get(fold_key(keyword), keyword) for keyword in keywords)[:cap]
+
+
 def dedupe_keywords(keywords: Iterable[str]) -> list[str]:
     """
     Drop blank entries and case-insensitive duplicates, keeping first-occurrence order.

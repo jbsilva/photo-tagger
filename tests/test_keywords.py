@@ -9,6 +9,7 @@ from photo_tagger.keywords import (
     _normalize_chain_parts,
     _process_new_keywords,
     _register_chain,
+    cap_keywords,
     dedupe_keywords,
     keep_current_keywords,
     limit_keyword_depth,
@@ -425,3 +426,28 @@ def test_a_flat_depth_writes_no_hierarchy() -> None:
     merged = merge_keywords(KeywordSet(), limit_keyword_depth(["Duck<Bird<Animal"], 1))
     assert merged.hierarchical == []
     assert merged.subject == ["Animal", "Bird", "Duck"]
+
+
+@pytest.mark.parametrize(
+    ("keywords", "expected"),
+    [
+        # A chain with no flat keyword of its own keeps its place after the others.
+        (["Sky", "Oak", "Pine", "Rock<Object", "OAK<Tree"], ["Sky", "OAK<Tree", "Pine"]),
+        # One leaf, two chains: the first one takes the place of the flat keyword.
+        (["Bat", "Bat<Animal", "Bat<Object", "Sky"], ["Bat<Animal", "Bat<Object", "Sky"]),
+        # A chain a vocabulary already put in the place of its flat keyword stays there.
+        (["Oak<Tree", "Sky", "Oak", "Rock"], ["Oak<Tree", "Sky", "Rock"]),
+    ],
+)
+def test_cap_keywords_counts_a_keyword_and_its_hierarchy_as_one(
+    keywords: list[str],
+    expected: list[str],
+) -> None:
+    """The chain stands in for its flat keyword, and the cap counts what is left."""
+    assert cap_keywords(keywords, 3) == expected
+
+
+@pytest.mark.parametrize("cap", [None, 3])
+def test_cap_keywords_leaves_a_list_within_the_cap_alone(cap: int | None) -> None:
+    """An answer the cap does not trim keeps its order, so a rerun writes the same file."""
+    assert cap_keywords(["Oak", "Sky", "Oak<Tree"], cap) == ["Oak", "Sky", "Oak<Tree"]
