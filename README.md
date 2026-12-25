@@ -185,7 +185,7 @@ photo-tagger -i ./photos --ext cr3,jpg -r
 
 Key options:
 
-- `-i/--input PATH`: repeatable. Mix files and directories
+- `-i/--input PATH...`: one or more files and directories. Repeatable
 - `--ext`: comma-separated extension list for scanning directories (default `cr3,jpg`)
 - `-r/--recursive`: recurse into subdirectories while scanning inputs
 - `-m/--model`: model identifier understood by your provider

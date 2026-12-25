@@ -6,6 +6,11 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Added
+
+- `-i` takes several paths, so `photo-tagger -i photos/*.jpg` works. It took the first photo and
+  stopped with "Unused Tokens".
+
 ### Changed
 
 - A recursive scan no longer enters the library of another app (Apple Photos, iPhoto, Lightroom

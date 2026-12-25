@@ -23,12 +23,11 @@ is case-insensitive.
 
 ## Tag a few explicit files and overwrite keywords
 
-Point at individual files (repeat `-i`) and replace any keywords already present instead of merging.
+Point at individual files and replace any keywords already present instead of merging.
 
 ```bash
 photo-tagger \
-  -i ~/Pictures/IMG_0001.cr3 \
-  -i ~/Pictures/IMG_0002.jpg \
+  -i ~/Pictures/IMG_0001.cr3 ~/Pictures/IMG_0002.jpg \
   --overwrite-keywords
 ```
 

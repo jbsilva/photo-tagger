@@ -4350,6 +4350,54 @@ def test_a_clock_that_jumps_in_the_first_batch_does_not_read_as_no_run(
     assert beacons.first_run_seconds == 0.0
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        [],
+        ["watch"],
+        ["show"],
+        ["set", "--artist", "Ada"],
+        ["vocabulary", "--output", "v.txt"],
+    ],
+    ids=["tag", "watch", "show", "set", "vocabulary"],
+)
+def test_input_takes_the_photos_a_shell_pattern_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    """`-i trip/*.jpg` failed with "Unused Tokens": the option took the first photo only."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    photos = [_make_jpeg(tmp_path / name) for name in ("a.jpg", "b.jpg", "c.jpg")]
+    first, second, third = map(str, photos)
+    flags = {flag for flag in command if flag.startswith("--")} | {"--input"}
+
+    for typed in (
+        ["-i", first, second, third],
+        ["-i", first, "--input", second, "~/c.jpg"],
+        ["-i", first, "-i", second, "-i", third],
+        [first, second, third],
+    ):
+        _command, bound, _ignored = main_module.app.parse_args([*command, *typed])
+        assert bound.arguments["inputs"] == photos
+        assert set(config_source.CONFIG_SOURCE.invocation.cli_flags) == flags
+
+
+@pytest.mark.parametrize("typed", [["-i"], ["-i", "a.jpg", "missing.jpg"]])
+def test_input_still_refuses_no_path_and_a_missing_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    typed: list[str],
+) -> None:
+    """Taking several paths must not turn a typing mistake into a smaller run."""
+    monkeypatch.chdir(tmp_path)
+    _make_jpeg(tmp_path / "a.jpg")
+
+    with pytest.raises(SystemExit):
+        main_module.app.parse_args(typed)
+
+
 def test_config_hook_records_the_command_and_the_typed_flags(tmp_path: Path) -> None:
     """The hook names what was typed, by option name, and never keeps a value."""
     main_module.app.parse_args(["watch", str(tmp_path), "--interval", "5", "-w", "2"])

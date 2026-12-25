@@ -1456,8 +1456,9 @@ InputsFlag = Annotated[
     Parameter(
         converter=expand_home,
         name=("--input", "-i"),
+        consume_multiple=1,  # at least one: a shell turns `-i trip/*.jpg` into many
         validator=validators.Path(exists=True),
-        help="One or more paths: files and/or directories (repeat this option)",
+        help="One or more paths: files and/or directories",
     ),
 ]
 
@@ -1499,8 +1500,9 @@ WatchInputsFlag = Annotated[
     Parameter(
         converter=expand_home,
         name=("--input", "-i"),
+        consume_multiple=1,  # at least one: a shell turns `-i trip/*.jpg` into many
         validator=validators.Path(exists=True),
-        help="One or more folders (or files) to watch (repeat this option)",
+        help="One or more folders (or files) to watch",
     ),
 ]
 
@@ -1605,8 +1607,9 @@ VocabularyInputsFlag = Annotated[
     Parameter(
         converter=expand_home,
         name=("--input", "-i"),
+        consume_multiple=1,  # at least one: a shell turns `-i trip/*.jpg` into many
         validator=validators.Path(exists=True),
-        help="Photos or folders to read existing keywords from (repeat this option)",
+        help="Photos or folders to read existing keywords from",
     ),
 ]
 

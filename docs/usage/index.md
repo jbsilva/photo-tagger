@@ -11,13 +11,13 @@ your images.
 
 ## Basic invocation
 
-Every run is one command with one or more `-i`/`--input` paths plus options:
+Every run is one command with one or more paths after `-i`/`--input`, plus options:
 
 ```bash
-photo-tagger -i PATH [-i PATH ...] [options]
+photo-tagger -i PATH [PATH ...] [options]
 ```
 
-`-i`/`--input` is repeatable and accepts both files and directories. Add `-r`/`--recursive` to
+`-i`/`--input` can be repeated, and accepts both files and directories. Add `-r`/`--recursive` to
 descend into subdirectories. When scanning directories, `--ext` controls which extensions are picked
 up (default `cr3,jpg`, case-insensitive). The tool reads RAW and standard formats (CR3, CR2, NEF,
 DNG, JPG, PNG, and more).

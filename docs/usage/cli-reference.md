@@ -55,11 +55,12 @@ All checks passed.
 
 ## Input and scanning
 
-`-i/--input` is required and repeatable: pass it once per file or directory you want to process.
+`-i/--input` is required. It takes one or more files and directories (`-i ~/Pictures/trip/*.jpg`),
+and you can repeat it.
 
 | Flag                         | Default    | Env var | Description                                                                                                                                   |
 | ---------------------------- | ---------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-i`, `--input` PATH         | (required) | `-`     | One or more files, directories, or both. Repeat the flag for each one.                                                                        |
+| `-i`, `--input` PATH         | (required) | `-`     | One or more files, directories, or both. The flag can also be repeated.                                                                       |
 | `--ext`, `--extensions` LIST | `cr3,jpg`  | `-`     | Comma-separated list of extensions to scan for in directories (case-insensitive).                                                             |
 | `-r`, `--recursive`          | `false`    | `-`     | Recurse into subdirectories while scanning input directories.                                                                                 |
 | `-w`, `--workers` N          | `1`        | `-`     | Process N photos at once with a thread pool. The model server is usually the bottleneck.                                                      |
@@ -695,7 +696,7 @@ command stops if `--output` or `--report` names the `--from-export` file, or if 
 
 | Flag                   | Default    | Description                                                                                                 |
 | ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `-i`, `--input` PATH   | none       | Photos or folders to read keywords from. Repeat the flag. Honors `--ext` and `-r`.                          |
+| `-i`, `--input` PATH   | none       | One or more photos or folders to read keywords from. Honors `--ext` and `-r`.                               |
 | `-o`, `--output` PATH  | (required) | Where to write the vocabulary file.                                                                         |
 | `--from-export` PATH   | none       | Read a Lightroom keyword export (`.txt` or `.csv`) instead of, or as well as, the photos.                   |
 | `--min-uses` N         | `2`        | The library must use a keyword at least this often to keep it. Unset with `--from-export` alone, it is `1`. |
