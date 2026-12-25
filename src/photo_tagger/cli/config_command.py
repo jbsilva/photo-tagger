@@ -9,15 +9,19 @@ from rich.console import Console
 lazy import tomlkit
 
 from photo_tagger.cli.telemetry_command import consent_reason, current_consent
-from photo_tagger.config_file import find_config_file, load_config, user_config_path
+from photo_tagger.config_file import (
+    SECRET_KEYS,
+    find_config_file,
+    load_config,
+    user_config_path,
+)
 from photo_tagger.settings import EffectiveSetting, effective_settings
 lazy from photo_tagger.providers import redact_url
 
 
 type ConfigAction = Literal["show", "path"]
 
-# Shown, these would put a secret on the screen, in a terminal log, or in a pasted bug report.
-_SECRET_KEYS = frozenset({"api_key"})
+# A URL here can hold a password or a key, which has no place in a pasted bug report.
 _URL_KEYS = frozenset({"api_base_url", "otel_endpoint"})
 
 
@@ -97,7 +101,7 @@ def _shown_value(key: str, value: object) -> object:
     """Hide a secret, and the credentials in a URL."""
     if value is None:
         return None
-    if key in _SECRET_KEYS:
+    if key in SECRET_KEYS:
         return "***"
     if key in _URL_KEYS and isinstance(value, str):
         return redact_url(value)

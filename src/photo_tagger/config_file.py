@@ -398,6 +398,10 @@ def fitting_value[V](key: str, annotation: object, value: object, default: V) ->
     return default
 
 
+# Shown, these would put a secret on the screen, in a log file, or in a pasted bug report.
+SECRET_KEYS = frozenset({"api_key"})
+
+
 def apply_overrides[T: DataclassInstance](instance: T, overrides: dict[str, Any]) -> T:
     """
     Return a copy of *instance* with dataclass fields replaced by *overrides*.
@@ -420,7 +424,9 @@ def apply_overrides[T: DataclassInstance](instance: T, overrides: dict[str, Any]
     fitting = {}
     for key, value in applicable.items():
         if key in hints and not _fits(hints[key], value):
-            logger.warning("config_value_ignored", key=key, value=repr(value)[:80])
+            secret = key in SECRET_KEYS
+            shown = f"*** ({type(value).__name__})" if secret else repr(value)[:80]
+            logger.warning("config_value_ignored", key=key, value=shown)
             continue
         fitting[key] = value
     if not fitting:

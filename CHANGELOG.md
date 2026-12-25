@@ -139,6 +139,8 @@ This file lists all notable changes to this project. The format follows the
   pass had two rows, the first of them `failed`.
 - A second Ctrl-C, with `--workers` above 1, no longer costs a run its summary, or the photos then
   in flight their lines in the skip list.
+- An `api_key` in the configuration file that is not a string, such as a number without quotes, no
+  longer appears in the warning about it.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

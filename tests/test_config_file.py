@@ -511,3 +511,20 @@ def test_container_element_types_are_validated() -> None:
     assert not _fits(tuple[str, ...], [1])
     assert _fits(dict[str, int], {"a": 1})
     assert not _fits(dict[str, int], {"a": "bad"})
+
+
+@pytest.mark.parametrize("value", [12345678, ["12345678"]])
+def test_an_api_key_of_the_wrong_type_is_never_logged(value: object) -> None:
+    """The warning ends up in log files and in bug reports, next to settings that hide the key."""
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    records: list[Any] = []
+    handler = logger.add(lambda message: records.append(message.record), level="WARNING")
+    try:
+        load_defaults({"provider": {"api_key": value}})
+    finally:
+        logger.remove(handler)
+
+    assert [record["extra"] for record in records] == [
+        {"key": "api_key", "value": f"*** ({type(value).__name__})"},
+    ]
