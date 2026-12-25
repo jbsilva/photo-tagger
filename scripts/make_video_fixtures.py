@@ -9,8 +9,8 @@ or change one:
 
 uv run poe make-video-fixtures
 
-It needs ffmpeg (with libx264 and libx265) and ExifTool on PATH. The output bytes differ from run
-to run (encoder versions), so the tests check what a clip holds, never its hash.
+It needs ffmpeg (with libx264, libx265, and libsvtav1) and ExifTool on PATH. The output bytes
+differ from run to run (encoder versions), so the tests check what a clip holds, never its hash.
 """
 
 import shutil
@@ -87,6 +87,27 @@ def _pattern(path: Path, seconds: float, *extra: str) -> Path:
 def landscape(out: Path) -> None:
     """Make a plain 4 s landscape H.264 MP4 with a keyframe each second."""
     _pattern(out / "landscape.mp4", 4, "-movflags", "+faststart")
+
+
+def av1(out: Path) -> None:
+    """Make a 4 s AV1 clip: its decoder skips packets of zeros, where H.264's refuses them."""
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc2=duration=4:size={SIZE}:rate=5",
+        "-c:v",
+        "libsvtav1",
+        "-crf",
+        "50",
+        "-g",
+        "5",
+        "-pix_fmt",
+        "yuv420p",
+        "-map_metadata",
+        "-1",
+        out / "av1.mp4",
+    )
 
 
 def portrait(out: Path, work: Path) -> None:
@@ -369,6 +390,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
         landscape(OUTPUT)
+        av1(OUTPUT)
         portrait(OUTPUT, work)
         upside_down(OUTPUT, work)
         start_offset(OUTPUT)

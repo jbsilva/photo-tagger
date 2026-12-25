@@ -421,9 +421,11 @@ dhash
 luma
 tonemap
 zscale
+libsvtav
 colr
 POLLERR
 POLLHUP
+demux
 demuxer
 demuxers
 applehttp

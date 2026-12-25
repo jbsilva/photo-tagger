@@ -117,6 +117,8 @@ Symptom: one video fails, and the log shows `not a video photo-tagger can read`.
 
 The FFmpeg in PyAV cannot decode the file. Either the file is cut short, or its codec is missing.
 Run `photo-tagger doctor`: it names the usual codecs (H.264, HEVC, AV1, ProRes, VP9) that this
-FFmpeg lacks. A file cut short by a failed copy has no index: copy it again. Under `watch`, a video
-that is still being copied waits until it opens. After 10 minutes, the watcher hands it to a batch
-all the same, and the batch reports it as failed.
+FFmpeg lacks. A damaged stretch in the middle does not fail a video: photo-tagger uses the frames
+around it. If no frame decodes, the message is `no frame of the video could be decoded`. A file cut
+short by a failed copy has no index: copy it again. Under `watch`, a video that is still being
+copied waits until it opens. After 10 minutes, the watcher hands it to a batch all the same, and the
+batch reports it as failed.

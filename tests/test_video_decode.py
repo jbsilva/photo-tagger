@@ -4,14 +4,16 @@ import gc
 import shutil
 import sys
 import warnings
+from contextlib import closing
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
-lazy from collections.abc import Iterator
+lazy from collections.abc import Iterable, Iterator
 
 import numpy as np
 import pytest
 lazy from av.container import InputContainer
+lazy from av.packet import Packet
 lazy from av.stream import Disposition
 lazy from av.video.frame import VideoFrame
 lazy from av.video.stream import VideoStream
@@ -23,6 +25,7 @@ from photo_tagger.failures import classify_failure, is_permanent_failure
 pytest.importorskip("av")
 
 from photo_tagger.video.decode import SCORE_SIDE, _movie_stream, frame_time, open_video, probe
+from photo_tagger.video.prepare import prepare_video_for_agent
 
 
 VIDEOS = Path(__file__).parent / "data" / "video"
@@ -31,6 +34,8 @@ _QUARTER_TURN = 90
 _HALF_TURN = 180
 # The exact seeks of test_a_frame_time_seeks_back_to_the_same_frame.
 _SEEKS = 3
+# More than the damaged packets one clip may cost, and far fewer than its seeks could read.
+_FEW_READS = 200
 
 
 def test_probe_reads_the_size_codec_and_duration_of_a_clip() -> None:
@@ -161,29 +166,161 @@ def test_a_clip_with_a_half_turn_is_shown_turned_over() -> None:
     assert flipped < upright
 
 
-def test_a_header_read_decodes_no_frame(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The cache fingerprint and the watcher rely on probe reading the header alone."""
+class _CountedReads:
+    """An open container that notes each packet and each frame read from it."""
+
+    def __init__(self, container: InputContainer, reads: list[object]) -> None:
+        self._container = container
+        self._reads = reads
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._container, name)
+
+    def _noted[T](self, items: Iterable[T]) -> Iterator[T]:
+        for item in items:
+            self._reads.append(item)
+            yield item
+
+    def decode(self, stream: VideoStream) -> Iterator[VideoFrame]:
+        return self._noted(self._container.decode(stream))
+
+    def demux(self, stream: VideoStream) -> Iterator[Packet[VideoStream]]:
+        return self._noted(self._container.demux(stream))
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Return the packets and frames that every video opened from here on is read by."""
     av = pytest.importorskip("av")
-    decodes: list[object] = []
+    noted: list[object] = []
     real_open = av.open
+    monkeypatch.setattr(av, "open", lambda *a, **k: _CountedReads(real_open(*a, **k), noted))
+    return noted
 
-    class Counting:
-        def __init__(self, container: InputContainer) -> None:
-            self._container = container
 
-        def __getattr__(self, name: str) -> object:
-            return getattr(self._container, name)
-
-        def decode(self, stream: VideoStream) -> Iterator[VideoFrame]:
-            decodes.append(stream)
-            return self._container.decode(stream)
-
-    monkeypatch.setattr(av, "open", lambda *a, **k: Counting(real_open(*a, **k)))
-
+def test_a_header_read_decodes_no_frame(reads: list[object]) -> None:
+    """The cache fingerprint and the watcher rely on probe reading the header alone."""
     info = probe(VIDEOS / "portrait.mov")
 
     assert info.rotation == _QUARTER_TURN
-    assert decodes == []
+    assert reads == []
+
+
+def _damaged(source: Path, target: Path, *, start: float, end: float) -> Path:
+    """Copy *source* with the media data between two shares of its packets set to zero."""
+    av = pytest.importorskip("av")
+    container = av.open(str(source))
+    packets = [(p.pos or 0, p.size) for p in container.demux(container.streams.video[0])]
+    container.close()
+    data = bytearray(source.read_bytes())
+    for pos, size in packets[int(len(packets) * start) : int(len(packets) * end)]:
+        data[pos : pos + size] = bytes(size)
+    target.write_bytes(data)
+    return target
+
+
+def test_a_damaged_stretch_costs_its_own_frames_not_the_clip(tmp_path: Path) -> None:
+    """A card error in the middle: a player shows a glitch, and the rest still makes a sheet."""
+    clip = _damaged(VIDEOS / "landscape.mp4", tmp_path / "glitch.mp4", start=0.4, end=0.6)
+
+    assert prepare_video_for_agent(clip).times
+    with open_video(clip) as reader:
+        before = reader.frame_at(1.2, exact=True, tile_side=80)
+        inside = reader.frame_at(2.0, exact=True, tile_side=80)
+        after = reader.frame_at(3.0, exact=False, tile_side=80)
+    assert before is not None
+    assert before.time == pytest.approx(1.2)
+    # The stretch runs from 1.6 s to 2.4 s, and the search goes on to the first frame past it.
+    assert inside is not None
+    assert inside.time == pytest.approx(2.4)
+    assert after is not None
+    assert after.time == pytest.approx(3.0)
+
+
+def _repeated(source: Path, target: Path, *, times: int) -> Path:
+    """Write the packets of *source* to *target* that many *times*, one round after the other."""
+    av = pytest.importorskip("av")
+    with closing(av.open(str(target), "w")) as joined:
+        stream = None
+        for turn in range(times):
+            with closing(av.open(str(source))) as clip:
+                video = clip.streams.video[0]
+                shift = turn * (video.duration or 0)
+                # Opaque: a plain copy asks for the encoder of the codec, which PyAV may lack.
+                stream = stream or joined.add_stream_from_template(video, opaque=True)
+                for packet in clip.demux(video):
+                    if packet.pts is None or packet.dts is None:
+                        continue  # the flush at the end
+                    packet.pts += shift
+                    packet.dts += shift
+                    packet.stream = stream
+                    joined.mux(packet)
+    return target
+
+
+@pytest.mark.parametrize(("start", "sheet"), [(0.0, False), (0.5, True)])
+def test_a_long_clip_damaged_to_its_end_is_read_twice_at_most(
+    tmp_path: Path,
+    reads: list[object],
+    start: float,
+    *,
+    sheet: bool,
+) -> None:
+    """The AV1 decoder reports no damage, so each seek read the rest of the file 7 times or more."""
+    whole = _repeated(VIDEOS / "av1.mp4", tmp_path / "whole.mp4", times=20)
+    reads.clear()
+    clip = _damaged(whole, tmp_path / "gone.mp4", start=start, end=1.0)
+    one_read = len(reads)
+    reads.clear()
+
+    if sheet:
+        assert prepare_video_for_agent(clip).times
+    else:
+        with pytest.raises(VideoDecodeError, match="no frame of the video could be decoded"):
+            prepare_video_for_agent(clip)
+
+    assert 0 < len(reads) <= 2 * one_read
+
+
+def test_a_clip_that_refreshes_strip_by_strip_is_not_taken_for_damaged(tmp_path: Path) -> None:
+    """After a seek, H.264 of this kind gives no frame until each strip was sent once: 120 here."""
+    av = pytest.importorskip("av")
+    if "libx264" not in av.codecs_available:
+        pytest.skip("this PyAV has no H.264 encoder")
+    clip = tmp_path / "strips.mp4"
+    with closing(av.open(str(clip), "w")) as container:
+        stream = container.add_stream(
+            "libx264",
+            rate=30,
+            options={"x264-params": "intra-refresh=1:keyint=130", "sc_threshold": "0"},
+        )
+        context = stream.codec_context
+        context.width, context.height, context.pix_fmt = 1920, 64, "yuv420p"
+        for shade in range(240):
+            picture = np.full((64, 1920, 3), shade, dtype=np.uint8)
+            container.mux(stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")))
+        container.mux(stream.encode(None))
+
+    with open_video(clip) as reader:
+        late = [reader.frame_at(time, exact=True, tile_side=80) for time in (5.0, 6.0, 7.0)]
+
+    assert [frame.time for frame in late if frame] == pytest.approx([5.0, 6.0, 7.0])
+
+
+@pytest.mark.parametrize("name", ["landscape.mp4", "av1.mp4"])
+def test_a_wholly_damaged_clip_fails_soon(tmp_path: Path, reads: list[object], name: str) -> None:
+    """
+    Each seek for a frame would else read on to the end: hours for a long clip on a NAS.
+
+    The H.264 decoder refuses the packets, and the AV1 one takes them and gives no frame.
+    """
+    clip = _damaged(VIDEOS / name, tmp_path / "gone.mp4", start=0.0, end=1.0)
+    reads.clear()
+
+    with pytest.raises(VideoDecodeError, match="no frame of the video could be decoded"):
+        prepare_video_for_agent(clip)
+
+    assert len(reads) < _FEW_READS
 
 
 def test_times_count_from_the_first_frame_of_a_clip_that_starts_late() -> None:

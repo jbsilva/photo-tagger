@@ -13,6 +13,7 @@ The output bytes differ from run to run, so the tests check what a clip holds, n
 | Clip                 | What it is                                                                     |
 | -------------------- | ------------------------------------------------------------------------------ |
 | `landscape.mp4`      | 4 s of H.264, 160x90, a keyframe each second.                                  |
+| `av1.mp4`            | 4 s of AV1, 160x90. Its decoder skips packets of zeros without an error.       |
 | `portrait.mov`       | 2 s of H.264, 160x90 with a 90 degree display matrix: shown as 90x160.         |
 | `upside_down.mp4`    | 1 s with a 180 degree display matrix, as from a camera held upside down.       |
 | `start_offset.mts`   | 4 s of MPEG-TS whose timestamps start at 600 s, as AVCHD cameras write them.   |

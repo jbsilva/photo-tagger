@@ -17,6 +17,7 @@ lazy from collections.abc import Generator, Iterator
 lazy from pathlib import Path
 
 import numpy as np
+from loguru import logger
 lazy import av.container
 lazy import av.rational
 lazy import av.stream
@@ -35,6 +36,10 @@ SCORE_SIDE = 160
 _MATRIX_BYTES = 36
 # How far back, in seconds, a seek that landed past its target tries again (see _frames_from).
 _SEEK_LEADS = (0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
+# Damaged packets in a row, with no frame between them, before a search for a frame ends: about 3 s
+# of video. A clip whose media data is all damaged would else be read from end to end many times,
+# for each of its candidate times.
+_MAX_REFUSED = 100
 # Codecs of still images, which a container can carry as a video stream of one frame (an MKV's
 # cover). MJPEG is left out: old cameras record real movies in it.
 _IMAGE_CODECS = frozenset({"bmp", "gif", "png", "tiff", "webp"})
@@ -67,6 +72,10 @@ class DecodedFrame:
     time: float
     gray: np.ndarray
     rgb: np.ndarray
+
+
+class _TooDamagedError(Exception):
+    """So many packets in a row gave no frame that none is likely to come."""
 
 
 def _decode_error(path: Path, exc: BaseException) -> VideoDecodeError:
@@ -160,6 +169,11 @@ class VideoReader:
         # before the first comes out, so each seek decoded a dozen 4K frames to show one. On 4K
         # HEVC, 27 keyframe seeks took 16 s that way and 0.5 s with slice threads.
         self._stream.codec_context.thread_type = "SLICE"
+        # Packets refused since the last frame, over all seeks: once a clip looks damaged from end
+        # to end, each further seek gives up at its first bad packet, not after 100 more.
+        self._refused = 0
+        # The timestamp from which a read to the end of the file gave no frame (see _decoded).
+        self._silent_from: int | None = None
         self.info = self._read_info()
 
     def _read_info(self) -> VideoInfo:
@@ -189,7 +203,7 @@ class VideoReader:
 
     def frame_at(self, time: float, *, exact: bool, tile_side: int) -> DecodedFrame | None:
         """
-        Decode the frame at *time* seconds, or None past the last frame.
+        Decode the frame at *time* seconds, or None past the last frame or in a damaged stretch.
 
         Without *exact*, the frame is the keyframe at or before *time*: it decodes alone. With
         *exact*, decoding goes on from there to the first frame at or after *time*. *tile_side* is
@@ -198,11 +212,15 @@ class VideoReader:
         # Rounded, not cut: a time read back from a frame's timestamp must seek to that frame,
         # not to the one before it, which sits behind the previous keyframe.
         target = self._origin + round(max(time, 0.0) / self._time_base)
-        frames = self._frames_from(target)
-        for frame in frames:
-            if exact and frame.pts is not None and frame.pts < target:
-                continue
-            return self._arrays(frame, tile_side)
+        if self._silent_from is not None and target >= self._silent_from:
+            return None
+        try:
+            for frame in self._frames_from(target):
+                if exact and frame.pts is not None and frame.pts < target:
+                    continue
+                return self._arrays(frame, tile_side)
+        except _TooDamagedError:
+            logger.debug("video_stretch_too_damaged", file=self._path.name, time=time)
         return None
 
     def _frames_from(self, target: int) -> Iterator[av.video.frame.VideoFrame]:
@@ -211,7 +229,8 @@ class VideoReader:
 
         An MPEG-TS file has no index, so FFmpeg's backward seek can land on the keyframe after the
         target, or past the last frame. Each miss seeks again further back, and at the end from the
-        start of the file, which always lands on the first frame.
+        start of the file, which always lands on the first frame. Raises :class:`VideoDecodeError`
+        when the file has none.
         """
         stream = self._stream
         for lead in _SEEK_LEADS:
@@ -221,14 +240,54 @@ class VideoReader:
                 backward=True,
                 any_frame=False,
             )
-            frames = (frame for frame in self._container.decode(stream) if frame.pts is not None)
+            frames = self._decoded()
             first = next(frames, None)
             if first is not None and first.pts is not None and first.pts <= target:
                 yield first
                 yield from frames
                 return
         self._container.seek(0)
-        yield from (frame for frame in self._container.decode(stream) if frame.pts is not None)
+        frames = self._decoded()
+        first = next(frames, None)
+        if first is None:
+            # The whole file was just read for nothing, and any other seek would read it all again.
+            msg = f"{self._path.name}: no frame of the video could be decoded"
+            raise VideoDecodeError(msg)
+        yield first
+        yield from frames
+
+    def _decoded(self) -> Iterator[av.video.frame.VideoFrame]:
+        """
+        Yield the frames with a timestamp from here on, passing over the packets that are damaged.
+
+        A bad stretch (a card error) costs its own frames, as in a player, not the whole clip.
+
+        The AV1 decoder takes a packet of zeros without an error, so a bad stretch there shows only
+        as silence. (It refuses the healthy packets after a seek that missed the keyframe.) When it
+        lasts to the end of the file, its start is kept: each later seek into it would read the rest
+        of the file again. In H.264, silence is no damage: a clip that refreshes its picture strip
+        by strip gives no frame for up to 240 packets after a seek (in 4K).
+        """
+        silence_is_damage = self._stream.codec_context.codec.canonical_name == "av1"
+        silent = 0
+        silent_from: int | None = None
+        for packet in self._container.demux(self._stream):
+            try:
+                frames = packet.decode()
+            except av.FFmpegError as exc:
+                self._refused += 1
+                if self._refused >= _MAX_REFUSED:
+                    raise _TooDamagedError from exc
+                continue
+            if frames:
+                self._refused = silent = 0
+            elif silence_is_damage:
+                silent_from = silent_from if silent else packet.pts
+                silent += 1
+            yield from (frame for frame in frames if frame.pts is not None)
+        if silent >= _MAX_REFUSED:
+            self._silent_from = silent_from
+            raise _TooDamagedError
 
     def _arrays(self, frame: av.video.frame.VideoFrame, tile_side: int) -> DecodedFrame:
         """Scale *frame* to the two small copies and turn them upright."""
