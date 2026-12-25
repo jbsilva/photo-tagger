@@ -43,6 +43,7 @@ from photo_tagger.metadata import (
     PhotoWrite,
     WritePolicy,
     caption_in_targets,
+    changes_per_file,
     first_caption,
     write_photo,
 )
@@ -124,6 +125,10 @@ class SaveJob:
     keywords: KeywordSet
     title: str | None
     description: str | None
+    # What the photo itself gets under "both" where the title or description above is None because
+    # only the sidecar holds one to keep. That one stays in use, so the window goes on showing it.
+    photo_title: str | None = None
+    photo_description: str | None = None
     # The notice itself is resolved at write time (it needs the capture year). This only says
     # that one goes on, so the No copyright filter lets go of the photo without a rescan.
     copyright: bool = False
@@ -136,9 +141,21 @@ class SaveJob:
     edit_revision: int = 0
 
     @property
+    def only_in_photo(self) -> set[str]:
+        """The captions that go into the photo alone, beside another one that its sidecar keeps."""
+        return {
+            name
+            for name, value, photo in (
+                (FIELD_TITLE, self.title, self.photo_title),
+                (FIELD_DESCRIPTION, self.description, self.photo_description),
+            )
+            if value is None and photo is not None
+        }
+
+    @property
     def edits_written(self) -> set[str]:
-        """The editable fields this job puts on the file as they were edited."""
-        written = {
+        """The editable fields this job puts on a file as they were edited."""
+        written = self.only_in_photo | {
             name
             for name, value in ((FIELD_TITLE, self.title), (FIELD_DESCRIPTION, self.description))
             if value is not None
@@ -182,23 +199,47 @@ def _caption_to_save(
     return "" if cleared and existing else None
 
 
-def _caption_on_targets(
+def _caption_on_target(
     item: PhotoItem,
     field_name: str,
     on_disk: str | None,
-    targets: list[WriteTarget],
+    target: WriteTarget,
 ) -> str | None:
     """
     Return the caption an Overwrite toggle that is off keeps, as the CLI decides it.
 
-    Only a caption in a file the save writes counts (see caption_in_targets): a JPEG saved into
+    Only a caption that counts as held by *target* does (see caption_in_targets): a JPEG saved into
     itself does not keep the title its RAW put in the IMG.xmp the two share. The per-file read is
     only used while it still says what *on_disk* says; a save since then changed the file.
     """
     values = item.existing_caption_sources.get(field_name, [])
     if not item.caption_sources_read or first_caption(values) != on_disk:
         return on_disk
-    return caption_in_targets(values, targets)
+    return caption_in_targets(values, [target])
+
+
+def _captions_to_save(
+    item: PhotoItem,
+    options: SaveOptions,
+    target: WriteTarget,
+) -> tuple[str | None, str | None]:
+    """Resolve the title and the description that a save of *item* puts on *target*."""
+    return (
+        _caption_to_save(
+            item.title,
+            _caption_on_target(item, FIELD_TITLE, item.disk.title, target),
+            write=options.write_title,
+            overwrite=options.overwrite_title,
+            cleared=FIELD_TITLE in item.fields_to_save,
+        ),
+        _caption_to_save(
+            item.description,
+            _caption_on_target(item, FIELD_DESCRIPTION, item.disk.description, target),
+            write=options.write_description,
+            overwrite=options.overwrite_description,
+            cleared=FIELD_DESCRIPTION in item.fields_to_save,
+        ),
+    )
 
 
 def planned_keywords(
@@ -229,25 +270,19 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     carries one.
     """
     keywords = planned_keywords(item, options) if options.write_keywords else KeywordSet()
-    targets = save_targets(options, item.path)
+    *photo, last = save_targets(options, item.path)  # under "both", the photo and its sidecar
+    title, description = _captions_to_save(item, options, last)
+    photo_title, photo_description = (
+        _captions_to_save(item, options, photo[0]) if photo else (None, None)
+    )
     return SaveJob(
         path=item.path,
         edit_revision=item.edit_revision,
         keywords=keywords,
-        title=_caption_to_save(
-            item.title,
-            _caption_on_targets(item, FIELD_TITLE, item.disk.title, targets),
-            write=options.write_title,
-            overwrite=options.overwrite_title,
-            cleared=FIELD_TITLE in item.fields_to_save,
-        ),
-        description=_caption_to_save(
-            item.description,
-            _caption_on_targets(item, FIELD_DESCRIPTION, item.disk.description, targets),
-            write=options.write_description,
-            overwrite=options.overwrite_description,
-            cleared=FIELD_DESCRIPTION in item.fields_to_save,
-        ),
+        title=title,
+        description=description,
+        photo_title=photo_title,
+        photo_description=photo_description,
         copyright=options.writes_notice,
     )
 
@@ -267,14 +302,16 @@ def reports_status(item: PhotoItem, job: SaveJob) -> bool:
     )
 
 
-def with_notice_written(job: SaveJob, extra: Mapping[str, str]) -> SaveJob:
+def with_notice_written(job: SaveJob, changes: PhotoChanges) -> SaveJob:
     """
-    Return *job* saying whether its photo got a notice, now that its tags are resolved.
+    Return *job* saying whether its photo got a notice, now that *changes* holds its tags.
 
     The run decides that a notice goes on, but a template chain with no literal finds nothing on
     some photos and writes none there. Such a photo keeps its place in the No copyright filter. A
-    notice the photo kept was already known, and the Tagged state only ever grows.
+    notice the photo kept was already known, and the Tagged state only ever grows. Under "both", the
+    sidecar's notice is the one in use, so it decides.
     """
+    extra = changes.extra
     notices = (TAG_EXIF_COPYRIGHT, TAG_XMP_RIGHTS, TAG_IPTC_COPYRIGHT_NOTICE)
     written = job.copyright and any(extra.get(tag) for tag in notices)
     return replace(  # NOSONAR S5886 - replace() returns the type of job
@@ -326,7 +363,7 @@ def _unfinished_edits(item: PhotoItem, job: SaveJob) -> set[str]:
 
     Read before the write is folded into *item*, as :func:`clear_left_in_photo` is.
     """
-    unfinished: set[str] = {
+    unfinished = job.only_in_photo | {
         name
         for name, value in ((FIELD_TITLE, job.title), (FIELD_DESCRIPTION, job.description))
         if value == "" and not _clear_reached_every_holder(item, job, name)
@@ -440,7 +477,7 @@ def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
     the read looks for; a copyright stamp alone does not.
     """
     # A cleared keyword list puts no text on the file, so it names no new source.
-    if job.title is None and job.description is None and job.keywords.is_empty():
+    if job.edits_written <= {FIELD_KEYWORDS} and job.keywords.is_empty():
         return
     found = set(item.existing_sources)
     found.update(SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written)
@@ -484,31 +521,42 @@ def save_options_for(item: PhotoItem, options: SaveOptions) -> SaveOptions:
     )
 
 
-def resolve_extra_tags(
+def save_changes(
+    job: SaveJob,
     options: SaveOptions,
-    path: Path,
     sources: Mapping[Path, FieldSources],
-) -> dict[str, str]:
+) -> PhotoChanges:
     """
-    Render one photo's copyright tags, empty when the window writes none.
+    Return everything *job* puts on its photo, with the copyright tags rendered.
 
     *sources* is a batch read of the tags the templates need (see
     :func:`~photo_tagger.metadata.read_field_sources`), so a save pays one ExifTool call for the
-    whole batch. A photo missing from it reads as one with nothing on it. Preserve looks only at the
-    files this save writes.
+    whole batch. A photo missing from it reads as one with nothing on it. Under "both", each file
+    keeps only the notice that counts as its own.
+
+    An empty change is no failure: the copyright was the only thing to write, and the photo already
+    has it.
     """
     fields = options.extra_fields
-    if fields is None or fields.is_empty:
-        return {}
-    found = sources.get(path, FieldSources())
-    return fields.resolve(
-        found.values,
-        existing=found.written(
-            save_targets(options, path),
-            include_photo_for_sidecar=fields.preserve_from_photo,
-        ),
-        photo=str(path),
-    )
+    found = sources.get(job.path, FieldSources())
+
+    def changes_for(target: WriteTarget) -> PhotoChanges:
+        title, description = job.title, job.description
+        if not target.use_sidecar:
+            title = job.photo_title if title is None else title
+            description = job.photo_description if description is None else description
+        return PhotoChanges(
+            keywords=job.keywords,
+            title=title,
+            description=description,
+            extra=(
+                {}
+                if fields is None or fields.is_empty
+                else found.resolve(fields, target, photo=str(job.path))
+            ),
+        )
+
+    return changes_per_file(save_targets(options, job.path), changes_for)
 
 
 def save_targets(options: SaveOptions, path: Path) -> list[WriteTarget]:
@@ -516,29 +564,9 @@ def save_targets(options: SaveOptions, path: Path) -> list[WriteTarget]:
     return plan_writes(path, options.sidecar_mode, options.sidecar_overrides)
 
 
-def _changes(job: SaveJob, extra: Mapping[str, str]) -> PhotoChanges:
-    """Return the changes *job* asks for, with the resolved copyright and credit tags."""
-    return PhotoChanges(
-        keywords=job.keywords,
-        title=job.title,
-        description=job.description,
-        extra=extra,
-    )
-
-
-def writes_nothing(job: SaveJob, extra: Mapping[str, str]) -> bool:
-    """
-    Whether a save has nothing at all to put on the photo.
-
-    That happens when the copyright is the only thing to write and the photo already has it. It is
-    not a failure: the photo is as asked.
-    """
-    return _changes(job, extra).is_empty()
-
-
-def write_save_job(  # noqa: PLR0913 - the job and its options plus three optional run helpers.
-    job: SaveJob,
-    extra: Mapping[str, str],
+def write_save_job(  # noqa: PLR0913 - the change and its options plus three optional run helpers.
+    path: Path,
+    changes: PhotoChanges,
     options: SaveOptions,
     *,
     et: ExifToolLike | None = None,
@@ -546,14 +574,14 @@ def write_save_job(  # noqa: PLR0913 - the job and its options plus three option
     seed_raws: Mapping[Path, Path] | None = None,
 ) -> PhotoWrite:
     """
-    Write one resolved job through :func:`~photo_tagger.metadata.write_photo`, for any save.
+    Write one job's changes through :func:`~photo_tagger.metadata.write_photo`, for any save.
 
     *seed_raws* maps each JPEG of the save to the RAW of the same name, as the CLI's batch does: a
     sidecar the JPEG makes then starts from the RAW's XMP.
 
-    Each file written is recorded in *journal* as it is written, under its lock. A job with nothing
-    to write (see :func:`writes_nothing`) succeeds and touches no file. ExifTool failing to start
-    raises, and each caller logs that in its own words.
+    Each file written is recorded in *journal* as it is written, under its lock. An empty change
+    succeeds and touches no file. ExifTool failing to start raises, and each caller logs that in its
+    own words.
     """
     policy = WritePolicy(
         sidecar_mode=options.sidecar_mode,
@@ -565,7 +593,7 @@ def write_save_job(  # noqa: PLR0913 - the job and its options plus three option
         keep_current=not options.overwrite_keywords,
         seed_raws=seed_raws or {},
     )
-    return write_photo(job.path, _changes(job, extra), policy, et=et, journal=journal)
+    return write_photo(path, changes, policy, et=et, journal=journal)
 
 
 def load_sidecar_overrides(

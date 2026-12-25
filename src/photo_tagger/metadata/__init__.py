@@ -36,6 +36,7 @@ lazy from photo_tagger.metadata.photo_write import (
     PhotoChanges,
     PhotoWrite,
     WritePolicy,
+    changes_per_file,
     plan_photo_write,
     write_photo,
 )
@@ -79,6 +80,7 @@ __all__ = [
     "WritePolicy",
     "WriteResult",
     "caption_in_targets",
+    "changes_per_file",
     "field_values",
     "find_field_presence",
     "find_live_photo_videos",

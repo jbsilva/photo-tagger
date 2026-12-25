@@ -27,7 +27,7 @@ from photo_tagger.config import (
     is_video,
 )
 from photo_tagger.errors import MetadataReadError
-from photo_tagger.fields import SHOWN_FIELDS
+from photo_tagger.fields import SHOWN_FIELDS, ExtraFields
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     FIELD_DESCRIPTION,
@@ -2756,8 +2756,8 @@ def test_field_values_find_a_family_one_group_by_the_tag_name() -> None:
     }
 
 
-def test_field_sources_written_adds_the_photo_to_a_sidecar_unless_opted_out() -> None:
-    """Embedded writes check the photo; sidecar writes check both unless opted out."""
+def test_a_sidecar_counts_the_photo_s_tags_as_its_own_unless_opted_out() -> None:
+    """A write into the photo checks the photo; one into a sidecar checks both unless opted out."""
     from pathlib import Path  # noqa: PLC0415
 
     from photo_tagger.metadata import FieldSources  # noqa: PLC0415
@@ -2766,10 +2766,11 @@ def test_field_sources_written_adds_the_photo_to_a_sidecar_unless_opted_out() ->
     found = FieldSources(image={"EXIF:Copyright": "a"}, sidecar={"XMP:Rights": "b"})
     photo = WriteTarget(path=Path("a.jpg"), use_sidecar=False, existed=True)
     sidecar = WriteTarget(path=Path("a.xmp"), use_sidecar=True, existed=True)
-    assert found.written([photo]) == {"EXIF:Copyright": "a"}
-    assert found.written([sidecar]) == found.values
-    assert found.written([sidecar], include_photo_for_sidecar=False) == {"XMP:Rights": "b"}
-    assert found.written([photo, sidecar]) == found.values
+    fields = ExtraFields(notice="(c)")
+    assert found.held_by(photo, fields) == {"EXIF:Copyright": "a"}
+    assert found.held_by(sidecar, fields) == found.values
+    alone = ExtraFields(notice="(c)", preserve_from_photo=False)
+    assert found.held_by(sidecar, alone) == {"XMP:Rights": "b"}
 
 
 def test_read_field_sources_answers_every_photo_even_when_the_read_fails(tmp_path: Path) -> None:

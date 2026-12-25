@@ -18,6 +18,7 @@ from photo_tagger.metadata import (
     ImageContext,
     PhotoChanges,
     WritePolicy,
+    changes_per_file,
     managed_helper,
     write_photo,
 )
@@ -32,7 +33,7 @@ from photo_tagger.pipeline.context import (
     emit_outcome,
     report_failure,
 )
-from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
+from photo_tagger.pipeline.types import AnalysisCallbacks, PhotoAnalysis, ProcessingOptions
 from photo_tagger.providers import error_text, scrubbed_traceback
 from photo_tagger.vocabulary.sessions import join_shoot
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
@@ -63,40 +64,51 @@ def _existing_caption(
     context: ImageContext,
     field_name: str,
     fallback: str | None,
-    targets: list[WriteTarget],
+    target: WriteTarget,
 ) -> str | None:
     """
     Return the title or description that --preserve-title or --preserve-description keeps.
 
-    Only a caption in a file the save writes counts (see caption_in_targets). A context built
+    Only a caption that counts as held by *target* does (see caption_in_targets). A context built
     without the per-file captions keeps *fallback*, the caption in use.
     """
     values = context.captions.get(field_name)
-    return fallback if values is None else caption_in_targets(values, targets)
+    return fallback if values is None else caption_in_targets(values, [target])
 
 
-def _resolve_extra_tags(
+def _changes_for(
+    target: WriteTarget,
     image_path: Path,
-    context: ImageContext,
+    analysis: PhotoAnalysis,
     options: ProcessingOptions,
-) -> dict[str, str]:
+) -> PhotoChanges:
     """
-    Render this photo's copyright and ``--set`` tags from the tags its template reads.
+    Decide what *target* gets besides keywords: the captions, and the copyright and ``--set`` tags.
 
-    Those tags were read with the rest of *context* (see :func:`_field_tags`), so a notice dated per
-    photo costs no extra exiftool call.
+    Each file keeps what itself holds (see :func:`changes_per_file`). The tags a notice is filled
+    from were read with the rest of the context (see :func:`_field_tags`), so one dated per photo
+    costs no extra exiftool call.
     """
-    if options.extra_fields is None or options.extra_fields.is_empty:
-        return {}
-    sources = context.field_sources
-    targets = plan_writes(image_path, options.sidecar_mode, options.sidecar_overrides)
-    return options.extra_fields.resolve(
-        sources.values,
-        existing=sources.written(
-            targets,
-            include_photo_for_sidecar=options.extra_fields.preserve_from_photo,
+    context, answer = analysis.context, analysis.inference
+    fields = options.extra_fields
+    return PhotoChanges(
+        title=_caption_to_write(
+            answer.title,
+            _existing_caption(context, FIELD_TITLE, context.existing_title, target),
+            write=options.write_title,
+            preserve=options.preserve_existing_title,
         ),
-        photo=str(image_path),
+        description=_caption_to_write(
+            answer.description,
+            _existing_caption(context, FIELD_DESCRIPTION, context.existing_description, target),
+            write=options.write_description,
+            preserve=options.preserve_existing_description,
+        ),
+        extra=(
+            {}
+            if fields is None or fields.is_empty
+            else context.field_sources.resolve(fields, target, photo=str(image_path))
+        ),
     )
 
 
@@ -173,23 +185,12 @@ def _process_photo(
         targets = plan_writes(image_path, options.sidecar_mode, options.sidecar_overrides)
         pending = PendingWrite(
             keywords=keywords,
-            title=analysis.inference.title,
-            description=analysis.inference.description,
+            changes=changes_per_file(
+                targets,
+                lambda target: _changes_for(target, image_path, analysis, options),
+            ),
             existing=context.existing_keywords if options.preserve_existing_kw else KeywordSet(),
             record=record,
-            existing_title=_existing_caption(
-                context,
-                FIELD_TITLE,
-                context.existing_title,
-                targets,
-            ),
-            existing_description=_existing_caption(
-                context,
-                FIELD_DESCRIPTION,
-                context.existing_description,
-                targets,
-            ),
-            extra_tags=_resolve_extra_tags(image_path, context, options),
         )
         if ctx.pending is not None:
             # Session mode: hold the analysis until the whole shoot has one shared vocabulary.
@@ -298,37 +299,21 @@ def write_pending(
     if options.write_keywords and not options.preserve_existing_kw:
         merged_keywords.replace = True
     pending.record.merged_keywords = merged_keywords
-    title = _caption_to_write(
-        pending.title,
-        pending.existing_title,
-        write=options.write_title,
-        preserve=options.preserve_existing_title,
-    )
-    description = _caption_to_write(
-        pending.description,
-        pending.existing_description,
-        write=options.write_description,
-        preserve=options.preserve_existing_description,
-    )
+    changes = pending.changes.with_keywords(merged_keywords)
 
     if options.dry_run:
+        preview = changes.in_any_file()
         logger.info(
             "dry_run_preview",
             file=image_path.name,
-            title=title,
-            description=description,
+            title=preview.title,
+            description=preview.description,
             subject_keywords=merged_keywords.subject,
             hierarchical_keywords=merged_keywords.hierarchical,
-            extra_tags=pending.extra_tags,
+            extra_tags=preview.extra,
         )
         return True
 
-    changes = PhotoChanges(
-        keywords=merged_keywords,
-        title=title,
-        description=description,
-        extra=pending.extra_tags,
-    )
     policy = WritePolicy(
         sidecar_mode=options.sidecar_mode,
         sidecar_overrides=options.sidecar_overrides,

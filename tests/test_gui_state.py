@@ -150,13 +150,12 @@ from photo_tagger.gui_state.saving import (
     photo_item_to_report_row,
     photos_to_save,
     reports_status,
-    resolve_extra_tags,
+    save_changes,
     save_options_for,
     sidecar_overrides_summary,
     with_notice_written,
     with_targets_written,
     write_save_job,
-    writes_nothing,
 )
 from photo_tagger.gui_state.selection import (
     FILTER_ALL,
@@ -240,6 +239,7 @@ from photo_tagger.metadata import (
     CaptionValue,
     FieldSources,
     ImageContext,
+    PhotoChanges,
 )
 from photo_tagger.metadata.undo import CHANGED, DELETED, RESTORED, UndoResult, WriteRecord
 from photo_tagger.metadata.write_plan import WriteTarget
@@ -2985,8 +2985,8 @@ def _taken(year: int) -> FieldSources:
     return FieldSources(image={"EXIF:DateTimeOriginal": f"{year}:05:04 10:00:00"})
 
 
-_EMBEDDED = [WriteTarget(path=Path("/a.jpg"), use_sidecar=False, existed=True)]
-_SIDECAR = [WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=False)]
+_EMBEDDED = WriteTarget(path=Path("/a.jpg"), use_sidecar=False, existed=True)
+_SIDECAR = WriteTarget(path=Path("/a.xmp"), use_sidecar=True, existed=False)
 
 
 def _copyright_options(**kwargs: object) -> SaveOptions:
@@ -3093,28 +3093,28 @@ def test_a_field_emptied_by_hand_clears_what_the_file_holds() -> None:
     assert build_save_job(blank, SaveOptions(overwrite_title=True)).title is None
 
 
-def test_resolve_extra_tags_dates_the_notice_by_the_photo() -> None:
+def test_save_changes_dates_the_notice_by_the_photo() -> None:
     """The year comes from the batch read, so one photo's notice is not another's."""
     old, new = Path("/photos/old.jpg"), Path("/photos/new.jpg")
     options = _copyright_options()
     sources = {old: _taken(2011), new: _taken(2025)}
 
-    assert resolve_extra_tags(options, old, sources)["EXIF:Copyright"] == (
+    assert save_changes(_job(old), options, sources).extra["EXIF:Copyright"] == (
         "Copyright (c) 2011 Ada Lovelace"
     )
-    assert resolve_extra_tags(options, new, sources)["EXIF:Copyright"] == (
+    assert save_changes(_job(new), options, sources).extra["EXIF:Copyright"] == (
         "Copyright (c) 2025 Ada Lovelace"
     )
 
 
-def test_resolve_extra_tags_is_empty_without_a_copyright() -> None:
+def test_save_changes_has_no_extra_tags_without_a_copyright() -> None:
     """The usual save resolves nothing, so it pays no read and writes no extra tag."""
-    assert resolve_extra_tags(SaveOptions(), Path("/photos/a.jpg"), {}) == {}
+    assert save_changes(_job(Path("/photos/a.jpg")), SaveOptions(), {}).extra == {}
 
 
-def test_resolve_extra_tags_leaves_an_undated_photo_undated() -> None:
+def test_save_changes_leaves_an_undated_photo_undated() -> None:
     """A photo missing from the read gets a notice without a year, never today's."""
-    tags = resolve_extra_tags(_copyright_options(), Path("/photos/a.jpg"), {})
+    tags = save_changes(_job(Path("/photos/a.jpg")), _copyright_options(), {}).extra
     assert tags["EXIF:Copyright"] == "Copyright (c) Ada Lovelace"
 
 
@@ -3206,15 +3206,18 @@ def test_copyright_summary_lists_every_tag_for_a_real_year() -> None:
 def test_planned_copyright_shows_the_xmp_wording_for_the_photo() -> None:
     """The detail pane compares this with the file's notice, which is read XMP first."""
     fields = ExtraFields(notice="(c) {year} Ada", rights="© {year} Ada")
-    assert planned_copyright(fields, _taken(2019)) == "© 2019 Ada"
-    assert planned_copyright(ExtraFields(notice="(c) {year} Ada"), _taken(2019)) == "(c) 2019 Ada"
+    assert planned_copyright(fields, _taken(2019), _EMBEDDED) == "© 2019 Ada"
+    assert (
+        planned_copyright(ExtraFields(notice="(c) {year} Ada"), _taken(2019), _EMBEDDED)
+        == "(c) 2019 Ada"
+    )
 
 
 def test_planned_copyright_is_none_without_a_notice() -> None:
     """No settings, or a name alone, put no notice on the photo."""
-    assert planned_copyright(None, _taken(2019)) is None
-    assert planned_copyright(ExtraFields(), _taken(2019)) is None
-    assert planned_copyright(ExtraFields(artist="Ada Lovelace"), _taken(2019)) is None
+    assert planned_copyright(None, _taken(2019), _EMBEDDED) is None
+    assert planned_copyright(ExtraFields(), _taken(2019), _EMBEDDED) is None
+    assert planned_copyright(ExtraFields(artist="Ada Lovelace"), _taken(2019), _EMBEDDED) is None
 
 
 def test_keeps_copyright_when_the_photo_has_a_notice_and_preserve_is_on() -> None:
@@ -3251,44 +3254,91 @@ def test_capture_year_reads_the_first_usable_date() -> None:
     assert capture_year(FieldSources(image={"File:FileModifyDate": "2025:01:01"})) is None
 
 
-def test_writes_nothing_only_when_the_job_and_the_copyright_are_both_empty() -> None:
+def test_save_changes_are_empty_only_without_a_field_and_a_copyright() -> None:
     """A photo that keeps its notice and gets no generated field is done, not failed."""
-    bare = SaveJob(path=Path("/a.jpg"), keywords=KeywordSet(), title=None, description=None)
-    assert writes_nothing(bare, {})
-    assert not writes_nothing(bare, {"EXIF:Artist": "Ada"})
-    assert not writes_nothing(replace(bare, title="T"), {})
+    bare = _job(Path("/a.jpg"))
+    assert save_changes(bare, SaveOptions(), {}).is_empty()
+    assert not save_changes(bare, _copyright_options(), {}).is_empty()
+    assert not save_changes(replace(bare, title="T"), SaveOptions(), {}).is_empty()
+
+
+def test_a_save_into_both_files_lets_each_keep_only_what_it_holds() -> None:
+    """The photo lacks the title and the notice of its sidecar, so it gets the new ones."""
+    item = _proposed_item()
+    item.disk = replace(item.disk, title="Sidecar Title")
+    item.existing_caption_sources = {
+        FIELD_TITLE: [CaptionValue(value="Sidecar Title", source=SOURCE_SIDECAR)],
+    }
+    item.caption_sources_read = True
+    options = replace(_copyright_options(), overwrite_title=False, sidecar_mode="both")
+    sources = {item.path: FieldSources(sidecar={"XMP:Rights": "(c) 2011 Grace"})}
+
+    job = build_save_job(item, options)
+    changes = save_changes(job, options, sources)
+
+    assert (changes.title, changes.extra.get(TAG_XMP_RIGHTS)) == (None, None)
+    assert changes.in_photo is not None
+    assert changes.in_photo.title == "New Title"
+    assert changes.in_photo.extra[TAG_XMP_RIGHTS] == "Copyright (c) Ada Lovelace"
+    assert changes.keywords == changes.in_photo.keywords
+    # The sidecar's title and notice stay the ones in use, so the window goes on showing them.
+    written = with_notice_written(job, changes)
+    assert (written.title, written.copyright, written.notice) == (None, False, None)
+
+
+def test_a_caption_typed_for_the_photo_alone_is_news_and_stays_to_be_finished() -> None:
+    """Save This Photo found nothing to save, and Save Selected wrote it but never said so."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        title="Photo Title",
+        edited_fields={FIELD_TITLE},
+        disk=MetadataSnapshot(title="Sidecar Title"),
+        existing_caption_sources={FIELD_TITLE: [CaptionValue("Sidecar Title", SOURCE_SIDECAR)]},
+        caption_sources_read=True,
+        existing_sources=[SOURCE_SIDECAR],
+        sources_read=True,
+    )
+    options = SaveOptions(sidecar_mode="both", overwrite_title=False)
+
+    job = build_save_job(item, save_options_for(item, options))
+    assert reports_status(item, job)
+    apply_write_result(item, with_targets_written(job, [_EMBEDDED]), ok=True)
+
+    assert (item.status, item.edited) == (SAVED, False)
+    assert item.existing_sources == [SOURCE_IMAGE, SOURCE_SIDECAR]
+    # The sidecar's title is still the one in use, so a save that overwrites has it to replace.
+    assert item.disk.title == "Sidecar Title"
+    again = build_save_job(item, save_options_for(item, replace(options, overwrite_title=True)))
+    assert again.title == "Photo Title"
 
 
 def test_write_save_job_touches_no_file_when_there_is_nothing_to_write() -> None:
     """A photo that keeps its notice and gets no generated field is a save that worked."""
-    bare = SaveJob(path=Path("/a.jpg"), keywords=KeywordSet(), title=None, description=None)
     with patch("photo_tagger.metadata.photo_write.write_metadata") as write:
-        assert write_save_job(bare, {}, SaveOptions()) == (True, [])
+        assert write_save_job(Path("/a.jpg"), PhotoChanges(), SaveOptions()) == (True, [])
     write.assert_not_called()
 
 
 def test_write_save_job_passes_the_raw_a_jpeg_shares_its_sidecar_with() -> None:
     """As in the CLI: a sidecar the JPEG makes starts from its RAW's XMP."""
     jpeg, raw = Path("/IMG.JPG"), Path("/IMG.CR3")
-    job = SaveJob(path=jpeg, keywords=KeywordSet(), title="T", description=None)
     with patch("photo_tagger.gui_state.saving.write_photo") as write:
-        write_save_job(job, {}, SaveOptions(), seed_raws={jpeg: raw})
+        write_save_job(jpeg, PhotoChanges(title="T"), SaveOptions(), seed_raws={jpeg: raw})
 
     assert write.call_args.args[2].seed_raws == {jpeg: raw}
 
 
 def test_write_save_job_hands_the_save_options_to_the_writer() -> None:
     """The single save and the batch write a photo the same way: through these options."""
-    job = SaveJob(path=Path("/a.jpg"), keywords=KeywordSet(), title="T", description=None)
+    changes = PhotoChanges(title="T")
     options = SaveOptions(sidecar_mode="both", backup=False)
     with patch(
         "photo_tagger.gui_state.saving.write_photo",
         return_value=(True, []),
     ) as write:
-        assert write_save_job(job, {"EXIF:Artist": "Ada"}, options) == (True, [])
-    _path, changes, policy = write.call_args.args
-    assert (policy.sidecar_mode, policy.backup, changes.title) == ("both", False, "T")
-    assert changes.extra == {"EXIF:Artist": "Ada"}
+        assert write_save_job(Path("/a.jpg"), changes, options) == (True, [])
+    _path, written, policy = write.call_args.args
+    assert (policy.sidecar_mode, policy.backup, written) == ("both", False, changes)
 
 
 @pytest.mark.parametrize(("overwrite", "keep_current"), [(False, True), (True, False)])
@@ -3303,17 +3353,12 @@ def test_write_save_job_keeps_what_the_file_holds_now_unless_overwriting(
     The pipeline already did; the window wrote each photo from its own old read, so saving the JPEG
     dropped the keywords the RAW had just saved.
     """
-    job = SaveJob(
-        path=Path("/a.jpg"),
-        keywords=KeywordSet(subject=["Bird"]),
-        title=None,
-        description=None,
-    )
+    changes = PhotoChanges(keywords=KeywordSet(subject=["Bird"]))
     with patch(
         "photo_tagger.gui_state.saving.write_photo",
         return_value=(True, []),
     ) as write:
-        write_save_job(job, {}, SaveOptions(overwrite_keywords=overwrite))
+        write_save_job(Path("/a.jpg"), changes, SaveOptions(overwrite_keywords=overwrite))
     assert write.call_args.args[2].keep_current is keep_current
 
 
@@ -3615,21 +3660,25 @@ def _job(
     )
 
 
+_CREATOR_ONLY = PhotoChanges(extra={"XMP-dc:Creator": "Ada"})
+
+
 def test_with_notice_written_follows_what_the_photo_got(tmp_path: Path) -> None:
     """A run writes a notice, but a chain with no literal can find nothing on one photo."""
     job = _job(tmp_path / "a.jpg", copyright_notice=True)
 
-    assert with_notice_written(job, {TAG_XMP_RIGHTS: "(c) 2011 Ada"}).copyright is True
-    assert with_notice_written(job, {"XMP-dc:Creator": "Ada"}).copyright is False
+    notice = PhotoChanges(extra={TAG_XMP_RIGHTS: "(c) 2011 Ada"})
+    assert with_notice_written(job, notice).copyright is True
+    assert with_notice_written(job, _CREATOR_ONLY).copyright is False
     # A run that writes no notice never claims one, whatever the tags hold.
     plain = _job(tmp_path / "a.jpg")
-    assert with_notice_written(plain, {"EXIF:Copyright": "(c)"}).copyright is False
+    assert with_notice_written(plain, notice).copyright is False
 
 
 def test_a_photo_left_without_a_notice_stays_in_the_no_copyright_filter(tmp_path: Path) -> None:
     """The C badge and the filter follow the notice the photo got, not the one the run meant."""
     item = PhotoItem(path=tmp_path / "a.jpg", known_fields=set())
-    job = with_notice_written(_job(item.path, copyright_notice=True), {"XMP-dc:Creator": "Ada"})
+    job = with_notice_written(_job(item.path, copyright_notice=True), _CREATOR_ONLY)
 
     apply_write_result(item, job, ok=True)
 
@@ -3647,7 +3696,9 @@ def test_a_sidecar_write_shows_up_in_the_existing_sources(tmp_path: Path) -> Non
     sidecar = WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False)
     job = with_notice_written(
         _job(photo, title="T", copyright_notice=True),
-        {TAG_XMP_RIGHTS: "(c) 2026 Ada", "EXIF:Copyright": "(c) 2026 Ada (EXIF)"},
+        PhotoChanges(
+            extra={TAG_XMP_RIGHTS: "(c) 2026 Ada", "EXIF:Copyright": "(c) 2026 Ada (EXIF)"},
+        ),
     )
 
     apply_write_result(item, with_targets_written(job, [sidecar]), ok=True)
@@ -3665,7 +3716,7 @@ def test_a_failed_or_stamp_only_write_leaves_the_existing_sources(tmp_path: Path
     assert failed.existing_sources == []
 
     stamped = PhotoItem(path=photo, disk=MetadataSnapshot(copyright="(c) Kept"))
-    stamp = with_notice_written(_job(photo, copyright_notice=True), {"XMP-dc:Creator": "Ada"})
+    stamp = with_notice_written(_job(photo, copyright_notice=True), _CREATOR_ONLY)
     apply_write_result(stamped, with_targets_written(stamp, [sidecar]), ok=True)
     assert stamped.existing_sources == []
     assert stamped.disk.copyright == "(c) Kept"
@@ -3770,14 +3821,14 @@ def test_clearing_every_keyword_with_overwrite_on_is_a_real_save() -> None:
     )
     job = build_save_job(item, SaveOptions(overwrite_keywords=True))
     assert job.keywords.replace is True
-    assert not writes_nothing(job, {})
+    assert not save_changes(job, SaveOptions(), {}).is_empty()
 
 
 def test_a_merge_save_with_no_keywords_still_writes_nothing() -> None:
     """Without Overwrite, an empty list keeps the file's keywords, so there is nothing to write."""
     item = PhotoItem(path=Path("/a.jpg"), disk=MetadataSnapshot(keywords=KeywordSet()))
     job = build_save_job(item, SaveOptions(overwrite_keywords=False))
-    assert writes_nothing(job, {})
+    assert save_changes(job, SaveOptions(), {}).is_empty()
 
 
 def _ready(path: str) -> PhotoItem:
@@ -4218,7 +4269,7 @@ def test_a_title_cleared_in_the_sidecar_alone_still_shows_the_photo_s_own() -> N
     The Existing column read "" until the photo was opened again, and then the title was back.
     """
     item = _titled_in_photo()
-    job = with_targets_written(build_save_job(item, SaveOptions()), _SIDECAR)
+    job = with_targets_written(build_save_job(item, SaveOptions()), [_SIDECAR])
 
     assert clear_left_in_photo(item, job)
     apply_write_result(item, job, ok=True)
@@ -4228,7 +4279,7 @@ def test_a_title_cleared_in_the_sidecar_alone_still_shows_the_photo_s_own() -> N
 def test_a_title_cleared_in_the_photo_itself_is_gone() -> None:
     """Written into the image file, the clear reaches the one file that held the title."""
     item = _titled_in_photo()
-    job = with_targets_written(build_save_job(item, SaveOptions()), _EMBEDDED)
+    job = with_targets_written(build_save_job(item, SaveOptions()), [_EMBEDDED])
 
     assert not clear_left_in_photo(item, job)
     apply_write_result(item, job, ok=True)
@@ -4248,7 +4299,7 @@ def _tagged_in_photo(*keywords: str) -> PhotoItem:
     )
 
 
-@pytest.mark.parametrize("targets", [_SIDECAR, []], ids=["sidecar", "no-sidecar-yet"])
+@pytest.mark.parametrize("targets", [[_SIDECAR], []], ids=["sidecar", "no-sidecar-yet"])
 def test_keywords_cleared_in_the_sidecar_alone_can_still_be_cleared_in_the_photo(
     targets: list[WriteTarget],
 ) -> None:
@@ -4264,14 +4315,14 @@ def test_keywords_cleared_in_the_sidecar_alone_can_still_be_cleared_in_the_photo
     again = build_save_job(item, save_options_for(item, options))
     assert again.edits_written == {FIELD_KEYWORDS}
     item.existing_sources, item.sources_read = [SOURCE_IMAGE], True  # as the reread finds it
-    apply_write_result(item, with_targets_written(again, _EMBEDDED), ok=True)
+    apply_write_result(item, with_targets_written(again, [_EMBEDDED]), ok=True)
     assert item.fields_to_save == set()
 
 
 def test_a_title_cleared_in_the_sidecar_alone_can_still_be_cleared_in_the_photo() -> None:
     """The second save took the empty title for "leave it", so the photo kept its own."""
     item = _titled_in_photo()
-    job = with_targets_written(build_save_job(item, SaveOptions()), _SIDECAR)
+    job = with_targets_written(build_save_job(item, SaveOptions()), [_SIDECAR])
     apply_write_result(item, job, ok=True)
 
     assert not item.edited
@@ -4282,14 +4333,14 @@ def test_a_keyword_a_merge_kept_goes_once_overwrite_is_on() -> None:
     """The pane shows the deleted keyword as a change, yet Save This Photo left it on the file."""
     item = _tagged_in_photo("Beach")
     merge, overwrite = SaveOptions(), SaveOptions(overwrite_keywords=True)
-    job = with_targets_written(build_save_job(item, save_options_for(item, merge)), _EMBEDDED)
+    job = with_targets_written(build_save_job(item, save_options_for(item, merge)), [_EMBEDDED])
     apply_write_result(item, job, ok=True)
     assert not item.edited
 
     again = build_save_job(item, save_options_for(item, overwrite))
     assert again.keywords.replace
     assert again.keywords.subject == ["Beach"]
-    apply_write_result(item, with_targets_written(again, _EMBEDDED), ok=True)
+    apply_write_result(item, with_targets_written(again, [_EMBEDDED]), ok=True)
     assert item.fields_to_save == set()
 
 
@@ -4298,7 +4349,7 @@ def test_a_keyword_a_merge_added_is_done() -> None:
     item = _tagged_in_photo("Sunset", "Beach", "Heron")
     job = with_targets_written(
         build_save_job(item, save_options_for(item, SaveOptions())),
-        _EMBEDDED,
+        [_EMBEDDED],
     )
 
     apply_write_result(item, job, ok=True)

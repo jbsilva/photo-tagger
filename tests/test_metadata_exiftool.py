@@ -7,6 +7,7 @@ to real (small) JPEG files in a tmp directory.
 
 import contextlib
 import os
+import re
 import shutil
 import signal
 import stat
@@ -23,10 +24,14 @@ from unittest.mock import patch
 import pillow_heif
 import pytest
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
+from fakes import fake_agent_factory
 from loguru import logger
 from PIL import Image
 
-from photo_tagger.cli import app as main_module
+from photo_tagger.cli import (
+    app as main_module,
+    run as cli_run,
+)
 from photo_tagger.config import NON_RAW_EXTENSIONS, TAG_EXIF_DATE_TIME_ORIGINAL, SidecarMode
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
@@ -1277,7 +1282,7 @@ def test_the_installed_exiftool_meets_the_minimum_version() -> None:
 
 def test_window_saves_of_a_raw_and_jpeg_pair_keep_each_others_keywords(tmp_path: Path) -> None:
     """Both photos were generated against the same old read; the second save keeps the first's."""
-    from photo_tagger.gui_state.saving import SaveJob, SaveOptions, write_save_job  # noqa: PLC0415
+    from photo_tagger.gui_state.saving import SaveOptions, write_save_job  # noqa: PLC0415
 
     jpeg = _write_jpeg(tmp_path / "IMG.jpg")
     raw = tmp_path / "IMG.cr3"
@@ -1285,13 +1290,8 @@ def test_window_saves_of_a_raw_and_jpeg_pair_keep_each_others_keywords(tmp_path:
     assert write_metadata(jpeg, KeywordSet(subject=["A"]), backup=False)
     options = SaveOptions(backup=False)
     for photo, keyword in ((raw, "C"), (jpeg, "B")):
-        job = SaveJob(
-            path=photo,
-            keywords=KeywordSet(subject=["A", keyword]),
-            title=None,
-            description=None,
-        )
-        ok, _ = write_save_job(job, {}, options)
+        changes = PhotoChanges(keywords=KeywordSet(subject=["A", keyword]))
+        ok, _ = write_save_job(photo, changes, options)
         assert ok
     assert sorted(read_image_context(jpeg).existing_keywords.subject) == ["A", "B", "C"]
 
@@ -1796,6 +1796,30 @@ def test_set_writes_the_readable_photos_of_a_batch(
     assert notice.value == "(c) Ada"
 
 
+def test_a_dry_run_into_both_files_shows_the_notice_that_the_sidecar_gets(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The photo's own notice hid it, though catalogs read the sidecar first."""
+    img = _write_jpeg(tmp_path / "IMG.jpg")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.execute("-o", str(tmp_path / "IMG.xmp"), "-XMP-dc:Creator=Grace", str(img))
+
+    main_module.app(
+        [
+            *("set", "--input", str(img), "--sidecar-mode", "both", "--dry-run"),
+            *("--artist", "Ada", "--copyright", "(c) {artist}"),
+        ],
+        result_action="return_value",
+    )
+
+    rows = [" ".join(re.findall(r"[^│\s]+", row)) for row in capsys.readouterr().out.splitlines()]
+    assert "XMP-dc:Rights-x-default (c) Grace" in rows
+    # Only the photo gets these: a sidecar holds no EXIF, and it keeps its own creator.
+    assert "EXIF:Copyright (c) Ada" in rows
+    assert "XMP-dc:Creator Ada" in rows
+
+
 def test_a_strict_read_refuses_a_photo_that_is_gone(tmp_path: Path) -> None:
     """Empty data for a vanished file looked like a photo with nothing on it."""
     with pytest.raises(MetadataReadError, match="gone"):
@@ -1928,6 +1952,70 @@ def test_a_jpeg_that_makes_the_shared_sidecar_starts_it_from_the_raw(tmp_path: P
         [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:Rating", "XMP:Subject"])
     assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rating the RAW carried
     assert tags["XMP:Subject"] == "Heron"
+
+
+def _notice_and_title(path: Path) -> tuple[str | None, str | None]:
+    """Return the XMP rights and title that *path* itself holds."""
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(path)], ["XMP-dc:Rights", "XMP-dc:Title"])
+    return tags.get("XMP:Rights"), tags.get("XMP:Title")
+
+
+_STAMP_BOTH = ("--sidecar-mode=both", "--artist=Ada", "--copyright=(c) {year} {artist}")
+
+
+def _tag_both(*photos: Path) -> None:
+    """Run ``tag`` on *photos* into the photo and its sidecar, keeping each notice and title."""
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=fake_agent_factory(title="AI title")),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.app([*(f"--input={path}" for path in photos), *_STAMP_BOTH, "--preserve-title"])
+
+
+@pytest.mark.parametrize("first", ["IMG.jpg", "IMG.dng"])
+def test_both_files_of_a_pair_get_the_notice_and_the_title(tmp_path: Path, first: str) -> None:
+    """The first file's notice in the shared sidecar passed for one on the second file."""
+    photos = [_write_jpeg(tmp_path / "IMG.jpg"), tmp_path / "IMG.dng"]
+    Image.new("RGB", (4, 4)).save(photos[1], format="TIFF")  # as a DNG is, to ExifTool
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags(
+            [str(path) for path in photos],
+            {"EXIF:DateTimeOriginal": "2024:05:04 03:02:01"},
+            params=["-overwrite_original"],
+        )
+
+    _tag_both(*sorted(photos, key=lambda path: path.name != first))
+
+    for path in (*photos, tmp_path / "IMG.xmp"):
+        assert _notice_and_title(path) == ("(c) 2024 Ada", "AI title"), path.name
+
+
+@pytest.mark.parametrize("command", ["tag", "set"])
+def test_mode_both_stamps_a_photo_whose_notice_is_only_in_its_sidecar(
+    tmp_path: Path,
+    command: str,
+) -> None:
+    """The photo is the file people share, and it went out with no credit; the sidecar keeps its."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    assert write_metadata(
+        photo,
+        KeywordSet(),
+        title="My own title",
+        extra={TAG_XMP_RIGHTS: "(c) 2011 Grace"},
+    )
+
+    if command == "tag":
+        _tag_both(photo)
+        in_photo = ("(c) Ada", "AI title")
+    else:
+        with contextlib.suppress(SystemExit):
+            main_module.app(["set", f"--input={photo}", *_STAMP_BOTH])
+        in_photo = ("(c) Ada", None)
+
+    assert _notice_and_title(photo) == in_photo
+    assert _notice_and_title(tmp_path / "IMG.xmp") == ("(c) 2011 Grace", "My own title")
 
 
 def test_a_jpeg_does_not_seed_from_a_raw_with_a_sidecar_of_its_own(tmp_path: Path) -> None:

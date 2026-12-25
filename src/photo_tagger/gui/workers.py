@@ -45,11 +45,10 @@ from photo_tagger.gui_state.runs import (
 from photo_tagger.gui_state.saving import (
     SaveJob,
     SaveOptions,
-    resolve_extra_tags,
+    save_changes,
     with_notice_written,
     with_targets_written,
     write_save_job,
-    writes_nothing,
 )
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_sessions
 from photo_tagger.i18n import _, ngettext
@@ -554,12 +553,12 @@ class SaveWorker(QObject):
             ok, targets = False, []
             try:
                 if job.path not in unreadable:
-                    extra = resolve_extra_tags(self._options, job.path, sources)
-                    resolved_job = with_notice_written(job, extra)
-                    kept = writes_nothing(job, extra)
+                    changes = save_changes(job, self._options, sources)
+                    resolved_job = with_notice_written(job, changes)
+                    kept = changes.is_empty()
                     ok, targets = write_save_job(
-                        job,
-                        extra,
+                        job.path,
+                        changes,
                         self._options,
                         et=helper,
                         journal=self._journal,

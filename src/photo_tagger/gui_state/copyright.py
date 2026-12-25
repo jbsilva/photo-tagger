@@ -101,32 +101,29 @@ def copyright_summary(fields: ExtraFields | None, year: int) -> str:
 def planned_copyright(
     fields: ExtraFields | None,
     sources: FieldSources,
-    targets: Iterable[WriteTarget] = (),
+    target: WriteTarget,
 ) -> str | None:
     """
-    Return the notice a save to *targets* puts on a photo, or None when it writes none.
+    Return the notice a save puts on *target*, or None when it writes none.
 
     The XMP wording comes first, the same order the Existing side reads the file in, so the two
     columns compare like with like.
     """
     if fields is None or fields.is_empty:
         return None
-    payload = fields.resolve(
-        sources.values,
-        existing=sources.written(targets, include_photo_for_sidecar=fields.preserve_from_photo),
-    )
+    payload = sources.resolve(fields, target)
     return payload.get(TAG_XMP_RIGHTS) or payload.get(TAG_EXIF_COPYRIGHT) or None
 
 
 def keeps_copyright(
     fields: ExtraFields | None,
     sources: FieldSources,
-    targets: Iterable[WriteTarget] = (),
+    target: WriteTarget,
 ) -> bool:
-    """Whether a save to *targets* keeps the notice: those files have one, and preserve is on."""
+    """Whether a save keeps the notice of *target*: it has one, and preserve is on."""
     if fields is None:
         return False
-    existing = sources.written(targets, include_photo_for_sidecar=fields.preserve_from_photo)
+    existing = sources.held_by(target, fields)
     return (
         fields.preserve
         and fields.writes_notice

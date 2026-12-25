@@ -591,10 +591,11 @@ class DetailPane(QScrollArea):
         self._show_destination(photo_destination(targets, backup=options.backup))
         fields = options.extra_fields
         sources = self._item.field_sources
-        if keeps_copyright(fields, sources, targets):
+        # The last target is the sidecar, when the save writes one: its notice is the one in use.
+        if keeps_copyright(fields, sources, targets[-1]):
             self._planned_copyright.setText(_("(keeps the notice it has)"))
             return
-        planned = planned_copyright(fields, sources, targets)
+        planned = planned_copyright(fields, sources, targets[-1])
         self._planned_copyright.setText(planned or _("(not written)"))
 
     def _show_destination(self, destination: Destination) -> None:

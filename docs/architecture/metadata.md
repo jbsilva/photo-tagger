@@ -222,7 +222,10 @@ becomes the name. A placeholder is a chain of tags and quoted fallbacks, and
 `ExtraFields.source_tags` names every tag the templates read. The pipeline adds them to the context
 read it makes anyway, so a dated notice costs no extra ExifTool call. `set` and a GUI save read them
 in one batch before the writes. The file's mtime never dates a notice. With `preserve` on (the
-default), a photo that already has a notice or a creator keeps it.
+default), a photo that already has a notice or a creator keeps it. Each file of a save decides for
+itself (`FieldSources.resolve`, once per `WriteTarget`): with `--sidecar-mode both`, a notice that
+only the sidecar holds does not stop the one that goes into the photo. `PhotoChanges.in_photo`
+carries what the photo gets when it is not the same.
 
 ### Sidecar or embedded
 

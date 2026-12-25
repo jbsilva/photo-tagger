@@ -12,7 +12,7 @@ from photo_tagger.config import media_kind
 from photo_tagger.failures import failure_type
 from photo_tagger.pipeline.types import BatchTotals, ImageOutcome, ProcessingOptions
 from photo_tagger.vocabulary import record_dropped_terms
-lazy from photo_tagger.metadata import ImageContext
+lazy from photo_tagger.metadata import ImageContext, PhotoChanges
 lazy from photo_tagger.metadata.undo import UndoJournal
 lazy from photo_tagger.models import InferenceResult, KeywordSet
 lazy from photo_tagger.pacing import Pacer
@@ -125,23 +125,19 @@ class PendingWrite:
     """
     One analyzed photo waiting for its session to finish before it is written.
 
-    Holds everything the write still needs: the keywords (which harmonization may rewrite), the two
-    text fields, what the photo already carries in all three (to merge keywords into, and to decide
-    whether a preserved title or description is written at all), and the record the deferred
+    Holds everything the write still needs: the keywords (which harmonization may rewrite), those
+    the photo already carries, to merge them into, and the record the deferred
     :class:`ImageOutcome` is built from.
 
-    ``extra_tags`` is resolved here rather than at write time because its copyright notice is filled
-    from this photo's own tags (its capture date, above all), read with the rest of its context.
+    ``changes`` is the rest of the write: the captions that are not kept, and the copyright. It is
+    resolved here rather than at write time because the notice is filled from this photo's own tags
+    (its capture date, above all), read with the rest of its context.
     """
 
     keywords: list[str]
-    title: str
-    description: str
+    changes: PhotoChanges
     existing: KeywordSet
     record: PhotoRecord
-    existing_title: str | None = None
-    existing_description: str | None = None
-    extra_tags: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

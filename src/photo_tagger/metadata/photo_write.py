@@ -6,14 +6,14 @@ used to assemble their writes each in its own way, and differed on an empty writ
 photo, one skipped it), on refused values, and on what the undo journal recorded.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
-lazy from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable, Mapping, Sequence
 lazy from pathlib import Path
 
 from loguru import logger
 
-from photo_tagger.metadata.codec import build_write_payload
+from photo_tagger.metadata.codec import build_write_payload, sidecar_writable
 from photo_tagger.metadata.exiftool_io import ExifToolLike, target_lock
 from photo_tagger.metadata.tags import WriteResult
 from photo_tagger.metadata.write import file_state, write_metadata
@@ -31,12 +31,46 @@ class PhotoChanges:
     Each caption has three states: None keeps what the file holds, "" clears it, and any other
     text replaces it. The keywords say themselves whether they merge or replace (see
     :class:`KeywordSet`). *extra* is the resolved copyright and ``--set`` tags, applied last.
+
+    *in_photo* is what the photo itself gets instead, under "both": each file keeps its own notice
+    and captions, so one that only the sidecar holds still goes into the photo. None when the two
+    files get the same. :func:`changes_per_file` fills it in.
     """
 
     keywords: KeywordSet = field(default_factory=KeywordSet)
     title: str | None = None
     description: str | None = None
     extra: Mapping[str, str] = field(default_factory=dict)
+    in_photo: PhotoChanges | None = None
+
+    def for_target(self, target: WriteTarget) -> PhotoChanges:
+        """Return what *target* gets."""
+        return self if self.in_photo is None or target.use_sidecar else self.in_photo
+
+    def with_keywords(self, keywords: KeywordSet) -> PhotoChanges:
+        """Return this change with *keywords* for every file."""
+        photo = None if self.in_photo is None else replace(self.in_photo, keywords=keywords)
+        return replace(  # NOSONAR S5886 - replace() returns the type of self
+            self,
+            keywords=keywords,
+            in_photo=photo,
+        )
+
+    def in_any_file(self) -> PhotoChanges:
+        """
+        Return everything the save writes, in whichever file, for a preview.
+
+        Where the two files get other values, the sidecar's is shown: catalogs read it first.
+        """
+        photo = self.in_photo
+        if photo is None:
+            return self
+        return PhotoChanges(
+            keywords=self.keywords,
+            title=photo.title if self.title is None else self.title,
+            description=photo.description if self.description is None else self.description,
+            extra={**photo.extra, **sidecar_writable(self.extra)},
+        )
 
     def is_empty(self) -> bool:
         """Whether the save would change nothing: every field is kept as the photo has it."""
@@ -45,7 +79,19 @@ class PhotoChanges:
             and self.title is None
             and self.description is None
             and not self.extra
+            and (self.in_photo is None or self.in_photo.is_empty())
         )
+
+
+def changes_per_file(
+    targets: Sequence[WriteTarget],
+    changes_for: Callable[[WriteTarget], PhotoChanges],
+) -> PhotoChanges:
+    """Combine what *changes_for* gives each of *targets*, which :func:`plan_writes` lists."""
+    *photo, last = map(changes_for, targets)  # the photo comes before its sidecar
+    if not photo or photo[0] == last:
+        return last
+    return replace(last, in_photo=photo[0])  # NOSONAR S5886 - replace() returns the type of last
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,22 +129,28 @@ def plan_photo_write(
     List the files a save of *changes* writes, in order.
 
     An entry in the policy's sidecar overrides for the photo's extension wins over its mode (see
-    :func:`plan_writes`). Under "both", a sidecar that would get nothing is left out: a ``--set`` of
+    :func:`plan_writes`). Under "both", a file that would get nothing is left out: a ``--set`` of
     EXIF tags lands in the photo alone, which is no failure, and no file to write or to journal. An
     empty change touches no file at all.
     """
     if changes.is_empty():
         return []
     targets = plan_writes(image_path, policy.sidecar_mode, policy.sidecar_overrides)
-    if len(targets) > 1 and not build_write_payload(
-        changes.keywords,
-        changes.description,
-        changes.title,
-        use_sidecar=True,
-        extra=changes.extra,
-    ):
-        return [target for target in targets if not target.use_sidecar]
-    return targets
+    if len(targets) == 1:
+        return targets
+    return [target for target in targets if _payload_for(target, changes)]
+
+
+def _payload_for(target: WriteTarget, changes: PhotoChanges) -> dict[str, str | list[str]]:
+    """Return the tags *changes* puts on *target*, empty when it has nothing for that file."""
+    wanted = changes.for_target(target)
+    return build_write_payload(
+        wanted.keywords,
+        wanted.description,
+        wanted.title,
+        use_sidecar=target.use_sidecar,
+        extra=wanted.extra,
+    )
 
 
 def write_photo(  # noqa: PLR0913 - the change and the policy and three optional run helpers.
@@ -132,16 +184,17 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     saved = 0
     written: list[WriteTarget] = []
     for target in targets:
+        wanted = changes.for_target(target)
         with target_lock(target.path):
             now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
             before = file_state(target.path)
             try:
                 result = write_metadata(
                     image_path,
-                    changes.keywords,
-                    description=changes.description,
-                    title=changes.title,
-                    extra=changes.extra,
+                    wanted.keywords,
+                    description=wanted.description,
+                    title=wanted.title,
+                    extra=wanted.extra,
                     backup=policy.backup,
                     use_sidecar=target.use_sidecar,
                     et=et,

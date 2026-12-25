@@ -47,7 +47,7 @@ from photo_tagger.metadata.tags import (
     MetadataField,
 )
 from photo_tagger.models import KeywordSet
-lazy from photo_tagger.fields import FieldSpec
+lazy from photo_tagger.fields import ExtraFields, FieldSpec
 lazy from photo_tagger.metadata.write_plan import WriteTarget
 
 
@@ -105,26 +105,37 @@ class FieldSources:
         """Both files together, the sidecar's answer first."""
         return {**self.image, **self.sidecar}
 
-    def written(
+    def held_by(self, target: WriteTarget, fields: ExtraFields) -> Mapping[str, str]:
+        """
+        Return what counts as already present for a write of *fields* to *target*.
+
+        A sidecar target checks the photo too, so writing a sidecar cannot shadow an embedded credit
+        or copyright in XMP-aware catalogs, unless ``preserve_from_photo`` is off.
+        """
+        if not target.use_sidecar:
+            return self.image
+        return self.values if fields.preserve_from_photo else self.sidecar
+
+    def resolve(
         self,
-        targets: Iterable[WriteTarget],
+        fields: ExtraFields,
+        target: WriteTarget,
         *,
-        include_photo_for_sidecar: bool = True,
+        photo: str = "",
+        skipped: list[str] | None = None,
     ) -> dict[str, str]:
         """
-        Return what counts as already present for a save to *targets*.
+        Render the tags *fields* puts on *target*, which keeps only what itself counts as holding.
 
-        With *include_photo_for_sidecar* on (the default), a sidecar target checks both the photo
-        and its sidecar so writing a sidecar cannot shadow an existing embedded credit or copyright
-        in XMP-aware catalogs. When False, each target checks only its own file.
+        Asked once per file: under "both", the notice in a sidecar is no reason to leave the photo
+        without one. See :meth:`ExtraFields.resolve` for *photo* and *skipped*.
         """
-        found: dict[str, str] = {}
-        for target in targets:
-            if target.use_sidecar:
-                found |= self.values if include_photo_for_sidecar else self.sidecar
-            else:
-                found |= self.image
-        return found
+        return fields.resolve(
+            self.values,
+            existing=self.held_by(target, fields),
+            photo=photo,
+            skipped=skipped,
+        )
 
 
 @dataclass(slots=True, frozen=True)
@@ -401,7 +412,7 @@ def caption_in_targets(
     Return the caption a save to *targets* finds already there, or None.
 
     A save into a sidecar counts the photo too, as --preserve-copyright does (see
-    :meth:`FieldSources.written`). A save into the photo counts the photo alone: a JPEG of a
+    :meth:`FieldSources.held_by`). A save into the photo counts the photo alone: a JPEG of a
     RAW+JPEG pair shares IMG.xmp with its RAW, and the RAW's caption there is not on the JPEG.
     """
     sources: set[str] = set()
@@ -526,14 +537,14 @@ def field_values(blocks: list[dict[str, Any]], tags: Sequence[str]) -> FieldSour
     return FieldSources(image=image, sidecar=sidecar)
 
 
-def _sidecar_writable[V](tags: Mapping[str, V]) -> dict[str, V]:
+def sidecar_writable[V](tags: Mapping[str, V]) -> dict[str, V]:
     """Keep the extra tags an XMP sidecar can actually carry."""
     return {tag: value for tag, value in tags.items() if _tag_family(tag) in SIDECAR_FAMILIES}
 
 
 def sidecar_can_hold(tags: Mapping[str, str]) -> bool:
     """Say whether an XMP sidecar can carry any of *tags* (EXIF and IPTC it cannot)."""
-    return bool(_sidecar_writable(tags))
+    return bool(sidecar_writable(tags))
 
 
 def _set_field(
@@ -577,7 +588,7 @@ def build_write_payload(
         if value is not None:
             _set_field(payload, spec, value, use_sidecar=use_sidecar)
     if extra:
-        named = _sidecar_writable(extra) if use_sidecar else dict(extra)
+        named = sidecar_writable(extra) if use_sidecar else dict(extra)
         # A hand-named tag replaces the generated one it reads back as, whatever its spelling:
         # "xmp-dc:title" against "XMP-dc:Title-x-default". With both kept, the two values fought
         # and the file was rewritten on every run.
@@ -906,7 +917,7 @@ def changed_payload(
     them back moved the mtime of a photo with no new value.
     """
     if use_sidecar:
-        payload = dict(_sidecar_writable(payload))
+        payload = dict(sidecar_writable(payload))
     keys = _comparable_keys(payload)
     known = {key.casefold(): value for key, value in current.items()}
     changed = {
@@ -971,7 +982,7 @@ def unkept_tags(
     it is no evidence either way.
     """
     if use_sidecar:
-        payload = dict(_sidecar_writable(payload))
+        payload = dict(sidecar_writable(payload))
     keys = _comparable_keys(payload)
     known = {key.casefold(): value for key, value in current.items()}
     lost: list[str] = []

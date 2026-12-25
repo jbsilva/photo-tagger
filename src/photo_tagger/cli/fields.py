@@ -66,6 +66,7 @@ from photo_tagger.metadata import (
     PhotoChanges,
     PhotoWrite,
     WritePolicy,
+    changes_per_file,
     managed_helper,
     read_all_tags,
     read_field_sources,
@@ -322,9 +323,9 @@ def _write_fields(
                 tally.failed.append(image_file)
                 continue
             missing: list[str] = []
-            extra = _resolve_for(fields, image_file, sources[image_file], output, skipped=missing)
+            changes = _resolve_for(fields, image_file, sources[image_file], output, skipped=missing)
             tally.skipped += bool(missing)
-            if not extra:
+            if changes.is_empty():
                 # Nothing to write because the photo keeps what it has, not because a template
                 # found nothing: that one is counted as skipped.
                 tally.kept += not missing
@@ -332,7 +333,7 @@ def _write_fields(
                 _count_write(
                     tally,
                     image_file,
-                    _write_extra(image_file, extra, output=output, journal=journal, et=helper),
+                    _write_extra(image_file, changes, output=output, journal=journal, et=helper),
                 )
 
 
@@ -354,27 +355,24 @@ def _resolve_for(
     output: OutputConfig,
     *,
     skipped: list[str] | None = None,
-) -> dict[str, str]:
-    """Render one photo's fields, preserving only what the files this save writes carry."""
+) -> PhotoChanges:
+    """Render one photo's fields, each file of the save preserving only what it carries."""
     targets = plan_writes(
         image_file,
         resolve_sidecar_mode(output),
         resolve_sidecar_overrides(output),
     )
-    return fields.resolve(
-        sources.values,
-        existing=sources.written(
-            targets,
-            include_photo_for_sidecar=fields.preserve_from_photo,
+    return changes_per_file(
+        targets,
+        lambda target: PhotoChanges(
+            extra=sources.resolve(fields, target, photo=str(image_file), skipped=skipped),
         ),
-        photo=str(image_file),
-        skipped=skipped,
     )
 
 
 def _write_extra(
     image_file: Path,
-    extra: dict[str, str],
+    changes: PhotoChanges,
     *,
     output: OutputConfig,
     journal: UndoJournal | None,
@@ -388,7 +386,7 @@ def _write_extra(
     )
     return write_photo(
         image_file,
-        PhotoChanges(extra=extra),
+        changes,
         policy,
         et=et,
         journal=journal,
@@ -617,9 +615,9 @@ def _preview_fields(
             continue
         console.print(str(image_file), style="bold", markup=False)
         table = _two_column_table("Tag", "Value")
+        changes = _resolve_for(fields, image_file, sources[image_file], output)
         # One row per tag, as the write sends them: two spellings of one tag are one write.
-        resolved = _resolve_for(fields, image_file, sources[image_file], output)
-        for tag, value in one_spelling_each(resolved).items():
+        for tag, value in one_spelling_each(changes.in_any_file().extra).items():
             table.add_row(Text(tag), Text(value))
         console.print(table)
     if unreadable:

@@ -123,6 +123,8 @@ This file lists all notable changes to this project. The format follows the
   and stops the run when it cannot read the tags. It took both for "no photo is tagged".
 - `tag` and `watch` stop with a message when ExifTool is missing, and keep the last CSV report. They
   ended in a traceback and a crash beacon, after they emptied the report.
+- `--sidecar-mode both` puts your copyright, or a title you preserve, into a photo also when only
+  its sidecar has one. One file of each RAW+JPEG pair was left without it.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
   with each try.
 - `photo-tagger config` prints valid TOML for an emoji and an infinite number, and prints accented
