@@ -28,6 +28,9 @@ NC='\033[0m' # No Color
 # Restrict curl to https and TLS 1.2+ for every download in this script.
 readonly CURL_PROTO="=https"
 
+# MINIMUM_EXIFTOOL_VERSION in src/photo_tagger/metadata/exiftool_io.py.
+readonly MINIMUM_EXIFTOOL="13.00"
+
 log() {
     echo -e "${GREEN}[INFO]${NC} $1"
     return 0
@@ -80,6 +83,15 @@ setup_uv() {
     log "uv has been installed ($(uv --version))."
 }
 
+# Warn about an ExifTool that photo-tagger refuses: some distributions package an older one.
+check_exiftool_version() {
+    if ! printf '%s\n' "$MINIMUM_EXIFTOOL" "$(exiftool -ver)" | sort -V -C; then
+        warn "photo-tagger needs ExifTool $MINIMUM_EXIFTOOL or later. Install a newer one with"
+        warn "  uv run scripts/install_exiftool.py ~/.local/share/exiftool"
+        warn "and put the folder it prints first on PATH."
+    fi
+}
+
 # Install ExifTool, the binary that pyexiftool drives to read and write photo metadata.
 setup_exiftool() {
     if [[ "$SKIP_STEPS" == *"exiftool"* ]]; then
@@ -89,6 +101,7 @@ setup_exiftool() {
 
     if command -v exiftool &>/dev/null; then
         log "ExifTool is already installed ($(exiftool -ver))."
+        check_exiftool_version
         return
     fi
 
@@ -107,6 +120,7 @@ setup_exiftool() {
     # An if, not "&&": under set -e a false test as the last command would end the script.
     if command -v exiftool &>/dev/null; then
         log "ExifTool installed ($(exiftool -ver))."
+        check_exiftool_version
     else
         warn "ExifTool is still not on PATH. Install it manually: https://exiftool.org/"
     fi

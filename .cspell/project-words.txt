@@ -344,6 +344,7 @@ tobytes
 tomlkit
 trackpad
 tristates
+trixie
 twemoji
 tzset
 título

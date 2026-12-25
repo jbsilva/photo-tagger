@@ -1,6 +1,7 @@
 """Tests for repository helper scripts under scripts/ and packaging/."""
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from photo_tagger.metadata.exiftool_io import MINIMUM_EXIFTOOL_VERSION
 
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -223,3 +226,33 @@ def test_compiling_reports_fuzzy_entries_and_refuses_an_orphan_catalog(
     output = capsys.readouterr()
     assert "pt_BR: 1 fuzzy" in output.out
     assert str(Path("de/LC_MESSAGES/photo_tagger.mo")) in output.err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the script sets up Linux and macOS")
+@pytest.mark.parametrize(
+    ("version", "warned"),
+    [("12.57", True), (MINIMUM_EXIFTOOL_VERSION, False), ("13.64", False)],
+)
+def test_dev_setup_warns_about_an_exiftool_photo_tagger_refuses(
+    tmp_path: Path,
+    version: str,
+    *,
+    warned: bool,
+) -> None:
+    """Debian 12 and Ubuntu 24.04 package an ExifTool that every command then stops on."""
+    fake = tmp_path / "exiftool"
+    fake.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(  # noqa: S603 - bash from PATH, running a script of this repository.
+        [bash, str(_SCRIPTS / "dev-setup.sh")],
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "SKIP_STEPS": "uv deps hooks",
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert (f"needs ExifTool {MINIMUM_EXIFTOOL_VERSION} or later" in result.stdout) == warned
