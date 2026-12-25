@@ -265,6 +265,18 @@ _IPTC_MAX_BYTES: frozendict[str, int] = frozendict(
         "SubjectReference": 236,
         "SupplementalCategories": 32,
         "Writer-Editor": 32,
+        # Datasets of other programs, with the limits that ExifTool writes them by.
+        "CatalogSets": 256,
+        "ClassifyState": 64,
+        "DocumentHistory": 256,
+        "DocumentNotes": 1024,
+        "ExifCameraInfo": 4096,
+        "JobID": 64,
+        "MasterDocumentID": 256,
+        "OwnerID": 128,
+        "ShortDocumentID": 64,
+        "SimilarityIndex": 32,
+        "UniqueDocumentID": 128,
     },
 )
 # What ExifTool reports about a file it read, as tags of their own: a file it could not parse

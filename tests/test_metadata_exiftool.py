@@ -1039,6 +1039,23 @@ def test_keywords_in_utf8_iptc_without_the_marker_are_merged_whole(
         assert sorted(cast("list[str]", _iptc(img)["IPTC:Keywords"])) == ["Bird", "José", "Łódź"]
 
 
+@pytest.mark.parametrize("dataset", ["OwnerID", "DocumentNotes", "CatalogSets"])
+def test_a_merged_keyword_is_whole_beside_a_dataset_outside_the_iptc_standard(
+    tmp_path: Path,
+    dataset: str,
+) -> None:
+    """Such a dataset had no known limit, so the block stayed Latin-1 and "Łódź" lost letters."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    _write_iptc(img, "UTF8", "-IPTC:Keywords=Łódź", f"-IPTC:{dataset}=José")
+    keywords = merge_keywords(read_image_context(img).existing_keywords, ["Bird"])
+
+    assert write_metadata(img, keywords, backup=False, use_sidecar=False)
+
+    iptc = _iptc(img)
+    assert sorted(cast("list[str]", iptc["IPTC:Keywords"])) == ["Bird", "Łódź"]
+    assert iptc[f"IPTC:{dataset}"] == "José"
+
+
 @pytest.mark.parametrize("tag", ["Author:By-line", "All:By-line"])
 def test_utf8_iptc_is_read_as_utf8_under_every_name_of_its_group(tmp_path: Path, tag: str) -> None:
     """A copyright template may name a tag by any group of ExifTool, and only IPTC: was repaired."""
