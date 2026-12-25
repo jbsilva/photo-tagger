@@ -367,7 +367,7 @@ class ReviewController(QWidget):
         share or under Windows, and the click handler froze the window for it. Until they land, the
         pane shows the photo with its fields off, so nothing typed can race the values they seed.
         """
-        self.detail.render_preview(item)
+        self.detail.preview.show_photo(item.path)
         if not open_needs(item).any:
             self.detail.show_photo(item)
             return
@@ -638,5 +638,5 @@ class ReviewController(QWidget):
         """Stop everything the pane runs, as the window closes: timer, thumbnails, preview, read."""
         self._grid_refilter_timer.stop()
         self.folder_grid.stop_thumbs(blocking=True)
-        self.detail.stop_preview()
+        self.detail.preview.stop()
         self.release_open_reads()

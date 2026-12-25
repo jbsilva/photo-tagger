@@ -1112,7 +1112,7 @@ class LibraryPanel(QWidget):
         for key in keys:
             self._host.items.pop(key, None)
             self.scan.forget(key)
-            self._host.detail.forget(key)
+            self._host.detail.preview.forget(key)
             self._host.folder_grid.forget(key)
             if self._host.current is not None and str(self._host.current.path) == key:
                 self._host.show_empty()
@@ -1137,7 +1137,7 @@ class LibraryPanel(QWidget):
         self.tree.forget_removed_folders()
         # A late result would remove a clip the user adds by hand after the clear.
         self.stop_live_check()
-        self._host.detail.forget_all()
+        self._host.detail.preview.forget_all()
         # Closed before the rebuild, which would otherwise look for the open photo's row.
         self._host.show_empty()
         self.rebuild_tree()

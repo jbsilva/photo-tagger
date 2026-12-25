@@ -31,7 +31,7 @@ from gui_helpers import (
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from photo_tagger import gui
-from photo_tagger.gui import detail_pane, library_panel, viewer, workers
+from photo_tagger.gui import library_panel, photo_preview, viewer, workers
 from photo_tagger.gui_state.items import READY, SAVED
 from photo_tagger.gui_state.runs import WatchSettings
 
@@ -476,12 +476,12 @@ def test_the_viewer_builds_a_video_sheet_off_the_window_thread(
         window.library.add_inputs([card / "CLIP.mp4"], picked=True)
         _select(window, window._tree.leaf_for((card / "CLIP.mp4").resolve()))  # noqa: SLF001
 
-        window._detail._preview.clicked.emit()  # noqa: SLF001
+        window._detail.preview.clicked.emit()  # noqa: SLF001
         assert opened == []
         _drain_viewer(window)
 
         assert opened == ["CLIP.mp4"]
-        assert (detail_pane._VIEWER_MAX, _FRAMES) in seen  # noqa: SLF001
+        assert (photo_preview._VIEWER_MAX, _FRAMES) in seen  # noqa: SLF001
         assert all(frames == _FRAMES for _size, frames in seen)
     finally:
         window.close()
@@ -503,7 +503,7 @@ def test_the_viewer_stays_shut_for_a_video_left_while_its_sheet_was_built(
     window.library.videos.setChecked(True)
     window.library.add_inputs([card])
     _select(window, window._tree.leaf_for((card / "CLIP.mp4").resolve()))  # noqa: SLF001
-    window._detail._preview.clicked.emit()  # noqa: SLF001
+    window._detail.preview.clicked.emit()  # noqa: SLF001
 
     _select(window, window._tree.leaf_for((card / "IMG.jpg").resolve()))  # noqa: SLF001
     # Back on the clip to edit it, without a click on the preview: still no viewer.
@@ -523,9 +523,9 @@ def test_a_sheet_built_for_a_removed_video_is_not_kept(
     window.library.add_inputs([card / "CLIP.mp4"], picked=True)
     key = str((card / "CLIP.mp4").resolve())
     _select(window, window._tree.leaf_for(Path(key)))  # noqa: SLF001
-    window._detail._preview.clicked.emit()  # noqa: SLF001
+    window._detail.preview.clicked.emit()  # noqa: SLF001
 
     window.library.remove_items([key])
     _drain_viewer(window)
 
-    assert window._detail._viewer_cache is None  # noqa: SLF001
+    assert window._detail.preview._viewer_cache is None  # noqa: SLF001

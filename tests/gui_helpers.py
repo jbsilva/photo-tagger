@@ -346,7 +346,7 @@ def _raise_oserror(*_args: object, **_kwargs: object) -> None:
 def _drain_preview(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the detail pane's preview job is over."""
     deadline = time.monotonic() + timeout
-    while window._detail._preview_job.worker is not None:  # noqa: SLF001
+    while window._detail.preview._job.worker is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the preview never finished"
         QApplication.processEvents()
 
@@ -355,7 +355,7 @@ def _drain_viewer(window: gui.MainWindow, timeout: float = 30.0) -> None:
     """Pump the event loop until the viewer's picture is there (or fail on the deadline)."""
     detail = window._detail  # noqa: SLF001
     deadline = time.monotonic() + timeout
-    while detail._viewer_job.running or detail._viewer_wanted is not None:  # noqa: SLF001
+    while detail.preview._viewer_job.running or detail.preview._viewer_wanted is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the viewer's picture never came"
         QApplication.processEvents()
 

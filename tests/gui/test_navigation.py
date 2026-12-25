@@ -72,8 +72,8 @@ from PySide6.QtWidgets import (
 from photo_tagger import gui, image_io
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.gui import (
-    detail_pane,
     folder_grid,
+    photo_preview,
     review_controller,
     select_menu,
     viewer,
@@ -1356,11 +1356,11 @@ def test_opening_a_photo_decodes_its_preview_in_the_background(
 
     window.review.show_item(window._items[str(a)])  # noqa: SLF001
 
-    assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
+    assert window._detail.preview.text() == "Loading preview..."  # noqa: SLF001
     _drain_preview(window)
-    assert window._detail._preview.pixmap() is not None  # noqa: SLF001
-    assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
-    assert str(a) in window._detail._preview_cache  # noqa: SLF001
+    assert window._detail.preview.pixmap() is not None  # noqa: SLF001
+    assert not window._detail.preview.pixmap().isNull()  # noqa: SLF001
+    assert str(a) in window._detail.preview._cache  # noqa: SLF001
 
 
 def test_the_scan_marks_the_photos_with_a_sidecar(
@@ -1431,17 +1431,17 @@ def test_a_late_preview_is_not_drawn_over_the_photo_on_show(
     a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a, "b": b})
-    monkeypatch.setattr(window._detail, "_start_preview", lambda _path: None)  # noqa: SLF001
+    monkeypatch.setattr(window._detail.preview, "_start", lambda _path: None)  # noqa: SLF001
     window.review.show_item(window._items[str(b)])  # noqa: SLF001
 
-    window._detail._on_preview_ready(str(a), a.read_bytes())  # noqa: SLF001
+    window._detail.preview._on_ready(str(a), a.read_bytes())  # noqa: SLF001
 
-    assert window._detail._preview.text() == "Loading preview..."  # noqa: SLF001
-    assert str(a) in window._detail._preview_cache  # noqa: SLF001
-    window._detail._preview_decoding = str(b)  # noqa: SLF001 - as if b were decoding
+    assert window._detail.preview.text() == "Loading preview..."  # noqa: SLF001
+    assert str(a) in window._detail.preview._cache  # noqa: SLF001
+    window._detail.preview._decoding = str(b)  # noqa: SLF001 - as if b were decoding
     window.library.remove_items([str(b)])
-    window._detail._on_preview_ready(str(b), b.read_bytes())  # noqa: SLF001
-    assert str(b) not in window._detail._preview_cache  # noqa: SLF001
+    window._detail.preview._on_ready(str(b), b.read_bytes())  # noqa: SLF001
+    assert str(b) not in window._detail.preview._cache  # noqa: SLF001
 
 
 def test_browsing_fast_decodes_one_preview_at_a_time(
@@ -1476,7 +1476,7 @@ def test_browsing_fast_decodes_one_preview_at_a_time(
     _drain_preview(window)  # the decode of c, started when a's ended
 
     assert decoded == ["a.jpg", "c.jpg"]
-    assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
+    assert not window._detail.preview.pixmap().isNull()  # noqa: SLF001
 
 
 def test_stopping_thumbnails_does_not_block_on_a_slow_decode(
@@ -2625,9 +2625,11 @@ from pathlib import Path
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QApplication
 from photo_tagger import gui
+from photo_tagger.gui.style import stylesheet
 from photo_tagger.gui.viewer import ImageViewerDialog
 
 app = QApplication([])
+app.setStyleSheet(stylesheet())
 photo = QPixmap(1200, 900)
 photo.fill(QColor("red"))
 dialog = ImageViewerDialog(None, Path("a.jpg"), photo)
@@ -2640,11 +2642,12 @@ dialog._set_zoom(1.0)
 print(dialog._canvas.pixmap().width(), dialog._canvas.width())
 
 pane = gui.MainWindow()._detail
-pane._preview_key = "a.jpg"
-pane._cache_preview("a.jpg", photo)
-pane._preview.resize(400, 300)
-pane._redraw_preview()
-print(pane._preview.pixmap().width(), pane._preview.contentsRect().width())
+pane.preview._path = Path("a.jpg")
+pane.preview._keep("a.jpg", photo)
+pane.preview.resize(400, 300)
+pane.preview._redraw()
+drawn = pane.preview.pixmap()
+print(drawn.height(), drawn.deviceIndependentSize().height(), pane.preview.contentsRect().height())
 """
 
 
@@ -2662,7 +2665,7 @@ def test_pictures_use_every_pixel_of_a_retina_screen() -> None:
     fitted, actual, preview = (tuple(map(float, x.split())) for x in done.stdout.splitlines())
     assert fitted == (2,)  # two pixels for each point of the viewer
     assert actual == (1200, 600)  # one pixel for each of the photo's, so half as many points
-    assert preview[0] == preview[1] * 2
+    assert preview == (592, 296, 296)  # as high as the box inside its border, at two pixels each
 
 
 def test_viewer_keeps_its_zoom_on_a_move_to_another_screen(
@@ -2685,7 +2688,7 @@ def test_the_preview_is_drawn_again_on_another_screen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The picture scaled for the first screen is too small, or too large, for the next one."""
-    preview = window._detail._preview  # noqa: SLF001
+    preview = window._detail.preview  # noqa: SLF001
     drawn: list[bool] = []
     preview.resized.connect(lambda: drawn.append(True))
 
@@ -2742,7 +2745,7 @@ def test_preview_click_opens_the_viewer(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a})
     _select(window, window._tree.leaf_for(a))  # noqa: SLF001
-    preview = window._detail._preview  # noqa: SLF001
+    preview = window._detail.preview  # noqa: SLF001
     opened = _opened_viewers(monkeypatch)
 
     preview.clicked.emit()
@@ -2757,7 +2760,7 @@ def test_preview_click_opens_the_viewer(
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])
 def test_the_preview_opens_from_the_keyboard(window: gui.MainWindow, key: Qt.Key) -> None:
     """Only a mouse click opened the viewer."""
-    preview = window._detail._preview  # noqa: SLF001
+    preview = window._detail.preview  # noqa: SLF001
     asked: list[bool] = []
     preview.clicked.disconnect()
     preview.clicked.connect(lambda: asked.append(True))
@@ -2792,7 +2795,7 @@ def test_a_click_on_the_preview_leaves_the_focus_in_the_list(window: gui.MainWin
     """The arrow keys go on through the list after the viewer is closed."""
     _show_active(window)
     window._tree.setFocus()  # noqa: SLF001
-    preview = window._detail._preview  # noqa: SLF001
+    preview = window._detail.preview  # noqa: SLF001
     preview.clicked.disconnect()
 
     QTest.mouseClick(preview, Qt.MouseButton.LeftButton)
@@ -2833,7 +2836,7 @@ def test_preview_click_without_an_open_photo_does_nothing(
     """The placeholder preview is clickable but has nothing to open."""
     opened: list[str] = []
     monkeypatch.setattr(viewer.ImageViewerDialog, "exec", lambda _self: opened.append("opened"))
-    window._detail._preview.clicked.emit()  # noqa: SLF001
+    window._detail.preview.clicked.emit()  # noqa: SLF001
     assert opened == []
 
 
@@ -2849,7 +2852,7 @@ def test_viewer_falls_back_to_the_preview_when_the_full_decode_fails(
     real = workers.preview_jpeg
 
     def fail_big(path: Path, *, max_size: int, sheet_frames: int | None = None) -> bytes:
-        if max_size == detail_pane._VIEWER_MAX:  # noqa: SLF001
+        if max_size == photo_preview._VIEWER_MAX:  # noqa: SLF001
             msg = "no decoder"
             raise OSError(msg)
         return real(path, max_size=max_size, sheet_frames=sheet_frames)
@@ -2859,11 +2862,11 @@ def test_viewer_falls_back_to_the_preview_when_the_full_decode_fails(
     _drain_preview(window)
     opened = _opened_viewers(monkeypatch)
 
-    window._detail._preview.clicked.emit()  # noqa: SLF001
+    window._detail.preview.clicked.emit()  # noqa: SLF001
     _drain_viewer(window)
 
     assert opened == [("a.jpg", 8)]
-    assert window._detail._viewer_cache is None  # noqa: SLF001 - not kept as the full size
+    assert window._detail.preview._viewer_cache is None  # noqa: SLF001 - not kept as the full size
 
 
 def test_a_photo_with_undecodable_bytes_has_no_preview_and_no_viewer(
@@ -2880,14 +2883,14 @@ def test_a_photo_with_undecodable_bytes_has_no_preview_and_no_viewer(
     _drain_preview(window)
     opened = _opened_viewers(monkeypatch)
 
-    window._detail._preview.clicked.emit()  # noqa: SLF001
+    window._detail.preview.clicked.emit()  # noqa: SLF001
     _drain_viewer(window)
 
     assert opened == []
-    assert window._detail._preview.text() == "(no preview available)"  # noqa: SLF001
+    assert window._detail.preview.text() == "(no preview available)"  # noqa: SLF001
     assert window._status.text() == "That photo cannot be opened for viewing."  # noqa: SLF001
-    assert window._detail._preview_cache == {}  # noqa: SLF001
-    assert window._detail._viewer_cache is None  # noqa: SLF001
+    assert window._detail.preview._cache == {}  # noqa: SLF001
+    assert window._detail.preview._viewer_cache is None  # noqa: SLF001
 
 
 def test_a_photo_removed_and_added_back_during_its_decode_is_decoded_again(
@@ -2899,21 +2902,20 @@ def test_a_photo_removed_and_added_back_during_its_decode_is_decoded_again(
     a = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": a})
-    item = window._items[str(a)]  # noqa: SLF001
-    pane = window._detail  # noqa: SLF001
+    preview = window._detail.preview  # noqa: SLF001
     started: list[Path] = []
-    monkeypatch.setattr(type(pane._preview_job), "running", property(lambda _self: True))  # noqa: SLF001
-    monkeypatch.setattr(pane, "_release_preview_job", lambda **_k: None)
-    monkeypatch.setattr(pane, "_start_preview", started.append)
-    pane._preview_decoding = str(a)  # noqa: SLF001
-    pane.forget(str(a))  # the photo is removed while its decode runs
+    monkeypatch.setattr(type(preview._job), "running", property(lambda _self: True))  # noqa: SLF001
+    monkeypatch.setattr(preview, "_release_job", lambda **_k: None)
+    monkeypatch.setattr(preview, "_start", started.append)
+    preview._decoding = str(a)  # noqa: SLF001
+    preview.forget(str(a))  # the photo is removed while its decode runs
 
-    pane.render_preview(item)  # ...and shown again
+    preview.show_photo(a)  # ...and shown again
 
-    assert pane._preview_next == a  # noqa: SLF001
-    pane._on_preview_finished()  # noqa: SLF001
+    assert preview._next == a  # noqa: SLF001
+    preview._on_finished()  # noqa: SLF001
     assert started == [a]
-    assert "no preview" not in pane._preview.text()  # noqa: SLF001
+    assert "no preview" not in preview.text()
 
 
 def test_the_detail_pane_says_when_the_text_mixes_writing_systems(
@@ -3139,17 +3141,18 @@ def test_the_preview_is_scaled_again_when_its_box_is_resized(window: gui.MainWin
 
     detail = window._detail  # noqa: SLF001
     source = QPixmap(1200, 800)
-    detail._preview_key = "/a.jpg"  # noqa: SLF001
-    detail._cache_preview("/a.jpg", source)  # noqa: SLF001
+    photo = Path("/a.jpg")
+    detail.preview._path = photo  # noqa: SLF001
+    detail.preview._keep(str(photo), source)  # noqa: SLF001
     # Hidden, the label gets no resize event of its own: the test sends the signal it emits.
-    detail._preview.resize(300, 300)  # noqa: SLF001
-    detail._preview.resized.emit()  # noqa: SLF001
-    first = detail._preview.pixmap().width()  # noqa: SLF001
+    detail.preview.resize(300, 300)
+    detail.preview.resized.emit()
+    first = detail.preview.pixmap().width()
 
-    detail._preview.resize(600, 600)  # noqa: SLF001
-    detail._preview.resized.emit()  # noqa: SLF001
+    detail.preview.resize(600, 600)
+    detail.preview.resized.emit()
 
-    assert detail._preview.pixmap().width() > first > 0  # noqa: SLF001
+    assert detail.preview.pixmap().width() > first > 0
 
 
 def test_the_fields_sit_below_the_preview_not_over_it(window: gui.MainWindow) -> None:
@@ -3157,12 +3160,12 @@ def test_the_fields_sit_below_the_preview_not_over_it(window: gui.MainWindow) ->
     from PySide6.QtGui import QPixmap  # noqa: PLC0415
 
     detail = window._detail  # noqa: SLF001
-    detail._preview.setPixmap(QPixmap(1200, 800))  # noqa: SLF001
+    detail.preview.setPixmap(QPixmap(1200, 800))
     window.resize(1300, 1000)
     window.show()
     QApplication.processEvents()
 
-    preview = detail._preview  # noqa: SLF001
+    preview = detail.preview
     title_top = detail._title.mapTo(detail.widget(), QPoint(0, 0)).y()  # noqa: SLF001
     assert preview.height() >= preview.minimumHeight()
     assert title_top > preview.geometry().bottom()

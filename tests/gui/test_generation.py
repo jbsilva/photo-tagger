@@ -2576,14 +2576,14 @@ def test_viewer_cache_holds_one_photo_at_a_time(
     opened = _opened_viewers(monkeypatch)
     for path in (a, b, b):
         _select(window, window._tree.leaf_for(path))  # noqa: SLF001
-        window._detail._preview.clicked.emit()  # noqa: SLF001
+        window._detail.preview.clicked.emit()  # noqa: SLF001
         _drain_viewer(window)
-        assert window._detail._viewer_cache[0] == str(path)  # noqa: SLF001
+        assert window._detail.preview._viewer_cache[0] == str(path)  # noqa: SLF001
     assert [title for title, _width in opened] == ["a.jpg", "b.jpg", "b.jpg"]
 
     # Removing the cached photo drops its pixmap with it.
     window.library.remove_items([str(b)])
-    assert window._detail._viewer_cache is None  # noqa: SLF001
+    assert window._detail.preview._viewer_cache is None  # noqa: SLF001
 
 
 def test_retry_stays_off_while_a_chain_holds_the_window(
