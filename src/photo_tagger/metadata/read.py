@@ -77,43 +77,47 @@ def read_fields(
     specs: Sequence[FieldSpec],
     *,
     et: ExifToolLike | None = None,
-) -> list[FieldReading]:
+) -> tuple[list[FieldReading], str | None]:
     """
     Read the fields in *specs* off a photo and its XMP sidecar, in one exiftool call.
 
-    Returns one entry per distinct value, in the order *specs* lists the fields; a field nothing
-    carries is simply absent. This is what ``photo-tagger show`` prints, and it reports the tag
-    behind every value because "which copyright does Lightroom actually see" is a question about the
-    tag, not about the photo.
+    Returns ``(readings, problem)``: one entry per distinct value, in the order *specs* lists the
+    fields; a field nothing carries is simply absent. This is what ``photo-tagger show`` prints, and
+    it reports the tag behind every value because "which copyright does Lightroom actually see" is a
+    question about the tag, not about the photo.
+
+    The problem says which file could not be read, and why, or is None. The readings still hold what
+    the other file carries: a damaged sidecar must not hide the photo's own title.
     """
     targets = exiftool_io.metadata_targets(image_path)
     if not targets:
-        return []
+        return [], f"{image_path.name}: {_GONE}"
 
     tags = list(dict.fromkeys([*spec.tags for spec in specs]))
     try:
         blocks = batched_get_tags(et, files=targets, tags=tags)
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_read_fields", file=str(image_path), error=exiftool_reason(exc))
-        return []
-    return [*readings_for_field(spec, blocks) for spec in specs]
+        return [], f"{image_path.name}: {exiftool_reason(exc)}"
+    readings = [*readings_for_field(spec, blocks) for spec in specs]
+    return readings, _read_problem(image_path, targets, blocks)
 
 
 def read_all_tags(
     image_path: Path,
     *,
     et: ExifToolLike | None = None,
-) -> dict[str, dict[str, str]]:
+) -> tuple[dict[str, dict[str, str]], str | None]:
     """
-    Read every tag exiftool reports, keyed by the file it came from.
+    Read every tag exiftool reports, keyed by the file it came from, as ``(tags, problem)``.
 
     The escape hatch behind ``show --all``: the curated field list answers the usual question, and
     this answers the unusual one without making the user leave the tool. Binary payloads (thumbnail
-    data, colour profiles) are left out, since a terminal cannot show them anyway.
+    data, colour profiles) are left out, since a terminal cannot show them anyway. The problem is
+    the one :func:`read_fields` reports.
     """
     targets = exiftool_io.metadata_targets(image_path)
     if not targets:
-        return {}
+        return {}, f"{image_path.name}: {_GONE}"
 
     try:
         safe_targets = safe_exiftool_paths(targets)
@@ -126,19 +130,14 @@ def read_all_tags(
             except ExifToolExecuteError as exc:
                 blocks = salvage_partial_json(exc, file_count=len(safe_targets))
     except EXIFTOOL_ERRORS as exc:
-        logger.exception(
-            "failed_to_read_all_tags",
-            file=str(image_path),
-            error=exiftool_reason(exc),
-        )
-        return {}
+        return {}, f"{image_path.name}: {exiftool_reason(exc)}"
 
     by_file: dict[str, dict[str, str]] = {}
     for block in blocks:
         # Path() as every other reader does: ExifTool on Windows reports C:/x, not C:\x.
         source = str(Path(str(block.get("SourceFile", image_path))))
         by_file[source] = printable_tags(with_utf8_iptc(block))
-    return by_file
+    return by_file, _read_problem(image_path, targets, blocks)
 
 
 def read_caption_values(
@@ -204,6 +203,22 @@ def read_metadata_sources(
     return sources
 
 
+_GONE = "the file is gone"
+
+
+def _read_problem(
+    image_path: Path,
+    targets: Sequence[str],
+    blocks: list[dict[str, Any]],
+) -> str | None:
+    """Say which of the photo's own *targets* could not be read, and why, or None."""
+    if str(image_path) not in targets:
+        # Only its sidecar is left, which would pass for the photo's whole answer.
+        return f"{image_path.name}: {_GONE}"
+    index = {Path(target): [image_path] for target in targets}
+    return unread_images(blocks, index).get(image_path)
+
+
 def read_image_context(
     image_path: Path,
     *,
@@ -229,7 +244,7 @@ def read_image_context(
     # The photo itself, not its targets: a sidecar left behind by a deleted photo still answers,
     # and a read of the sidecar alone would pass for the photo's whole context.
     if strict and not image_path.exists():
-        msg = f"Could not read the metadata already on {image_path.name}: the file is gone"
+        msg = f"Could not read the metadata already on {image_path.name}: {_GONE}"
         raise MetadataReadError(msg)
     targets = exiftool_io.metadata_targets(image_path)
     if not targets:
@@ -266,9 +281,8 @@ def read_image_context(
         logger.exception("failed_to_read_image_context", error=exiftool_reason(exc))
         return ImageContext()
 
-    unread = unread_images(blocks, {Path(target): [image_path] for target in targets})
-    if strict and unread:
-        msg = f"Could not read the metadata already on {image_path.name}: {unread[image_path]}"
+    if strict and (problem := _read_problem(image_path, targets, blocks)):
+        msg = f"Could not read the metadata already on {image_path.name}: {problem}"
         raise MetadataReadError(msg)
 
     ordered = sidecar_first(blocks)
@@ -424,7 +438,7 @@ def _drop_unreadable(
             unreadable[path] = str(exc)
             continue
         if path not in listed:
-            unreadable[path] = "the file is gone"
+            unreadable[path] = _GONE
             continue
         kept.append(path)
     return kept

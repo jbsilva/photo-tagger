@@ -410,6 +410,10 @@ $ photo-tagger show -i IMG_0001.jpg
 `show` also takes `-i/--input`, `--ext`, and `-r/--recursive`. With `--json` each photo is one line,
 so the output pipes straight into `jq`.
 
+If a photo or its sidecar cannot be read (it is damaged, or you have no permission), `show` says so
+on stderr, goes on with the next photo, and ends with exit status 1. The `--json` line of that photo
+gets an `error` key with the reason. `no metadata` means that the files were read and are empty.
+
 ## Videos
 
 A folder scan takes videos too, unless you add `--no-videos`. A video you name with `--input` is

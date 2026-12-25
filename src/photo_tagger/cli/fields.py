@@ -175,25 +175,40 @@ def _show_one(
     all_tags: bool,
     as_json: bool,
     et: ExifToolLike | None = None,
-) -> None:
-    """Report a single photo, as a table or as one JSON line."""
+) -> str | None:
+    """
+    Report a single photo, as a table or as one JSON line.
+
+    Returns why one of its files could not be read, or None. What the other file holds is shown all
+    the same.
+    """
     if all_tags:
-        by_file = read_all_tags(image_file, et=et)
+        by_file, problem = read_all_tags(image_file, et=et)
         if as_json:
-            _emit_json_line({"file": str(image_file), "tags": by_file})
+            _emit_json_line(_json_report(image_file, problem, tags=by_file))
         else:
             _render_tag_dump(console, by_file)
-        return
+        return problem
 
-    readings = read_fields(image_file, SHOWN_FIELDS, et=et)
+    readings, problem = read_fields(image_file, SHOWN_FIELDS, et=et)
     if as_json:
-        _emit_json_line({"file": str(image_file), "fields": [asdict(r) for r in readings]})
-        return
+        fields = [asdict(reading) for reading in readings]
+        _emit_json_line(_json_report(image_file, problem, fields=fields))
+        return problem
     console.print(str(image_file), style="bold", markup=False)
     if readings:
         _render_readings(console, readings)
-    else:
+    elif problem is None:
         console.print("  no metadata", style="dim")
+    return problem
+
+
+def _json_report(image_file: Path, problem: str | None, **found: object) -> dict[str, object]:
+    """Build the JSON line of one photo: ``error`` is there only when a file could not be read."""
+    report: dict[str, object] = {"file": str(image_file), **found}
+    if problem is not None:
+        report["error"] = problem
+    return report
 
 
 def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
@@ -216,6 +231,9 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
 
     Add ``--all`` for every tag ExifTool can read, and ``--json`` to pipe any of it elsewhere.
 
+    Exit status: returns 1 if a photo or its sidecar could not be read (damaged, or no permission).
+    The rest of the photos are still shown.
+
     Examples:
         photo-tagger show -i IMG_0001.CR3
 
@@ -228,16 +246,33 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     errors = Console(stderr=True)
     image_files = _discover(errors, inputs, image_extensions, recursive=recursive, video=video)
     telemetry.note(photos=len(image_files))
+    failed = False
     # One ExifTool process for the whole report: a folder of five thousand photos must not pay a
     # process spawn each.
     try:
         with managed_helper(None) as helper:
             for image_file in image_files:
-                _show_one(console, image_file, all_tags=all_tags, as_json=as_json, et=helper)
+                problem = _show_one(
+                    console,
+                    image_file,
+                    all_tags=all_tags,
+                    as_json=as_json,
+                    et=helper,
+                )
+                if problem is not None:
+                    failed = True
+                    errors.print(
+                        f"Could not read {image_file}: {problem}",
+                        style="red",
+                        markup=False,
+                        soft_wrap=True,
+                    )
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
     except PhotoTaggerError as exc:
         _stop_on_error(errors, exc)
+    if failed:
+        raise SystemExit(1)
 
 
 @dataclass(slots=True)

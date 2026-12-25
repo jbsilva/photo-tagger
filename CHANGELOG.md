@@ -102,6 +102,8 @@ This file lists all notable changes to this project. The format follows the
   cannot read. Before, one empty file failed them all.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
+- `show` reports a photo or a sidecar it cannot read, with exit status 1 and an `error` key in
+  `--json`. Before, a damaged file read as "no metadata".
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran

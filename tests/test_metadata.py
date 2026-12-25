@@ -2662,8 +2662,8 @@ def test_read_keyword_sets_with_no_paths_reads_nothing(tmp_path: Path) -> None:
         assert read_keyword_sets([tmp_path / "gone.cr3"]) == {tmp_path / "gone.cr3": KeywordSet()}
 
 
-def test_read_fields_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None:
-    """A broken ExifTool reports nothing rather than raising into the command."""
+def test_read_fields_says_why_when_exiftool_cannot_run(tmp_path: Path) -> None:
+    """A broken ExifTool is a reason to print, rather than an error raised into the command."""
     image = tmp_path / "img.jpg"
     image.write_bytes(b"\xff\xd8stub")
 
@@ -2671,11 +2671,11 @@ def test_read_fields_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None:
         "photo_tagger.metadata.read.batched_get_tags",
         side_effect=FileNotFoundError("no exiftool"),
     ):
-        assert read_fields(image, SHOWN_FIELDS) == []
+        assert read_fields(image, SHOWN_FIELDS) == ([], "img.jpg: no exiftool")
 
 
-def test_read_all_tags_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None:
-    """Same for the --all dump: an empty answer, and the failure in the log."""
+def test_read_all_tags_says_why_when_exiftool_cannot_run(tmp_path: Path) -> None:
+    """Same for the --all dump: an empty answer, and the reason."""
     image = tmp_path / "img.jpg"
     image.write_bytes(b"\xff\xd8stub")
 
@@ -2683,7 +2683,7 @@ def test_read_all_tags_degrades_when_exiftool_cannot_run(tmp_path: Path) -> None
         "photo_tagger.metadata.read.managed_helper",
         side_effect=FileNotFoundError("no exiftool"),
     ):
-        assert read_all_tags(image) == {}
+        assert read_all_tags(image) == ({}, "img.jpg: no exiftool")
 
 
 def test_field_values_match_the_read_spelling_and_prefer_the_sidecar() -> None:
@@ -3238,8 +3238,10 @@ def test_read_all_tags_salvages_partial_exiftool_failure(tmp_path: Path) -> None
         "Error: Bad XMP",
         [],
     )
-    tags = read_all_tags(img, et=helper)
+    (tmp_path / "a.xmp").write_bytes(b"x")
+    tags, problem = read_all_tags(img, et=helper)
     assert tags[str(img)]["EXIF:Model"] == "R5"
+    assert problem == "a.xmp: ExifTool returned nothing for it"
 
 
 @_POSIX_NAMES_ONLY

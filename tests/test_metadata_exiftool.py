@@ -901,7 +901,8 @@ def test_read_fields_reports_the_tag_behind_every_value(tmp_path: Path) -> None:
         use_sidecar=False,
     )
 
-    readings = read_fields(img, SHOWN_FIELDS)
+    readings, problem = read_fields(img, SHOWN_FIELDS)
+    assert problem is None
     copyrights = [r for r in readings if r.label == "Copyright"]
     assert [(r.value, r.tag) for r in copyrights] == [
         ("© 2019 Ada", "XMP:Rights"),
@@ -925,7 +926,7 @@ def test_read_fields_collapses_a_value_repeated_across_tags(tmp_path: Path) -> N
         use_sidecar=False,
     )
 
-    creators = [r for r in read_fields(img, SHOWN_FIELDS) if r.label == "Creator"]
+    creators = [r for r in read_fields(img, SHOWN_FIELDS)[0] if r.label == "Creator"]
     assert [(r.value, r.tag) for r in creators] == [("Ada Lovelace", "XMP:Creator")]
 
 
@@ -934,14 +935,57 @@ def test_read_fields_marks_a_value_that_lives_in_the_sidecar(tmp_path: Path) -> 
     img = _write_jpeg(tmp_path / "img.jpg")
     write_metadata(img, KeywordSet(), title="From the sidecar", backup=False, use_sidecar=True)
 
-    titles = [r for r in read_fields(img, SHOWN_FIELDS) if r.label == "Title"]
+    titles = [r for r in read_fields(img, SHOWN_FIELDS)[0] if r.label == "Title"]
     assert [(r.value, r.source) for r in titles] == [("From the sidecar", SOURCE_SIDECAR)]
 
 
-def test_read_fields_is_empty_for_a_missing_photo(tmp_path: Path) -> None:
-    """A path with nothing behind it reports nothing rather than raising."""
-    assert read_fields(tmp_path / "ghost.jpg", SHOWN_FIELDS) == []
-    assert read_all_tags(tmp_path / "ghost.jpg") == {}
+def test_a_read_for_show_says_that_a_photo_is_gone(tmp_path: Path) -> None:
+    """A path with nothing behind it is not a photo with no metadata, and it raises nothing."""
+    ghost = tmp_path / "ghost.jpg"
+    assert read_fields(ghost, SHOWN_FIELDS) == ([], "ghost.jpg: the file is gone")
+    assert read_all_tags(ghost) == ({}, "ghost.jpg: the file is gone")
+
+
+def test_a_read_for_show_says_that_a_photo_is_gone_though_its_sidecar_stayed(
+    tmp_path: Path,
+) -> None:
+    """The sidecar answered alone, so a photo deleted since the scan was shown as if still there."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    write_metadata(img, KeywordSet(), title="Osprey", backup=False, use_sidecar=True)
+    img.unlink()
+
+    readings, problem = read_fields(img, SHOWN_FIELDS)
+    assert [r.value for r in readings if r.label == "Title"] == ["Osprey"]
+    assert problem == "img.jpg: the file is gone"
+    assert read_all_tags(img)[1] == "img.jpg: the file is gone"
+
+
+def test_a_damaged_sidecar_is_named_beside_what_the_photo_itself_holds(tmp_path: Path) -> None:
+    """The captions in the sidecar cannot be read, and that must not hide the photo's own title."""
+    img = _write_jpeg(tmp_path / "img.jpg")
+    write_metadata(img, KeywordSet(), title="In the photo", backup=False, use_sidecar=False)
+    (tmp_path / "img.xmp").write_text(
+        '<?xpacket begin=""?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>',
+        encoding="utf-8",
+    )
+
+    readings, problem = read_fields(img, SHOWN_FIELDS)
+    assert [r.value for r in readings if r.label == "Title"] == ["In the photo"]
+    assert problem is not None
+    assert problem.startswith("img.xmp: XMP format error")
+
+    by_file, problem = read_all_tags(img)
+    assert by_file[str(img)]["XMP:Title"] == "In the photo"
+    assert problem is not None
+    assert problem.startswith("img.xmp: XMP format error")
+
+
+def test_a_photo_that_exiftool_cannot_parse_is_not_one_without_metadata(tmp_path: Path) -> None:
+    """Binary garbage under a photo's name read as a photo that carries nothing."""
+    img = tmp_path / "img.jpg"
+    img.write_bytes(bytes(range(256)) * 8)
+    assert read_fields(img, SHOWN_FIELDS) == ([], "img.jpg: File format error")
+    assert read_all_tags(img)[1] == "img.jpg: File format error"
 
 
 def test_read_all_tags_reports_each_file_and_drops_binary(tmp_path: Path) -> None:
@@ -949,7 +993,8 @@ def test_read_all_tags_reports_each_file_and_drops_binary(tmp_path: Path) -> Non
     img = _write_jpeg(tmp_path / "img.jpg")
     write_metadata(img, KeywordSet(subject=["Beach"]), backup=False, use_sidecar=True)
 
-    by_file = read_all_tags(img)
+    by_file, problem = read_all_tags(img)
+    assert problem is None
     assert set(by_file) == {str(img), str(tmp_path / "img.xmp")}
     assert by_file[str(img)]["File:FileType"] == "JPEG"
     assert by_file[str(tmp_path / "img.xmp")]["XMP:Subject"] == "Beach"
@@ -1018,7 +1063,7 @@ def test_utf8_iptc_without_the_marker_is_read_as_utf8(tmp_path: Path) -> None:
 
     assert context.existing_keywords.subject == ["José", "Łódź"]
     assert context.existing_title == "Café"
-    assert read_all_tags(img)[str(img)]["IPTC:Keywords"] == "José, Łódź"
+    assert read_all_tags(img)[0][str(img)]["IPTC:Keywords"] == "José, Łódź"
 
 
 @pytest.mark.parametrize("sidecar_mode", ["all", "none"])
@@ -1237,7 +1282,7 @@ def test_xmp_city_and_country_reach_the_prompt_context_and_show(tmp_path: Path) 
         )
     location = read_image_context(img).location_tags
     assert location == {"XMP:City": "Lisbon", "XMP:Country": "Portugal"}
-    shown = {reading.label: reading.value for reading in read_fields(img, SHOWN_FIELDS)}
+    shown = {reading.label: reading.value for reading in read_fields(img, SHOWN_FIELDS)[0]}
     assert shown["City"] == "Lisbon"
     assert shown["Country"] == "Portugal"
 
@@ -1653,7 +1698,8 @@ def test_set_writes_the_readable_photos_of_a_batch(
     preview = out.err.replace("\n", "")
     assert "empty1.jpg: File is empty" in preview
     assert "empty2.jpg: File is empty" in preview
-    [notice] = read_fields(good, [spec for spec in SHOWN_FIELDS if spec.label == "Copyright"])
+    copyright_specs = [spec for spec in SHOWN_FIELDS if spec.label == "Copyright"]
+    [notice], _ = read_fields(good, copyright_specs)
     assert notice.value == "(c) Ada"
 
 

@@ -3031,7 +3031,7 @@ def test_show_prints_the_curated_fields_with_their_tags(
         FieldReading(label="Creator", value="Ada Lovelace", tag="XMP:Creator", source="image file"),
     ]
 
-    with patch.object(cli_fields, "read_fields", return_value=readings):
+    with patch.object(cli_fields, "read_fields", return_value=(readings, None)):
         _run_app(["show", "--input", str(image)])
 
     out = capsys.readouterr().out
@@ -3054,7 +3054,7 @@ def test_show_marks_a_value_that_lives_in_the_sidecar(
         ),
     ]
 
-    with patch.object(cli_fields, "read_fields", return_value=readings):
+    with patch.object(cli_fields, "read_fields", return_value=(readings, None)):
         _run_app(["show", "--input", str(image)])
 
     assert "sidecar" in capsys.readouterr().out
@@ -3075,7 +3075,7 @@ def test_show_json_emits_one_parseable_line_per_photo(
         ),
     ]
 
-    with patch.object(cli_fields, "read_fields", return_value=readings):
+    with patch.object(cli_fields, "read_fields", return_value=(readings, None)):
         _run_app(["show", "--input", str(image), "--json"])
 
     lines = capsys.readouterr().out.splitlines()
@@ -3092,10 +3092,43 @@ def test_show_reports_a_photo_with_no_metadata(
     """Nothing found is said plainly, rather than printing an empty table."""
     image = _make_jpeg(tmp_path / "img.cr3")
 
-    with patch.object(cli_fields, "read_fields", return_value=[]):
+    with patch.object(cli_fields, "read_fields", return_value=([], None)):
         _run_app(["show", "--input", str(image)])
 
     assert "no metadata" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flags", [[], ["--all"]])
+def test_show_reports_a_photo_it_cannot_read_and_goes_on(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+) -> None:
+    """A damaged file printed "no metadata" with exit 0, as a photo that was never tagged does."""
+    damaged, healthy = _make_jpeg(tmp_path / "a.jpg"), _make_jpeg(tmp_path / "b.jpg")
+    problem = "a.xmp: XMP format error"
+    readings = [FieldReading(label="Title", value="Osprey", tag="XMP:Title", source="image file")]
+    fields = {damaged: ([], problem), healthy: (readings, None)}
+    dumps = {damaged: ({}, problem), healthy: ({str(healthy): {"XMP:Title": "Osprey"}}, None)}
+
+    with (
+        patch.object(cli_fields, "read_fields", side_effect=lambda path, *_a, **_k: fields[path]),
+        patch.object(cli_fields, "read_all_tags", side_effect=lambda path, **_k: dumps[path]),
+    ):
+        with pytest.raises(SystemExit) as table:
+            main_module.app(["show", "--input", str(damaged), "--input", str(healthy), *flags])
+        printed = capsys.readouterr()
+        with pytest.raises(SystemExit) as stream:
+            main_module.app(
+                ["show", "--input", str(damaged), "--input", str(healthy), "--json", *flags],
+            )
+        lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+
+    assert table.value.code == stream.value.code == 1
+    assert "no metadata" not in printed.out
+    assert "Osprey" in printed.out
+    assert f"{damaged}: {problem}" in printed.err
+    assert [line.get("error") for line in lines] == [problem, None]
 
 
 def test_show_all_dumps_every_tag_per_file(
@@ -3106,7 +3139,7 @@ def test_show_all_dumps_every_tag_per_file(
     image = _make_jpeg(tmp_path / "img.cr3")
     dump = {str(image): {"EXIF:Artist": "Ada"}, str(tmp_path / "img.xmp"): {"XMP:Creator": "Ada"}}
 
-    with patch.object(cli_fields, "read_all_tags", return_value=dump):
+    with patch.object(cli_fields, "read_all_tags", return_value=(dump, None)):
         _run_app(["show", "--input", str(image), "--all"])
 
     out = capsys.readouterr().out
@@ -3628,7 +3661,7 @@ def test_show_all_json_emits_the_raw_tag_dump(
     image = _make_jpeg(tmp_path / "img.cr3")
     dump = {str(image): {"EXIF:Artist": "Ada"}}
 
-    with patch.object(cli_fields, "read_all_tags", return_value=dump):
+    with patch.object(cli_fields, "read_all_tags", return_value=(dump, None)):
         _run_app(["show", "--input", str(image), "--all", "--json"])
 
     payload = json.loads(capsys.readouterr().out)
