@@ -53,6 +53,7 @@ from photo_tagger import gui, image_io
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.gui import (
     detail_pane,
+    folder_grid,
     review_controller,
     select_menu,
     viewer,
@@ -1112,6 +1113,37 @@ def test_a_thumbnail_for_a_removed_photo_is_dropped(
     window._folder_grid._on_thumb_ready(str(a), a.read_bytes())  # noqa: SLF001
 
     assert str(a) not in window._folder_grid._thumbs  # noqa: SLF001
+
+
+def test_a_full_thumbnail_cache_never_costs_the_open_grid_its_images(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past the cap, a photo's next repaint drew the grey placeholder, and nothing decoded it."""
+    monkeypatch.setattr(folder_grid, "_MAX_THUMB_CACHE", 2)
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+    photos = [_jpeg(tmp_path / "one" / f"{name}.jpg") for name in ("a", "b", "c")]
+    other = _jpeg(tmp_path / "two" / "d.jpg")
+    grid = window._folder_grid  # noqa: SLF001
+    asked: list[list[Path]] = []
+    monkeypatch.setattr(grid, "_start_thumbs", asked.append)
+    window.library.add_inputs([*photos, other])
+
+    grid.show_folder(tmp_path / "one")
+    for path in photos:
+        grid._on_thumb_ready(str(path), path.read_bytes())  # noqa: SLF001
+    grid.refresh(window._items[str(photos[0])])  # noqa: SLF001
+
+    icon = grid._cells[str(photos[0])].icon()  # noqa: SLF001
+    assert icon.pixmap(8, 8).toImage().pixelColor(4, 4).red() > 200  # noqa: PLR2004 - a red photo
+
+    # Another folder brings the cache back under its cap, the oldest thumbnails first.
+    grid.show_folder(tmp_path / "two")
+    asked.clear()
+    grid.show_folder(tmp_path / "one")
+    assert asked == [[photos[1]]]  # the first photo was used last, by its refresh
 
 
 def test_opening_a_photo_decodes_its_preview_in_the_background(

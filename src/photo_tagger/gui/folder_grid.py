@@ -52,7 +52,8 @@ lazy from photo_tagger.gui_state.items import PhotoItem
 
 
 _THUMB_SIZE = 160  # icon box in the grid
-# Cap cached thumbnails so browsing large libraries does not grow RAM without bound.
+# Cap cached thumbnails so browsing large libraries does not grow RAM without bound. The folder on
+# show may go past it: its cells hold their images anyway, and nothing would decode one again.
 _MAX_THUMB_CACHE = 500
 # How long stop_thumbs waits for the thumbnail job. It runs on every navigation, so this is the
 # longest the window may sit still when the user clicks away from a folder that is still loading.
@@ -111,7 +112,7 @@ class FolderGrid(QWidget):
         self._syncing = False
         # Set by a checkbox click, so the itemClicked of the same release does not open the photo.
         self._check_toggled = False
-        # Bounded LRU cache keyed by path: keeps active folders fast without unbounded RAM.
+        # LRU cache keyed by path, trimmed by _trim_thumbs: keeps the folders used last fast.
         self._thumbs: OrderedDict[str, QPixmap] = OrderedDict()
         self._placeholder = _make_placeholder()
         # A detached job keeps its connections: a late thumbnail is still the right one.
@@ -293,7 +294,16 @@ class FolderGrid(QWidget):
             if key not in self._thumbs:
                 pending.append(item.path)
         self._syncing = False
+        self._trim_thumbs()
         return pending
+
+    def _trim_thumbs(self) -> None:
+        """Drop the oldest thumbnails past the cap, but none that the grid shows."""
+        excess = len(self._thumbs) - _MAX_THUMB_CACHE
+        if excess > 0:
+            hidden = [key for key in self._thumbs if key not in self._cells]
+            for key in hidden[:excess]:
+                del self._thumbs[key]
 
     def close_folder(self) -> None:
         """Forget the folder shown, once nothing of it is left in the list."""
@@ -425,11 +435,13 @@ class FolderGrid(QWidget):
             return
         self._thumbs[path] = pixmap
         self._thumbs.move_to_end(path)
-        while len(self._thumbs) > _MAX_THUMB_CACHE:
-            self._thumbs.popitem(last=False)
         cell = self._cells.get(path)
         if cell is not None:
             self._paint(item, cell)
+        else:
+            # Only for a late thumbnail of a folder already left: a trim reads the whole cache, too
+            # slow to repeat for each photo of a big folder.
+            self._trim_thumbs()
 
     def _start_thumbs(self, paths: list[Path]) -> None:
         """Decode the thumbnails of *paths* on a background thread."""
