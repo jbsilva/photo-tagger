@@ -187,6 +187,21 @@ def test_remove_selected_file_drops_one(window: gui.MainWindow, tmp_path: Path) 
     assert len(window._items) == 1  # noqa: SLF001
 
 
+def test_the_status_line_starts_over_when_the_last_photo_is_removed(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The empty list still read "1 file, 1 selected"."""
+    start = window._status.text()  # noqa: SLF001
+    photo = _jpeg(tmp_path / "a.jpg")
+    window.library.add_inputs([photo])
+    assert window._status.text() != start  # noqa: SLF001
+
+    window.library.remove_items([str(photo)])
+
+    assert window._status.text() == start  # noqa: SLF001
+
+
 def test_remove_menu_drops_checked_or_unchecked_photos(
     window: gui.MainWindow,
     tmp_path: Path,

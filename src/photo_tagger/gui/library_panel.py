@@ -1049,8 +1049,19 @@ class LibraryPanel(QWidget):
         self._forget_items(keys)
         self.rebuild_tree()
         self._host.update_status()
+        if not self._host.items:
+            self._say_list_is_empty()
         # After the summary above, so the line of an uncheck it settles is the one that stays up.
         self.scan.settle_after_removal()
+
+    def _say_list_is_empty(self) -> None:
+        """
+        Put the line the window opens with back in the status bar.
+
+        Not a part of update_status, which also runs for a search in an empty list: it would wipe
+        the message that is up, such as the result of Test Connection.
+        """
+        self.status.emit(_("Drag photos or folders here to begin."))
 
     def _busy_refused(self, message: str) -> bool:
         """Say *message* and return True while a run is in flight."""
@@ -1127,7 +1138,7 @@ class LibraryPanel(QWidget):
         self._host.show_empty()
         self.rebuild_tree()
         self._host.show_empty()
-        self.status.emit(_("Drag photos or folders here to begin."))
+        self._say_list_is_empty()
         self._host.run_bar.retry_button.setEnabled(False)
 
     def _deselect(self, paths: set[Path]) -> int:

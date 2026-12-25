@@ -268,6 +268,7 @@ This file lists all notable changes to this project. The format follows the
 - `--notify-sound` rings the terminal bell again on a machine that has no sound player. The progress
   bar swallowed it.
 - `vocabulary --help` names the `--from-export` flag. It named `--export`, which does not exist.
+- GUI: the status line no longer counts the last photo after you remove it.
 
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 
