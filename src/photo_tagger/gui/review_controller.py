@@ -288,7 +288,7 @@ class ReviewController(QWidget):
                 trigger=trigger,
             ),
         )
-        pane.save_requested.connect(self._host.runs.save_current)
+        pane.save_requested.connect(self._host.runs.saves.save_current)
         pane.used.connect(self.used)
         return pane
 

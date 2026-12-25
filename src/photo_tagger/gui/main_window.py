@@ -307,7 +307,7 @@ class MainWindow(QMainWindow):
         self._watch.generate_requested.connect(
             lambda items: self._runs.run_generation(items, trigger=TRIGGER_WATCH),
         )
-        self._watch.save_requested.connect(self._runs.save_for_watch)
+        self._watch.save_requested.connect(self._runs.saves.save_for_watch)
 
     def _init_worker_state(self) -> None:
         """
@@ -726,7 +726,7 @@ class MainWindow(QMainWindow):
             return
         # Start a fresh session journal after any undo so subsequent single saves never append
         # onto an already-reverted journal.
-        self._runs.forget_session_journal()
+        self._runs.saves.forget_session_journal()
         # Typing in the open photo is kept: committed now, it survives the reload below.
         self.commit_current()
         read_again = self._library.reread_undone(images)
@@ -759,7 +759,7 @@ class MainWindow(QMainWindow):
         # The window's one status line, which everything it has to say is written to.
         self._status = bar.status
         bar.generate_requested.connect(lambda use_cache: self._runs.generate(use_cache=use_cache))
-        bar.save_requested.connect(self._runs.save_selected)
+        bar.save_requested.connect(self._runs.saves.save_selected)
         bar.retry_requested.connect(self._runs.retry_failed)
         bar.cancel_requested.connect(self._runs.cancel)
         return bar

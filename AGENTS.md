@@ -97,11 +97,12 @@ module owns one part of that pipeline:
   side: adding and removing photos, the search, the view, bulk selection, and the right-click menus;
   it reads the window through `LibraryHost`. `gui/review_controller.py` is the right side: what is
   open, the reads opening a photo needs, the grid, the detail pane, and Back, Forward, and Up
-  (through `ReviewHost`). `gui/run_coordinator.py` drives the runs (generate, the passes and
-  harmonization a batch chains, and the saves) and knows when the window is busy; it reads the
-  window through the `RunHost` protocol. `gui_state/` holds its Qt-free logic (including `usage.py`
-  for telemetry tracking), with unit tests. The GUI only adds to the pipeline: no pipeline code
-  knows about Qt. PySide6 is in the `[gui]` extra, and the code imports it lazily.
+  (through `ReviewHost`). `gui/run_coordinator.py` drives the runs (generate, and the passes,
+  harmonization, and save a batch chains) and knows when the window is busy; it reads the window
+  through the `RunHost` protocol. Its `saves` (`gui/save_runs.py`) does the writing: one photo, a
+  batch, or a watch's second try, with their undo journals. `gui_state/` holds its Qt-free logic
+  (including `usage.py` for telemetry tracking), with unit tests. The GUI only adds to the pipeline:
+  no pipeline code knows about Qt. PySide6 is in the `[gui]` extra, and the code imports it lazily.
 - `telemetry/` (outside the package): the collector. It holds the Cloudflare Worker, its D1
   migrations, the marimo dashboard, and the OpenTofu configuration for the Cloudflare resources in
   `telemetry/infra/`. See `telemetry/README.md`.

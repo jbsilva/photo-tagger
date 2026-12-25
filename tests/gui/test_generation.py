@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import fields, replace
 from itertools import batched
+from operator import attrgetter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -299,7 +300,7 @@ def test_run_generation_commits_and_passes_the_open_photos_hint(
     window.runs._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
 
 
-@pytest.mark.parametrize("job", ["_generate_job", "_save_job"])
+@pytest.mark.parametrize("job", ["_generate_job", "saves._batch_job"])
 def test_clear_is_refused_while_a_run_is_in_flight(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -312,7 +313,7 @@ def test_clear_is_refused_while_a_run_is_in_flight(
     longer knew about and then reported "Saved 0" for every one of them.
     """
     _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
-    runner = getattr(window.runs, job)
+    runner = attrgetter(job)(window.runs)
     runner.thread = SimpleNamespace()  # a run is in flight
     try:
         window.library.clear()
@@ -2270,8 +2271,8 @@ def test_generating_leaves_saving_to_the_user_by_default(
     window._autosave_action.setChecked(False)  # noqa: SLF001
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
 
@@ -2309,8 +2310,8 @@ def test_an_unwritable_run_reports_instead_of_saving_nothing(
     _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
     options = window._save_options_menu  # noqa: SLF001
@@ -2340,8 +2341,8 @@ def test_an_unattended_run_retries_what_failed_before_saving(
     )
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
 
@@ -2371,8 +2372,8 @@ def test_an_unattended_run_asks_again_for_mixed_writing_systems(
     )
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
 
@@ -2445,7 +2446,7 @@ def test_a_fix_typed_during_the_pause_keeps_its_photo_out_of_the_extra_pass(
         "run_generation",
         lambda items, **_kw: runs.append([i.path for i in items]),
     )
-    monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
 
     window.runs._after_generation()  # noqa: SLF001
     window._detail._title.setText("Decorated Ocarina")  # noqa: SLF001 - typed in the 5 s pause
@@ -2581,8 +2582,8 @@ def test_an_extra_pass_carries_on_when_its_photos_are_gone(
     _begin_batch(window, [str(a), str(b)])
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
     window.runs._chain.passes_done = set(EXTRA_PASSES)  # noqa: SLF001 - both passes already ran

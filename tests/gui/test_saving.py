@@ -372,7 +372,7 @@ def test_viewing_a_caption_with_no_break_spaces_is_not_an_edit(
     item = window._items[str(a)]  # noqa: SLF001
     assert item.edited_fields == set()
     assert not item.needs_close_prompt
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
     assert captured == {}
 
@@ -444,7 +444,7 @@ def test_save_writes_both_targets_and_journals_each(
     monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     journal = open_journal(datetime.now(tz=UTC))
     assert journal is not None
-    monkeypatch.setattr(window.runs, "_single_save_journal", lambda _targets: journal)
+    monkeypatch.setattr(window.runs.saves, "_single_save_journal", lambda _targets: journal)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._detail._title.setText("New Title")  # noqa: SLF001
@@ -678,7 +678,7 @@ def test_save_selected_writes_only_checked_generated_items(
         item.title = "T"
         item.keywords = ["Eagle"]
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
     assert written == ["a.jpg"]
     assert window._items[str(a)].status == SAVED  # noqa: SLF001
@@ -801,8 +801,8 @@ def test_batch_save_runs_in_the_background_with_progress(
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
     monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
 
-    window.runs.save_selected()
-    assert window.runs._save_job.thread is not None  # noqa: SLF001 - the writes happen off the UI thread
+    window.runs.saves.save_selected()
+    assert window.runs.saves._batch_job.thread is not None  # noqa: SLF001 - the writes happen off the UI thread
     assert window._run_bar._progress.maximum() == 2  # noqa: SLF001, PLR2004 - both photos
     assert not window._run_bar._timing.isHidden()  # noqa: SLF001
     assert not window._run_bar.generate_button.isEnabled()  # noqa: SLF001
@@ -830,7 +830,7 @@ def test_batch_save_reports_a_failed_write_in_the_tally(
         lambda path, *_a, **_k: path.name != "b.jpg",
     )
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
     assert window._items[str(a)].status == SAVED  # noqa: SLF001
     assert window._items[str(b)].status == FAILED  # noqa: SLF001
@@ -854,8 +854,8 @@ def test_batch_save_refuses_to_start_while_generating(
     )
 
     window.runs.run_generation([window._items[str(a)]])  # noqa: SLF001
-    window.runs.save_selected()
-    assert window.runs._save_job.thread is None  # noqa: SLF001
+    window.runs.saves.save_selected()
+    assert window.runs.saves._batch_job.thread is None  # noqa: SLF001
     window.runs._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
     assert written == []
 
@@ -868,9 +868,9 @@ def test_cancelled_save_frees_the_unwritten_photos(
     """Cancelling a save leaves the photos it never reached ready to save again."""
     a, _b = _two_ready_photos(window, tmp_path, monkeypatch)
     window._items[str(a)].status = WORKING  # noqa: SLF001 - never reached before the cancel
-    window.runs._cancelling = True  # noqa: SLF001
+    window.runs.saves._cancelling = True  # noqa: SLF001
 
-    window.runs._on_save_finished()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
 
     assert window._items[str(a)].status == READY  # noqa: SLF001 - proposal still there to save
     assert "Cancelled after saving 0 photos" in window._status.text()  # noqa: SLF001
@@ -885,9 +885,9 @@ def test_cancel_stops_a_running_save(
     _two_ready_photos(window, tmp_path, monkeypatch)
     monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     window.runs.cancel()
-    assert window.runs._cancelling  # noqa: SLF001
+    assert window.runs.saves._cancelling  # noqa: SLF001
     assert not window._run_bar.cancel_button.isEnabled()  # noqa: SLF001
     _drain_save(window)
 
@@ -1030,7 +1030,7 @@ def test_save_this_photo_writes_in_the_background(
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._detail._title.setText("New Title")  # noqa: SLF001
 
-    window.runs.save_current()
+    window.runs.saves.save_current()
 
     try:
         assert writing.wait(5.0), "the worker never reached the write"
@@ -1041,7 +1041,7 @@ def test_save_this_photo_writes_in_the_background(
     finally:
         release.set()
     deadline = time.monotonic() + 10.0
-    while window.runs._single_save_job.thread is not None:  # noqa: SLF001
+    while window.runs.saves._single_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the save never finished"
         QApplication.processEvents()
     assert window._status.text() == "Saved a.jpg."  # noqa: SLF001
@@ -1256,7 +1256,7 @@ def test_finished_save_alerts_with_its_tally(
     _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
 
-    window.runs._on_save_finished()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
 
     assert raised == ["Saved 0 of 0 checked photos."]
 
@@ -1927,8 +1927,8 @@ def test_save_after_generating_writes_the_run_it_just_finished(
     a, _b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
 
@@ -1948,8 +1948,8 @@ def test_a_cancelled_run_writes_nothing_even_with_save_after_generating(
     _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([i.path for i in items]),
     )
     window.runs._cancelling = True  # noqa: SLF001
@@ -2006,7 +2006,7 @@ def test_fields_unchecked_during_a_chained_save_keep_its_tally(
 ) -> None:
     """The save had written; the "pick a field" line that replaced its tally was about nothing."""
     _ready_pair_for_autosave(window, tmp_path, monkeypatch)
-    monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
     window.runs._continue_after_run()  # noqa: SLF001 - starts the chained save
     options = window._save_options_menu  # noqa: SLF001
     for action in (options.write_title, options.write_description, options.write_keywords):
@@ -2026,13 +2026,13 @@ def test_a_chained_save_carries_what_the_run_wants_reviewed(
     """The save's tally replaces the generation's line, so it has to say what that line said."""
     a, _b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     window._items[str(a)].foreign_terms = ["陶笛"]  # noqa: SLF001
-    monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
 
     window.runs._continue_after_run()  # noqa: SLF001
-    window.runs._on_save_finished()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
 
     assert "mixes writing systems" in window._status.text()  # noqa: SLF001
-    assert window.runs._save_note == ""  # noqa: SLF001 - consumed, so the next save starts clean
+    assert window.runs.saves.note == ""  # consumed, so the next save starts clean
 
 
 def test_a_chained_save_raises_one_alert_for_the_whole_job(
@@ -2044,13 +2044,13 @@ def test_a_chained_save_raises_one_alert_for_the_whole_job(
     _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     raised: list[str] = []
     _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
-    monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
     window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
 
     window.runs._on_generate_finished()  # noqa: SLF001
     assert raised == []  # the run is not over: its photos are still to be written
 
-    window.runs._on_save_finished()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
     assert raised == ["Saved 0 of 0 checked photos."]
 
 
@@ -2286,7 +2286,7 @@ def test_a_photo_changed_since_its_last_single_save_starts_a_new_journal(
     if changed_by == "another program":
         sidecar.write_text("<caption typed in Lightroom/>", encoding="utf-8")
     else:
-        window.runs.save_selected()
+        window.runs.saves.save_selected()
         _drain_save(window)
     journals_before = set(list_journals())
     _save_one(window)
@@ -2316,7 +2316,7 @@ def test_a_batch_save_gets_its_own_journal(
     _select(window, window._tree.leaf_for(photo))  # noqa: SLF001
     _save_one(window)  # one photo by hand first
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
 
     assert len(list_journals()) == 2  # noqa: PLR2004 - the session's single saves, and the batch
@@ -2599,7 +2599,7 @@ def test_save_selected_stamps_a_copyright_on_photos_never_generated(
     _select(window, window._tree.leaf_for(tagged))  # noqa: SLF001 - opened, so its fields are seeded
     _fill_copyright(window)
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
 
     assert written["a.jpg"]["title"] == "New Title"
@@ -2623,9 +2623,9 @@ def test_save_selected_without_a_copyright_still_needs_a_proposal(
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": img})
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
 
-    assert window.runs._save_job.thread is None  # noqa: SLF001
+    assert window.runs.saves._batch_job.thread is None  # noqa: SLF001
     assert "Settings > Copyright" in window._status.text()  # noqa: SLF001
 
 
@@ -3067,7 +3067,7 @@ def test_a_save_waits_while_the_copyright_has_an_error(
 
     for save in (
         lambda: _save_one(window),
-        window.runs.save_selected,
+        window.runs.saves.save_selected,
         window.runs._continue_after_run,  # noqa: SLF001 - the save a finished run chains
         lambda: window._on_autosave_toggled(enabled=True),  # noqa: SLF001
     ):
@@ -3123,7 +3123,7 @@ def test_a_batch_save_counts_what_was_changed_by_hand(
     )
     window._items[str(a)].title = "Bald Eagle"  # noqa: SLF001 - the user's own correction
 
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
 
     runs = [event for event in sent if isinstance(event, telemetry.RunInfo)]
@@ -3171,7 +3171,7 @@ def test_manual_harmonize_does_not_trigger_autosave(
     window._autosave_action.setChecked(True)  # noqa: SLF001
     window.runs._harmonize_chained = False  # noqa: SLF001
     saved: list[object] = []
-    monkeypatch.setattr(window.runs, "_run_save", saved.append)
+    monkeypatch.setattr(window.runs.saves, "write", saved.append)
 
     window.runs._on_harmonize_finished()  # noqa: SLF001
 
@@ -3216,11 +3216,11 @@ def test_undo_resets_session_journal(
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
     _add_dir(window, {"a": img})
-    window.runs._session_journal = object()  # type: ignore[assignment]  # noqa: SLF001
+    window.runs.saves._session_journal = object()  # type: ignore[assignment]  # noqa: SLF001
 
     window._on_undone([str(img)])  # noqa: SLF001
 
-    assert window.runs._session_journal is None  # noqa: SLF001
+    assert window.runs.saves._session_journal is None  # noqa: SLF001
 
 
 def test_background_save_done_preserves_user_edits_in_open_detail_pane(
@@ -3247,7 +3247,7 @@ def test_background_save_done_preserves_user_edits_in_open_detail_pane(
         title="Saved Title",
         description=None,
     )
-    window.runs._apply_write_result(item, job, ok=True)  # noqa: SLF001
+    window.runs.saves._apply_write_result(item, job, ok=True)  # noqa: SLF001
 
     assert window._detail._existing_title.text() == "Saved Title"  # noqa: SLF001
     assert window._detail._title.text() == "User Typing New Title"  # noqa: SLF001
@@ -3276,12 +3276,12 @@ def test_a_failed_save_shows_its_own_banner_until_a_save_works(
     job = SaveJob(path=img, keywords=KeywordSet(subject=["Tag"]), title="T", description=None)
     banner = window._detail._error_banner  # noqa: SLF001
 
-    window.runs._apply_write_result(item, job, ok=False)  # noqa: SLF001
+    window.runs.saves._apply_write_result(item, job, ok=False)  # noqa: SLF001
     assert not banner.isHidden()
     assert "Could not save" in banner.text()
     assert "Retry Failed" not in banner.text()
 
-    window.runs._apply_write_result(item, job, ok=True)  # noqa: SLF001
+    window.runs.saves._apply_write_result(item, job, ok=True)  # noqa: SLF001
     assert banner.isHidden()
 
 

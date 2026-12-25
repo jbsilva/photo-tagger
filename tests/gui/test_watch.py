@@ -495,7 +495,7 @@ def test_a_watch_whose_save_options_refuse_a_save_offers_the_photo_later(
     monkeypatch.setattr(window, "save_refusal", lambda: "Fix the copyright first.")
     window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=True)  # noqa: SLF001
 
-    window.runs.save_for_watch([window._items[str(photo)]])  # noqa: SLF001
+    window.runs.saves.save_for_watch([window._items[str(photo)]])  # noqa: SLF001
     window._watch._settings = None  # noqa: SLF001
 
     assert window._status.text() == "Fix the copyright first."  # noqa: SLF001
@@ -588,7 +588,7 @@ def test_watching_can_save_without_reviewing(
         window._items[str(path)].status = READY  # noqa: SLF001
     _begin_batch(window, [str(a), str(b)], by_watch=True)  # photos this watch batch generated
     saved: list[int] = []
-    monkeypatch.setattr(window.runs, "_run_save", lambda items: saved.append(len(items)))
+    monkeypatch.setattr(window.runs.saves, "write", lambda items: saved.append(len(items)))
     window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
 
     window.runs._continue_after_run()  # noqa: SLF001
@@ -608,8 +608,8 @@ def test_watch_autosave_leaves_unrelated_manual_proposals_alone(
     _begin_batch(window, [str(watched)], by_watch=True)
     saved: list[list[Path]] = []
     monkeypatch.setattr(
-        window.runs,
-        "_run_save",
+        window.runs.saves,
+        "write",
         lambda items: saved.append([item.path for item in items]),
     )
     window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
@@ -635,14 +635,14 @@ def test_cancelling_a_save_does_not_restart_it_under_a_watch(
     for path in (a, b):
         window._items[str(path)].status = WORKING  # noqa: SLF001 - a save is mid-batch
     saved: list[int] = []
-    monkeypatch.setattr(window.runs, "_run_save", lambda items: saved.append(len(items)))
+    monkeypatch.setattr(window.runs.saves, "write", lambda items: saved.append(len(items)))
     window._watch._settings = WatchSettings(folders=(tmp_path,), save=True)  # noqa: SLF001
-    window.runs._cancelling = True  # noqa: SLF001 - the user pressed Cancel
+    window.runs.saves._cancelling = True  # noqa: SLF001 - the user pressed Cancel
 
-    window.runs._on_save_finished()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
 
     assert saved == []
-    assert not window.runs._cancelling  # noqa: SLF001 - and the flag is cleared for the next run
+    assert not window.runs.saves._cancelling  # noqa: SLF001 - and the flag is cleared for the next run
 
 
 def test_watching_leaves_saving_to_the_user_by_default(
@@ -655,7 +655,7 @@ def test_watching_leaves_saving_to_the_user_by_default(
     for path in (a, b):
         window._items[str(path)].status = READY  # noqa: SLF001
     saved: list[int] = []
-    monkeypatch.setattr(window.runs, "_run_save", lambda items: saved.append(len(items)))
+    monkeypatch.setattr(window.runs.saves, "write", lambda items: saved.append(len(items)))
     window._watch._settings = WatchSettings(folders=(tmp_path,))  # noqa: SLF001
 
     window.runs._continue_after_run()  # noqa: SLF001

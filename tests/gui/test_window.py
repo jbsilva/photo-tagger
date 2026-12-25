@@ -1004,10 +1004,10 @@ def test_a_batch_that_still_has_failures_says_so(
     a, b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
     _begin_batch(window, [str(a), str(b)])
     window._items[str(b)].status = FAILED  # noqa: SLF001
-    monkeypatch.setattr(window.runs, "_run_save", lambda _items: None)
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
 
     window.runs._continue_after_run()  # noqa: SLF001
-    window.runs._on_save_finished()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
 
     assert "1 photo failed" in window._status.text()  # noqa: SLF001
 

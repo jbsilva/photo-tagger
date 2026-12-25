@@ -175,7 +175,7 @@ def _stub_save_helper(monkeypatch: pytest.MonkeyPatch) -> None:
 def _drain_save(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Pump the event loop until the background save finishes (or fail on the deadline)."""
     deadline = time.monotonic() + timeout
-    while window.runs._save_job.thread is not None:  # noqa: SLF001
+    while window.runs.saves._batch_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the background save never finished"
         QApplication.processEvents()
 
@@ -569,9 +569,9 @@ def _keyword_file(tmp_path: Path, text: str = "Animal|Bird|Osprey\nSunset\n") ->
 
 def _save_one(window: gui.MainWindow, timeout: float = 10.0) -> None:
     """Press Save This Photo, and pump the event loop until its background write is over."""
-    window.runs.save_current()
+    window.runs.saves.save_current()
     deadline = time.monotonic() + timeout
-    while window.runs._single_save_job.thread is not None:  # noqa: SLF001
+    while window.runs.saves._single_job.thread is not None:  # noqa: SLF001
         assert time.monotonic() < deadline, "the save never finished"
         QApplication.processEvents()
 
@@ -597,7 +597,7 @@ def _save_two_photos(
         return True
 
     monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
-    window.runs.save_selected()
+    window.runs.saves.save_selected()
     _drain_save(window)
     return a, b
 
