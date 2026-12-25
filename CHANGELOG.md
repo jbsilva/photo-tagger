@@ -104,6 +104,8 @@ This file lists all notable changes to this project. The format follows the
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - `show` reports a photo or a sidecar it cannot read, with exit status 1 and an `error` key in
   `--json`. Before, a damaged file read as "no metadata".
+- `--skip-tagged` skips the tagged photos of a folder that also holds a file name that is not UTF-8,
+  and stops the run when it cannot read the tags. It took both for "no photo is tagged".
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran

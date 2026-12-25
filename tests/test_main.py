@@ -203,6 +203,25 @@ def test_cli_skip_tagged_filters_before_pipeline(tmp_path: Path) -> None:
     assert captured["image_files"] == [keep.resolve()]
 
 
+def test_cli_skip_tagged_stops_when_the_tags_cannot_be_read(tmp_path: Path) -> None:
+    """The run took a failed read for "nothing is tagged" and replaced every photo's captions."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with (
+        setup,
+        create_agent,
+        run_batch,
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", side_effect=OSError("no memory")),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.app(["--input", str(image), "--skip-tagged"])
+
+    assert stopped.value.code == 1
+    assert "image_files" not in captured
+
+
 def test_cli_short_circuits_when_skip_filters_remove_everything(tmp_path: Path) -> None:
     """When all inputs are skipped, run_batch is not called and the CLI exits cleanly."""
     image = _make_jpeg(tmp_path / "img.cr3")
@@ -2891,6 +2910,41 @@ def test_watch_applies_the_batch_filters(tmp_path: Path) -> None:
         _run_app(["watch", "--input", str(inbox), "--skip-tagged"])
 
     assert calls == []
+
+
+def test_watch_offers_the_photos_again_when_their_tags_cannot_be_read(tmp_path: Path) -> None:
+    """A failed --skip-tagged read must neither end the watch nor count the photos as untagged."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    photo = _settled_photo(inbox / "a.cr3")
+    calls: list[list[Path]] = []
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(
+            cli_run,
+            "process_batch",
+            side_effect=lambda files, *_a, **_k: calls.append(list(files)),
+        ),
+        patch.object(
+            cli_watch,
+            "watch_batches",
+            side_effect=lambda *args, **kwargs: _bounded_watch(
+                *args,
+                **kwargs,
+                retry_delay_seconds=0,
+            ),
+        ),
+        patch(
+            "photo_tagger.metadata.scan.batched_get_tags",
+            side_effect=[OSError("no memory"), []],
+        ) as read,
+    ):
+        _run_app(["watch", "--input", str(inbox), "--skip-tagged"])
+
+    assert read.call_count == 2  # noqa: PLR2004 - the failed read, then the one that worked.
+    assert calls == [[photo]]
 
 
 def test_watch_workers_flag_reaches_the_run(tmp_path: Path) -> None:

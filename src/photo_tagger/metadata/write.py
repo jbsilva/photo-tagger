@@ -316,6 +316,8 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
     seed_from: Path | None = None,
 ) -> bool:
     """Back up, stamp, and write the *pending* tags; return True when a tag was refused."""
+    # Before the backup: a name that ExifTool cannot take must not leave one behind.
+    files = [safe_exiftool_path(target_path)]
     # The stamp joins only a write that happens anyway. Compared like the rest, it would
     # never match (the history grows with every save), and no file would stay untouched.
     # Always in place: ExifTool's own backup renames the original away and writes a new
@@ -336,7 +338,7 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
     digest = {} if use_sidecar else iptc_digest_refresh(payload, pending, current)
     set_kwargs: dict[str, Any] = {
         "tags": pending | stamp | recoding | digest,
-        "files": [safe_exiftool_path(target_path)],
+        "files": files,
         "params": params,
     }
     refused = _set_tags_guarded(

@@ -211,7 +211,8 @@ def safe_exiftool_path(path: str | Path) -> str:
     pyexiftool sends one argument per line, so an embedded newline or carriage return splits the
     path into extra ExifTool options (including ``-if`` Perl evaluation). Relative paths starting
     with ``-``, Unicode minus, ``#``, or whitespace are also misread as options or comments unless
-    prefixed with ``./``.
+    prefixed with ``./``. The pipe takes UTF-8 only, so one old Latin-1 name on Linux would fail the
+    whole command, for every file in it.
     """
     text = str(path)
     if "\n" in text or "\r" in text or "\x00" in text:
@@ -220,6 +221,11 @@ def safe_exiftool_path(path: str | Path) -> str:
     if not text:
         msg = "Empty path for ExifTool"
         raise ValueError(msg)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        msg = f"Unsafe path for ExifTool (not UTF-8): {text!r}"
+        raise ValueError(msg) from exc
     if not Path(text).is_absolute() and (text[0] in ("-", "\u2212", "#") or text[0].isspace()):
         return f".{os.sep}{text}"
     return text
@@ -324,8 +330,9 @@ def build_target_index(paths: list[Path]) -> tuple[list[str], dict[Path, list[Pa
     ``IMG_0001.JPG``) both resolve to the same ``IMG_0001.xmp`` sidecar; a single ``Path`` value
     here would silently drop all but the last image sharing that sidecar.
 
-    Unsafe paths (such as a filename containing a newline or NUL) are skipped individually and
-    logged, so one bad filename in a folder never blinds the bulk scan for the remaining photos.
+    Unsafe paths (a filename with a newline or a NUL, or one that is not UTF-8) are skipped
+    individually and logged, so one bad filename in a folder never blinds the bulk scan for the
+    remaining photos.
     """
     all_targets: list[str] = []
     seen_targets: set[str] = set()

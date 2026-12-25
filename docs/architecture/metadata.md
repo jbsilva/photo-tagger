@@ -335,6 +335,10 @@ candidate files. When the image or its sidecar has any indicator tag populated, 
 as already tagged. The indicator tags are the keyword tags above, a title, or a description. See
 [Processing pipeline](pipeline.md) for where this filter runs in the batch.
 
+ExifTool cannot take a file name that holds a line break or is not UTF-8. The read leaves such a
+file out and answers for the others. If the read fails as a whole, the run stops before any model
+call, and `watch` tries the photos again later. An empty answer would mean that no photo is tagged.
+
 ## Related pages
 
 - [Processing pipeline](pipeline.md): how the read, prompt, merge, and write steps are orchestrated

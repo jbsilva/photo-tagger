@@ -8,6 +8,7 @@ lazy from collections.abc import Generator, Iterable
 from loguru import logger
 
 from photo_tagger.config import TAG_QUICKTIME_CONTENT_IDENTIFIER
+from photo_tagger.errors import MetadataReadError
 from photo_tagger.metadata.codec import (
     PresenceBatch,
     accumulate_keyword_blocks,
@@ -19,6 +20,7 @@ from photo_tagger.metadata.codec import (
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_ERRORS,
     ExifToolLike,
+    ExifToolTooOldError,
     batched_get_tags,
     build_target_index,
     exiftool_reason,
@@ -48,6 +50,9 @@ def find_tagged_images(
     populated (keywords, hierarchical keywords, description, or title). The check batches all target
     files into a single exiftool call and maps the result blocks back to source images, reducing the
     IPC cost from O(N) round-trips to O(1).
+
+    Raises :class:`~photo_tagger.errors.MetadataReadError` when the read fails as a whole: an empty
+    answer would say that no photo is tagged, and the run would replace the captions of them all.
     """
     paths = list(image_paths)
     if not paths:
@@ -60,9 +65,11 @@ def find_tagged_images(
     tagged: set[Path] = set()
     try:
         blocks = batched_get_tags(et, files=all_targets, tags=list(TAGGED_INDICATOR_TAGS))
+    except ExifToolTooOldError:
+        raise  # its type tells a watch that no later batch can do better
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_open_exiftool_for_tagged_check", error=exiftool_reason(exc))
-        return set()
+        msg = f"cannot tell which photos are already tagged: {exiftool_reason(exc)}"
+        raise MetadataReadError(msg) from exc
 
     for block in blocks:
         if block_has_indicator([block]):

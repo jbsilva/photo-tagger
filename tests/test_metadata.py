@@ -77,6 +77,7 @@ from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_COMMON_ARGS,
     READ_PARAMS,
     ExifToolStoppedError,
+    ExifToolTooOldError,
     check_exiftool_version,
     parse_exiftool_version,
 )
@@ -943,8 +944,8 @@ def test_find_tagged_images_returns_empty_for_empty_input() -> None:
     helper.assert_not_called()
 
 
-def test_find_tagged_images_degrades_to_empty_on_exiftool_error(tmp_path: Path) -> None:
-    """An exiftool failure during the tagged check degrades to 'nothing tagged', never raising."""
+def test_find_tagged_images_raises_when_the_read_fails(tmp_path: Path) -> None:
+    """An empty answer read as "nothing is tagged", and the run captioned every photo again."""
     a = tmp_path / "a.cr3"
     a.write_text("x")
 
@@ -957,8 +958,20 @@ def test_find_tagged_images_degrades_to_empty_on_exiftool_error(tmp_path: Path) 
     with (
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
+        pytest.raises(MetadataReadError, match="exiftool unavailable"),
     ):
-        assert find_tagged_images([a]) == set()
+        find_tagged_images([a])
+
+
+def test_find_tagged_images_names_an_exiftool_that_is_too_old(tmp_path: Path) -> None:
+    """The watch stops on this error by its type: no later batch can do better."""
+    photo = tmp_path / "a.cr3"
+    photo.write_text("x")
+    helper = _fake_helper()
+    helper.get_tags.side_effect = ExifToolTooOldError("ExifTool 12.76 is too old")
+
+    with pytest.raises(ExifToolTooOldError):
+        find_tagged_images([photo], et=helper)
 
 
 def test_find_field_presence_classifies_each_field(tmp_path: Path) -> None:
@@ -1201,7 +1214,8 @@ def test_batched_get_tags_falls_back_when_nothing_to_salvage(tmp_path: Path) -> 
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_tagged_images([img]) == set()
+        with pytest.raises(MetadataReadError, match="exiftool blew up"):
+            find_tagged_images([img])
         assert find_field_presence([img]) == {}
 
 
@@ -3188,9 +3202,12 @@ def test_sidecar_can_hold_knows_the_exif_family_one_groups() -> None:
     assert sidecar_can_hold({"IFD0:Copyright": "c", "XMP-dc:Rights": "r"})
 
 
-@pytest.mark.parametrize("bad_path", ["a\n-if\nsystem(1).jpg", "a\r-o.jpg", "a\x00.jpg", ""])
-def test_safe_exiftool_path_rejects_control_characters(bad_path: str) -> None:
-    """Paths with newlines or NULs cannot split arguments on ExifTool's -stay_open pipe."""
+@pytest.mark.parametrize(
+    "bad_path",
+    ["a\n-if\nsystem(1).jpg", "a\r-o.jpg", "a\x00.jpg", "IMG_\udce9.jpg", ""],
+)
+def test_safe_exiftool_path_rejects_what_the_pipe_cannot_carry(bad_path: str) -> None:
+    """A newline or NUL would split the arguments on the -stay_open pipe, which is UTF-8 text."""
     from photo_tagger.metadata.exiftool_io import safe_exiftool_path  # noqa: PLC0415
 
     with pytest.raises(ValueError, match=r"Unsafe path|Empty path"):
@@ -3260,6 +3277,43 @@ def test_find_tagged_images_skips_one_unsafe_filename_without_hiding_folder(
     assert tagged == {good}
     helper.get_tags.assert_called_once()
     assert helper.get_tags.call_args.kwargs["files"] == [str(good)]
+
+
+def test_find_tagged_images_skips_a_name_that_is_not_utf8_without_hiding_folder(
+    tmp_path: Path,
+) -> None:
+    """A Latin-1 name on Linux made ExifTool's whole read fail, so no photo counted as tagged."""
+    good = tmp_path / "good.jpg"
+    good.write_bytes(b"x")
+    bad = tmp_path / "IMG_\udce9.jpg"
+    helper = _fake_helper([{"SourceFile": str(good), "XMP:Subject": ["Sunset"]}])
+
+    # macOS cannot store such a name, so its existence is faked.
+    with patch(
+        "photo_tagger.metadata.exiftool_io.metadata_targets",
+        side_effect=lambda path: [str(path)],
+    ):
+        tagged = find_tagged_images([bad, good], et=helper)
+
+    assert tagged == {good}
+    assert helper.get_tags.call_args.kwargs["files"] == [str(good)]
+
+
+@_POSIX_NAMES_ONLY
+def test_a_write_to_a_name_exiftool_cannot_take_leaves_no_backup(tmp_path: Path) -> None:
+    """The backup came before the name was refused, and passed for the backup of a write."""
+    photo = tmp_path / "bad\nname.jpg"
+    photo.write_bytes(b"x")
+
+    result = write_metadata(
+        photo,
+        KeywordSet(subject=["Bird"]),
+        use_sidecar=False,
+        et=_fake_helper(),
+    )
+
+    assert result == WriteResult.FAILED
+    assert list(tmp_path.iterdir()) == [photo]
 
 
 def test_bulk_reads_go_to_exiftool_in_chunks_of_200(tmp_path: Path) -> None:
