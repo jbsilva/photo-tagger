@@ -37,6 +37,8 @@ DROP_OVER_LIMIT = "over-limit"
 # Not a rejection: the organize pass folded this keyword into another, which still writes it as a
 # {synonym} of the keyword that kept it. Reported so the fold is visible rather than silent.
 DROP_SYNONYM = "synonym"
+# Not a keyword either, but one of the places a kept keyword is filed at. The file has another.
+DROP_PLACE = "other-place"
 
 
 @dataclass(slots=True)
@@ -89,15 +91,6 @@ class KeywordCensus:
         for term, placements in photo.chains.items():
             self.chains.setdefault(term, Counter()).update(placements.keys())
         self.photos += 1
-
-    def best_chain(self, term: str) -> tuple[str, ...]:
-        """Return the most-used chain ending in *term*, or an empty tuple when it is always flat."""
-        seen = self.chains.get(term)
-        if not seen:
-            return ()
-        # Ties break on the longer chain, then alphabetically, so the same census always renders
-        # the same file.
-        return max(seen, key=lambda chain: (seen[chain], len(chain), chain))
 
     def merge(self, other: KeywordCensus) -> None:
         """
@@ -172,12 +165,6 @@ class TrimResult:
     # The trim's TrimRules.fold_plurals, so the organize pass matches the model's reply the same
     # way: folded, "Alle" and "Alles" would be one keyword in German.
     fold_plurals: bool = True
-
-    def chain_for(self, term: str) -> tuple[str, ...]:
-        """Return *term*'s hierarchy: the organized one if there is one, else the census's."""
-        if (chain := self.chains.get(term)) is not None:
-            return chain
-        return self.census.best_chain(term)
 
 
 def _shape_reason(term: str, rules: TrimRules) -> str | None:

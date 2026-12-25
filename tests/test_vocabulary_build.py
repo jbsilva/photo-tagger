@@ -53,16 +53,8 @@ def test_census_credits_every_level_of_a_hierarchy() -> None:
     census.add(["Animal", "Bird", "Osprey"])
     census.add(["Animal", "Bird", "Mallard"])
     assert dict(census.uses) == {"Animal": 2, "Bird": 2, "Osprey": 1, "Mallard": 1}
-    assert census.best_chain("Osprey") == ("Animal", "Bird", "Osprey")
-    assert census.best_chain("Animal") == ()
-
-
-def test_census_best_chain_prefers_the_most_used_hierarchy() -> None:
-    """A leaf filed two ways takes the placement the library used most."""
-    census = KeywordCensus()
-    census.add(["Animal", "Bird", "Osprey"], weight=5)
-    census.add(["Wildlife", "Raptor", "Osprey"], weight=2)
-    assert census.best_chain("Osprey") == ("Animal", "Bird", "Osprey")
+    assert list(census.chains["Osprey"]) == [("Animal", "Bird", "Osprey")]
+    assert "Animal" not in census.chains
 
 
 def test_census_from_photos_counts_one_vote_per_photo(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,7 +75,7 @@ def test_census_from_photos_counts_one_vote_per_photo(monkeypatch: pytest.Monkey
 
     assert census.photos == len(photos)
     assert dict(census.uses) == {"Animal": 1, "Bird": 1, "Osprey": 1, "Golden Hour": 2}
-    assert census.best_chain("Osprey") == ("Animal", "Bird", "Osprey")
+    assert list(census.chains["Osprey"]) == [("Animal", "Bird", "Osprey")]
 
 
 def test_census_counts_a_raw_and_jpeg_pair_as_one_photo(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -407,7 +399,7 @@ def test_census_merge_adds_up_two_sources() -> None:
     export.merge(photos)
 
     assert dict(export.uses) == {"Animal": 5, "Bird": 5, "Sunset": 4}
-    assert export.best_chain("Bird") == ("Animal", "Bird")
+    assert list(export.chains["Bird"]) == [("Animal", "Bird")]
     assert export.photos == photos.photos
 
 
@@ -446,7 +438,7 @@ def test_census_from_export_reads_lightroom_csv_exports() -> None:
     )
     census = census_from_export(csv_text)
     assert dict(census.uses) == {"Animal": 1, "Bird": 1, "Osprey": 1}
-    assert census.best_chain("Osprey") == ("Animal", "Bird", "Osprey")
+    assert list(census.chains["Osprey"]) == [("Animal", "Bird", "Osprey")]
 
 
 def test_census_from_photos_counts_shared_ancestors_once_per_photo(tmp_path: Path) -> None:
@@ -720,3 +712,95 @@ def test_a_hashtag_shaped_keyword_is_kept() -> None:
     census.add(["#Diversity"], weight=5)
 
     assert trim(census).kept == ["#Diversity"]
+
+
+def _built(tmp_path: Path, lines: list[str]) -> tuple[str, list[str]]:
+    """Build from an export of *lines*; return the export's text and the drop report's rows."""
+    export, output, report = (tmp_path / name for name in ("in.txt", "out.txt", "dropped.csv"))
+    export.write_text("\n".join(lines), encoding="utf-8")
+    build_vocabulary(VocabularyBuildRequest(output=output, export_file=export, report_file=report))
+    return output.read_text(encoding="utf-8"), report.read_text(encoding="utf-8").splitlines()[1:]
+
+
+def test_a_build_from_an_export_keeps_every_place_of_a_term(tmp_path: Path) -> None:
+    """A second tree of a curated catalog was lost, and its photos went to the first one."""
+    lines = ["Animal", "Animal|Bird", "Machine", "Machine|Construction"]
+    lines += ["Animal|Bird|Crane", "Machine|Construction|Crane {Hoist}", "Construction|Crane"]
+
+    text, dropped = _built(tmp_path, lines)
+
+    source, built = (
+        Vocabulary.from_entries(parse_keyword_lines(vocabulary))
+        for vocabulary in ("\n".join(lines), text)
+    )
+    for keyword in ("Crane<Bird", "Crane<Machine", "Crane", "Hoist<Machine"):
+        assert built.snap([keyword]) == source.snap([keyword])
+    # "Construction|Crane" is the end of a longer path, so it is no place of its own.
+    assert dropped == []
+
+
+@pytest.mark.parametrize("other", ["crane", "Cranes"])
+def test_a_place_of_another_spelling_is_kept_too(tmp_path: Path, other: str) -> None:
+    """The trim keeps one spelling of a keyword, and lost the tree that only the other was in."""
+    lines = ["Animal", "Animal|Bird", "Animal|Bird|Crane", "Machine", f"Machine|{other}"]
+
+    text, dropped = _built(tmp_path, lines)
+
+    assert {"Animal|Bird|Crane", "Machine|Crane"} <= set(text.splitlines())
+    assert dropped == [f"{other},1,variant,kept Crane"]
+
+
+def test_a_term_filed_under_many_parents_is_capped_and_reported(tmp_path: Path) -> None:
+    """A catalog that a tool filled can file one word under forty parents."""
+    parents = [f"{first}{second}" for first in "ABCDE" for second in "abcdefgh"]
+
+    text, dropped = _built(tmp_path, [*parents, *(f"{parent}|Sky" for parent in parents)])
+
+    written = [line for line in text.splitlines() if line.endswith("|Sky")]
+    # The cap. All are used once, so the first by name are kept.
+    assert written == [f"{parent}|Sky" for parent in parents[:5]]
+    unused = [row.split(",")[0] for row in dropped]
+    assert sorted(written + unused) == sorted(f"{parent}|Sky" for parent in parents)
+
+
+def test_the_drop_report_names_the_places_a_library_build_left_out() -> None:
+    """Photos drift between parents, so one place is kept; the choice was made without a word."""
+    census = KeywordCensus()
+    census.add(["Animal", "Bird", "Crane"], weight=5)
+    census.add(["Machine", "Crane"], weight=2)
+    # The same place as the first, once the parent nobody keeps is out of it.
+    census.add(["Animal", "Bird", "2024", "Crane"], weight=3)
+    result = trim(census)
+
+    assert "Machine|Crane" not in render_vocabulary(result).splitlines()
+    rows = render_drop_report(result).splitlines()
+    assert [row for row in rows if "Crane" in row] == [
+        "Machine|Crane,2,other-place,kept Animal|Bird|Crane",
+    ]
+    # Without hierarchies no place was chosen.
+    assert "Crane" not in render_drop_report(result, flat=True)
+
+
+def test_a_dropped_parent_does_not_make_a_place() -> None:
+    """Each year filed the crane once, and together they took it out of the tree most photos had."""
+    census = KeywordCensus()
+    census.add(["Animal", "Bird", "Crane"], weight=3)
+    for year in range(2021, 2026):
+        census.add([str(year), "Crane"])
+    result = trim(census)
+
+    assert "Animal|Bird|Crane" in render_vocabulary(result).splitlines()
+    assert "other-place" not in render_drop_report(result)
+
+
+def test_a_library_build_keeps_the_place_that_most_photos_have() -> None:
+    """A place counts for all spellings, and for all chains that a dropped parent told apart."""
+    census = KeywordCensus()
+    census.add(["Machine", "Crane"], weight=4)
+    census.add(["Animal", "2023", "Crane"], weight=3)
+    census.add(["Animal", "2024", "Crane"], weight=2)
+    census.add(["Animal", "Cranes"], weight=2)
+    result = trim(census)
+
+    assert "Animal|Crane" in render_vocabulary(result).splitlines()
+    assert "Machine|Crane,4,other-place,kept Animal|Crane" in render_drop_report(result)

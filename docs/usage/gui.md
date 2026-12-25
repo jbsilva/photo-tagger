@@ -580,10 +580,11 @@ fields:
     and uses the one in the header. **Requests at once** (1 to 16) sets how many parts of the list
     go to the model at the same time.
 - **Write to** a vocabulary file, plus an optional **drop report**: a CSV naming every dropped
-    keyword, its count, and the rule that cut it, which is what makes the thresholds tunable. A new
-    build does not keep the edits that you made in these files, so the window asks before it
-    replaces one. The build does not start if one of these files is the keyword export that it
-    reads, or if both are the same file.
+    keyword, its count, and the rule that cut it, which is what makes the thresholds tunable. It
+    also names each place that a kept keyword has in your library but not in the file. A new build
+    does not keep the edits that you made in these files, so the window asks before it replaces one.
+    The build does not start if one of these files is the keyword export that it reads, or if both
+    are the same file.
 
 The build runs in the background, because counting a large library takes a while and organizing
 takes model calls. When it finishes, the window offers to put the new file straight to work as the

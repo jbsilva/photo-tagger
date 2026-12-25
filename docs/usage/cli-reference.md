@@ -720,6 +720,12 @@ Applied in this order, each one reported in `--report`:
 4. The cap. `--max-terms` runs last, on the terms the other rules kept, and removes the least-used
     of them.
 
+A keyword filed in several places (`Animal|Bird|Crane` and `Machine|Construction|Crane`) counts as
+one term. From an export alone, the file gets a line for each place, up to 5. From photos, it gets
+only the most used one, because the parents that a model gives a keyword change from run to run. The
+report lists each place left out, with the rule `other-place`: to keep one, add its line to the
+file.
+
 The result is deterministic: the same library gives the same file, ties broken alphabetically.
 
 !!! tip

@@ -123,7 +123,7 @@ def _runs_through(tree: list[str], named: Mapping[str, list[str]]) -> bool:
     )
 
 
-def _add_placement(found: list[list[str]], chain: list[str]) -> None:
+def add_placement(found: list[list[str]], chain: list[str]) -> None:
     """
     Add *chain* to the chains *found* for one leaf, unless it is the same placement.
 
@@ -163,7 +163,7 @@ def _record_chain(
 ) -> None:
     """Note *canonical_chain* under its leaf, and under each parent that has no chain yet."""
     leaf_key = fold_key(canonical_chain[-1])
-    _add_placement(placements.setdefault(leaf_key, []), canonical_chain)
+    add_placement(placements.setdefault(leaf_key, []), canonical_chain)
     current = chains.get(leaf_key)
     if current is None or len(canonical_chain) > len(current):
         chains[leaf_key] = canonical_chain

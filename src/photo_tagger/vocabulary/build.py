@@ -28,8 +28,9 @@ the user to review and edit.
 
 import csv
 import io
+from collections import Counter
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Callable, Iterable, Mapping
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from pathlib import Path
 
 from loguru import logger
@@ -48,12 +49,14 @@ from photo_tagger.vocabulary.keyword_file import (
     parse_keyword_lines,
     read_vocabulary_text,
 )
-from photo_tagger.vocabulary.matcher import Vocabulary
+from photo_tagger.vocabulary.matcher import Vocabulary, add_placement
 from photo_tagger.vocabulary.trim import (
     DEFAULT_MIN_USES,
     DROP_OVER_LIMIT,
+    DROP_PLACE,
     DROP_RARE,
     DROP_VARIANT,
+    Dropped,
     KeywordCensus,
     TrimResult,
     TrimRules,
@@ -70,6 +73,10 @@ lazy from photo_tagger.vocabulary.organize import (
 # lazy, so a build without --organize does not load the model SDKs.
 type _OrganizeStats = OrganizeStats
 
+
+# The most places an export's term is written at. A term means two or three things at most; one that
+# sits under forty parents was filed by a tool, and its places would only make each match a guess.
+_MAX_PLACES = 5
 
 # Photos read per exiftool call. Large enough that the IPC cost disappears into the read, small
 # enough that a command line stays well inside every platform's argument limit.
@@ -186,19 +193,11 @@ def _spread(keys: dict[str, str], targets: dict[str, str]) -> dict[str, str]:
     return {spelling: by_key[key] for spelling, key in keys.items() if key in by_key}
 
 
-def _resolve_chain(
-    term: str,
-    result: TrimResult,
-    kept: set[str],
-    organized: set[str],
-    winners: dict[str, str],
-) -> list[str]:
-    """Filter *term*'s hierarchy chain down to surviving kept or organized terms."""
+def _resolve_chain(segments: Sequence[str], names: dict[str, str]) -> list[str]:
+    """Filter a hierarchy chain down to the levels that *names* gives a spelling in the file."""
     chain: list[str] = []
-    segments = result.chain_for(term)
     for index, segment in enumerate(segments):
-        own = segment in kept or segment in organized
-        resolved = segment if own else winners.get(segment)
+        resolved = names.get(segment)
         if not resolved:
             continue
         # Case-insensitively, so a parent spelled two ways is still one level.
@@ -211,6 +210,84 @@ def _resolve_chain(
             # to the leaf's first appearance and ends on it.
             chain = [*chain[: seen.index(folded)], resolved]
     return chain
+
+
+def _spellings(result: TrimResult) -> tuple[dict[str, str], dict[str, str]]:
+    """
+    Map each spelling of the census to the kept term of its concept, and to the one it folded into.
+
+    By concept, not by spelling: a parent collapsed as a variant ("Animals" -> "Animal") resolves to
+    the surviving spelling instead of being stripped from its children's chains, and a synonym may
+    sit on "Raptors" when the organizer saw "Raptor". The dropped spellings that the trim compared
+    are part of it: only with "Women" among them are "Woman" and "Womens" one concept, and only
+    without a "Pixy" are "Pixie" and "Pixies".
+    """
+    folds = {alias: term for term, found in result.synonyms.items() for alias in found}
+    parents = [*chain for chains in result.census.chains.values() for chain in chains]
+    compared = [
+        entry.term
+        for entry in result.dropped
+        if entry.reason in {DROP_VARIANT, DROP_RARE, DROP_OVER_LIMIT}
+    ]
+    keys = concept_keys(
+        [*result.kept, *folds, *parents, *result.census.synonyms, *compared],
+        fold_plurals=result.fold_plurals,
+    )
+    # The compared ones by themselves again: a parent that is no keyword ("Pixy*") must not part
+    # what the trim joined. By term, as the census may know one of them ("magpies") in another case
+    # ("Magpies|Bird") only as a parent.
+    trimmed = concept_keys([*result.kept, *folds, *compared], fold_plurals=result.fold_plurals)
+    by_term = {fold_key(spelling): key for spelling, key in trimmed.items()}
+    keys = {spelling: by_term.get(fold_key(spelling), key) for spelling, key in keys.items()}
+    return _spread(keys, {term: term for term in result.kept}), _spread(keys, folds)
+
+
+def _places(
+    result: TrimResult,
+    winners: dict[str, str],
+    max_places: int,
+) -> tuple[dict[str, list[list[str]]], list[Dropped]]:
+    """
+    Choose the chains each kept term is written with, and report the ones left out.
+
+    A chain of the organize pass is the only one. Without it, up to *max_places* come from the
+    census, the most used first. A chain that is the end of a written one is the same place (see
+    :func:`~photo_tagger.vocabulary.matcher.add_placement`), so it is neither written nor reported.
+    """
+    # A category invented by the organize pass is a legitimate parent even though it is not itself a
+    # kept keyword; a parent from the census is only allowed if it (or its variant winner) survived
+    # the trim.
+    organized = [*chain for chain in result.chains.values()]
+    names = winners | {term: term for term in (*result.kept, *organized)}
+    # A place counts for the kept spelling, whichever one is filed there ("Cranes" for "Crane"), and
+    # once resolved: without the parents that nobody keeps, two chains can be one.
+    uses: dict[str, Counter[tuple[str, ...]]] = {term: Counter() for term in result.kept}
+    for spelling, chains in result.census.chains.items():
+        if (term := names.get(spelling, "")) in uses:
+            for chain, count in chains.items():
+                # With no parent left, it says nothing about where the term belongs.
+                if len(place := _resolve_chain(chain, names)) > 1:
+                    uses[term][tuple(place)] += count
+    places: dict[str, list[list[str]]] = {}
+    unused: list[Dropped] = []
+    for term, seen in uses.items():
+        if (chain := result.chains.get(term)) is not None:
+            places[term] = [_resolve_chain(chain, names)]
+            continue
+        # Ties break on the longer chain, then alphabetically, so a census always gives one file.
+        ranked = sorted(seen, key=lambda chain: (-seen[chain], -len(chain), chain))
+        written: list[list[str]] = []
+        for chain in ranked:
+            if len(written) < max_places:
+                add_placement(written, [*chain])
+        places[term] = written or [[term]]
+        kept = ", ".join("|".join(chain) for chain in written)
+        unused += [
+            Dropped("|".join(chain), seen[chain], DROP_PLACE, f"kept {kept}")
+            for chain in ranked
+            if not any(tuple(known[-len(chain) :]) == chain for known in written)
+        ]
+    return places, unused
 
 
 def _aliases_by_term(
@@ -275,7 +352,13 @@ def _name_missed_variants(
             del missed[variant]
 
 
-def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = False) -> str:
+def render_vocabulary(
+    result: TrimResult,
+    *,
+    header: str = "",
+    flat: bool = False,
+    max_places: int = 1,
+) -> str:
     """
     Render the kept terms as a vocabulary file, hierarchies included where they are known.
 
@@ -292,43 +375,18 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     Pass *flat* to drop the hierarchies and write bare terms. Worth doing when the source hierarchy
     is not trustworthy: an export from a catalog a tool has been writing to can file "Beach" under
     "Sand", and a vocabulary imposes its hierarchy on every photo it matches.
+
+    A term filed in several trees gets a line for each, up to *max_places*.
     """
     kept = set(result.kept)
-    # By concept, not by spelling: a parent collapsed as a variant ("Animals" -> "Animal") resolves
-    # to the surviving spelling instead of being stripped from its children's chains, and a synonym
-    # may sit on "Raptors" when the organizer saw "Raptor". The dropped spellings that the trim
-    # compared are part of it: only with "Women" among them are "Woman" and "Womens" one concept,
-    # and only without a "Pixy" are "Pixie" and "Pixies".
-    folds = {alias: term for term, found in result.synonyms.items() for alias in found}
-    parents = [*chain for chains in result.census.chains.values() for chain in chains]
-    compared = [
-        entry.term
-        for entry in result.dropped
-        if entry.reason in {DROP_VARIANT, DROP_RARE, DROP_OVER_LIMIT}
-    ]
-    keys = concept_keys(
-        [*result.kept, *folds, *parents, *result.census.synonyms, *compared],
-        fold_plurals=result.fold_plurals,
-    )
-    # The compared ones by themselves again: a parent that is no keyword ("Pixy*") must not part
-    # what the trim joined. By term, as the census may know one of them ("magpies") in another case
-    # ("Magpies|Bird") only as a parent.
-    trimmed = concept_keys([*result.kept, *folds, *compared], fold_plurals=result.fold_plurals)
-    by_term = {fold_key(spelling): key for spelling, key in trimmed.items()}
-    keys = {spelling: by_term.get(fold_key(spelling), key) for spelling, key in keys.items()}
-    winners = _spread(keys, {term: term for term in result.kept})
-    # A category invented by the organize pass is a legitimate parent even though it is not itself
-    # a kept keyword; a parent from the census is only allowed if it (or its variant winner)
-    # survived the trim.
-    organized = {*chain for chain in result.chains.values()}
-    folded = _spread(keys, folds)
+    winners, folded = _spellings(result)
     aliases_of = _aliases_by_term(result, kept, winners, folded)
-    entries = []
-    for term in result.kept:
-        chain = [] if flat else _resolve_chain(term, result, kept, organized, winners)
-        entries.append(
-            KeywordEntry(chain if len(chain) > 1 else [term], [*aliases_of.get(term, ())]),
-        )
+    places = {} if flat else _places(result, winners, max_places)[0]
+    entries = [
+        KeywordEntry(chain, [*aliases_of.get(term, ())])
+        for term in result.kept
+        for chain in places.get(term, [[term]])
+    ]
     _name_missed_variants(result, entries, winners | folded)
     lines = [
         "|".join(entry.chain) + "".join(f" {{{alias}}}" for alias in entry.synonyms)
@@ -385,12 +443,14 @@ def vocabulary_header(
     return "\n".join(lines) + "\n"
 
 
-def render_drop_report(result: TrimResult) -> str:
+def render_drop_report(result: TrimResult, *, flat: bool = False, max_places: int = 1) -> str:
     """
     Render every dropped term as CSV: what it was, how often it was used, and which rule cut it.
 
     This is the half that makes the thresholds tunable. A run that drops a term you care about says
-    so here, with the count that would have kept it.
+    so here, with the count that would have kept it. So does a run that files a kept term in one
+    tree of several: each place it left out has a row. Pass the *flat* and *max_places* that the
+    file was rendered with.
 
     The keyword cell goes through :func:`~photo_tagger.csv_report.neutralize_formula` like every
     other CSV this project writes: a keyword arrives from whatever wrote it onto the photo, and a
@@ -401,7 +461,11 @@ def render_drop_report(result: TrimResult) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(["keyword", "uses", "reason", "detail"])
-    for entry in sorted(result.dropped, key=lambda item: (-item.uses, item.term.casefold())):
+    unused = [] if flat else _places(result, _spellings(result)[0], max_places)[1]
+    for entry in sorted(
+        [*result.dropped, *unused],
+        key=lambda item: (-item.uses, item.term.casefold()),
+    ):
         writer.writerow([neutralize_formula(entry.term), entry.uses, entry.reason, entry.detail])
     return buffer.getvalue()
 
@@ -472,6 +536,11 @@ def _collect_census(
     return census, " and ".join(sources)
 
 
+def _is_export_only(request: VocabularyBuildRequest) -> bool:
+    """Say whether *request* reads a keyword export and no photos."""
+    return request.export_file is not None and not request.photo_paths
+
+
 def _rules_for(request: VocabularyBuildRequest) -> TrimRules:
     """
     Return the trim rules for *request*, with the minimum use count resolved.
@@ -481,7 +550,7 @@ def _rules_for(request: VocabularyBuildRequest) -> TrimRules:
     export alone, and :data:`DEFAULT_MIN_USES` otherwise. A minimum the user set is kept, but over 1
     it keeps nothing of an export, and a warning says so.
     """
-    export_only = request.export_file is not None and not request.photo_paths
+    export_only = _is_export_only(request)
     rules = request.rules
     if rules.min_uses is None:
         # dataclasses.replace returns the class it is given.
@@ -582,12 +651,16 @@ def build_vocabulary(
             msg = f"Could not organize the vocabulary with the model: {exc}"
             raise ProviderError(msg) from exc
 
+    # A person filed the terms of an export, so each place counts. Photos show the parents that a
+    # model gave from run to run, so for them only the most used place does.
+    max_places = _MAX_PLACES if _is_export_only(request) else 1
     header = vocabulary_header(source, len(result.kept), len(result.dropped), rules, stats)
     atomic.write_text_atomic(
         request.output,
-        render_vocabulary(result, header=header, flat=request.flat),
+        render_vocabulary(result, header=header, flat=request.flat, max_places=max_places),
     )
     if request.report_file is not None:
-        atomic.write_text_atomic(request.report_file, render_drop_report(result))
+        report = render_drop_report(result, flat=request.flat, max_places=max_places)
+        atomic.write_text_atomic(request.report_file, report)
 
     return VocabularyBuildOutcome(census=census, source=source, result=result, stats=stats)
