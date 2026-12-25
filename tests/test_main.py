@@ -4208,6 +4208,21 @@ def test_config_hook_records_the_command_and_the_typed_flags(tmp_path: Path) -> 
     assert invocation.cli_flags == ("--input", "--interval", "--workers")
 
 
+@pytest.mark.parametrize("flag", ["--interval", "--settle"])
+def test_watch_waits_of_more_than_a_day_are_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+) -> None:
+    """An endless interval ended in a traceback, and with an endless settle no photo was ready."""
+    main_module.app.parse_args(["watch", str(tmp_path), flag, "86400"])
+
+    for seconds in ("inf", "1e300", "86401"):
+        with pytest.raises(SystemExit):
+            main_module.app.parse_args(["watch", str(tmp_path), flag, seconds])
+        assert "86400.0" in capsys.readouterr().err
+
+
 def test_a_typed_embed_in_photo_beats_a_saved_sidecar_mode(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

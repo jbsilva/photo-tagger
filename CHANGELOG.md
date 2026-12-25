@@ -54,6 +54,8 @@ This file lists all notable changes to this project. The format follows the
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran
   without a cache.
+- `watch` refuses an `--interval` or a `--settle` above a day. `--interval inf` ended in a
+  traceback, and with `--settle inf` no new photo was ever tagged.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot
   make the icon. It built an app with the icon of PyInstaller.
 

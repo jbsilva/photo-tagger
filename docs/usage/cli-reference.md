@@ -845,6 +845,8 @@ rewrites it. Stop the watch with Ctrl-C.
 | `--interval` SEC | `5.0`   | Seconds between folder scans.                          |
 | `--settle` SEC   | `2.0`   | Seconds a file must sit unchanged before it is tagged. |
 
+Neither can be more than a day (86400).
+
 Four behaviors worth knowing:
 
 - A file is only tagged once it stops changing. It must be unchanged across two scans *and* its last

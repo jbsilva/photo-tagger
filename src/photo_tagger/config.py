@@ -162,15 +162,15 @@ DUTY_PERCENT_BOUNDS = Bounds(1, 100)
 # Above 90 the pacer warns and carries on (see photo_tagger.pacing.MAX_BATTERY_FLOOR).
 BATTERY_FLOOR_BOUNDS = Bounds(0, 99)
 BATTERY_RESUME_BOUNDS = Bounds(0, 100)
-# Up to a day: a longer window or rest is a typo, not a plan.
+# Up to a day: a longer window, rest, or wait is a typo, not a plan.
 WORK_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
 MAX_PAUSE_MINUTES_BOUNDS = Bounds(0.0, 24 * 60.0, above_low=True)
+INTERVAL_BOUNDS = Bounds(0.0, 24 * 3600.0, above_low=True)
+SETTLE_BOUNDS = Bounds(0.0, 24 * 3600.0)
 # Settings with a floor and no ceiling.
 MAX_KEYWORDS_BOUNDS = Bounds(1, math.inf)
 MAX_KEYWORD_DEPTH_BOUNDS = Bounds(1, math.inf)
 SESSION_GAP_BOUNDS = Bounds(0.0, math.inf)
-INTERVAL_BOUNDS = Bounds(0.0, math.inf, above_low=True)
-SETTLE_BOUNDS = Bounds(0.0, math.inf)
 WORKERS_BOUNDS = Bounds(1, math.inf)
 MIN_USES_BOUNDS = Bounds(1, math.inf)
 MAX_TERMS_BOUNDS = Bounds(0, math.inf)
