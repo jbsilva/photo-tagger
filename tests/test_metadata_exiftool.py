@@ -1532,20 +1532,17 @@ def test_each_run_on_a_photo_is_undone_from_a_backup_of_its_own(tmp_path: Path) 
     Its undo said the file had no backup. Now it copies the photo into its own folder, and undoing
     both runs, newest first, walks the photo back through each state.
     """
-    from photo_tagger.metadata.write_plan import plan_writes  # noqa: PLC0415
-
     photo = _write_jpeg(tmp_path / "IMG.jpg")
 
     def tag(name: str, keyword: str) -> UndoJournal:
         journal = UndoJournal(tmp_path / "runs" / f"{name}.jsonl")
-        targets = plan_writes(photo, "none")
-        assert write_metadata(
+        saved, *_ = write_photo(
             photo,
-            KeywordSet(subject=[keyword]),
-            use_sidecar=False,
-            run_backups=journal.run_backups,
+            PhotoChanges(keywords=KeywordSet(subject=[keyword])),
+            WritePolicy(sidecar_mode="none"),
+            journal=journal,
         )
-        journal.record_writes(photo, targets, backup=True)
+        assert saved
         return journal
 
     first = tag("1", "Frog")
@@ -1565,6 +1562,32 @@ def test_each_run_on_a_photo_is_undone_from_a_backup_of_its_own(tmp_path: Path) 
     assert [result.action for result in undo_run(read_journal(first.path))] == [RESTORED]
     assert read_image_context(photo).existing_keywords.subject == []
     assert not original.exists()
+
+
+@pytest.mark.parametrize(("flags", "backed_up"), [([], True), (["--no-backup-xmp"], False)])
+@pytest.mark.parametrize("command", [[], ["set", "--artist", "Ada"]])
+def test_a_command_keeps_the_original_unless_told_not_to(
+    tmp_path: Path,
+    command: list[str],
+    flags: list[str],
+    *,
+    backed_up: bool,
+) -> None:
+    """Undo puts a photo back from its *_original, so the flag must reach the write itself."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    before = photo.read_bytes()
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=fake_agent_factory(keywords=("Frog",))),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.app([*command, "--input", str(photo), "--embed-in-photo", *flags])
+
+    original = tmp_path / ("IMG.jpg" + BACKUP_SUFFIX)
+    assert photo.read_bytes() != before
+    assert original.exists() is backed_up
+    assert not backed_up or original.read_bytes() == before
 
 
 def test_a_symlinked_photo_is_backed_up_and_undone_through_its_real_file(tmp_path: Path) -> None:
