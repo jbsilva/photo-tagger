@@ -246,6 +246,10 @@ def normalize_event(payload: Mapping[str, Any]) -> dict[str, Any]:
     for col in NUMERIC_COLUMNS:
         value = _as_float(flat.get(col))
         flat[col] = value if value is None or col in _SIGNED_COLUMNS else max(0.0, value)
+    # The names of the features are the client's, so no list has them. One count that is text would
+    # stop the chart that compares them all with zero.
+    for col in [name for name in flat if name.startswith("features.")]:
+        flat[col] = _as_float(flat[col])
     _bound_review(flat)
     flat["weight"] = clamp_weight(flat.get("sample_weight"))
     if not flat["event"]:

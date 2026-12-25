@@ -487,3 +487,12 @@ def test_no_field_is_edited_more_often_than_its_photo(transforms: ModuleType) ->
 
     assert summary["edited_share"] == pytest.approx(0.25)
     assert (summary["edited_title_share"], summary["edited_keywords_share"]) == (0.0, 0.0)
+
+
+def test_a_feature_count_that_is_no_number_is_no_count(transforms: ModuleType) -> None:
+    """Anyone can post text there, and one such row stopped the chart of the GUI features."""
+    event = transforms.normalize_event({"features": {"viewer": "x", "grid": 3, "undo": "2"}})
+
+    assert event["features.viewer"] is None
+    assert (event["features.grid"], event["features.undo"]) == (3.0, 2.0)
+    assert "features.search" not in event
