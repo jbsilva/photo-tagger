@@ -46,7 +46,7 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
     # Use Image.open in a with-block so PIL closes the file handle eagerly even
     # when the worker is part of a thread pool. exif_transpose returns a copy
     # with rotation/mirror EXIF applied, so the model sees the image upright.
-    with Image.open(image_path) as img:
+    with Image.open(image_path, formats=_PILLOW_FORMATS) as img:
         if img.width * img.height > MAX_PIXELS:
             logger.info("large_image_opened", megapixels=img.width * img.height // 1_000_000)
         # A JPEG can decode at 1/2, 1/4, or 1/8 scale straight from its DCT data, which cut peak
@@ -148,6 +148,12 @@ _register_heif()
 # sidecar modes keep. Any other suffix is taken for a RAW and tried with rawpy first: a PSD or a TGA
 # outside the hand-kept list logged a rawpy failure for every photo before Pillow opened it.
 _PILLOW_EXTENSIONS = frozenset(Image.registered_extensions()) | NON_RAW_EXTENSIONS
+
+# Pillow picks a decoder by what a file holds, not by its name. For EPS it runs Ghostscript, with no
+# time limit, so a "photo" named .jpg could run a PostScript program on this machine. WMF goes to
+# Windows' own renderer, and an IPTC file can hold either one, which Pillow opens in a call of its
+# own. No photo comes in these. Read after registered_extensions(), which loads all of the decoders.
+_PILLOW_FORMATS = tuple(name for name in Image.ID if name not in {"EPS", "WMF", "IPTC"})
 
 # Pillow refuses an image over twice MAX_IMAGE_PIXELS as a "decompression bomb". Its default (89
 # MP, so a refusal at 179 MP) stops real photos: a 200 MP phone camera or a stitched panorama. The

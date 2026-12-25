@@ -15,6 +15,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
   model check passed, then every photo failed.
+- A file named `.jpg` that holds PostScript fails as unreadable; it was run through Ghostscript,
+  with no time limit. EPS and WMF files are no longer opened under any name.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran

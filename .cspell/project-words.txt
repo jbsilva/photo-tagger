@@ -74,6 +74,7 @@ EDITMSG
 EEXIST
 EINVAL
 elif
+EPSF
 errstate
 esac
 evals
@@ -119,6 +120,7 @@ getpid
 getpixel
 ggml
 gguf
+Ghostscript
 glanceable
 gpgconf
 grayscale

@@ -99,7 +99,8 @@ Bugs in photo-tagger's own behavior are in scope, for example:
   log files. Writing outside the intended location or clobbering an unrelated file is a bug.
 - Unsafe handling of malformed or malicious image input: the tool decodes arbitrary RAW and standard
   images from disk. It must handle a crafted file gracefully. It must not let an unhandled crash
-  take down a whole batch, beyond what the upstream decoders do.
+  take down a whole batch, beyond what the upstream decoders do. It must not run code from a file:
+  EPS is never opened, because Pillow hands it to Ghostscript.
 - Secret leakage in artifacts: API keys must not end up in logs, the SQLite cache, the summary JSON,
   or the NDJSON output. Today only `api_key_present=true/false` is logged. Provider error bodies are
   truncated before logging, so an echoed `Authorization` header is not dumped in full. A regression

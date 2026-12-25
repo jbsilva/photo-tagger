@@ -12,7 +12,7 @@ lazy from pathlib import Path
 import numpy as np
 import pillow_heif
 import pytest
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, UnidentifiedImageError
 from pydantic_ai import BinaryContent
 
 from photo_tagger.errors import ImageDecodeError
@@ -550,3 +550,36 @@ def test_a_heif_wheel_without_its_native_module_costs_only_heic(
     missing = ImportError("No module named '_pillow_heif'")
     monkeypatch.setattr(pillow_heif, "register_heif_opener", Mock(side_effect=missing))
     assert _register_heif() is False
+
+
+def _iptc_field(tag: tuple[int, int], data: bytes) -> bytes:
+    return b"\x1c" + bytes(tag) + struct.pack(">H", len(data)) + data
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_jpg_that_holds_postscript_is_never_run(tmp_path: Path, *, nested: bool) -> None:
+    """
+    Pillow picks a decoder by content, and for EPS it runs Ghostscript with no time limit.
+
+    An IPTC file can hold the EPS as its image data, which Pillow opens in a second call of its own.
+    """
+    data = (
+        b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 40 30\n%%EndComments\n{ 1 pop } loop\n%%EOF\n"
+    )
+    if nested:
+        data = (
+            _iptc_field((3, 20), struct.pack(">H", 40))  # width
+            + _iptc_field((3, 30), struct.pack(">H", 30))  # height
+            + _iptc_field((3, 60), b"\x01\x00")  # one gray layer
+            + _iptc_field((3, 120), b"\x05")  # the data is a JPEG, or so it says
+            + _iptc_field((8, 10), data)
+            + _iptc_field((8, 11), b"")
+        )
+    photo = tmp_path / "IMG_0001.jpg"
+    photo.write_bytes(data)
+
+    with (
+        patch("subprocess.Popen", side_effect=AssertionError("a helper program was started")),
+        pytest.raises(UnidentifiedImageError),
+    ):
+        prepare_image_for_agent(photo)
