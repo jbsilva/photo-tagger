@@ -8,7 +8,7 @@ from contextlib import closing
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
-lazy from collections.abc import Iterable, Iterator
+lazy from collections.abc import Callable, Iterable, Iterator
 
 import numpy as np
 import pytest
@@ -174,6 +174,50 @@ def test_a_clip_with_a_half_turn_is_shown_turned_over() -> None:
     upright = np.abs(turned.rgb.astype(int) - level.rgb.astype(int)).mean()
     flipped = np.abs(turned.rgb.astype(int) - np.rot90(level.rgb, 2).astype(int)).mean()
     assert flipped < upright
+
+
+def _with_display_matrix(target: Path, a: int, b: int, c: int, d: int) -> Path:
+    """
+    Copy the landscape clip with another display matrix in its header.
+
+    A stored pixel (x, y) is shown at (a*x + c*y, b*x + d*y), with y pointing down.
+    """
+    data = bytearray((VIDEOS / "landscape.mp4").read_bytes())
+    # The matrix follows 40 bytes of other fields in the track header.
+    # cspell:ignore tkhd - the name of that box in an MP4.
+    start = data.index(b"tkhd") + 4 + 40
+    one = 1 << 16
+    values = (a * one, b * one, 0, c * one, d * one, 0, 0, 0, 1 << 30)
+    data[start : start + 36] = b"".join(value.to_bytes(4, "big", signed=True) for value in values)
+    target.write_bytes(data)
+    return target
+
+
+@pytest.mark.parametrize(
+    ("matrix", "as_shown"),
+    [
+        ((-1, 0, 0, 1), lambda stored: stored[:, ::-1]),
+        ((1, 0, 0, -1), lambda stored: stored[::-1]),
+        ((0, 1, 1, 0), lambda stored: stored.swapaxes(0, 1)),
+        ((0, -1, -1, 0), lambda stored: stored[::-1, ::-1].swapaxes(0, 1)),
+    ],
+    ids=["left-right", "upside-down", "transposed", "transposed-half-turn"],
+)
+def test_a_mirrored_clip_is_shown_as_a_player_shows_it(
+    tmp_path: Path,
+    matrix: tuple[int, int, int, int],
+    as_shown: Callable[[np.ndarray], np.ndarray],
+) -> None:
+    """A mirror was read as a turn, so a clip flipped left to right came out upside down."""
+    with open_video(VIDEOS / "landscape.mp4") as reader:
+        stored = reader.frame_at(0.0, exact=True, tile_side=160)
+    with open_video(_with_display_matrix(tmp_path / "mirrored.mp4", *matrix)) as reader:
+        shown = reader.frame_at(0.0, exact=True, tile_side=160)
+
+    assert stored is not None
+    assert shown is not None
+    assert np.array_equal(shown.rgb, as_shown(stored.rgb))
+    assert np.array_equal(shown.gray, as_shown(stored.gray))
 
 
 class _CountedReads:

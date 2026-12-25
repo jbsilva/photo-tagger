@@ -64,6 +64,8 @@ class VideoInfo:
     # Counterclockwise degrees, as the display matrix says: 90 or -90 for a phone held upright.
     rotation: int
     frame_rate: float | None
+    # The stored picture is flipped top to bottom before that rotation: a front camera's mirror.
+    mirrored: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,7 +183,7 @@ class VideoReader:
     def _read_info(self) -> VideoInfo:
         """Gather the header facts, turning the size the way the display matrix turns the image."""
         stream = self._stream
-        rotation = _rotation(stream)
+        rotation, mirrored = _orientation(stream)
         width = round(stream.codec_context.width * self._pixel_shape)
         height = stream.codec_context.height
         if width <= 0 or height <= 0:
@@ -197,6 +199,7 @@ class VideoReader:
             codec=stream.codec_context.name,
             rotation=rotation,
             frame_rate=float(rate) if rate else None,
+            mirrored=mirrored,
         )
 
     def measured_info(self) -> VideoInfo:
@@ -313,7 +316,6 @@ class VideoReader:
 
     def _arrays(self, frame: av.video.frame.VideoFrame, tile_side: int) -> DecodedFrame:
         """Scale *frame* to the two small copies and turn them upright."""
-        quarter_turns = (self.info.rotation // 90) % 4
         stream = self._stream.codec_context
         if (transfer := hdr_transfer(frame.color_trc, stream.color_trc)) is not None:
             gamut = source_gamut(frame.color_primaries, stream.color_primaries)
@@ -330,9 +332,15 @@ class VideoReader:
             rgb = frame.reformat(*tile_size, format="rgb24").to_ndarray()
         return DecodedFrame(
             time=frame_time(frame.pts, self._origin, self._time_base),
-            gray=np.ascontiguousarray(np.rot90(gray, quarter_turns)),
-            rgb=np.ascontiguousarray(np.rot90(rgb, quarter_turns)),
+            gray=self._upright(gray),
+            rgb=self._upright(rgb),
         )
+
+    def _upright(self, stored: np.ndarray) -> np.ndarray:
+        """Flip and turn a stored picture the way the display matrix says."""
+        if self.info.mirrored:
+            stored = stored[::-1]
+        return np.ascontiguousarray(np.rot90(stored, (self.info.rotation // 90) % 4))
 
 
 def frame_time(pts: int | None, origin: int, time_base: Fraction | av.rational.AVRational) -> float:
@@ -397,20 +405,25 @@ def _duration(container: av.container.InputContainer, stream: av.video.stream.Vi
     return 0.0
 
 
-def _rotation(stream: av.video.stream.VideoStream) -> int:
+def _orientation(stream: av.video.stream.VideoStream) -> tuple[int, bool]:
     """
-    Return the display rotation in counterclockwise degrees, a multiple of 90.
+    Return the display rotation, and whether the picture is mirrored before it.
 
-    It comes from the display matrix in the header, so reading it decodes no frame: the cache
+    The rotation is in counterclockwise degrees, a multiple of 90. A mirror flips the picture top to
+    bottom, before the rotation: a flip from left to right is such a mirror and then a half turn.
+
+    Both come from the display matrix in the header, so reading them decodes no frame: the cache
     fingerprint and the watcher's readiness check promise a header read only. The matrix is nine
     32-bit fixed-point numbers, read the way FFmpeg's av_display_rotation_get reads them.
     """
     matrix = (stream.codec_context.coded_side_data or {}).get("display_matrix")
     if matrix is None or len(bytes(matrix)) != _MATRIX_BYTES:
-        return 0
+        return 0, False
     m = struct.unpack("=9i", bytes(matrix))
     scale_x, scale_y = math.hypot(m[0], m[3]), math.hypot(m[1], m[4])
     if not scale_x or not scale_y:
-        return 0
+        return 0, False
     degrees = -math.degrees(math.atan2(m[1] / scale_y, m[0] / scale_x))
-    return round(degrees / 90) * 90
+    # The angle is that of the x axis alone. A negative determinant means that the y axis lies on
+    # the other side of it than in the stored picture: a mirror.
+    return round(degrees / 90) * 90, m[0] * m[4] < m[1] * m[3]

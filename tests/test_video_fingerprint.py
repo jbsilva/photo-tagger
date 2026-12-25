@@ -26,6 +26,7 @@ from photo_tagger.video import (
     fingerprint as fingerprint_module,
     prepare as prepare_module,
 )
+from photo_tagger.video.decode import probe
 from photo_tagger.video.fingerprint import video_fingerprint
 from photo_tagger.video.prepare import SHEET_VERSION, SheetSettings
 
@@ -248,6 +249,15 @@ def test_another_model_decodes_though_the_fingerprint_is_known(
 
     assert decodes == [clip, clip]
     assert len(recorder.calls) == 2  # noqa: PLR2004 - one answer for each model.
+
+
+def test_a_mirrored_clip_has_a_fingerprint_of_its_own(clip: Path) -> None:
+    """An answer about the upside-down sheet of an older version must not be replayed for it."""
+    plain = video_fingerprint(clip, SheetSettings())
+    mirrored = replace(probe(clip), mirrored=True)
+
+    with patch.object(fingerprint_module, "probe", return_value=mirrored):
+        assert video_fingerprint(clip, SheetSettings()) != plain
 
 
 def test_a_new_sheet_version_misses_the_fingerprint(clip: Path) -> None:

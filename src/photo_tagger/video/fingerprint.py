@@ -34,9 +34,12 @@ def video_fingerprint(path: Path, settings: SheetSettings) -> str:
         fh.seek(max(size - EDGE_BYTES, 0))
         tail = fh.read(EDGE_BYTES)
     digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
+    # Named only for a mirrored video, so that every other one keeps its fingerprint, and with that
+    # its cached answer.
+    mirror = " mirrored" if info.mirrored else ""
     facts = (
         f"v{SHEET_VERSION}\0{size}\0{info.codec}\0{info.duration!r}"
-        f"\0{info.width}x{info.height}\0{info.rotation}"
+        f"\0{info.width}x{info.height}\0{info.rotation}{mirror}"
         f"\0{settings.max_frames}\0{settings.sheet_size}\0{settings.jpeg_quality}"
         f"\0{settings.layout}\0"
     )

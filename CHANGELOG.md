@@ -17,6 +17,8 @@ This file lists all notable changes to this project. The format follows the
   names no length, so it failed as cut short.
 - A video with a damaged stretch (a card error, a repaired recording) is tagged from the frames that
   still decode. One bad packet in an MP4 or a MOV failed the whole clip.
+- A video whose header mirrors the picture (a flip saved without a re-encode, some front cameras) is
+  shown to the model as a player shows it. It came out upside down.
 - A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
   model check passed, then every photo failed.
 - A file named `.jpg` that holds PostScript fails as unreadable; it was run through Ghostscript,
