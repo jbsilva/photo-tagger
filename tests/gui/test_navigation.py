@@ -74,6 +74,7 @@ from photo_tagger.gui_state.navigation import Location
 from photo_tagger.gui_state.selection import (
     FILTER_FAILED,
     FILTER_SAVED,
+    FILTER_SELECTED,
     FILTER_UNTAGGED,
     SELECT_CHECK,
     SELECT_UNCHECK,
@@ -1381,6 +1382,45 @@ def test_grid_filter_follows_a_status_change(
     window.refresh_status_cell(item)
     assert window.review._grid_refilter_timer.isActive()  # noqa: SLF001 - once, after the whole run
     window.review._grid_refilter_timer.timeout.emit()  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg"]
+
+
+def test_a_grid_of_the_selected_photos_follows_the_checks_made_in_the_list(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grid kept the old set, so the user reviewed the wrong photos before Save Selected."""
+    files = _open_grid(window, tmp_path, monkeypatch, ("a.jpg", "b.jpg", "c.jpg"))
+    items = window._items  # noqa: SLF001
+    tree = window._tree  # noqa: SLF001
+    combo = window._folder_grid._filter_combo  # noqa: SLF001
+    combo.setCurrentIndex(combo.findData(FILTER_SELECTED))
+
+    tree.leaf_for(files["a.jpg"]).setCheckState(0, Qt.CheckState.Unchecked)
+    assert _grid_order(window) == ["b.jpg", "c.jpg"]
+    window.library.set_items_checked([items[str(files["b.jpg"])]], checked=False)
+    assert _grid_order(window) == ["c.jpg"]
+    window.library._check_only_items([items[str(files["a.jpg"])]])  # noqa: SLF001
+    assert _grid_order(window) == ["a.jpg"]
+    window.library._set_all_checked(checked=True)  # noqa: SLF001
+    assert _grid_order(window) == ["a.jpg", "b.jpg", "c.jpg"]
+    window.library._set_all_checked(checked=False)  # noqa: SLF001
+    assert _grid_order(window) == []
+
+
+def test_a_thumbnail_unchecked_in_the_grid_of_the_selected_photos_stays(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Gone at once, it would leave another photo under the cursor for the next click."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    grid = window._folder_grid  # noqa: SLF001
+    grid._filter_combo.setCurrentIndex(grid._filter_combo.findData(FILTER_SELECTED))  # noqa: SLF001
+
+    grid._cells[str(files["a.jpg"])].setCheckState(Qt.CheckState.Unchecked)  # noqa: SLF001
 
     assert _grid_order(window) == ["a.jpg", "b.jpg"]
 

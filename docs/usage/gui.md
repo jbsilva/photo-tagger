@@ -195,8 +195,10 @@ right shows the lifecycle stage: a red ✗ for failed, a green ✓ for saved, an
 generated but not saved. The badges at the top left mark a photo that already has metadata (`M`), a
 copyright notice (`C`), or an XMP sidecar (`S`). An amber `!` at the top left marks text that mixes
 writing systems. The **Show** box above the grid filters the grid by any of the same states. It also
-offers **All** and **Selected** (the checked photos). The **Sort by** box orders the thumbnails by
-name, file type, status, or existing metadata. Both choices last for the session.
+offers **All** and **Selected** (the checked photos). **Selected** follows the checks that you
+change in the list or with the right-click menu. If you clear the checkbox on a thumbnail, that
+thumbnail stays until the grid is filtered again. The **Sort by** box orders the thumbnails by name,
+file type, status, or existing metadata. Both choices last for the session.
 
 #### Getting back to where you were
 

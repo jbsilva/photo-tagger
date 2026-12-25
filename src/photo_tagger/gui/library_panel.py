@@ -685,6 +685,7 @@ class LibraryPanel(QWidget):
                 self.tree.set_checked(item.path, checked=item.selected)
             self.tree.sync_folders()
             self._host.folder_grid.sync_checks()
+        self._host.refilter_grid_now()  # it may show only the selected photos
         self._host.update_status()
 
     def rebuild_tree(self) -> None:
@@ -706,6 +707,7 @@ class LibraryPanel(QWidget):
         with self.sync_guard():
             self.tree.apply_check(item)
             self._host.folder_grid.sync_checks()
+        self._host.refilter_grid_now()  # it may show only the selected photos
         self._host.update_status()
 
     def _selected_count(self) -> int:
@@ -1253,7 +1255,12 @@ class LibraryPanel(QWidget):
             self._host.refilter_grid_now()
 
     def mirror_grid_check(self, key: str) -> None:
-        """Mirror a thumbnail checkbox the user changed onto the photo's tree row."""
+        """
+        Mirror a thumbnail checkbox the user changed onto the photo's tree row.
+
+        A grid of the selected photos keeps the thumbnail: gone at once, it would leave another one
+        under the cursor.
+        """
         item = self._host.items.get(key)
         if item is None:
             return
