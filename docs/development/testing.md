@@ -189,11 +189,10 @@ uv run poe test-gui
 ```
 
 The `gui/` package itself is the Qt event-loop shell. The offscreen GUI tests do drive its widgets
-and workers. But coverage cannot measure the event loop, and the runtime attributes from `shiboken`
-confuse the static tools. For these reasons, `[tool.coverage.run].omit` in `pyproject.toml` excludes
-the whole package from coverage. Keep testable logic in `gui_state` (covered), not in `gui/`
-(omitted). See [Code quality](code-quality.md) for why the project also excludes `gui/` from the
-type checker and static analyzer.
+and workers. But coverage cannot measure the event loop, so `[tool.coverage.run].omit` in
+`pyproject.toml` excludes the whole package from coverage. Keep testable logic in `gui_state`
+(covered), not in `gui/` (omitted). `ty` checks `gui/` like the rest of the code. Only `pycroscope`
+skips it: see [Code quality](code-quality.md#pycroscope) for the reason.
 
 ## Coverage target
 

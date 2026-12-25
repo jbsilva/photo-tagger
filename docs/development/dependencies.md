@@ -38,10 +38,11 @@ The project splits its non-core dependencies in two ways. Each way has a differe
     PyPI wheels of PyAV bundle an FFmpeg built with libx264 and libx265, so that FFmpeg is under the
     GPL. A user who installs the extra accepts that. A bundle that we ship (the PyInstaller app)
     must not include it without a decision on the license.
-- `[dependency-groups]` (`dev`, `pycroscope`, `test`, `docs`, `package`) are contributor tooling.
-    `package` holds PyInstaller, for the macOS app bundle. The project does not publish them to end
-    users. You sync them with `uv sync --group dev --group test`. CI installs the linters, type
-    checker, test runner, and docs builder the same way.
+- `[dependency-groups]` (`dev`, `pycroscope`, `test`, `mutation`, `docs`, `package`) are contributor
+    tooling. `mutation` holds mutmut, which runs only in the dev container, and `package` holds
+    PyInstaller, for the macOS app bundle. The project does not publish them to end users. You sync
+    them with `uv sync --group dev --group test`. CI installs the linters, type checker, test
+    runner, and docs builder the same way.
 
 To work on the GUI or the video code locally, sync the extras alongside the dev groups. The poe
 tasks `test`, `test-gui`, `typecheck`, and `pycroscope` install the extras they need themselves:
@@ -61,7 +62,8 @@ automated dependency updates. It replaces the old `.github/dependabot.yml`. It e
     trailing comment.
 - `prek.toml` hook revs.
 - The OpenTofu providers of the telemetry infrastructure in `telemetry/infra/`.
-- The wrangler version that `deploy-telemetry.yml` pins.
+- The wrangler version that `deploy-telemetry.yml`, `docs.yml`, and the `docs-deploy` task in
+    `pyproject.toml` pin.
 
 !!! note "Why prek hooks need a custom manager"
 
@@ -110,14 +112,15 @@ ecosystem. Major updates land alone, so each one gets its own review:
 | ---------------------------------- | ------------------------------------------------------------ |
 | `github-actions (minor+patch)`     | GitHub Actions minor and patch bumps                         |
 | `python production (minor+patch)`  | `[project.dependencies]` minor and patch bumps               |
-| `python development (minor+patch)` | `[dependency-groups]` (dev and test) minor and patch bumps   |
+| `python development (minor+patch)` | `[dependency-groups]` minor and patch bumps                  |
 | `prek hooks`                       | Remaining prek hook revs without a cross-file twin           |
 | `ruff`                             | The `ruff` PyPI dep and the `astral-sh/ruff-pre-commit` hook |
 | `bandit`                           | The `bandit` PyPI dep and the `PyCQA/bandit` hook            |
+| `wrangler`                         | The wrangler pins of both deploy workflows and `docs-deploy` |
 
-The `ruff` and `bandit` groups have no update-type filter on purpose. For each of these tools, the
-pyproject dependency and the prek hook must move together on every bump, majors included. As a
-result, the dependency and the hook of each tool converge to one version in a single PR.
+The `ruff`, `bandit`, and `wrangler` groups have no update-type filter on purpose. For each of these
+tools, all the places that name its version must move together on every bump, majors included. As a
+result, they converge to one version in a single PR.
 
 ### Validating the config
 

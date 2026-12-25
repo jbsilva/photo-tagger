@@ -90,7 +90,7 @@ Three GitHub Actions workflows gate every pull request:
 - [`codeql.yml`](https://github.com/jbsilva/photo-tagger/blob/main/.github/workflows/codeql.yml):
     runs CodeQL security scanning.
 - [`zizmor.yml`](https://github.com/jbsilva/photo-tagger/blob/main/.github/workflows/zizmor.yml):
-    audits the workflow files themselves. A change to any file under `.github/workflows/` starts it.
+    audits the workflow files themselves. It runs on every pull request, whatever the change.
 
 Run the local checks before you push, so that CI finds nothing that you can catch locally.
 
