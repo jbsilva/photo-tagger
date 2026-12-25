@@ -18,6 +18,7 @@ verdict alongside one.
 
 import unicodedata
 from dataclasses import dataclass
+from itertools import groupby
 lazy from collections.abc import Iterable
 
 lazy from photo_tagger.models import InferenceResult
@@ -86,6 +87,10 @@ _CJK_WEIGHT = 3
 # How many distinct foreign runs one photo reports. A flag is a prompt to go look, so a handful
 # makes the point; the cap keeps a badly confused answer from filling a CSV cell or a repair prompt.
 _MAX_TERMS = 20
+
+# The longest run of Latin capitals read as an abbreviation (SUV, HDMI) in a text in another script.
+# A longer one is a word.
+_MAX_ABBREVIATION = 5
 
 # It takes two scripts to be mixed, and a third-place script changes nothing: the question is only
 # ever whether the runner-up is a real minority or half of a bilingual answer.
@@ -179,6 +184,36 @@ def _dominant_family(counts: dict[str, int]) -> str | None:
     return ranked[0][0]
 
 
+def _without_abbreviations(text: str) -> str:
+    """Drop the Latin runs that are one letter, or a few capitals, from *text*."""
+    # Composed first: an accent on its own would cut the word at the letter before it.
+    text = unicodedata.normalize("NFC", text)
+    runs = ("".join(run) for _, run in groupby(text, lambda char: script_family(char) == "LATIN"))
+    return "".join(
+        run
+        for run in runs
+        if script_family(run[0]) != "LATIN"
+        or (len(run) > 1 and not (len(run) <= _MAX_ABBREVIATION and run.isupper()))
+    )
+
+
+def _weigh(texts: Iterable[str]) -> tuple[list[str], dict[str, int]]:
+    """
+    Return *texts* without the letters that are no foreign word, and the weight of each script.
+
+    Japanese, Chinese, Korean, and Russian spell some of their own words with Latin letters (the T
+    of T-shirt, SUV), and each such photo was flagged and paid for a repair call. They are dropped
+    unless Latin is alone or leads the first count: an English title with a few abbreviations could
+    lose to one foreign word without them.
+    """
+    pooled = [_without_symbol_letters(text) for text in texts]
+    counts = _count_families(pooled)
+    if counts.keys() <= {"LATIN"} or _dominant_family(counts) == "LATIN":
+        return pooled, counts
+    pooled = [_without_abbreviations(text) for text in pooled]
+    return pooled, _count_families(pooled)
+
+
 def _foreign_runs(texts: list[str], dominant: str) -> list[str]:
     """
     Pull out the stretches of *texts* written in a script other than *dominant*.
@@ -217,8 +252,8 @@ def find_foreign_script(texts: Iterable[str]) -> ScriptFinding | None:
         >>> find_foreign_script(["Ocarina on a White Surface"]) is None
         True
     """
-    pooled = [_without_symbol_letters(text) for text in texts if text]
-    dominant = _dominant_family(_count_families(pooled))
+    pooled, counts = _weigh(texts)
+    dominant = _dominant_family(counts)
     if dominant is None:
         return None
     # Never empty: a dominant script means a runner-up was counted, and the two functions start a
@@ -233,8 +268,8 @@ def scripts_in(result: InferenceResult) -> dict[str, int]:
     For a caller that must tell "no letters" from "two scripts tied", where both have no dominant
     script: a tie is still two scripts, which a repair must not pass as fixed.
     """
-    texts = [result.title, result.description, *result.keywords]
-    return _count_families([_without_symbol_letters(text) for text in texts])
+    _, counts = _weigh([result.title, result.description, *result.keywords])
+    return counts
 
 
 def find_in_result(result: InferenceResult) -> ScriptFinding | None:

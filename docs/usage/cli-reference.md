@@ -612,7 +612,9 @@ come back as `Decorated陶笛 with Geometric Pattern`, where `Ocarina` says the 
 
 Every run checks the generated text for this. It takes whatever script most of the title,
 description, and keywords use as the one the model meant, and it reports anything in another script.
-No language list is involved, so it works for whatever `--output-language` is set to.
+No language list is involved, so it works for whatever `--output-language` is set to. In a text that
+is not in Latin letters, a single Latin letter or up to five capitals (`Tシャツ`, `SUV`) do not count
+as another script.
 
 A flagged photo is still tagged. Mixed script is often correct: a sign, a book cover, or a printed
 character in the photo can explain it. Only the person looking at the photo can say for sure. What

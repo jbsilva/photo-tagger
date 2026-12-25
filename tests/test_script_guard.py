@@ -8,6 +8,7 @@ from photo_tagger.script_guard import (
     find_foreign_script,
     find_in_result,
     script_family,
+    scripts_in,
 )
 
 
@@ -91,6 +92,66 @@ def test_brand_names_in_latin_do_not_outweigh_the_japanese_around_them() -> None
     finding = find_foreign_script(["キヤノン EOS R5 Mark II ボディ"])
     assert finding is not None
     assert finding.dominant == "CJK"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "白いTシャツを着た男性",
+        "一辆黑色SUV停在路边",
+        "N서울타워 야경",
+        "Изба и SUV в лесу",
+        "キヤノン EOS R5 II ボディ",
+    ],
+)
+def test_a_latin_abbreviation_is_part_of_a_text_in_another_script(text: str) -> None:
+    """T-shirt, SUV, and N Seoul Tower are spelled so, and each one paid for a repair call."""
+    assert find_foreign_script([text]) is None
+
+
+def test_an_english_word_in_a_japanese_title_still_flags() -> None:
+    """Only the word is named, not the abbreviation beside it."""
+    finding = find_foreign_script(["白いTシャツを着た男性とSUV", "海辺のsunsetを眺める人々"])
+    assert finding is not None
+    assert finding.dominant == "CJK"
+    assert finding.terms == ["sunset"]
+
+
+def test_an_abbreviation_that_ties_a_short_text_does_not_hide_a_word() -> None:
+    """Six letters against six read as bilingual, and the word left in English was not named."""
+    finding = find_foreign_script(["SUV в лесу и car"])
+    assert finding is not None
+    assert finding.dominant == "CYRILLIC"
+    assert finding.terms == ["car"]
+
+
+def test_a_long_word_in_capitals_is_no_abbreviation() -> None:
+    """A model that shouts an English word still left it untranslated."""
+    finding = find_foreign_script(["海辺の美しいSUNSETを眺める人々"])
+    assert finding is not None
+    assert finding.terms == ["SUNSET"]
+
+
+def test_an_accent_typed_apart_does_not_cut_a_letter_off_a_word() -> None:
+    """Its first letter stood alone before the accent, and was dropped as an abbreviation."""
+    finding = find_foreign_script(["Изба E\u0301cole в лесу"])
+    assert finding is not None
+    assert finding.terms == ["\u00c9cole"]
+
+
+def test_abbreviations_still_count_for_an_english_text() -> None:
+    """Left out before the weighing, they would hand this title to the one word in Chinese."""
+    finding = find_foreign_script(["USB, HDMI, SUV, 4K TV 插座"])
+    assert finding is not None
+    assert finding.dominant == "LATIN"
+    assert finding.terms == ["插座"]
+
+
+def test_abbreviations_alone_are_text_in_latin() -> None:
+    """With no other script beside them they are the text: dropped, it read as one of no letters."""
+    result = InferenceResult(title="HDMI", description="", keywords=["USB", "4K"])
+
+    assert scripts_in(result).keys() == {"LATIN"}
 
 
 def test_a_keyword_alone_can_raise_the_flag() -> None:

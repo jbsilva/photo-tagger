@@ -170,3 +170,48 @@ def test_a_japanese_word_with_a_long_vowel_is_reported_whole() -> None:
     finding = find_in_result(answer)
     assert finding is not None
     assert finding.terms == ["ラーメン"]
+
+
+@pytest.mark.parametrize(
+    ("output_language", "expected"),
+    [("Chinese", RepairStatus.FIXED), ("English", RepairStatus.MIXED_AGAIN)],
+)
+def test_a_repair_that_keeps_an_abbreviation_is_fixed(
+    output_language: str,
+    expected: RepairStatus,
+) -> None:
+    """
+    SUV is Chinese too, so the paid answer is kept.
+
+    It is still no answer in English.
+    """
+    mixed = InferenceResult(
+        title="海边的黑色SUV和sunset",
+        description="一辆黑色SUV停在海边的路上。",
+        keywords=["汽车"],
+    )
+    repaired = replace(mixed, title="海边的黑色SUV和日落")
+
+    _, status = repair_mixed_script(
+        mixed,
+        lambda _p: repaired,
+        output_language=output_language,
+        file_name="a.jpg",
+    )
+
+    assert status is expected
+
+
+def test_a_repair_with_an_abbreviation_as_long_as_its_text_is_fixed() -> None:
+    """HDMI tied the four Russian letters, and the paid answer was thrown away as mixed."""
+    mixed = InferenceResult(title="HDMI", description="", keywords=["Изба", "a wall"])
+    repaired = replace(mixed, keywords=["Изба"])
+
+    _, status = repair_mixed_script(
+        mixed,
+        lambda _p: repaired,
+        output_language="Russian",
+        file_name="a.jpg",
+    )
+
+    assert status is RepairStatus.FIXED
