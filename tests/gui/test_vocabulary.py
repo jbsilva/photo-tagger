@@ -27,7 +27,9 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from photo_tagger import gui
 from photo_tagger.gui import workers
-from photo_tagger.gui_state.items import PENDING
+from photo_tagger.gui_state.items import (
+    PENDING,
+)
 from photo_tagger.gui_state.runs import GUI_GENERATE_RETRIES
 from photo_tagger.settings import load_defaults
 from photo_tagger.vocabulary.organize import OrganizeStats
@@ -242,3 +244,72 @@ def test_the_vocabulary_build_retries_as_often_as_generation_when_unset(
         assert w._telemetry.telemetry_settings().retries == GUI_GENERATE_RETRIES  # noqa: SLF001
     finally:
         w.close()
+
+
+def test_clearing_the_vocabulary_writes_keywords_as_they_come(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Clearing is how you get the model's own wording back."""
+    window._keyword_rules_dialog.load_vocabulary(_keyword_file(tmp_path))  # noqa: SLF001
+    assert window._keyword_rules_dialog.vocabulary is not None  # noqa: SLF001
+
+    window._keyword_rules_dialog.load_vocabulary(None)  # noqa: SLF001
+
+    assert window._keyword_rules_dialog.vocabulary_path is None  # noqa: SLF001
+    assert window._keyword_rules_dialog._vocabulary_field.text() == ""  # noqa: SLF001
+    assert "No vocabulary" in window._keyword_rules_dialog._vocabulary_label.text()  # noqa: SLF001
+
+
+def test_vocabulary_build_worker_writes_a_file_and_a_report(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The build keeps what earns its place and says what it dropped, without touching a photo."""
+    _patch_gui(monkeypatch, "census_from_photos", lambda *_a, **_k: _census())
+    output = tmp_path / "vocabulary.txt"
+    report = tmp_path / "dropped.csv"
+    worker = workers.VocabularyBuildWorker(
+        [Path("/a.jpg")],
+        None,
+        output,
+        rules=TrimRules(min_uses=2),
+        report_file=report,
+    )
+    done: list[tuple[str, int]] = []
+    worker.done.connect(lambda message, kept: done.append((message, kept)))
+
+    worker.run()
+
+    text = output.read_text(encoding="utf-8")
+    assert "# photo-tagger vocabulary: 3 keywords kept, 1 dropped." in text
+    assert "Animal|Bird" in text
+    assert "Fluke" not in text
+    assert "Fluke,1,rare,used 1x" in report.read_text(encoding="utf-8")
+    assert done[0][1] == 3  # noqa: PLR2004 - Animal, Bird, Sunset
+
+
+def test_vocabulary_build_worker_reads_an_export_too(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A catalog that is not on this machine is still a source, through its keyword export."""
+    _patch_gui(monkeypatch, "census_from_photos", lambda *_a, **_k: _census())
+    export = tmp_path / "export.txt"
+    export.write_text("Osprey\nOsprey\n", encoding="utf-8")
+    output = tmp_path / "vocabulary.txt"
+    worker = workers.VocabularyBuildWorker(
+        [Path("/a.jpg")],
+        export,
+        output,
+        rules=TrimRules(min_uses=2),
+    )
+
+    worker.run()
+
+    text = output.read_text(encoding="utf-8")
+    assert "Osprey" in text
+    assert "keyword export export.txt" in text
+    assert "photo(s)" in text

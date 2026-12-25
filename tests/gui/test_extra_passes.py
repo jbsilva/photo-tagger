@@ -18,6 +18,7 @@ from gui_helpers import (
     _capture_beacons,
     _drain_harmonize,
     _jpeg,
+    _patch_gui,
     _pump_until,
     _ready_pair_for_autosave,
     _select,
@@ -25,6 +26,7 @@ from gui_helpers import (
     _stub_generation,
     _stub_reads,
     _two_ready_photos,
+    _unwrapped,
     _use_services,
     _window_with_missing_prompt,
 )
@@ -32,7 +34,12 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from photo_tagger import gui, metadata
 from photo_tagger.errors import ProviderError
-from photo_tagger.gui_state.items import FAILED, READY, SAVED, Proposal
+from photo_tagger.gui_state.items import (
+    FAILED,
+    READY,
+    SAVED,
+    Proposal,
+)
 from photo_tagger.gui_state.runs import EXTRA_PASSES, RERUN_FAILED, RERUN_MIXED_SCRIPT
 from photo_tagger.gui_state.usage import JOB_GENERATE, TRIGGER_BATCH
 from photo_tagger.models import KeywordSet
@@ -695,3 +702,185 @@ def test_an_extra_pass_without_its_prompt_file_ends_the_run(
         assert taken == [True]
     finally:
         w.close()
+
+
+def test_save_after_generating_writes_the_run_it_just_finished(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unattended batch: the photos a run generated are written without a second click."""
+    a, _b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    saved: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs.saves,
+        "write",
+        lambda items: saved.append([i.path for i in items]),
+    )
+
+    window.runs._continue_after_run()  # noqa: SLF001
+
+    # Only the run's own photo: a proposal left over from an earlier one is still for review.
+    assert saved == [[a]]
+    assert window.runs._generated_keys == []  # noqa: SLF001 - and it cannot be written twice
+
+
+def test_a_cancelled_run_writes_nothing_even_with_save_after_generating(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancel means stop, not "write the part that finished"."""
+    _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    saved: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs.saves,
+        "write",
+        lambda items: saved.append([i.path for i in items]),
+    )
+    window.runs._cancelling = True  # noqa: SLF001
+
+    window.runs._on_generate_finished()  # noqa: SLF001
+
+    assert saved == []
+
+
+def test_the_generate_tooltip_names_what_a_chained_save_writes(
+    window: gui.MainWindow,
+) -> None:
+    """The mode's whole risk is writing something you did not mean to, so the button says it."""
+    window._autosave_action.setChecked(True)  # noqa: SLF001
+    window._save_options_menu.write_description.setChecked(False)  # noqa: SLF001
+
+    tip = _unwrapped(window._run_bar.generate_button.toolTip())  # noqa: SLF001
+
+    assert "as Save Selected would" in tip
+    assert "Currently writes title, keywords" in tip
+    assert "Save Options" in tip
+
+
+def test_turning_the_toggle_on_with_nothing_to_write_says_so(
+    window: gui.MainWindow,
+) -> None:
+    """Promising an unattended write the save options cannot make is worth catching early."""
+    options = window._save_options_menu  # noqa: SLF001
+    for action in (options.write_title, options.write_description, options.write_keywords):
+        action.setChecked(False)
+
+    window._autosave_action.setChecked(True)  # noqa: SLF001
+
+    assert "Pick at least one field" in window._status.text()  # noqa: SLF001
+
+
+def test_fields_unchecked_during_a_chained_save_keep_its_tally(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The save had written; the "pick a field" line that replaced its tally was about nothing."""
+    _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
+    window.runs._continue_after_run()  # noqa: SLF001 - starts the chained save
+    options = window._save_options_menu  # noqa: SLF001
+    for action in (options.write_title, options.write_description, options.write_keywords):
+        action.setChecked(False)
+    window._status.setText("Saved 2 photos.")  # noqa: SLF001 - the save's tally
+
+    window.runs._continue_after_run()  # noqa: SLF001 - the chain after the save
+
+    assert window._status.text() == "Saved 2 photos."  # noqa: SLF001
+
+
+def test_a_chained_save_carries_what_the_run_wants_reviewed(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The save's tally replaces the generation's line, so it has to say what that line said."""
+    a, _b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    window._items[str(a)].foreign_terms = ["陶笛"]  # noqa: SLF001
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
+
+    window.runs._continue_after_run()  # noqa: SLF001
+    window.runs.saves._on_save_finished()  # noqa: SLF001
+
+    assert "mixes writing systems" in window._status.text()  # noqa: SLF001
+    assert window.runs.saves.note == ""  # consumed, so the next save starts clean
+
+
+def test_a_chained_save_raises_one_alert_for_the_whole_job(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Generate-and-save is one job to the user, so the finished write is the one alert."""
+    _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    raised: list[str] = []
+    _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
+    monkeypatch.setattr(window.runs.saves, "write", lambda _items: None)
+    window._settings_menu._notify_action.setChecked(True)  # noqa: SLF001
+
+    window.runs._on_generate_finished()  # noqa: SLF001
+    assert raised == []  # the run is not over: its photos are still to be written
+
+    window.runs.saves._on_save_finished()  # noqa: SLF001
+    assert raised == ["Saved 0 of 0 checked photos."]
+
+
+def test_save_after_generating_persists_to_the_config_file(
+    window: gui.MainWindow,
+) -> None:
+    """Set once for overnight runs, and the next launch still knows it."""
+    window._autosave_action.setChecked(True)  # noqa: SLF001
+
+    assert window._current_config_values().save_after_generating is True  # noqa: SLF001
+
+
+def test_a_window_built_from_that_config_comes_up_ready_to_write(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The saved choice is back before the first click, button label and all."""
+    _patch_gui(monkeypatch, "load_config", lambda: {"gui": {"save_after_generating": True}})
+    win = gui.MainWindow()
+    try:
+        assert win._autosave_action.isChecked() is True  # noqa: SLF001
+        assert win._run_bar.generate_button.text() == "Generate and Save Selected"  # noqa: SLF001
+    finally:
+        win.close()
+
+
+def test_a_pending_pass_is_dropped_when_autosave_was_turned_off_meanwhile(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The passes exist for a run that saves by itself; switched off in the pause, none runs."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": img})
+    window._items[str(img)].status = FAILED  # noqa: SLF001
+    window.runs._generated_keys = [str(img)]  # noqa: SLF001
+    window.runs._pending_pass = RERUN_FAILED  # noqa: SLF001
+    monkeypatch.setattr(window.runs, "run_generation", lambda *_a, **_k: pytest.fail("no pass"))
+    monkeypatch.setattr(window.runs, "_after_generation", lambda: None)
+
+    window.runs._run_pending_pass()  # noqa: SLF001
+
+
+def test_manual_harmonize_does_not_trigger_autosave(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tools > Harmonize Shoots Now finishes cleanly without triggering Save After Generating."""
+    a, _b = _two_ready_photos(window, tmp_path, monkeypatch)
+    window.runs._generated_keys = [str(a)]  # noqa: SLF001
+    window._autosave_action.setChecked(True)  # noqa: SLF001
+    window.runs._harmonize_chained = False  # noqa: SLF001
+    saved: list[object] = []
+    monkeypatch.setattr(window.runs.saves, "write", saved.append)
+
+    window.runs._on_harmonize_finished()  # noqa: SLF001
+
+    assert saved == []
+    assert window._run_bar.generate_button.isEnabled()  # noqa: SLF001

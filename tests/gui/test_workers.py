@@ -29,12 +29,17 @@ from PySide6.QtWidgets import QApplication
 from photo_tagger import gui
 from photo_tagger.errors import ProviderError
 from photo_tagger.gui import workers
-from photo_tagger.gui_state.items import Proposal
-from photo_tagger.gui_state.runs import (
-    GenerateOptions,
+from photo_tagger.gui_state.items import (
+    Proposal,
 )
-from photo_tagger.metadata import FIELD_TITLE, SOURCE_SIDECAR, CaptionValue, ImageContext
-from photo_tagger.models import InferenceResult
+from photo_tagger.gui_state.runs import GenerateOptions
+from photo_tagger.metadata import (
+    FIELD_TITLE,
+    SOURCE_SIDECAR,
+    CaptionValue,
+    ImageContext,
+)
+from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pipeline import AnalysisConfig
 from photo_tagger.vocabulary import Vocabulary, prompt_with_vocabulary
 
@@ -937,3 +942,56 @@ def test_generate_worker_reports_permission_exiftool_start_failure(
     assert failures[0][0] == str(img)
     assert "exiftool not executable" in str(failures[0][1])
     assert failures[0][4] is True
+
+
+def test_worker_cache_survives_metadata_rewrites(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Embedding metadata rewrites the file, but the content-hash key still hits the cache."""
+    services = _stub_generation(monkeypatch)
+    _patch_gui(
+        monkeypatch,
+        "read_image_context",
+        lambda _p, **_kwargs: ImageContext(
+            existing_keywords=KeywordSet(),
+            content_hash="pixels-unchanged",
+        ),
+    )
+    img = _jpeg(tmp_path / "a.jpg")
+    cache_file = tmp_path / "cache.sqlite"
+
+    first = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
+    first.file_done.connect(lambda _p: None)
+    first.run()
+
+    # Simulate "Embed in Photo": the file bytes change, the image data does not.
+    img.write_bytes(img.read_bytes() + b"embedded-metadata")
+
+    def boom(**_k: object) -> object:
+        msg = "the model was called although the pixels did not change"
+        raise AssertionError(msg)
+
+    _patch_gui(monkeypatch, "analyze_image_with_ai", boom)
+    second = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        [img],
+        cache_file=cache_file,
+        services=services,
+    )
+    done: list[Proposal] = []
+    second.file_done.connect(done.append)
+    second.run()
+
+    assert len(done) == 1
+    assert done[0].from_cache is True

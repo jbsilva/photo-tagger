@@ -15,14 +15,20 @@ from gui_helpers import (
     _add_dir,
     _capture_beacons,
     _drain_generation,
+    _drain_save,
     _jpeg,
     _stub_generation,
+    _stub_reads,
+    _stub_save_helper,
     _use_services,
 )
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from photo_tagger import gui, i18n, telemetry
-from photo_tagger.gui_state.items import Proposal
+from photo_tagger import gui, i18n, metadata, telemetry
+from photo_tagger.gui_state.items import (
+    Proposal,
+)
 from photo_tagger.gui_state.vocabulary import HarmonizeResult
 from photo_tagger.models import KeywordSet
 from photo_tagger.settings import load_defaults
@@ -280,3 +286,89 @@ def test_gui_telemetry_reports_configured_inference_and_prompt_settings(
         assert snap.custom_prompt is True
     finally:
         w.close()
+
+
+def test_the_telemetry_notice_counts_as_shown_only_once_its_dialog_closed(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Marked before the dialog, a crash while it was open hid the disclosure for good."""
+    due_while_open: list[bool] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "exec",
+        lambda _self: due_while_open.append(telemetry.notice_due(interface="gui")),
+    )
+
+    window.maybe_show_telemetry_notice()
+
+    assert due_while_open == [True]
+    assert telemetry.notice_due(interface="gui") is False
+
+
+def test_the_telemetry_notice_opens_the_page_that_names_what_is_sent(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A look at the page is no answer: the dialog comes back, and only then is it decided."""
+    answers = ["Show Details", "Keep Enabled"]
+    pages: list[str] = []
+
+    def press(box: QMessageBox) -> None:
+        label = answers.pop(0)
+        next(button for button in box.buttons() if button.text() == label).click()
+
+    monkeypatch.setattr(QMessageBox, "exec", press)
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: pages.append(url.toString()))
+    choice = telemetry.read_gui_pref()
+
+    window.maybe_show_telemetry_notice()
+
+    assert pages == ["https://docs.tagger.photo/telemetry/"]
+    assert answers == []
+    assert telemetry.read_gui_pref() == choice  # nothing was turned off
+
+
+def test_telemetry_toggle_reflects_saved_off_preference(qapp: QApplication) -> None:
+    """A window built after the user disabled telemetry comes up unchecked."""
+    telemetry.write_gui_pref(enabled=False)
+    win = gui.MainWindow()
+    try:
+        assert win._settings_menu._telemetry_enabled is False  # noqa: SLF001
+        assert win._settings_menu._telemetry_action.isChecked() is False  # noqa: SLF001
+    finally:
+        win.close()
+
+
+def test_a_batch_save_counts_what_was_changed_by_hand(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Save Selected is a run of its own, and its review counts the edited title."""
+    sent = _capture_beacons(monkeypatch)
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _stub_save_helper(monkeypatch)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
+    _add_dir(window, {"a": a})
+    window.runs._on_file_done(  # noqa: SLF001
+        Proposal(
+            path=a,
+            existing_title=None,
+            existing_description=None,
+            existing_keywords=KeywordSet(),
+            title="Eagle",
+            description="An eagle.",
+            keywords=["Eagle"],
+        ),
+    )
+    window._items[str(a)].title = "Bald Eagle"  # noqa: SLF001 - the user's own correction
+
+    window.runs.saves.save_selected()
+    _drain_save(window)
+
+    runs = [event for event in sent if isinstance(event, telemetry.RunInfo)]
+    assert [run.job for run in runs] == ["save"]
+    assert runs[0].review is not None
+    assert (runs[0].review.saved, runs[0].review.edited_title) == (1, 1)
