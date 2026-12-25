@@ -225,7 +225,9 @@ still builds the `BatchTotals` and fires `on_complete`, so the summary file refl
 finished. Then it raises `BatchError`, even if every photo was done. In serial mode the interrupt
 lands cleanly between photos. In concurrent mode it cancels queued futures and stops accepting new
 work. Workers already in flight cannot be interrupted from outside, so this is a best-effort quick
-stop rather than an instant abort.
+stop rather than an instant abort. The terminal sends the Ctrl-C to ExifTool too, and ExifTool
+exits. So a photo that was in the middle of an ExifTool read or write fails, and the run counts it
+as failed.
 
 A reader of `--json` that goes away ends the run the same way, with `output_closed` set in the
 totals. `emit_outcome()` meets the closed pipe, notes it on the `BatchContext`, and the pass stops

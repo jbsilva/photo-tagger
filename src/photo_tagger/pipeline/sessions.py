@@ -212,7 +212,9 @@ def run_session_passes(
         _, failed, interrupted = run_pass(files, ctx, retry=retry, et=et, crew=crew)
         collected = ctx.pending
         ctx.pending = None
-        flush_et = _flush_helper(et, crew) if collected else et
+        # The terminal sends a Ctrl-C to ExifTool too, so the batch's own may be on its way out: the
+        # write after one opens a new ExifTool.
+        flush_et = _flush_helper(et, crew) if collected and not interrupted else None
         written, write_failures, flush_interrupted = _flush_session(
             _AnalyzedSession(index, files, collected, retry=retry),
             ctx,

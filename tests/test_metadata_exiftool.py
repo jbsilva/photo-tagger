@@ -8,6 +8,7 @@ to real (small) JPEG files in a tmp directory.
 import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -15,7 +16,7 @@ from dataclasses import replace
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
@@ -38,6 +39,7 @@ from photo_tagger.metadata import (
     WriteResult,
     first_caption,
     iter_field_presence,
+    managed_helper,
     metadata_targets,
     read_all_tags,
     read_caption_values,
@@ -47,7 +49,11 @@ from photo_tagger.metadata import (
     read_image_context,
     write_photo,
 )
-from photo_tagger.metadata.exiftool_io import check_exiftool_version
+from photo_tagger.metadata.exiftool_io import (
+    EXIFTOOL_ERRORS,
+    ExifToolStoppedError,
+    check_exiftool_version,
+)
 from photo_tagger.metadata.undo import (
     BACKUP_SUFFIX,
     DELETED,
@@ -370,6 +376,39 @@ def test_a_save_stamps_the_software_and_keeps_the_camera_firmware(tmp_path: Path
 def test_metadata_targets_returns_empty_for_missing_file(tmp_path: Path) -> None:
     """A missing image returns an empty target list, not a crash."""
     assert metadata_targets(tmp_path / "ghost.jpg") == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a named pipe holds ExifTool in a command")
+def test_an_exiftool_that_stops_mid_command_ends_the_wait(tmp_path: Path) -> None:
+    """Ctrl-C stops ExifTool too, and the worker that waited for its answer never came back."""
+    pipe = tmp_path / "photo.jpg"
+    os.mkfifo(pipe)
+    img = _write_jpeg(tmp_path / "img.jpg")
+    errors: list[Exception] = []
+
+    with managed_helper(None) as opened:
+        helper = cast("Any", opened)
+
+        def read() -> None:
+            try:
+                helper.get_tags([str(pipe)], ["XMP:Title"])
+            except EXIFTOOL_ERRORS as exc:
+                errors.append(exc)
+
+        # On a thread, so an endless wait fails this test and not the whole run.
+        thread = threading.Thread(target=read, daemon=True)
+        thread.start()
+        # Opening the pipe waits until ExifTool reads it, so the command is under way by then.
+        with pipe.open("wb"):
+            os.kill(helper._process.pid, signal.SIGINT)  # noqa: SLF001 - pyexiftool names it nowhere
+        # The pipe is closed by now. Perl handles the signal between two steps, and one that came
+        # just before the read of an open, empty pipe left ExifTool waiting there.
+        thread.join(timeout=20)
+
+        assert not thread.is_alive()
+        assert isinstance(errors[0], ExifToolStoppedError)
+        # The same helper starts a new ExifTool for the next photo.
+        assert helper.get_tags([str(img)], ["File:MIMEType"])[0]["File:MIMEType"] == "image/jpeg"
 
 
 def test_iter_field_presence_reads_every_batch_through_one_exiftool(tmp_path: Path) -> None:

@@ -38,6 +38,10 @@ If the binary is in an unusual location, set the `exiftool_path` key in your
 set the `PHOTO_TAGGER_EXIFTOOL` environment variable to that path. If you set both, the environment
 variable wins.
 
+If the message is `ExifTool does not run`, photo-tagger found the binary, but it stops as soon as it
+starts. The usual cause is a damaged Perl or ExifTool installation. The message usually repeats what
+ExifTool said. If it does not, run the command that it names. Then install ExifTool again.
+
 !!! note
 
     Finder on macOS gives apps a minimal `PATH`. If you start the desktop GUI from Finder, the GUI

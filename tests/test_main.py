@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
-lazy from collections.abc import Callable, Generator, Iterable, Iterator
+lazy from collections.abc import Callable, Iterable, Iterator
 
 import cyclopts
 import pytest
@@ -57,7 +57,11 @@ from photo_tagger.metadata import (
     PhotoChanges,
     WritePolicy,
 )
-from photo_tagger.metadata.exiftool_io import check_exiftool_version
+from photo_tagger.metadata.exiftool_io import (
+    ExifToolStoppedError,
+    ExifToolTooOldError,
+    check_exiftool_version,
+)
 from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal
 from photo_tagger.metadata.write_plan import WriteTarget
 from photo_tagger.pacing import SECONDS_PER_MINUTE
@@ -4624,6 +4628,14 @@ def test_show_and_set_name_a_missing_exiftool(
 
 
 @pytest.mark.parametrize(
+    "problem",
+    [
+        # Ubuntu 24.04 ships 12.76, and a broken Perl install starts ExifTool and stops at once.
+        ExifToolTooOldError("ExifTool 12.76 is too old"),
+        ExifToolStoppedError("ExifTool does not run"),
+    ],
+)
+@pytest.mark.parametrize(
     "command",
     [
         ["show"],
@@ -4632,29 +4644,28 @@ def test_show_and_set_name_a_missing_exiftool(
         ["vocabulary", "--output", "keywords.txt"],
     ],
 )
-def test_a_command_names_an_exiftool_that_is_too_old(
+def test_a_command_names_an_exiftool_it_cannot_use(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: list[str],
+    problem: Exception,
 ) -> None:
-    """Ubuntu 24.04's ExifTool 12.76 ended these with a traceback and a crash report."""
+    """An ExifTool that cannot do the job ended these with a traceback and a crash report."""
     image = _make_jpeg(tmp_path / "img.jpg")
     monkeypatch.chdir(tmp_path)
 
-    @contextlib.contextmanager
-    def too_old(_et: object) -> Generator[None]:
-        check_exiftool_version("12.76")
-        yield
+    def unusable(_et: object) -> Any:  # noqa: ANN401 - stands in for managed_helper.
+        raise problem
 
-    monkeypatch.setattr(cli_fields, "managed_helper", too_old)
-    monkeypatch.setattr("photo_tagger.vocabulary.build.managed_helper", too_old)
+    monkeypatch.setattr(cli_fields, "managed_helper", unusable)
+    monkeypatch.setattr("photo_tagger.vocabulary.build.managed_helper", unusable)
 
     with pytest.raises(SystemExit) as exit_info:
         main_module.app([*command, "--input", str(image)])
 
     assert exit_info.value.code == 1
-    assert "12.76 is too old" in " ".join(capsys.readouterr().err.split())
+    assert str(problem) in " ".join(capsys.readouterr().err.split())
 
 
 def test_show_names_a_vanished_photo_rather_than_exiftool(

@@ -4,8 +4,11 @@ import json
 import pathlib
 import subprocess
 import sys
+import threading
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 lazy from collections.abc import Iterator
 
@@ -68,6 +71,7 @@ from photo_tagger.metadata.codec import (
 from photo_tagger.metadata.exiftool_io import (
     EXIFTOOL_COMMON_ARGS,
     READ_PARAMS,
+    ExifToolStoppedError,
     check_exiftool_version,
     parse_exiftool_version,
 )
@@ -223,6 +227,79 @@ def test_managed_helper_refuses_an_exiftool_found_nowhere_on_path(
     ):
         pass
     ctor.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for ExifTool is a shell script")
+def test_an_exiftool_that_stops_at_its_start_is_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broken Perl install left every command waiting for ever for the version, with no word."""
+    program = tmp_path / "exiftool"
+    # It waits for the first command: when it ends before pyexiftool's first look at it, pyexiftool
+    # leaves its pipes open, and Python warns about them (the test below takes care of that case).
+    program.write_text("#!/bin/sh\nread -r _\necho 'no Image/ExifTool.pm' >&2\nexit 2\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", str(program))
+    errors: list[Exception] = []
+
+    def start() -> None:
+        try:
+            with managed_helper(None):
+                pass
+        except ExifToolStoppedError as exc:
+            errors.append(exc)
+
+    # On a thread, so an endless wait fails this test and not the whole run.
+    thread = threading.Thread(target=start, daemon=True)
+    thread.start()
+    thread.join(timeout=20)
+
+    assert not thread.is_alive()
+    assert "does not run" in str(errors[0])
+    assert f"{program} -ver" in str(errors[0])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for ExifTool is a shell script")
+@pytest.mark.parametrize("checks_passed", range(4))
+def test_an_exiftool_that_stops_between_two_checks_of_its_start_is_the_same_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checks_passed: int,
+) -> None:
+    """Pyexiftool asks more than once if the process runs; a later "no" escaped as its own error."""
+    program = tmp_path / "exiftool"
+    program.write_text("#!/bin/sh\nexit 2\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("PHOTO_TAGGER_EXIFTOOL", str(program))
+    started: list[subprocess.Popen[bytes]] = []
+
+    class DiesAfterSomeChecks(subprocess.Popen[bytes]):
+        """A process that has ended, and is seen to have ended after *checks_passed* checks."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - as Popen's own.
+            super().__init__(*args, **kwargs)
+            started.append(self)
+            self.wait()
+            self.answers = [None] * checks_passed
+
+        def poll(self) -> int | None:
+            return self.answers.pop() if self.answers else super().poll()
+
+    monkeypatch.setattr(subprocess, "Popen", DiesAfterSomeChecks)
+
+    with (
+        warnings.catch_warnings(action="ignore"),  # pyexiftool's own word on a process that died
+        pytest.raises(ExifToolStoppedError, match=r"^ExifTool does not run \(") as stopped,
+        managed_helper(None),
+    ):
+        pass
+
+    for process in started:
+        with process:  # pyexiftool drops a process that has ended with its pipes still open
+            pass
+    assert str(stopped.value).count("does not run") == 1
+    assert len(started) == 1
 
 
 def test_managed_helper_yields_supplied_helper_without_opening() -> None:
@@ -2050,6 +2127,32 @@ def test_write_metadata_returns_false_on_exiftool_error(tmp_path: Path) -> None:
         assert write_metadata(img, KeywordSet(subject=["Bird"])) == WriteResult.FAILED
 
 
+def test_an_exiftool_that_stops_before_a_write_fails_the_write(tmp_path: Path) -> None:
+    """Written with no look at the sidecar, another photo's keywords in it would be replaced."""
+    img = tmp_path / "img.cr3"
+    img.with_suffix(".xmp").write_text("<x/>")
+    helper = _fake_helper()
+    helper.get_tags.side_effect = ExifToolStoppedError("gone")
+
+    result = write_metadata(img, KeywordSet(subject=["Bird"]), keep_current=True, et=helper)
+
+    assert result == WriteResult.FAILED
+    helper.set_tags.assert_not_called()
+
+
+def test_an_exiftool_that_stops_while_it_copies_the_raw_s_xmp_fails_the_write(
+    tmp_path: Path,
+) -> None:
+    """A sidecar without the RAW's own XMP hides its rating and rights from Lightroom."""
+    img = tmp_path / "img.cr3"
+    img.write_text("x")
+    helper = _fake_helper()
+    helper.execute.side_effect = ExifToolStoppedError("gone")
+
+    assert write_metadata(img, KeywordSet(subject=["Bird"]), et=helper) == WriteResult.FAILED
+    helper.set_tags.assert_not_called()
+
+
 def _execute_error(stderr: str) -> ExifToolExecuteError:
     """Build the error pyexiftool raises when exiftool exits non-zero, carrying *stderr*."""
     return ExifToolExecuteError(1, "", stderr, [])
@@ -3539,11 +3642,15 @@ def test_a_value_read_back_normalized_leaves_the_write_written(tmp_path: Path) -
     assert result == WriteResult.WRITTEN
 
 
-def test_a_failed_read_back_leaves_the_write_written(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "failure",
+    [ExifToolExecuteError(1, ["exiftool"], "", "boom"), ExifToolStoppedError("gone")],
+)
+def test_a_failed_read_back_leaves_the_write_written(tmp_path: Path, failure: Exception) -> None:
     """The write went through; a read that fails afterwards is no evidence that a tag was lost."""
     img = _jpeg_file(tmp_path / "a.jpg")
     helper = _fake_helper([{}])
-    reads: list[object] = [[{}], ExifToolExecuteError(1, ["exiftool"], "", "boom")]
+    reads: list[object] = [[{}], failure]
     helper.get_tags.side_effect = reads
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):

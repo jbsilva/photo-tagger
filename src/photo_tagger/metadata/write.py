@@ -56,6 +56,10 @@ def _read_current(
             tags=tag_list,
             params=list(READ_PARAMS),
         )
+    except OSError:
+        # ExifTool itself stopped, which says nothing about the file. Written blind, a shared
+        # sidecar would lose the keywords another photo put there; the retry pass reads it again.
+        raise
     except EXIFTOOL_ERRORS as exc:
         # A failed read only costs the comparison: the write goes ahead as before.
         logger.warning("metadata_compare_read_failed", target=str(target), error=str(exc))
@@ -108,6 +112,8 @@ def _seed_sidecar_from_raw(helper: ExifToolLike, image_path: Path, sidecar: Path
             # endings rewritten on Windows.
             raw_bytes=True,
         )
+    except OSError:
+        raise  # ExifTool itself stopped: a sidecar without the RAW's XMP would hide it for good
     except EXIFTOOL_ERRORS as exc:
         logger.warning("raw_xmp_not_copied", file=image_path.name, error=str(exc))
         return False
@@ -250,7 +256,11 @@ def _unkept_after_write(
     The same read as the one before the write, so it costs one ExifTool call. A failed read names
     nothing: the write itself went through.
     """
-    after = _read_current(helper, target_path, read_list(pending))
+    try:
+        after = _read_current(helper, target_path, read_list(pending))
+    except OSError as exc:
+        logger.warning("metadata_compare_read_failed", target=str(target_path), error=str(exc))
+        return []
     if after is None:
         return []
     unkept, altered = unkept_tags(pending, after, use_sidecar=use_sidecar)

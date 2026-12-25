@@ -76,9 +76,9 @@ from photo_tagger.metadata import (
     write_photo,
 )
 from photo_tagger.metadata.codec import one_spelling_each
-from photo_tagger.metadata.exiftool_io import ExifToolLike, ExifToolTooOldError
 from photo_tagger.metadata.undo import UndoJournal, open_journal
 from photo_tagger.metadata.write_plan import plan_writes
+lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 def _quiet_logging() -> None:
@@ -237,7 +237,7 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
                 _show_one(console, image_file, all_tags=all_tags, as_json=as_json, et=helper)
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
-    except ExifToolTooOldError as exc:
+    except PhotoTaggerError as exc:
         _stop_on_error(errors, exc)
 
 
@@ -425,7 +425,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
             _preview_fields(console, image_files, fields, output)
         except FileNotFoundError as exc:
             _stop_on_missing_file(errors, exc)
-        except (MetadataReadError, ExifToolTooOldError) as exc:
+        except PhotoTaggerError as exc:
             _stop_on_error(errors, exc)
         return
 
@@ -435,7 +435,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
         _write_fields(image_files, fields, output=output, journal=journal, tally=tally)
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
-    except ExifToolTooOldError as exc:
+    except PhotoTaggerError as exc:
         _stop_on_error(errors, exc)
     except KeyboardInterrupt as exc:
         # The photos written so far stay written: say how many, and where undo finds them.

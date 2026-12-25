@@ -12,10 +12,15 @@ lazy import _thread
 lazy from collections.abc import Callable, Generator, Sequence
 
 from exiftool import (
-    ExifToolHelper,  # type: ignore[attr-defined]
+    ExifToolHelper as PyExifToolHelper,  # type: ignore[attr-defined]
     exiftool as pyexiftool_process,
 )
-from exiftool.exceptions import ExifToolException, ExifToolExecuteError, ExifToolVersionError
+from exiftool.exceptions import (
+    ExifToolException,
+    ExifToolExecuteError,
+    ExifToolNotRunning,
+    ExifToolVersionError,
+)
 from loguru import logger
 
 from photo_tagger.config import exiftool_executable
@@ -37,6 +42,64 @@ def _no_death_signal(sig: object) -> Callable[..., Any] | None:  # noqa: ARG001 
 # exits when its stdin closes, and the death of this process closes it.
 # ty takes a module function for a constant; the hook has no public API either.
 pyexiftool_process._set_pdeathsig = _no_death_signal  # ty: ignore[invalid-assignment]  # noqa: SLF001
+
+
+def _read_answer(fd: int, end: bytes, block_size: int) -> bytes:
+    """Read *fd* up to the marker *end*, and raise OSError when ExifTool closes it before that."""
+    answer = bytearray()
+    # The line break after the marker is two bytes on Windows.
+    while not answer[-len(end) - 2 :].rstrip().endswith(end):
+        block = os.read(fd, block_size)
+        if not block:
+            msg = "ExifTool closed its output in the middle of an answer"
+            raise OSError(msg)
+        answer += block
+    return bytes(answer)
+
+
+# pyexiftool's own reader does not look for the end of the pipe. When ExifTool stopped in the middle
+# of a command, the thread that waited for the answer read nothing in a loop, for ever.
+pyexiftool_process._read_fd_endswith = _read_answer  # ty: ignore[invalid-assignment]  # noqa: SLF001
+
+
+class ExifToolStoppedError(PhotoTaggerError, OSError):
+    """
+    ExifTool ended before it answered: a crash, no memory, or the Ctrl-C the terminal sends it too.
+
+    A plain OSError on purpose. A BrokenPipeError would read as a closed stdout, a ConnectionError
+    as a lost model server, and a FileNotFoundError as a failure that no retry can fix.
+    """
+
+
+class ExifToolHelper(PyExifToolHelper):
+    """The helper of pyexiftool, for an ExifTool that can stop at any time."""
+
+    def run(self) -> None:
+        """Start ExifTool, and name the program when it stops at once (a broken Perl, say)."""
+        # The start asks for the version, and that command must not start a stopped ExifTool again.
+        auto_start, self._auto_start = self._auto_start, False
+        try:
+            super().run()
+        except (ExifToolStoppedError, ExifToolNotRunning, RuntimeError) as exc:
+            msg = f"ExifTool does not run ({exc}); check it with: {self.executable} -ver"
+            raise ExifToolStoppedError(msg) from exc
+        finally:
+            self._auto_start = auto_start
+
+    def execute(self, *params: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as pyexiftool's own.
+        """Run one command; end a process that stopped, so that no later call writes to it."""
+        try:
+            return super().execute(*params, **kwargs)
+        except OSError as exc:
+            if not self._running:
+                raise  # it never started, or the call that starts it has ended it already
+            process: Any = self._process  # its annotation says text, but the pipes carry bytes
+            process.kill()
+            _, errors = process.communicate()
+            self._flag_running_false()
+            said = " ".join(errors.decode(errors="replace").split())
+            msg = f"ExifTool stopped before it answered{f': {said}' if said else ''}"
+            raise ExifToolStoppedError(msg) from exc
 
 
 class ExifToolLike(Protocol):
@@ -168,7 +231,7 @@ def managed_helper(et: ExifToolLike | None) -> Generator[ExifToolLike]:
             msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
         raise FileNotFoundError(msg)
     # UTF-8 both ways, whatever the locale: a non-ASCII filename or keyword must not be mangled.
-    with ExifToolHelper(  # type: ignore[no-untyped-call]
+    with ExifToolHelper(
         executable=executable,
         encoding="utf-8",
         common_args=list(EXIFTOOL_COMMON_ARGS),

@@ -2648,6 +2648,40 @@ def test_run_batch_session_interrupt_stops_after_the_session_in_flight(
     assert totals.failed_files == [str(second)]
 
 
+def test_a_session_is_written_with_a_new_exiftool_after_a_ctrl_c(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """The terminal stops the batch's ExifTool too, so the first photo written with it was lost."""
+    image = tmp_path / "a.cr3"
+    image.write_text("x")
+    patched_pipeline["write"].return_value = True
+    batch_helpers: list[object] = []
+
+    @contextlib.contextmanager
+    def helper(et: object | None = None) -> Generator[object]:
+        yield et if et is not None else object()
+
+    def process(path: Path, ctx: BatchContext, *, et: object, **kwargs: Any) -> bool:  # noqa: ANN401
+        batch_helpers.append(et)
+        _real_process_photo(path, ctx, et=et, **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
+        raise KeyboardInterrupt
+
+    with (
+        _patch_helpers(helper),
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=process),
+        pytest.raises(BatchError),
+    ):
+        run_batch(
+            [image],
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            session_plan=SessionPlan(sessions=[[image]], index_of={image: 0}),
+        )
+
+    assert patched_pipeline["write"].call_args.kwargs["et"] is not batch_helpers[0]
+
+
 def test_process_photo_writes_the_vocabulary_spelling_verbatim(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

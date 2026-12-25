@@ -86,6 +86,8 @@ This file lists all notable changes to this project. The format follows the
   `Mosquitoes`, `Hooves`, and the like match their singular; `Uses` no longer matches `US`.
 - Vocabulary: `Women`, `Men`, and compounds such as `Fishermen` match `Woman`, `Man`, and
   `Fisherman`, and the other way round.
+- Ctrl-C with `--workers` above 1 no longer hangs the run at 100% CPU, and an ExifTool that stops in
+  the middle of its work, or as soon as it starts, is an error instead of an endless wait.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

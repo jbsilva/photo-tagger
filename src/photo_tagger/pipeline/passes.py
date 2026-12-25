@@ -236,9 +236,10 @@ def _drain_after_stop(
     Settle the futures a stopped pass left behind; return (successes, failures, cancelled).
 
     Queued futures were cancelled and stay pending, but a task already in flight cannot be
-    interrupted and runs to completion anyway. A photo whose metadata was written during that drain
-    is a real success (it is on disk); reporting it as pending would miscount the summary and make a
-    resume redo finished work.
+    interrupted. It runs to completion, unless it waits for ExifTool: the terminal sends the Ctrl-C
+    to ExifTool too, which exits, and that photo fails. A photo whose metadata was written during
+    that drain is a real success (it is on disk); reporting it as pending would miscount the summary
+    and make a resume redo finished work.
     """
     drained_successes = 0
     failures: list[Path] = []
