@@ -638,6 +638,9 @@ the work done so far. You can use `--csv-file` and `--json` together. Both obser
 `--dry-run` still fills the report, which makes it handy for previewing a batch before writing any
 metadata.
 
+If a file name is not valid UTF-8 (Linux allows this), the summary, the CSV report, and the `--json`
+lines show its odd bytes as escapes, for example `photo-\udce9.jpg`.
+
 ## Mixed-language output
 
 Asked for English, a model now and then reaches for a word in its own script anyway. A title can

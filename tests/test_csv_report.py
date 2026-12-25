@@ -162,6 +162,22 @@ def test_write_report_writes_all_rows_at_once(tmp_path: Path) -> None:
     assert parsed[0]["country"] == "Germany"
 
 
+def test_a_file_name_that_is_not_utf8_keeps_its_row(tmp_path: Path) -> None:
+    """Linux allows such a name; both writers show its odd byte as an escape."""
+    row = ReportRow(filename="photo-\udce9.jpg", status="failed")
+    streamed, exported = tmp_path / "streamed.csv", tmp_path / "exported.csv"
+    writer = CsvReportWriter(streamed)
+    try:
+        writer.write(row)
+    finally:
+        writer.close()
+    write_report(exported, [row])
+
+    for target in (streamed, exported):
+        _, rows = _read_csv(target)
+        assert [r["filename"] for r in rows] == ["photo-\\udce9.jpg"]
+
+
 def test_write_report_header_only_for_empty_rows(tmp_path: Path) -> None:
     """No photos still yields a valid, header-only CSV rather than an empty file."""
     target = tmp_path / "report.csv"

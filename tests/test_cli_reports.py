@@ -184,6 +184,18 @@ def test_combine_image_result_callbacks_isolates_failing_sink(tmp_path: Path) ->
     assert seen == [outcome]
 
 
+@pytest.mark.parametrize("errors", ["strict", "surrogateescape"])
+def test_ndjson_emitter_keeps_a_file_name_that_is_not_utf8(tmp_path: Path, errors: str) -> None:
+    """Stdout refused the line, or put a raw byte in it that no JSON reader takes."""
+    photo = tmp_path / "photo-\udce9.jpg"
+    sink = io.BytesIO()
+    stdout = io.TextIOWrapper(sink, encoding="utf-8", errors=errors)
+
+    cli_reports.NDJSONEmitter(stdout)(_outcome(photo, success=False))
+
+    assert json.loads(sink.getvalue().decode("utf-8"))["file"] == str(photo)
+
+
 def test_a_closed_pipe_still_reaches_the_other_sinks(tmp_path: Path) -> None:
     """--json comes first, so the CSV report missed the photo whose line met the closed pipe."""
     seen: list[ImageOutcome] = []
@@ -302,3 +314,21 @@ def test_write_summary_file_keeps_non_ascii_text_readable(tmp_path: Path) -> Non
     text = dest.read_text(encoding="utf-8")
     assert "crème-café" in text
     assert "\\u00e8" not in text
+
+
+def test_write_summary_file_keeps_a_file_name_that_is_not_utf8(tmp_path: Path) -> None:
+    """Such a photo fails, so it is listed here; its name must not cost the whole summary."""
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    dest = tmp_path / "summary.json"
+    dest.write_text('{"old": true}', encoding="utf-8")
+    cli_reports.write_summary_file(
+        dest,
+        BatchTotals(total_files=1, failed_files=["photo-\udce9.jpg"]),
+        started_at=datetime.now(tz=UTC),
+        model_name="m",
+        provider_name="p",
+        user_prompt_chars=0,
+    )
+
+    assert json.loads(dest.read_text(encoding="utf-8"))["failed_files"] == ["photo-\udce9.jpg"]

@@ -41,6 +41,17 @@ class TextSink(Protocol):
         raise NotImplementedError  # pragma: no cover - structural Protocol, never called
 
 
+def json_line(payload: dict[str, object]) -> str:
+    """
+    Return *payload* as one line of JSON that any stdout can take.
+
+    A file name that is not UTF-8 holds a lone surrogate, which stdout refuses or writes as a raw
+    byte, by its settings. Here it becomes JSON's own escape; other text stays readable.
+    """
+    text = json.dumps(payload, ensure_ascii=False)
+    return text.encode(errors="backslashreplace").decode() + "\n"
+
+
 class NDJSONEmitter:
     """
     Thread-safe ``on_image_result`` callback that writes NDJSON to a stream.
@@ -62,7 +73,7 @@ class NDJSONEmitter:
 
     def __call__(self, outcome: ImageOutcome) -> None:
         """Serialize *outcome* to a single NDJSON line and flush."""
-        payload = {
+        payload: dict[str, object] = {
             "file": str(outcome.file),
             "status": "ok" if outcome.success else "failed",
             "from_cache": outcome.from_cache,
@@ -80,7 +91,7 @@ class NDJSONEmitter:
             "media": outcome.media,
             "frame_timestamps": outcome.frame_timestamps,
         }
-        line = json.dumps(payload, ensure_ascii=False) + "\n"
+        line = json_line(payload)
         with self._lock:
             self._stream.write(line)
             self._stream.flush()
@@ -215,8 +226,14 @@ def write_summary_file(  # noqa: PLR0913 - distinct optional fields are clearer 
         **asdict(totals),
     }
     try:
-        write_text_atomic(summary_file, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-    except OSError as exc:
+        # A file name that is not UTF-8 holds a lone surrogate. backslashreplace writes it as JSON's
+        # own escape, so a reader gets the exact name back.
+        write_text_atomic(
+            summary_file,
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            errors="backslashreplace",
+        )
+    except (OSError, ValueError) as exc:
         logger.error("summary_file_write_failed", file=str(summary_file), error=str(exc))
         return
     logger.info("summary_file_written", file=str(summary_file))

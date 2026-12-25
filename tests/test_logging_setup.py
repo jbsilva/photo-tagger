@@ -96,6 +96,19 @@ def test_setup_logging_writes_json_records(tmp_path: Path) -> None:
     assert record["record"]["extra"]["answer"] == 42  # noqa: PLR2004  # fixture value
 
 
+def test_the_log_file_keeps_a_record_with_a_file_name_that_is_not_utf8(tmp_path: Path) -> None:
+    """The record that says why such a photo failed was dropped from the log."""
+    import json  # noqa: PLC0415 - test-local parser.
+
+    folder = tmp_path / "logs"
+    setup_logging(file_log_level="DEBUG", console_log_level="OFF", log_folder=folder)
+    logger.info("failed", file="photo-\udce9.jpg")
+    logger.complete()
+    log_file = next(iter(folder.glob("*-photo_tagger.log")))
+    record = json.loads(log_file.read_text(encoding="utf-8"))
+    assert record["record"]["extra"]["file"] == "photo-\udce9.jpg"
+
+
 def test_configure_default_console_logging_caps_at_info() -> None:
     """
     Importing logging_setup has no global sink side effect; startup configures INFO explicitly.

@@ -20,6 +20,7 @@ arquivos
 Ausstellung
 autorais
 autouse
+backslashreplace
 bakllava
 betterem
 BogoMIPS
@@ -351,6 +352,7 @@ subcontrol
 subfolders
 SUBIFD
 superfences
+surrogateescape
 sysctl
 sysfs
 tagsfromfile
@@ -374,6 +376,7 @@ tvlibrary
 twemoji
 tzset
 título
+udce
 ufeff
 ukasz
 ullTotalPhys

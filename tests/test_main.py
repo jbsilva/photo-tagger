@@ -3140,6 +3140,22 @@ def test_show_json_emits_one_parseable_line_per_photo(
     assert payload["fields"][0]["tag"] == "XMP:Rights"
 
 
+def test_show_json_goes_on_after_a_file_name_that_is_not_utf8(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Such a name ended the command with a traceback, and the photos after it were not shown."""
+    odd, fine = tmp_path / "photo-\udce9.jpg", tmp_path / "fine.jpg"
+    with (
+        patch.object(cli_fields, "discover_batch", return_value=MagicMock(files=[odd, fine])),
+        patch.object(cli_fields, "read_fields", return_value=([], None)),
+    ):
+        _run_app(["show", "--input", str(tmp_path), "--json"])
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [line["file"] for line in lines] == [str(odd), str(fine)]
+
+
 def test_show_reports_a_photo_with_no_metadata(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

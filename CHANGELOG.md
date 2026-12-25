@@ -108,6 +108,8 @@ This file lists all notable changes to this project. The format follows the
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - `show` reports a photo or a sidecar it cannot read, with exit status 1 and an `error` key in
   `--json`. Before, a damaged file read as "no metadata".
+- A photo whose name is not UTF-8 no longer costs a run its summary, or the photo its JSON line, its
+  CSV row and its lines in the log file.
 - `--skip-tagged` skips the tagged photos of a folder that also holds a file name that is not UTF-8,
   and stops the run when it cannot read the tags. It took both for "no photo is tagged".
 - `tag` and `watch` stop with a message when ExifTool is missing, and keep the last CSV report. They

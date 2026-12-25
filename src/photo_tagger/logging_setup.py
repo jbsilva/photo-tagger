@@ -184,4 +184,6 @@ def setup_logging(
             serialize=True,
             rotation="500 MB",
             compression="zip",
+            # A file name that is not UTF-8 (Linux allows one) made loguru drop the whole record.
+            errors="backslashreplace",
         )

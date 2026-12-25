@@ -164,7 +164,8 @@ class CsvReportWriter:
         # newline="" per the csv module docs, so the writer controls line endings itself.
         # utf-8-sig: without the BOM, double-clicking the file in Excel decodes it as legacy
         # ANSI and mangles any non-ASCII title or keyword. Python's csv readers strip the BOM.
-        self._fh = path.open("w", encoding="utf-8-sig", newline="")
+        # backslashreplace: Linux allows a file name that is not UTF-8, and its row must not fail.
+        self._fh = path.open("w", encoding="utf-8-sig", errors="backslashreplace", newline="")
         try:
             self._writer = csv.DictWriter(self._fh, fieldnames=CSV_FIELDNAMES)
             self._writer.writeheader()
@@ -196,8 +197,8 @@ def write_report(path: Path, rows: Iterable[ReportRow]) -> None:
     """
     materialized = list(rows)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # utf-8-sig for Excel; see CsvReportWriter.
-    with path.open("w", encoding="utf-8-sig", newline="") as fh:
+    # utf-8-sig for Excel, backslashreplace for file names; see CsvReportWriter.
+    with path.open("w", encoding="utf-8-sig", errors="backslashreplace", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=CSV_FIELDNAMES)
         writer.writeheader()
         for row in materialized:

@@ -5,7 +5,6 @@ The ``show`` and ``set`` commands: read a photo's fields, and write them without
 each one comes from. ``set`` writes the copyright and credit fields, or any ``--set`` tag.
 """
 
-import json
 import os
 import sys
 from dataclasses import asdict, dataclass, field
@@ -46,7 +45,7 @@ from photo_tagger.cli.options import (
     scan_extensions,
     to_extra_fields,
 )
-from photo_tagger.cli.reports import note_videos_get_sidecars
+from photo_tagger.cli.reports import json_line, note_videos_get_sidecars
 from photo_tagger.cli.telemetry import INTERRUPTED_EXIT
 
 # Runtime import: cyclopts evaluates the Annotated[SidecarMode, ...] flag of the set command.
@@ -165,7 +164,7 @@ def _render_tag_dump(console: Console, by_file: dict[str, dict[str, str]]) -> No
 
 def _emit_json_line(payload: dict[str, object]) -> None:
     """Write one JSON object to stdout, unwrapped, so a pipe gets exactly one line per photo."""
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.write(json_line(payload))
 
 
 def _show_one(
