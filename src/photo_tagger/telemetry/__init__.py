@@ -293,11 +293,9 @@ def _envelope(  # noqa: PLR0913 - the event and each choice of how much to look 
 ) -> dict[str, object]:
     """Collect the facts every beacon carries: identity, version, platform, and environment."""
     cache_path = _state_dir() / _HARDWARE_CACHE_FILE
-    if preview:
+    if probe_hardware:
         # A preview stores nothing, so what it has to look up stays out of the cache.
-        hardware = read_cached_hardware(cache_path) or hardware_info(None)
-    elif probe_hardware:
-        hardware = hardware_info(cache_path)
+        hardware = hardware_info(cache_path, store=not preview)
     else:
         hardware = read_cached_hardware(cache_path) or HardwareInfo()
     utc_offset, hour, weekday = local_clock()
@@ -415,8 +413,8 @@ def build_crash_payload(
         f"{module}:{function}:{line}" for module, function, line in stack_frames(exc.__traceback__)
     ]
     return {
-        # The cached hardware facts only: a fresh probe takes up to 4 s, longer than the 2.5 s a
-        # crashing process waits for its beacon, so probing here lost the whole crash report.
+        # The cached hardware facts only: a fresh probe takes up to 1.5 s of the 2.5 s a crashing
+        # process waits for its beacon, and the crash report matters more than the hardware.
         **_envelope(
             EVENT_CRASH,
             interface=interface,

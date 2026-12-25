@@ -82,7 +82,7 @@ def _isolate_telemetry_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     # Never shell out to real hardware probes (sysctl, lspci, nvidia-smi) from the suite.
     from photo_tagger.telemetry.hardware import HardwareInfo  # noqa: PLC0415 - keep conftest import light.
 
-    monkeypatch.setattr("photo_tagger.telemetry.hardware_info", lambda _path: HardwareInfo())
+    monkeypatch.setattr("photo_tagger.telemetry.hardware_info", lambda _path, **_k: HardwareInfo())
     # Nor the battery (pmset and friends), which every run beacon reads.
     monkeypatch.setattr("photo_tagger.telemetry.read_battery", lambda: None)
     # The per-process state a beacon leaves behind, so the order pytest-randomly picks never

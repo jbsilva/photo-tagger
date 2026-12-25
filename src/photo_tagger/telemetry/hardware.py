@@ -22,7 +22,7 @@ import os
 import platform
 import subprocess  # nosec B404  # only used to query fixed, well-known hardware probe tools
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, astuple, dataclass
 from pathlib import Path
 from typing import Any
 lazy import ctypes
@@ -36,20 +36,21 @@ from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 # Bumped when probes improve, so stale cached values get re-probed after an upgrade.
 _CACHE_VERSION = 2
 
-# Generous per-command budget and total wall-clock cap for all probes combined, so multiple slow
-# tools (e.g. a broken nvidia-smi followed by system_profiler) never stack indefinitely.
-_PROBE_TIMEOUT_SECONDS = 3.0
-_TOTAL_PROBE_BUDGET_SECONDS = 4.0
+# The CLI waits 2.5 s for a beacon and then exits. The probes run inside that wait, so all of them
+# together must leave time to send: a slower first probe lost the beacon and never filled the cache,
+# on every run. One hung tool must also leave some of the budget to the next.
+_PROBE_TIMEOUT_SECONDS = 1.2
+_TOTAL_PROBE_BUDGET_SECONDS = 1.5
 _PROBE_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
     "hardware_probe_deadline",
     default=None,
 )
 
 _BYTES_PER_GB = 1024**3
-# How long a probe that found nothing stands. It most likely ran out of time (a slow first boot, a
-# busy machine), so it is tried again; but where the tools always fail, a probe on every beacon
-# would cost up to the whole budget each time.
-_EMPTY_PROBE_MAX_AGE_SECONDS = 24 * 60 * 60
+# How long a probe with a gap stands. It most likely ran out of time (a slow first boot, a busy
+# machine), so it is tried again; but where a tool always fails, a probe on every beacon would cost
+# up to the whole budget each time.
+_PARTIAL_PROBE_MAX_AGE_SECONDS = 24 * 60 * 60
 
 
 @dataclass(slots=True, frozen=True)
@@ -298,49 +299,51 @@ def probe_hardware() -> HardwareInfo:
         _PROBE_DEADLINE.reset(token)
 
 
-def read_cached_hardware(cache_path: Path | None) -> HardwareInfo | None:
-    """Return cached hardware facts from *cache_path*, or None if missing or unreadable."""
-    if cache_path is None:
-        return None
+def read_cached_hardware(cache_path: Path) -> HardwareInfo | None:
+    """Return the hardware facts in *cache_path*, however old, or None if missing or unreadable."""
     with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
         cached = json.loads(cache_path.read_text(encoding="utf-8"))
         # Valid JSON that is not an object ([] or null) is as corrupt as a broken file.
         if isinstance(cached, dict) and cached.get("version") == _CACHE_VERSION:
-            info = HardwareInfo(
+            return HardwareInfo(
                 cpu=str(cached["cpu"]),
                 gpu=str(cached["gpu"]),
                 cpu_count=int(cached["cpu_count"]),
                 memory_gb=int(cached["memory_gb"]),
             )
-            if _found_something(info) or not _is_stale(cache_path):
-                return info
     return None
 
 
-def _found_something(info: HardwareInfo) -> bool:
-    """Say whether a probe found the CPU or the memory, the two facts every OS can report."""
-    return bool(info.cpu or info.memory_gb)
+def _still_stands(info: HardwareInfo, cache_path: Path) -> bool:
+    """Say whether the cached *info* needs no new probe: it has every fact, or it is a day young."""
+    if info.cpu and info.gpu and info.memory_gb:
+        return True
+    try:
+        age = time.time() - cache_path.stat().st_mtime
+    except OSError:
+        return False
+    return age <= _PARTIAL_PROBE_MAX_AGE_SECONDS
 
 
-def _is_stale(cache_path: Path) -> bool:
-    """Say whether the cache of an empty probe is old enough to probe again."""
-    age = time.time() - cache_path.stat().st_mtime
-    return age > _EMPTY_PROBE_MAX_AGE_SECONDS
-
-
-def hardware_info(cache_path: Path | None) -> HardwareInfo:
+def hardware_info(cache_path: Path, *, store: bool = True) -> HardwareInfo:
     """
     Return the machine's hardware facts, cached at *cache_path*.
 
-    Probing shells out to OS tools, so the first call per install pays up to a few seconds (on the
-    telemetry thread, never the tagging path) and every later call reads the cache. Pass ``None`` to
-    skip caching. A corrupt or version-mismatched cache is silently re-probed, and so is a probe
-    that found nothing, once it is a day old.
+    Probing shells out to OS tools, so the first call per install pays up to 1.5 seconds (on the
+    telemetry thread, never the tagging path) and every later call reads the cache. Without *store*,
+    what a probe finds stays out of the cache. A corrupt or version-mismatched cache leads to a new
+    probe, and so does a probe that missed a fact, once it is a day old. The new probe only adds to
+    the facts of the old one.
     """
-    if (cached := read_cached_hardware(cache_path)) is not None:
+    cached = read_cached_hardware(cache_path)
+    if cached is not None and _still_stands(cached, cache_path):
         return cached
     info = probe_hardware()
-    if cache_path is not None:
+    if cached is not None:
+        # A tool that ran out of time today must not cost a fact that it gave before.
+        pairs = zip(astuple(info), astuple(cached), strict=True)
+        info = HardwareInfo(*(found or known for found, known in pairs))
+    if store:
         try:
             payload = {"version": _CACHE_VERSION, **asdict(info)}
             write_text_atomic(cache_path, json.dumps(payload) + "\n")

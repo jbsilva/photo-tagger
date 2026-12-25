@@ -10,11 +10,14 @@ import errno
 import json
 import platform
 import re
+import subprocess
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, get_args
 from unittest.mock import patch
 
@@ -25,6 +28,7 @@ from photo_tagger import __version__, telemetry
 from photo_tagger.pacing import BatteryState
 from photo_tagger.telemetry import (
     RunInfo,
+    hardware,
     state as telemetry_state,
 )
 from photo_tagger.telemetry.hardware import HardwareInfo
@@ -45,7 +49,7 @@ def _isolate_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("PHOTO_TAGGER_TELEMETRY", raising=False)
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
-    monkeypatch.setattr(telemetry, "hardware_info", lambda _path: _FAKE_HARDWARE)
+    monkeypatch.setattr(telemetry, "hardware_info", lambda _path, **_k: _FAKE_HARDWARE)
     monkeypatch.setattr(telemetry, "read_battery", lambda: None)
     monkeypatch.setattr(telemetry, "_crash_beacons_sent", 0)
 
@@ -763,9 +767,9 @@ def test_crash_summary_never_carries_the_message() -> None:
 
 
 def test_a_crash_beacon_never_waits_for_a_hardware_probe(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A probe takes up to 4 s, longer than a crashing process waits to send its beacon."""
+    """A probe takes most of the time that a crashing process waits to send its beacon."""
 
-    def no_probe(_path: object) -> HardwareInfo:
+    def no_probe(_path: object, **_kwargs: object) -> HardwareInfo:
         msg = "a crash beacon must not probe the hardware"
         raise AssertionError(msg)
 
@@ -851,7 +855,7 @@ def test_build_payload_without_probe_reads_only_the_hardware_cache(
 ) -> None:
     """--help and --version must not shell out: they use cached hardware facts or none at all."""
 
-    def no_probe(_path: Path) -> HardwareInfo:
+    def no_probe(_path: Path, **_kwargs: object) -> HardwareInfo:
         msg = "probed"
         raise AssertionError(msg)
 
@@ -866,6 +870,33 @@ def test_build_payload_without_probe_reads_only_the_hardware_cache(
 
 
 # --- emit (sending) ----------------------------------------------------------------------------
+
+
+def test_a_beacon_leaves_in_time_when_every_hardware_probe_hangs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI exits after its short wait, so a slow first probe lost the beacon on every run."""
+    now = 0.0  # A clock that only the tools move: the test sleeps nowhere, so no thread outlives it
+
+    def hang(args: list[str], *, timeout: float, **_kwargs: object) -> None:
+        nonlocal now
+        now += timeout
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    posted: list[float] = []
+    monkeypatch.setattr(hardware, "time", SimpleNamespace(monotonic=lambda: now, time=time.time))
+    monkeypatch.setattr(telemetry, "hardware_info", hardware.hardware_info)
+    monkeypatch.setattr(hardware, "find_program", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(hardware.subprocess, "run", hang)
+    monkeypatch.setattr(httpx2, "post", lambda *_a, **_k: posted.append(now))
+
+    thread = telemetry.emit(_sample_run(), enabled=True)
+
+    assert thread is not None
+    thread.join()
+    [sent_after] = posted
+    # A second is left to send it.
+    assert 0 < sent_after <= telemetry._FLUSH_TIMEOUT_SECONDS - 1  # noqa: SLF001 - the wait
 
 
 def test_emit_returns_none_and_sends_nothing_when_disabled(

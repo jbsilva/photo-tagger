@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 lazy from pathlib import Path
@@ -22,6 +23,7 @@ from photo_tagger.telemetry.hardware import (
     _run,
     hardware_info,
     probe_hardware,
+    read_cached_hardware,
 )
 
 
@@ -217,10 +219,44 @@ def test_a_probe_that_found_nothing_stands_for_a_day(tmp_path: Path) -> None:
         assert probe.call_count == 2  # noqa: PLR2004 - probed again, once the day passed
 
 
-def test_a_probe_that_found_something_stands_for_good(tmp_path: Path) -> None:
-    """Hardware rarely changes, so only an empty probe expires."""
+def test_a_probe_that_missed_the_gpu_is_tried_again_after_a_day(tmp_path: Path) -> None:
+    """
+    The tool that names it was slow once.
+
+    What the probe did find still counts until then.
+    """
     cache = tmp_path / "hardware.json"
-    probed = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
+    partial = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
+    whole = replace(partial, gpu="Y")
+
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", side_effect=[partial, whole]):
+        assert hardware_info(cache) == partial
+        assert hardware_info(cache) == partial
+
+        os.utime(cache, (0, 0))
+        assert read_cached_hardware(cache) == partial
+        assert hardware_info(cache) == whole
+
+
+def test_a_new_probe_keeps_the_facts_that_it_misses(tmp_path: Path) -> None:
+    """A busy machine a day later took the CPU out of the cache, and out of every beacon."""
+    cache = tmp_path / "hardware.json"
+    first = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
+    second = HardwareInfo(cpu="", gpu="Y", cpu_count=4, memory_gb=0)
+    whole = HardwareInfo(cpu="X", gpu="Y", cpu_count=4, memory_gb=8)
+
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", side_effect=[first, second]):
+        hardware_info(cache)
+        os.utime(cache, (0, 0))
+
+        assert hardware_info(cache) == whole
+    assert read_cached_hardware(cache) == whole
+
+
+def test_a_probe_that_found_everything_stands_for_good(tmp_path: Path) -> None:
+    """Hardware rarely changes, so only a probe with a gap expires."""
+    cache = tmp_path / "hardware.json"
+    probed = HardwareInfo(cpu="X", gpu="Y", cpu_count=4, memory_gb=8)
 
     with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed) as probe:
         hardware_info(cache)
@@ -252,13 +288,13 @@ def test_hardware_info_reprobes_on_corrupt_or_stale_cache(tmp_path: Path) -> Non
             assert hardware_info(cache) == probed
 
 
-def test_hardware_info_without_cache_path_probes_every_time() -> None:
-    """cache_path=None skips caching entirely."""
-    probed = HardwareInfo(cpu="X", gpu="", cpu_count=4, memory_gb=8)
-    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed) as probe:
-        assert hardware_info(None) == probed
-        assert hardware_info(None) == probed
-    assert probe.call_count == 2  # noqa: PLR2004 - once per call, nothing cached
+def test_hardware_info_can_leave_the_cache_alone(tmp_path: Path) -> None:
+    """The preview shows what a beacon would carry, and stores nothing."""
+    cache = tmp_path / "hardware.json"
+    probed = HardwareInfo(cpu="X", gpu="Y", cpu_count=4, memory_gb=8)
+    with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed):
+        assert hardware_info(cache, store=False) == probed
+    assert not cache.exists()
 
 
 def test_probe_hardware_shares_one_total_deadline() -> None:

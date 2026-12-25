@@ -199,6 +199,8 @@ This file lists all notable changes to this project. The format follows the
   traceback, and with `--settle inf` no new photo was ever tagged.
 - Windows: a command whose reader closes the pipe early (`show --json | more`, then `q`) ends
   quietly, as on macOS and Linux, instead of with a traceback and a crash beacon.
+- Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow
+  machine it outlasted the wait at the exit, and no CLI beacon arrived.
 - `config` no longer names the environment as the source of a URL and an API key that no command
   uses, when the file holds a `provider_name` that does not exist.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot
