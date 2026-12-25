@@ -321,8 +321,8 @@ Click a photo to open it on the right. The detail pane shows two columns side by
     - It starts fitted to the window.
     - **Zoom in** and **Zoom out** (or `+` / `-`, or Ctrl+scroll and the trackpad pinch) magnify up to
         8:1.
-    - **Fit** (Ctrl+0) and **100%** (Ctrl+1) jump between the two scales. A double-click toggles
-        between them.
+    - **Fit** (Ctrl+0) and **100%** (Ctrl+1) jump between the two scales. At 100%, each pixel of the
+        picture takes one pixel of the screen. A double-click toggles between them.
     - Drag the photo to pan it.
     - **Full screen** (`F` or ++f11++) fills the display. In full screen, `Esc` leaves full screen.
         Otherwise, `Esc` closes the viewer.

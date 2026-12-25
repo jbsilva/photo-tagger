@@ -19,6 +19,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -60,7 +61,7 @@ from photo_tagger.i18n import _, ngettext
 lazy from photo_tagger.gui_state.items import PhotoItem
 
 
-_THUMB_SIZE = 160  # icon box in the grid
+_THUMB_SIZE = 160  # icon box in the grid, in points
 # Cap cached thumbnails so browsing large libraries does not grow RAM without bound. The folder on
 # show may go past it: its cells hold their images anyway, and nothing would decode one again.
 _MAX_THUMB_CACHE = 500
@@ -463,7 +464,10 @@ class FolderGrid(QWidget):
 
     def _start_thumbs(self, paths: list[Path]) -> None:
         """Decode the thumbnails of *paths* on a background thread."""
-        worker = ThumbnailWorker(paths)
+        # For the sharpest screen there is, not the window's own: the thumbnails outlive a move to
+        # another screen. With every display off or unplugged there is none.
+        ratio = max((screen.devicePixelRatio() for screen in QApplication.screens()), default=1.0)
+        worker = ThumbnailWorker(paths, max_size=round(_THUMB_SIZE * ratio))
         worker.ready.connect(self._on_thumb_ready)
         # Stop the thread's event loop once every thumbnail is decoded; without this the idle
         # thread would keep running until the next navigation or the window closed.

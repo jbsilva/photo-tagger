@@ -4,7 +4,7 @@
 
 lazy from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer
 
 # QKeyEvent only annotates the keyPressEvent override below, but it is imported at runtime on
 # purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override. The
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.gui.common import CLOSE_LABEL
+from photo_tagger.gui.widgets import scale_for_screen
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.viewer import (
     WHEEL_NOTCH,
@@ -51,7 +52,7 @@ class ImageViewerDialog(QDialog):
     too small to check whether a generated keyword is really in the frame. Clicking it opens this
     window, which starts at fit-to-window and zooms up to 8:1.
 
-    Zoom is kept as a factor of the decoded image's own pixel size, and every zoom rescales the
+    Zoom is kept as screen pixels per pixel of the decoded image, and every zoom rescales the
     original pixmap rather than the last scaled one, so repeated zooming in and out does not
     accumulate resampling blur.
     """
@@ -62,6 +63,8 @@ class ImageViewerDialog(QDialog):
         self.setWindowTitle(path.name)
         self._source = pixmap
         self._zoom = 1.0
+        # The size drawn, in points per image pixel: on a Retina screen, half the zoom.
+        self._scale = 1.0
         # The zoom asked for, which a gesture moves ahead of the one drawn. A gesture sends many
         # small events, and scaling a large photo for each of them would lag behind the fingers:
         # the timer draws once, after the events at hand.
@@ -161,6 +164,15 @@ class ImageViewerDialog(QDialog):
         if self._fit_to_window:
             self._fit()
 
+    def event(self, event: QEvent) -> bool:
+        """Draw the photo again when the window moves to a screen of another resolution."""
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            if self._fit_to_window:
+                self._fit()
+            else:
+                self._apply_zoom(self._zoom)
+        return super().event(event)
+
     def _fit(self) -> None:
         """
         Scale the photo down to the viewport (never up: a small photo stays its own size).
@@ -169,7 +181,7 @@ class ImageViewerDialog(QDialog):
         scrollbars, and fitting to the space they leave would scale the photo to slightly less than
         the window it is about to have all of.
         """
-        viewport = self._scroll.maximumViewportSize()
+        viewport = self._scroll.maximumViewportSize() * self.devicePixelRatioF()
         zoom = fit_zoom(
             (self._source.width(), self._source.height()),
             (viewport.width(), viewport.height()),
@@ -198,16 +210,17 @@ class ImageViewerDialog(QDialog):
         self._draw_timer.stop()
         if self._source.isNull():
             return
-        factor = zoom / self._zoom if self._zoom else 1.0
-        self._zoom = self._aim = zoom
-        scaled = self._source.scaled(
+        ratio = self.devicePixelRatioF()
+        scale = zoom / ratio
+        factor = scale / self._scale
+        self._zoom, self._aim, self._scale = zoom, zoom, scale
+        size = QSize(
             max(1, round(self._source.width() * zoom)),
             max(1, round(self._source.height() * zoom)),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
         )
+        scaled = scale_for_screen(self._source, size, ratio)
         self._canvas.setPixmap(scaled)
-        self._canvas.resize(scaled.size())
+        self._canvas.resize(scaled.deviceIndependentSize().toSize())
         self._zoom_label.setText(zoom_label(zoom))
         for scrollbar in (self._scroll.horizontalScrollBar(), self._scroll.verticalScrollBar()):
             scrollbar.setValue(

@@ -40,6 +40,7 @@ from photo_tagger.gui.widgets import (
     readonly_box,
     restyle,
     safe_tooltip,
+    scale_for_screen,
 )
 from photo_tagger.gui.workers import ThumbnailWorker
 from photo_tagger.gui_state.copyright import keeps_copyright, planned_copyright
@@ -711,13 +712,8 @@ class DetailPane(QScrollArea):
         if pixmap is None or pixmap.isNull():
             self._preview.setText(_("(no preview available)"))
             return
-        scaled = pixmap.scaled(
-            self._preview.width(),
-            self._preview.height(),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self._preview.setPixmap(scaled)
+        ratio = self._preview.devicePixelRatioF()
+        self._preview.setPixmap(scale_for_screen(pixmap, self._preview.size() * ratio, ratio))
 
     def _preview_pixmap(self, item: PhotoItem) -> QPixmap | None:
         """Decode *item* at preview size, reusing a bounded LRU cache."""

@@ -10,7 +10,7 @@ from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
 # QMouseEvent only annotates ClickableLabel's Qt override, but it is imported at runtime on
 # purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
-from PySide6.QtGui import QDragEnterEvent, QMouseEvent, QResizeEvent
+from PySide6.QtGui import QDragEnterEvent, QMouseEvent, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -46,6 +46,22 @@ def busy_cursor() -> Generator[None]:
         yield
     finally:
         QApplication.restoreOverrideCursor()
+
+
+def scale_for_screen(pixmap: QPixmap, size: QSize, ratio: float) -> QPixmap:
+    """
+    Scale *pixmap* to fit *size*, in screen pixels, for a screen of *ratio* pixels per point.
+
+    Qt measures widgets in points. A pixmap that does not name its ratio counts as one pixel per
+    point, and Qt then stretches it over the two or more that a Retina screen has.
+    """
+    scaled = pixmap.scaled(
+        size,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    scaled.setDevicePixelRatio(ratio)
+    return scaled
 
 
 def readonly_box(min_height: int) -> QPlainTextEdit:
@@ -205,7 +221,7 @@ class SortableTreeItem(QTreeWidgetItem):  # NOSONAR S8500 - Qt sorts items via _
 
 
 class ClickableLabel(QLabel):
-    """A label that reports left clicks and resizes, for the detail pane's preview."""
+    """A label that reports left clicks and a new size, for the detail pane's preview."""
 
     clicked = Signal()
     resized = Signal()
@@ -223,6 +239,12 @@ class ClickableLabel(QLabel):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override.
         """Match :meth:`sizeHint`, so a wide picture never keeps the splitter from narrowing."""
         return self.sizeHint()
+
+    def event(self, event: QEvent) -> bool:
+        """Report a move to a screen of another resolution as a new size: it is one, in pixels."""
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            self.resized.emit()
+        return super().event(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt override.
         """Report the new size, so the picture can be scaled to it again."""

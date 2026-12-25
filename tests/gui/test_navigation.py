@@ -3,6 +3,7 @@
 
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -41,14 +42,15 @@ from gui_helpers import (
     _unwrapped,
     _viewer,
 )
-from PySide6.QtCore import QItemSelectionModel, QPoint, QPointF, Qt
-from PySide6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
+from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QPointF, Qt
+from PySide6.QtGui import QNativeGestureEvent, QPointingDevice, QScreen, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QInputDialog,
     QToolButton,
     QTreeWidgetItem,
+    QWidget,
 )
 
 from photo_tagger import gui, image_io
@@ -2590,6 +2592,127 @@ def test_viewer_button_wins_over_a_zoom_not_drawn_yet(qapp: QApplication) -> Non
         assert dialog._fit_to_window  # noqa: SLF001
     finally:
         dialog.close()
+
+
+def _on_screen(monkeypatch: pytest.MonkeyPatch, ratio: float, *widgets: QWidget) -> None:
+    """Put the app on a screen of *ratio* pixels per point, and tell *widgets* that it changed."""
+    monkeypatch.setattr(QWidget, "devicePixelRatioF", lambda _self: ratio)
+    monkeypatch.setattr(QScreen, "devicePixelRatio", lambda _self: ratio)
+    for widget in widgets:
+        QApplication.sendEvent(widget, QEvent(QEvent.Type.DevicePixelRatioChange))
+
+
+# Qt takes the ratio of the screen once, at the start, so a Retina screen needs its own process.
+_ON_RETINA = """
+from pathlib import Path
+from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtWidgets import QApplication
+from photo_tagger import gui
+from photo_tagger.gui.viewer import ImageViewerDialog
+
+app = QApplication([])
+photo = QPixmap(1200, 900)
+photo.fill(QColor("red"))
+dialog = ImageViewerDialog(None, Path("a.jpg"), photo)
+dialog.resize(300, 300)
+dialog.show()
+app.processEvents()
+viewport = dialog._scroll.maximumViewportSize()
+print(dialog._canvas.pixmap().height() / viewport.height())
+dialog._set_zoom(1.0)
+print(dialog._canvas.pixmap().width(), dialog._canvas.width())
+
+pane = gui.MainWindow()._detail
+pane._preview_key = "a.jpg"
+pane._cache_preview("a.jpg", photo)
+pane._preview.resize(400, 300)
+pane._redraw_preview()
+print(pane._preview.pixmap().width(), pane._preview.pixmap().deviceIndependentSize().width())
+"""
+
+
+def test_pictures_use_every_pixel_of_a_retina_screen() -> None:
+    """They were drawn in points, then stretched: 100% showed an image pixel as four of them."""
+    done = subprocess.run(  # noqa: S603 - this Python on the script above
+        [sys.executable, "-c", _ON_RETINA],
+        env={**os.environ, "QT_SCALE_FACTOR": "2"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+
+    fitted, actual, preview = (tuple(map(float, x.split())) for x in done.stdout.splitlines())
+    assert fitted == (2,)  # two pixels for each point of the viewer
+    assert actual == (1200, 600)  # one pixel for each of the photo's, so half as many points
+    assert preview == (800, 400)  # the box is 400 points wide
+
+
+def test_viewer_keeps_its_zoom_on_a_move_to_another_screen(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The photo is drawn again for the new screen, at the zoom the user picked."""
+    dialog = _viewer(qapp)
+    try:
+        dialog._set_zoom(2.0)  # noqa: SLF001
+        _on_screen(monkeypatch, 2.0, dialog)
+        assert dialog._zoom_label.text() == "200%"  # noqa: SLF001
+        assert dialog._canvas.width() == 400  # noqa: SLF001, PLR2004 - 800 pixels are 400 points
+    finally:
+        dialog.close()
+
+
+def test_the_preview_is_drawn_again_on_another_screen(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The picture scaled for the first screen is too small, or too large, for the next one."""
+    preview = window._detail._preview  # noqa: SLF001
+    drawn: list[bool] = []
+    preview.resized.connect(lambda: drawn.append(True))
+
+    _on_screen(monkeypatch, 2.0, preview)
+
+    assert drawn == [True]
+
+
+def test_the_grid_decodes_its_thumbnails_at_the_resolution_of_the_screen(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A thumbnail of 200 pixels was stretched over the 320 that its cell has on Retina."""
+    from PIL import Image  # noqa: PLC0415
+
+    photo = tmp_path / "a.jpg"
+    Image.new("RGB", (800, 600), color="red").save(photo)
+    _on_screen(monkeypatch, 2.0)
+    window.library.add_inputs([photo])
+    grid = window._folder_grid  # noqa: SLF001
+
+    grid.show_folder(tmp_path)
+    deadline = time.monotonic() + 10
+    while not grid._thumbs:  # noqa: SLF001
+        assert time.monotonic() < deadline, "the thumbnail never came"
+        QApplication.processEvents()
+
+    assert grid._thumbs[str(photo)].width() == grid.view.iconSize().width() * 2  # noqa: SLF001
+
+
+def test_the_grid_opens_a_folder_while_every_display_is_off(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A watch goes on adding photos to the grid overnight, and Qt then lists no screen."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    window.library.add_inputs([photo])
+    monkeypatch.setattr(QApplication, "screens", list)
+
+    window._folder_grid.show_folder(tmp_path)  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg"]
 
 
 def test_preview_click_opens_the_viewer(

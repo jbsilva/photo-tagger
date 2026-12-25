@@ -82,7 +82,6 @@ lazy from photo_tagger.video import ready_for_watch
 lazy from photo_tagger.vocabulary.trim import TrimRules
 
 
-_THUMB_MAX = 200  # pixels for the grid thumbnails the model never sees
 # How many photos a save reads the copyright tags of at a time, right before it writes them. A read
 # cannot be cut short, and closing the window waits for it: on a slow share, for as long as this
 # many take.
@@ -625,7 +624,7 @@ class ThumbnailWorker(QObject):
         self,
         paths: list[Path],
         *,
-        max_size: int = _THUMB_MAX,
+        max_size: int,
         sheet_frames: int | None = None,
     ) -> None:
         """

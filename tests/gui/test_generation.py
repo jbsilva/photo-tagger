@@ -460,7 +460,7 @@ def test_thumbnail_worker_emits_bytes(qapp: QApplication, monkeypatch: pytest.Mo
         lambda *_a, **_k: SimpleNamespace(data=b"jpeg-bytes"),
     )
     emitted: list[tuple[str, bytes]] = []
-    worker = workers.ThumbnailWorker([Path("/a.jpg"), Path("/b.jpg")])
+    worker = workers.ThumbnailWorker([Path("/a.jpg"), Path("/b.jpg")], max_size=160)
     worker.ready.connect(lambda path, data: emitted.append((path, data)))
     worker.run()
     assert emitted == [("/a.jpg", b"jpeg-bytes"), ("/b.jpg", b"jpeg-bytes")]
