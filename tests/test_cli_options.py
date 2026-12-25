@@ -113,6 +113,19 @@ def _config_option_names() -> set[str]:
     return names
 
 
+def test_the_cli_reads_every_config_table() -> None:
+    """
+    A table the CLI does not know is ignored with no warning: its keys still count as known.
+
+    The order matters too: when two tables hold one key, the later table wins.
+    """
+    cli_tables = config_source._CONFIG_TABLES  # noqa: SLF001 - the table under test.
+
+    assert list(cli_tables) == list(settings.CONFIG_TABLES)
+    for table, cls in cli_tables.items():
+        assert issubclass(cls, settings.CONFIG_TABLES[table]), table
+
+
 def _command_flags(command: str) -> set[str]:
     """Name every long flag *command* really takes, as cyclopts assembles it."""
     from photo_tagger.cli.app import app  # noqa: PLC0415

@@ -292,7 +292,8 @@ class PacingSettings:
         return 0 < self.battery_resume <= self.battery_floor
 
 
-# The config-file tables and the settings dataclass each one feeds.
+# The config-file tables and the settings dataclass each one feeds, in the order that
+# `photo-tagger config` prints them. The CLI has the same tables with its flags on them.
 CONFIG_TABLES: frozendict[str, type] = frozendict(
     {
         "provider": ProviderSettings,
@@ -669,26 +670,15 @@ class EffectiveSetting:
     problem: str | None = None
 
 
-# The table each settings group is shown under. [copyright] shows the fields that OutputSettings
-# inherits, so [output] leaves them out.
-_SHOWN_TABLES = (
-    "provider",
-    "output",
-    "copyright",
-    "inference",
-    "log",
-    "display",
-    "artifacts",
-    "filter",
-    "telemetry",
-    "pacing",
-    "video",
-)
 _COPYRIGHT_FIELDS = tuple(typing.get_type_hints(CopyrightSettings))
 
 
 def _shown_fields(table: str) -> tuple[str, ...]:
-    """Name the fields shown under *table*, in the order the dataclass declares them."""
+    """
+    Name the fields shown under *table*, in the order the dataclass declares them.
+
+    [copyright] shows the fields that OutputSettings inherits, so [output] leaves them out.
+    """
     names = tuple(typing.get_type_hints(CONFIG_TABLES[table]))
     if table == "output":
         return tuple(name for name in names if name not in _COPYRIGHT_FIELDS)
@@ -731,7 +721,7 @@ def effective_settings(file_config: dict[str, Any]) -> list[EffectiveSetting]:
     groups = {table: getattr(defaults, table) for table in CONFIG_TABLES if table != "copyright"}
     groups["copyright"] = defaults.output
     rows: list[EffectiveSetting] = []
-    for table in _SHOWN_TABLES:
+    for table in CONFIG_TABLES:
         for key in _shown_fields(table):
             source = _source(file_config, env_tables, table, key)
             value = getattr(groups[table], key)
