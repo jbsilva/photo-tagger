@@ -405,6 +405,13 @@ def test_keep_current_keywords_adds_what_another_writer_put_there() -> None:
     assert planned.subject == ["A", "B"]
 
 
+def test_keep_current_keywords_adds_a_term_the_file_spells_twice_only_once() -> None:
+    """Another program may have written both "Sky" and "sky"; the photo gets one of them."""
+    current = KeywordSet(subject=["Sky", "sky"])
+
+    assert keep_current_keywords(KeywordSet(subject=["A"]), current).subject == ["A", "Sky"]
+
+
 def test_keep_current_keywords_changes_nothing_when_the_file_holds_no_more() -> None:
     """With no concurrent write the result equals the plan, so an unchanged file stays untouched."""
     planned = KeywordSet(subject=["A", "B"], hierarchical=["X|Y"], weighted=["A"])

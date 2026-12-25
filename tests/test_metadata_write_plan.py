@@ -12,6 +12,7 @@ from photo_tagger.metadata.write_plan import (
     existing_sidecar,
     is_raw_file,
     mode_skips_videos,
+    pairs_by_name,
     parse_sidecar_overrides,
     plan_writes,
     use_sidecar_for,
@@ -117,7 +118,10 @@ def test_parse_sidecar_overrides_keeps_an_extension_that_starts_with_x() -> None
     assert parse_sidecar_overrides(["X3F=sidecar"]) == {".x3f": "sidecar"}
 
 
-@pytest.mark.parametrize("entry", ["dng", "dng=embed", "=photo", ".=photo", "dng="])
+@pytest.mark.parametrize(
+    "entry",
+    ["dng", "dng=embed", "=photo", ".=photo", "dng=", "dng=both=photo"],
+)
 def test_parse_sidecar_overrides_refuses_a_malformed_entry(entry: str) -> None:
     """A typo must stop the run: the default would silently write sidecars the catalog ignores."""
     with pytest.raises(ValueError, match="EXT=TARGET"):
@@ -281,6 +285,31 @@ def test_a_video_finds_its_full_name_sidecar_in_upper_case(tmp_path: Path) -> No
     assert found.samefile(tmp_path / "clip.mp4.XMP")
 
 
+@pytest.mark.parametrize(
+    ("media", "sidecar"),
+    [("clip.mp4", "clip.XMP"), ("IMG.CR3", "IMG.CR3.XMP"), ("IMG.CR3", "IMG.XMP")],
+)
+@pytest.mark.usefixtures("case_sensitive_names")
+def test_a_sidecar_with_an_upper_case_extension_is_found(
+    tmp_path: Path,
+    media: str,
+    sidecar: str,
+) -> None:
+    """On Linux the two spellings are two names, and the program that wrote it chose one."""
+    for name in (media, sidecar):
+        (tmp_path / name).write_text("x")
+
+    assert existing_sidecar(tmp_path / media) == tmp_path / sidecar
+
+
+def test_a_video_that_is_gone_still_leaves_the_stem_sidecar_to_its_neighbor(tmp_path: Path) -> None:
+    """With no file to compare, the names tell the video from the photo beside it."""
+    for name in ("clip.heic", "clip.xmp"):
+        (tmp_path / name).write_text("x")
+
+    assert existing_sidecar(tmp_path / "clip.mp4") is None
+
+
 def test_a_folder_named_like_the_video_is_no_media_file(tmp_path: Path) -> None:
     """An export folder called holiday/ does not take holiday.xmp from holiday.mp4."""
     clip = tmp_path / "holiday.mp4"
@@ -364,3 +393,10 @@ def test_plan_writes_drops_a_target_planned_twice(tmp_path: Path) -> None:
     sidecar.write_text("<x/>")
 
     assert [t.path for t in plan_writes(sidecar, "both")] == [sidecar]
+
+
+def test_pairs_by_name_looks_past_a_photo_with_no_partner() -> None:
+    """A lone RAW early in the folder does not end the search for the pairs after it."""
+    raw, jpeg = Path("a/IMG_2.CR3"), Path("a/IMG_2.JPG")
+
+    assert pairs_by_name([Path("a/IMG_1.CR3"), raw, jpeg]) == {raw: jpeg}

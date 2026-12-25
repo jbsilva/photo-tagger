@@ -2,16 +2,19 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
+from loguru import logger
 
 from photo_tagger.config import TAG_EXIF_IMAGE_DESCRIPTION
-from photo_tagger.fields import ExtraFields
+from photo_tagger.fields import ExtraFields, FieldSpec
 from photo_tagger.metadata import (
     SOFTWARE_AGENT,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
     CaptionValue,
+    FieldSources,
     format_metadata_value,
     history_event_param,
 )
@@ -19,13 +22,21 @@ from photo_tagger.metadata.codec import (
     _coerce_to_list,
     _dedup_preserving_first_case,
     _read_key,
+    accumulate_keyword_blocks,
     block_has_indicator,
     build_write_payload,
     caption_in_targets,
     dedup_keyword_set,
+    escaped_for_arguments,
+    field_values,
     fit_iptc,
+    iptc_digest_refresh,
+    iptc_recoding,
+    printable_tags,
+    readings_for_field,
     unkept_tags,
     value_is_present,
+    with_utf8_iptc,
 )
 from photo_tagger.metadata.tags import (
     DESCRIPTION_FIELD,
@@ -885,3 +896,155 @@ def test_caption_in_targets_counts_only_the_files_a_save_writes(tmp_path: Path) 
     assert caption_in_targets(in_sidecar, sidecar) == "RAW Title"
     assert caption_in_targets(in_photo, photo) == "Own Title"
     assert caption_in_targets(in_photo, sidecar) == "Own Title"
+
+
+def test_caption_in_targets_counts_the_sidecar_wherever_it_stands_in_the_plan(
+    tmp_path: Path,
+) -> None:
+    """The photo as the last target must not hide what the sidecar before it holds."""
+    in_sidecar = [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)]
+    targets = [
+        _target(tmp_path / "IMG.xmp", use_sidecar=True),
+        _target(tmp_path / "IMG.JPG", use_sidecar=False),
+    ]
+
+    assert caption_in_targets(in_sidecar, targets) == "RAW Title"
+
+
+def test_a_template_with_nothing_to_fill_it_names_the_photo() -> None:
+    """In a batch, the warning is the only sign of which photo went without a notice."""
+    messages: list[str] = []
+    handler = logger.add(lambda message: messages.append(str(message)), format="{message} {extra}")
+    target = _target(Path("a.jpg"), use_sidecar=False)
+    try:
+        FieldSources().resolve(ExtraFields(notice="(c) {EXIF:Artist}"), target, photo="IMG_7.CR3")
+    finally:
+        logger.remove(handler)
+
+    assert any("IMG_7.CR3" in message for message in messages)
+
+
+def test_accumulate_keyword_blocks_counts_the_iptc_keywords_of_every_file() -> None:
+    """The count covers IPTC alone, over the photo and its sidecar together."""
+    blocks = [
+        {"IPTC:Keywords": ["Frog", "Pond"], "XMP:Subject": ["Frog"]},
+        {"IPTC:Keywords": "Leaf"},
+    ]
+
+    assert accumulate_keyword_blocks(blocks, KeywordSet()) == len(["Frog", "Pond", "Leaf"])
+
+
+def test_dedup_keeps_a_neighbor_of_a_keyword_that_just_fits_iptc() -> None:
+    """A keyword of exactly 64 bytes is never cut, so no shorter one can be its cut."""
+    keywords = KeywordSet(subject=["é" + "a" * 62, "é" + "a" * 61])
+
+    dedup_keyword_set(keywords)
+
+    assert keywords.subject == ["é" + "a" * 62, "é" + "a" * 61]
+
+
+def test_readings_look_past_a_value_already_shown() -> None:
+    """The photo's own value still shows when the sidecar repeats an earlier tag."""
+    spec = FieldSpec(label="Copyright", tags=("XMP:Rights", "EXIF:Copyright"))
+    sidecar = {"SourceFile": "a.xmp", "XMP:Rights": "Ada", "EXIF:Copyright": "Ada"}
+    photo = {"SourceFile": "a.jpg", "EXIF:Copyright": "Grace"}
+
+    assert [r.value for r in readings_for_field(spec, [photo, sidecar])] == ["Ada", "Grace"]
+
+
+def test_printable_tags_leaves_out_the_file_name_and_binary_data() -> None:
+    """The file is named above the list, and a preview image has no text to show."""
+    block = {
+        "SourceFile": "/photos/a.jpg",
+        "EXIF:ISO": 100,
+        "EXIF:ThumbnailImage": "(Binary data 50 bytes, use -b option to extract)",
+    }
+
+    assert printable_tags(block) == {"EXIF:ISO": "100"}
+
+
+def test_field_values_find_a_tag_named_with_two_groups() -> None:
+    """EXIF:IFD0:Artist is read back as EXIF:Artist."""
+    found = field_values([{"SourceFile": "a.jpg", "EXIF:Artist": "Ada"}], ["EXIF:IFD0:Artist"])
+
+    assert found.image == {"EXIF:IFD0:Artist": "Ada"}
+
+
+def test_fit_iptc_keeps_numbers_and_cuts_what_follows_them() -> None:
+    """A number carried over from the file stays a number, alone or in a list."""
+    payload: dict[str, Any] = {
+        "IPTC:Urgency": 5,
+        "IPTC:Keywords": [2026, "x" * 100],
+        "IPTC:IPTCApplication:By-line": "x" * 100,
+        "XMP:Keywords": "x" * 100,
+    }
+
+    assert fit_iptc(payload) == {
+        "IPTC:Urgency": 5,
+        "IPTC:Keywords": [2026, "x" * 64],
+        "IPTC:IPTCApplication:By-line": "x" * 32,
+        "XMP:Keywords": "x" * 100,
+    }
+
+
+def test_with_utf8_iptc_repairs_only_iptc_text() -> None:
+    """A number has nothing to repair, and XMP is UTF-8 by definition."""
+    garbled = "JosÃ©"
+    block = {"IPTC:By-line": garbled, "IPTC:Urgency": 5, "XMP:Creator": garbled}
+
+    assert with_utf8_iptc(block) == {
+        "IPTC:By-line": "José",
+        "IPTC:Urgency": 5,
+        "XMP:Creator": garbled,
+    }
+
+
+def test_iptc_recoding_sees_a_no_break_space_inside_a_new_list() -> None:
+    """Str() of a list spells the space in ASCII, and the block would have stayed Latin-1."""
+    assert iptc_recoding({"IPTC:Keywords": ["Duck\xa0Pond"]}, {}) == {
+        "IPTC:CodedCharacterSet": "UTF8",
+    }
+
+
+def test_iptc_recoding_is_not_held_back_by_tags_outside_iptc() -> None:
+    """Only an unknown IPTC dataset stops the switch to UTF-8, not a name in XMP."""
+    current = {"XMP:Creator": "Zoë", "IPTC:City": "Zürich"}
+
+    assert iptc_recoding({"IPTC:By-line": "Łukasz"}, current) == {
+        "IPTC:CodedCharacterSet": "UTF8",
+        "IPTC:City": "Zürich",
+    }
+
+
+def test_iptc_recoding_names_the_values_it_had_to_cut() -> None:
+    """A cut value is lost from the file, so the log says which one, and only then."""
+    records: list[dict[str, Any]] = []
+    handler = logger.add(lambda message: records.append(message.record["extra"]), level="WARNING")
+    new = {"IPTC:By-line": "Łukasz"}
+    try:
+        iptc_recoding(new, {"IPTC:City": "Zürich"})
+        assert records == []
+        iptc_recoding(new, {"IPTC:City": "Zürich", "IPTC:Credit": "é" * 32})
+    finally:
+        logger.remove(handler)
+
+    assert [extra["tags"] for extra in records] == [["IPTC:Credit"]]
+
+
+def test_iptc_digest_refresh_knows_a_tag_named_with_its_group() -> None:
+    """IPTC:IPTCApplication:By-line has a partner, and a --set of the digest by group wins."""
+    by_line = {"IPTC:IPTCApplication:By-line": "Ada"}
+    payload = {**by_line, "XMP-dc:Creator": "Ada"}
+
+    assert iptc_digest_refresh(payload, by_line, _CURRENT_DIGEST) == _REFRESH
+    by_hand = {**payload, "Photoshop:IPTCDigest": "abc"}
+    assert iptc_digest_refresh(by_hand, by_line, _CURRENT_DIGEST) == {}
+
+
+def test_escaped_for_arguments_keeps_the_options_already_there() -> None:
+    """-overwrite_original must survive beside -E, or each save would leave a backup copy."""
+    tags = {"XMP-dc:Title": "one\ntwo"}
+
+    out = escaped_for_arguments({"tags": tags, "params": ["-overwrite_original"]})
+    assert out["params"] == ["-overwrite_original", "-E"]
+    assert escaped_for_arguments({"tags": tags})["params"] == ["-E"]
