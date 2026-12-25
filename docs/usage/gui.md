@@ -90,8 +90,10 @@ the cache), and **Remove From List**. This menu works in the thumbnail grid too.
 To take items off the list entirely (instead of only unchecking them), select them first. Then click
 **Remove**, press ++delete++ / ++backspace++, or use **Remove From List** in the right-click menu.
 In the thumbnail grid, **Remove** and the keys take the selected thumbnails, not the whole folder.
-The arrow on **Remove** offers **Remove Checked** and **Remove Unchecked**. These two entries act on
-the checkboxes, not on the selection. **File > Clear List** empties the whole list.
+If you remove the photo that is open, the next photo in the list opens. If it was the last one, the
+photo above it opens. The arrow on **Remove** offers **Remove Checked** and **Remove Unchecked**.
+These two entries act on the checkboxes, not on the selection. **File > Clear List** empties the
+whole list.
 
 The tree has four columns, and you can resize and sort each one. To sort by a column, click its
 header. To reverse the order, click the header again. In both orders, the folders stay grouped above

@@ -149,6 +149,22 @@ class PhotoTree(QTreeWidget):
         """Report whether *folder* has a row of its own (the nested list collapses some away)."""
         return str(folder) in self._folder_rows
 
+    def nearest_photo(self, path: Path, *, gone: set[str]) -> Path | None:
+        """Return the first photo below *path*'s row that is not in *gone*, else the first above."""
+        start = self.leaf_for(path)
+        above = None if start is None else start.parent()
+        while above is not None:
+            if not above.isExpanded():
+                start = above  # Qt does not know the place of a row that a closed folder hides
+            above = above.parent()
+        for step in (self.itemBelow, self.itemAbove):
+            row = start
+            while row is not None and (row := step(row)) is not None:
+                key = row.data(0, PATH_ROLE)
+                if not row.data(0, IS_DIR_ROLE) and key not in gone:
+                    return Path(key)
+        return None
+
     def shown_count(self) -> int:
         """Return how many photos the last rebuild drew."""
         return len(self._leaf_rows)

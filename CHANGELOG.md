@@ -253,6 +253,8 @@ This file lists all notable changes to this project. The format follows the
   window on a big folder. They took 3 s for 3000 photos.
 - GUI: a grid with **Show > Selected** follows the checkboxes of the list and its right-click menu.
   It kept the photos that were checked before.
+- GUI: when you remove the open photo, the next one in the list opens. The list lost its place, and
+  the next arrow key started from the top.
 - Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow
   machine it outlasted the wait at the exit, and no CLI beacon arrived.
 - `config` no longer names the environment as the source of a URL and an API key that no command

@@ -961,6 +961,78 @@ def test_removing_the_open_photo_returns_to_the_empty_state(
     assert window.review._right.currentIndex() == review_controller._PAGE_EMPTY  # noqa: SLF001
 
 
+@pytest.mark.parametrize(
+    ("gone", "then"),
+    [("b.jpg", "c.jpg"), ("bc", "d.jpg"), ("e.jpg", "d.jpg")],
+    ids=["one", "several", "last"],
+)
+def test_removing_the_open_photo_opens_the_one_after_it(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    gone: str,
+    then: str,
+) -> None:
+    """Delete left no current row, so the next Down arrow started again from the top folder."""
+    files = {f"{name}.jpg": _jpeg(tmp_path / f"{name}.jpg") for name in "abcde"}
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, files)
+    tree = window._tree  # noqa: SLF001
+    picked = [gone] if gone in files else [f"{name}.jpg" for name in gone]
+    _select(window, tree.leaf_for(files[picked[0]]))
+    for name in picked:
+        tree.leaf_for(files[name]).setSelected(True)
+
+    window.library._remove_selected()  # noqa: SLF001
+    _drain_open(window)
+
+    assert set(window._items) == {str(files[name]) for name in files if name not in picked}  # noqa: SLF001
+    assert window.review.current is window._items[str(files[then])]  # noqa: SLF001
+    assert tree.selectedItems() == [tree.leaf_for(files[then])]
+
+
+@pytest.mark.parametrize(("removed", "then"), [("shoot2", "shoot3"), ("shoot3", "shoot2")])
+def test_removing_a_collapsed_folder_opens_the_photo_nearest_to_it(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    removed: str,
+    then: str,
+) -> None:
+    """Qt knows no place for a row that a collapsed folder hides, so the first photo opened."""
+    shoots = {photo.parent.name: photo for photo in _add_two_shoots(window, tmp_path)}
+    (tmp_path / "shoot3").mkdir()
+    shoots["shoot3"] = _jpeg(tmp_path / "shoot3" / "DSC_0042.jpg")
+    window.library.add_inputs([shoots["shoot3"]])
+    _stub_reads(monkeypatch, keywords=[])
+    tree = window._tree  # noqa: SLF001
+    _select(window, tree.leaf_for(shoots[removed]))
+    folder = shoots[removed].parent
+    tree.row_for(Location(path=folder, is_dir=True)).setExpanded(False)
+
+    window.library._remove_rows([(str(folder), True)])  # noqa: SLF001
+    _drain_open(window)
+
+    assert window.review.current is window._items[str(shoots[then])]  # noqa: SLF001
+
+
+def test_a_removal_the_user_did_not_aim_at_a_row_opens_nothing(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Remove Checked, or a Live Photo clip leaving, must not open another photo by itself."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a, "b": b})
+    window._items[str(b)].selected = False  # noqa: SLF001
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+
+    window.library._remove_by_check(checked=True)  # noqa: SLF001
+
+    assert window.review.current is None
+
+
 def test_file_failure_surfaces_reason_on_the_open_photo(
     window: gui.MainWindow,
     tmp_path: Path,
@@ -1961,6 +2033,7 @@ def test_bulk_context_menu_checks_unchecks_and_removes(
     assert str(a) not in window._items  # noqa: SLF001
     assert str(b) not in window._items  # noqa: SLF001
     assert str(c) in window._items  # noqa: SLF001
+    assert window._usage.features["remove"] == 1  # noqa: SLF001
 
 
 @pytest.mark.parametrize(

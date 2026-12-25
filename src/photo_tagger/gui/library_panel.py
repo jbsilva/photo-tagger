@@ -782,7 +782,7 @@ class LibraryPanel(QWidget):
                 targets,
                 use_cache=use_cache,
             ),
-            on_remove=self.remove_items,
+            on_remove=lambda keys: self._remove_rows((key, False) for key in keys),
         )
 
     def show_grid_context_menu(self, where: QPoint, key: str, selected: list[str]) -> None:
@@ -975,9 +975,23 @@ class LibraryPanel(QWidget):
         )
 
     def _remove_rows(self, rows: Iterable[tuple[str, bool]]) -> None:
-        """Remove each ``(path, is_dir)`` row: a photo, or a folder with every photo under it."""
+        """
+        Remove each ``(path, is_dir)`` row: a photo, or a folder with every photo under it.
+
+        When the open photo goes, the nearest one that stays opens in its place. Without a current
+        row, the next arrow key would start again from the top of the list.
+        """
         self.used.emit("remove")
-        self.remove_items(keys_for_rows(rows, self._host.items))
+        keys = keys_for_rows(rows, self._host.items)
+        current = self._host.current
+        # A path, not a row: the removal draws every row again.
+        nearest = self.tree.nearest_photo(current.path, gone=set(keys)) if current else None
+        self.remove_items(keys)
+        # The user may have kept the photos when asked about unsaved work.
+        if nearest is None or self._host.current is not None:
+            return
+        if (leaf := self.tree.leaf_for(nearest)) is not None:
+            self.tree.setCurrentItem(leaf)
 
     def _remove_by_check(self, *, checked: bool) -> None:
         """Remove every photo whose checkbox matches *checked*, hidden by the search or not."""
