@@ -158,6 +158,8 @@ This file lists all notable changes to this project. The format follows the
   names a `.llamafile`, a `.pt` file given with its folder, and an alias such as `Qwen3.VL`.
 - Telemetry drops the organization of a fine-tuned model also behind a URL, a host, or a provider
   (`openai/ft:gpt-4o:my-org:...`). Only an id at the very start of `--model` lost it.
+- Ctrl-C while the CLI waits for a telemetry beacon no longer reports a finished run twice, and no
+  longer changes the exit code of a finished run or command to 130, or hides a crash.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

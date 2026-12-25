@@ -6,6 +6,7 @@ option groups into the settings and setup a beacon carries, and the totals of a 
 its run beacon, so the commands only say when to send.
 """
 
+import contextlib
 import sys
 import threading
 import time
@@ -158,13 +159,24 @@ class Beacons:
             baseline=environment_baseline(),
         )
 
-    def emit(self, event: telemetry.Event) -> None:
-        """Send *event*, showing the one-time notice first if it is still due."""
+    def emit(self, event: telemetry.Event) -> bool:
+        """
+        Send *event*, showing the one-time notice first if it is still due.
+
+        Returns False when a Ctrl-C ended the wait. The work is done by then, so the interrupt goes
+        no further: it must not change the exit code.
+        """
         if not self.enabled:
             telemetry.mark_reported()
         show_notice_if_due(enabled=self.enabled)
-        telemetry.emit(event, enabled=self.enabled, block=True)
+        # Before the wait, which a Ctrl-C can end: the event is on its way all the same, and
+        # stopped() must not report the run a second time.
         self.sent = True
+        try:
+            telemetry.emit(event, enabled=self.enabled, block=True)
+        except KeyboardInterrupt:
+            return False
+        return True
 
     def described(self) -> telemetry.Setup:
         """Return the setup, naming the settings that differ from the built-in defaults."""
@@ -197,7 +209,9 @@ class Beacons:
         # Photos that came out done, as the GUI counts them: a failed photo was not generated.
         self.photos += run.success_count
         self.busy_seconds += run.duration_seconds
-        self.emit(run)
+        if not self.emit(run) and self.command == "watch":
+            # A watch has more batches to come, and Ctrl-C is how it stops.
+            raise KeyboardInterrupt
 
     def stopped(self, error: SystemExit | KeyboardInterrupt) -> None:
         """Report a run that ended before its first photo, unless a beacon already covers it."""
@@ -442,13 +456,15 @@ class CommandReporter:
         )
         # A crash on the very first run is still the first beacon, so the disclosure comes first.
         show_notice_if_due(enabled=enabled)
-        telemetry.emit_crash(
-            exc,
-            interface="cli",
-            command=self.command,
-            enabled=enabled,
-            block=True,
-        )
+        # A Ctrl-C ends only the wait: the crash itself must still reach the user.
+        with contextlib.suppress(KeyboardInterrupt):
+            telemetry.emit_crash(
+                exc,
+                interface="cli",
+                command=self.command,
+                enabled=enabled,
+                block=True,
+            )
 
     def finished(self, exit_code: int, error: BaseException | None) -> None:
         """
@@ -486,5 +502,7 @@ class CommandReporter:
                 block=True,
                 probe_hardware=probe_hardware,
             )
-        except Exception as exc:  # noqa: BLE001 - a beacon must never change how the CLI exits.
-            logger.debug("telemetry_command_report_failed", error=str(exc))
+        except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - see the next line.
+            # A beacon must never change how the CLI exits, and the command is done: a Ctrl-C here
+            # only ends the wait for its beacon.
+            logger.debug("telemetry_command_report_failed", error=repr(exc))

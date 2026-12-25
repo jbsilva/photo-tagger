@@ -296,7 +296,7 @@ releases.
 
 Sending happens on a background thread, and every failure is ignored. Telemetry cannot crash or
 block a tagging run. When the work is done, the CLI waits at most 2.5 seconds for each beacon before
-it exits. The GUI does the same when its window closes.
+it exits, and Ctrl-C ends that wait. The GUI waits in the same way when its window closes.
 
 ## The first-run notice
 

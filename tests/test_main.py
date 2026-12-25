@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -4209,6 +4210,124 @@ def test_other_commands_send_a_command_beacon(
     assert (command.command, command.outcome, command.exit_code) == ("undo", "ok", 0)
     assert command.setup is not None
     assert command.setup.cli_flags == "--list"
+
+
+@pytest.fixture
+def beacons_cut_short(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, object]]:
+    """Press Ctrl-C while the CLI waits for each beacon; return the event and outcome of each."""
+    sent: list[tuple[object, object]] = []
+
+    class InterruptedWait(threading.Thread):
+        def join(self, timeout: float | None = None) -> None:
+            super().join(timeout)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("photo_tagger.telemetry.threading.Thread", InterruptedWait)
+    monkeypatch.setattr(
+        telemetry,
+        "_safe_post",
+        lambda payload: sent.append((payload["event"], payload.get("outcome"))),
+    )
+    return sent
+
+
+def test_ctrl_c_during_the_beacon_of_a_finished_run_reports_it_once(
+    tmp_path: Path,
+    beacons_cut_short: list[tuple[object, object]],
+) -> None:
+    """The run went out as ok, and then again as interrupted with no photo in it."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    totals = BatchTotals(total_files=1, success=1, workers=1, inference_calls=1)
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=_finishing_run_batch(totals)),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.main(["--input", str(image)])
+
+    assert beacons_cut_short == [("run", "ok")]
+    assert stopped.value.code == 0  # the run did its work
+
+
+@pytest.mark.parametrize(("interrupted", "code"), [(False, 1), (True, 130)])
+def test_ctrl_c_during_the_beacon_of_a_failed_run_keeps_its_exit_code(
+    tmp_path: Path,
+    beacons_cut_short: list[tuple[object, object]],
+    *,
+    interrupted: bool,
+    code: int,
+) -> None:
+    """A script reads the exit code, which says how the run went, not how its beacon did."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    totals = BatchTotals(total_files=1, failed_files=[str(image)], interrupted=interrupted)
+
+    def run_batch(*args: object, **kwargs: object) -> None:
+        _finishing_run_batch(totals)(*args, **kwargs)
+        raise BatchError(totals)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=run_batch),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.main(["--input", str(image)])
+
+    assert len(beacons_cut_short) == 1
+    assert stopped.value.code == code
+
+
+def test_ctrl_c_during_the_beacon_of_a_batch_ends_the_watch(
+    tmp_path: Path,
+    beacons_cut_short: list[tuple[object, object]],
+) -> None:
+    """Ctrl-C is how a watch stops, so it must not end only the wait for the beacon."""
+    batches = [[_make_jpeg(tmp_path / name)] for name in ("a.cr3", "b.cr3")]
+    totals = BatchTotals(total_files=1, success=1)
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=_finishing_run_batch(totals)),
+        patch.object(cli_watch, "watch_batches", return_value=iter(batches)),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.main(["watch", "--input", str(tmp_path)])
+
+    assert beacons_cut_short == [("run", "ok"), ("session", None)]
+    assert stopped.value.code == 0  # a second Ctrl-C ends only the wait for the session beacon
+
+
+def test_ctrl_c_during_the_beacon_of_a_finished_command_keeps_its_exit_code(
+    beacons_cut_short: list[tuple[object, object]],
+) -> None:
+    """The command did its work, so it must not end in a traceback and exit 130."""
+    # A KeyboardInterrupt that got out would stop pytest itself, so it is caught here as well.
+    with pytest.raises((SystemExit, KeyboardInterrupt)) as stopped:
+        main_module.main(["config", "path"])
+
+    assert isinstance(stopped.value, SystemExit)
+    assert stopped.value.code == 0
+    assert beacons_cut_short == [("command", "ok")]
+
+
+def test_ctrl_c_during_the_beacon_of_a_crash_keeps_the_crash(
+    beacons_cut_short: list[tuple[object, object]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The crash is what the user must see, not a KeyboardInterrupt from the wait for its beacon."""
+    monkeypatch.setattr(telemetry, "_crash_beacons_sent", 0)
+    app = MagicMock(side_effect=RuntimeError("the real problem"))
+    app.__iter__.return_value = iter(["show"])
+    # A KeyboardInterrupt that got out would stop pytest itself, so it is caught here as well.
+    with (
+        patch.object(main_module, "app", app),
+        pytest.raises((RuntimeError, KeyboardInterrupt)) as crashed,
+    ):
+        main_module.main(["show"])
+
+    assert isinstance(crashed.value, RuntimeError)
+    assert beacons_cut_short == [("crash", None)]
 
 
 def test_command_beacon_names_a_usage_error(beacons: list[object]) -> None:
