@@ -117,6 +117,7 @@ from photo_tagger.gui_state.review import (
     source_label,
 )
 from photo_tagger.gui_state.runs import (
+    GUI_GENERATE_RETRIES,
     RERUN_FAILED,
     RERUN_MIXED_SCRIPT,
     GenerateOptions,
@@ -127,6 +128,7 @@ from photo_tagger.gui_state.runs import (
     extra_pass_status,
     failed_generations,
     failure_summary,
+    gui_retries,
     photos_for_pass,
     photos_to_write,
     progress_timing_text,
@@ -4452,3 +4454,20 @@ def test_clearing_a_caption_on_a_never_generated_photo_settles_the_edit(tmp_path
     assert item.edited_fields == set()
     assert item.disk.title == ""
     assert FIELD_TITLE not in (item.known_fields or set())
+
+
+@pytest.mark.parametrize(
+    ("raw_config", "expected"),
+    [
+        ({}, GUI_GENERATE_RETRIES),
+        ({"provider": {"model": "x"}}, GUI_GENERATE_RETRIES),
+        ({"provider": "not a table"}, GUI_GENERATE_RETRIES),
+        ({"provider": {"retries": 5}}, 5),
+    ],
+)
+def test_gui_retries_follow_the_config_only_when_it_names_them(
+    raw_config: dict[str, object],
+    expected: int,
+) -> None:
+    """Unset, [provider] retries loads the CLI's default, which the window must not take over."""
+    assert gui_retries(raw_config, 5) == expected

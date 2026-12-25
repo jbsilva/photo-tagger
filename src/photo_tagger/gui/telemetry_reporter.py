@@ -18,7 +18,7 @@ from photo_tagger import i18n, telemetry
 from photo_tagger.config_file import config_file_kind
 from photo_tagger.gui.common import TELEMETRY_DOCS_URL, VIEW_LIST, VIEW_TREE
 from photo_tagger.gui.widgets import InputWatcher
-from photo_tagger.gui_state.runs import WatchSettings
+from photo_tagger.gui_state.runs import WatchSettings, gui_retries
 from photo_tagger.gui_state.usage import (
     GUI_BASELINE,
     JOB_GENERATE,
@@ -26,7 +26,6 @@ from photo_tagger.gui_state.usage import (
     RunContext,
     RunTally,
     WindowFacts,
-    gui_retries,
     window_settings,
 )
 from photo_tagger.i18n import _

@@ -14,11 +14,11 @@ import pytest
 from photo_tagger import telemetry
 from photo_tagger.fields import ExtraFields
 from photo_tagger.gui_state.items import FAILED, READY, PhotoItem, Proposal, ProposalSnapshot
+from photo_tagger.gui_state.runs import GUI_GENERATE_RETRIES
 from photo_tagger.gui_state.settings_file import GuiConfigValues
 from photo_tagger.gui_state.usage import (
     ENGAGED_GRACE_SECONDS,
     GUI_BASELINE,
-    GUI_GENERATE_RETRIES,
     JOB_GENERATE,
     JOB_SAVE,
     TRIGGER_BATCH,
@@ -31,7 +31,6 @@ from photo_tagger.gui_state.usage import (
     WindowFacts,
     batch_outcome,
     count_edits,
-    gui_retries,
     run_info,
     window_settings,
 )
@@ -478,23 +477,6 @@ def test_a_save_that_kept_the_notice_is_no_stamp(tmp_path: Path) -> None:
     usage.saved(item, ok=True, now=2.0, stamp_only=True)
     assert usage.review.stats().copyright_only == 1
     assert run.review.stats().copyright_only == 1
-
-
-@pytest.mark.parametrize(
-    ("raw_config", "expected"),
-    [
-        ({}, GUI_GENERATE_RETRIES),
-        ({"provider": {"model": "x"}}, GUI_GENERATE_RETRIES),
-        ({"provider": "not a table"}, GUI_GENERATE_RETRIES),
-        ({"provider": {"retries": 5}}, 5),
-    ],
-)
-def test_gui_retries_follow_the_config_only_when_it_names_them(
-    raw_config: dict[str, object],
-    expected: int,
-) -> None:
-    """Unset, [provider] retries loads the CLI's default, which the window must not take over."""
-    assert gui_retries(raw_config, 5) == expected
 
 
 def test_run_end_counts_a_generate_run_from_its_live_photos(tmp_path: Path) -> None:

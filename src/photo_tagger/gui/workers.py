@@ -36,6 +36,7 @@ from photo_tagger.gui_state.opening import OpenNeeds, OpenReads
 from photo_tagger.gui_state.pacing import pacing_status_text
 from photo_tagger.gui_state.previews import preview_jpeg
 from photo_tagger.gui_state.runs import (
+    GUI_GENERATE_RETRIES,
     GenerateOptions,
     WatchSettings,
     cache_namespace,
@@ -50,7 +51,6 @@ from photo_tagger.gui_state.saving import (
     write_save_job,
     writes_nothing,
 )
-from photo_tagger.gui_state.usage import GUI_GENERATE_RETRIES
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_sessions
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata import (

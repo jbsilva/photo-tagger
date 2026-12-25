@@ -70,6 +70,7 @@ from photo_tagger.gui_state.items import (
 from photo_tagger.gui_state.navigation import Location
 from photo_tagger.gui_state.runs import (
     EXTRA_PASSES,
+    GUI_GENERATE_RETRIES,
     RERUN_FAILED,
     RERUN_MIXED_SCRIPT,
     GenerateOptions,
@@ -79,7 +80,6 @@ from photo_tagger.gui_state.selection import (
 )
 from photo_tagger.gui_state.text import MIXED_SCRIPT_MARK
 from photo_tagger.gui_state.usage import (
-    GUI_GENERATE_RETRIES,
     JOB_GENERATE,
     TRIGGER_BATCH,
 )

@@ -46,6 +46,7 @@ from photo_tagger.gui_state.runs import (
     cache_namespace,
     extra_pass_status,
     failed_generations,
+    gui_retries,
     save_tally,
     video_sidecar_note,
 )
@@ -68,7 +69,6 @@ from photo_tagger.gui_state.usage import (
     TRIGGER_SINGLE,
     TRIGGER_WATCH,
     GuiUsage,
-    gui_retries,
 )
 from photo_tagger.gui_state.vocabulary import HarmonizeResult, harmonize_summary
 from photo_tagger.i18n import _, ngettext

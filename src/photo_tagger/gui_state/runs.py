@@ -51,6 +51,25 @@ lazy from photo_tagger.pacing import (
 lazy from photo_tagger.vocabulary import Vocabulary
 
 
+# Retries per photo in a window run: fewer than the CLI's, since a person is watching and can retry
+# a failure by hand.
+GUI_GENERATE_RETRIES = 2
+
+
+def gui_retries(raw_config: Mapping[str, object], configured: int) -> int:
+    """
+    Return the retries per photo for every model call the window makes.
+
+    *configured* is ``[provider] retries`` as loaded, which falls back to the CLI's default when the
+    file leaves it out. So it counts only when the config file names it; otherwise the window keeps
+    its own lower count. Generation and the vocabulary build share this one rule.
+    """
+    provider = raw_config.get("provider")
+    if isinstance(provider, dict) and "retries" in provider:
+        return configured
+    return GUI_GENERATE_RETRIES
+
+
 @dataclass(frozen=True, slots=True)
 class GenerateOptions:
     """
