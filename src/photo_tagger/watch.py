@@ -49,7 +49,10 @@ class _TrackedFile:
 class _PollState:
     """What the watcher remembers between polls."""
 
-    seen: set[Path] = field(default_factory=set)
+    # Every photo yielded, with its fingerprint at the last poll that found it.
+    seen: dict[Path, _Fingerprint] = field(default_factory=dict)
+    # The seen photos that the last poll did not find: moved away, or on a share that dropped.
+    missing: set[Path] = field(default_factory=set)
     fingerprints: dict[Path, _TrackedFile] = field(default_factory=dict)
     # How many polls have run: only the first meets the files that were there before the watch.
     polls: int = 0
@@ -169,7 +172,7 @@ def _settled_files(  # noqa: PLR0913 - the poll state and both clocks and the ch
     yielded = set(ready)
     state.fingerprints = {path: tracked for path, tracked in current.items() if path not in yielded}
     state.unready = {path: since for path, since in state.unready.items() if path in current}
-    state.seen.update(ready)
+    state.seen.update({path: current[path].fingerprint for path in ready})
     return ready
 
 
@@ -203,7 +206,8 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
     Files already present when the watch starts count as new: pointing at a folder that has waited
     all afternoon should tag it, not ignore it. Every file is yielded once per watcher, so the
     caller's own skip list and cache are only a backstop, unless the caller hands it back with
-    :meth:`retry_later` or :meth:`retry_failed`.
+    :meth:`retry_later` or :meth:`retry_failed`. A new file under the name of one that went away is
+    a file of its own.
 
     Polls with nothing to report yield nothing at all, so the caller's loop body runs only when
     there is work. *max_polls* bounds the loop for tests; production passes None and stops on
@@ -296,8 +300,32 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
         # A copy: a path that is due leaves the map inside the loop.
         for path, due in self._retry_at.copy().items():
             if clock >= due:
-                self._state.seen.discard(path)
+                self._state.seen.pop(path, None)
                 del self._retry_at[path]
+
+    def _forget_replaced(self, listed: list[Path]) -> None:
+        """
+        Forget each photo that went away once another file has its name, so this poll may find it.
+
+        A camera starts its counter again, and the IMG_0001 it is compared with was filed in the
+        library days ago. That a photo went away proves nothing: a share that drops looks the same,
+        and comes back with the same files. So only a file that returns with another size or mtime
+        is a new one. One that changes while it is there was edited, by this tool among others.
+        """
+        state = self._state
+        found: set[Path] = set()
+        for path in listed:
+            if path not in state.seen or (fingerprint := _fingerprint(path)) is None:
+                continue
+            found.add(path)
+            if path in state.missing and fingerprint != state.seen[path]:
+                logger.info("watch_file_replaced", file=str(path))
+                del state.seen[path]
+                self._retry_at.pop(path, None)
+                self._failures.pop(path, None)
+            else:
+                state.seen[path] = fingerprint
+        state.missing = state.seen.keys() - found
 
     def _poll(  # noqa: PLR0913 - the knobs of __init__ passed through.
         self,
@@ -320,14 +348,13 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
                 logger.info("watch_stopped", polls=polls, waiting=len(state.fingerprints))
                 return
             polls += 1
+            listed = resolve_image_files(inputs, extensions, recursive=recursive)
+            # Before the retries: a photo that is due is no longer known, so a new file of its name
+            # would take over its count of failures.
+            self._forget_replaced(listed)
             self._release_due_retries()
-            candidates = [
-                path
-                for path in resolve_image_files(inputs, extensions, recursive=recursive)
-                if path not in state.seen
-            ]
             ready = _settled_files(
-                candidates,
+                [path for path in listed if path not in state.seen],
                 state,
                 settle_seconds=settle_seconds,
                 now=time.time(),
@@ -337,3 +364,8 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
             if ready:
                 logger.info("watch_batch_ready", files=len(ready), waiting=len(state.fingerprints))
                 yield sorted(ready)
+                # The batch may have written into its photos, and their share can drop before the
+                # next poll reads them: back again, each would look like a new photo.
+                state.seen.update(
+                    {path: now for path in ready if (now := _fingerprint(path)) is not None},
+                )

@@ -183,37 +183,143 @@ def test_watch_tags_a_file_stamped_in_the_future(tmp_path: Path) -> None:
     assert _settled_files([ahead], state, settle_seconds=30.0, now=now + 30.0) == [ahead]
 
 
-def test_watch_never_yields_a_file_twice_after_it_vanishes_for_a_poll(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dropped_at", [3, 4])
+def test_watch_never_yields_a_file_twice_after_its_share_comes_back(
+    tmp_path: Path,
+    dropped_at: int,
+) -> None:
     """
-    A folder or root that disappears for one poll (a NAS remount) must not re-tag its photos.
+    A share that drops for a while must not have all of its photos tagged again.
 
-    Another root stays readable meanwhile, so the listing is not empty while the photo is gone.
+    Linux leaves the mount point, an empty folder, so the photos look deleted. Another root stays
+    readable meanwhile. The batch wrote into the photo, as --embed-in-photo does, and the share may
+    drop before any poll sees the photo with its new size.
     """
-    flaky = tmp_path / "flaky"
+    share = tmp_path / "share"
+    unmounted = tmp_path / "unmounted"
     steady = tmp_path / "steady"
-    flaky.mkdir()
+    share.mkdir()
     steady.mkdir()
-    photo = _make_photo(flaky / "a.jpg")
+    photo = _make_photo(share / "a.jpg")
     other = _make_photo(steady / "b.jpg")
-    original = photo.read_bytes()
     step = 0
 
     def _stop() -> bool:
         nonlocal step
         step += 1
-        if step == 3:  # noqa: PLR2004 - the flaky folder is gone for one poll
-            photo.unlink()
-        elif step == 4:  # noqa: PLR2004 - and comes back unchanged
-            photo.write_bytes(original)
-            old = time.time() - 60
-            os.utime(photo, (old, old))
-        return step > 6  # noqa: PLR2004 - bounded poll count
+        if step == dropped_at:
+            share.rename(unmounted)
+            share.mkdir()
+        elif step == 7:  # noqa: PLR2004 - and back as it was
+            share.rmdir()
+            unmounted.rename(share)
+        return step > 10  # noqa: PLR2004 - bounded poll count
+
+    batches: list[list[Path]] = []
+    for batch in watch_batches(
+        [share, steady],
+        "jpg",
+        interval_seconds=0,
+        settle_seconds=0,
+        should_stop=_stop,
+    ):
+        batches.append(batch)
+        _make_photo(photo, content="x and its new keywords")
+
+    assert batches == [sorted([photo, other])]
+
+
+def test_watch_tags_a_new_photo_that_reuses_the_name_of_one_moved_away(tmp_path: Path) -> None:
+    """A second card brings its own IMG_0001.jpg, which the watch ignored for as long as it ran."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    photo = _make_photo(inbox / "IMG_0001.jpg")
+    step = 0
+
+    def _stop() -> bool:
+        nonlocal step
+        step += 1
+        if step == 4:  # noqa: PLR2004 - tagged, so the user files it in the library
+            photo.rename(tmp_path / "filed.jpg")
+        elif step == 6:  # noqa: PLR2004 - the next card has a photo of that name
+            _make_photo(photo, content="another photo")
+        return step > 10  # noqa: PLR2004 - bounded poll count
 
     batches = list(
-        watch_batches([flaky, steady], "jpg", interval_seconds=0, should_stop=_stop),
+        watch_batches(
+            [inbox],
+            "jpg",
+            interval_seconds=0,
+            settle_seconds=0,
+            should_stop=_stop,
+        ),
     )
 
-    assert sorted([*batch for batch in batches]) == sorted([photo, other])
+    assert batches == [[photo], [photo]]
+
+
+def test_a_new_photo_does_not_wait_out_the_retry_of_the_one_before_it(tmp_path: Path) -> None:
+    """The photo that failed is gone, and its long wait and its count of tries go with it."""
+    photo = _make_photo(tmp_path / "a.jpg")
+    step = 0
+
+    def _stop() -> bool:
+        nonlocal step
+        step += 1
+        if step == 4:  # noqa: PLR2004 - between the failure and its retry
+            photo.unlink()
+        elif step == 6:  # noqa: PLR2004
+            _make_photo(photo, content="another photo")
+        return step > 10  # noqa: PLR2004 - bounded poll count
+
+    watcher = watch_batches(
+        [tmp_path],
+        "jpg",
+        interval_seconds=0,
+        settle_seconds=0,
+        should_stop=_stop,
+        retry_delay_seconds=3600,
+    )
+    assert next(watcher) == [photo]
+    watcher.retry_failed([photo])
+
+    assert list(watcher) == [[photo]]
+    assert watcher._failures == {}  # noqa: SLF001 - or the new photo starts with fewer tries
+
+
+def test_a_new_photo_that_arrives_as_a_retry_falls_due_has_all_its_retries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The retry forgot the old photo first, so its count stayed for the new one."""
+    clock = 0.0
+    monkeypatch.setattr("photo_tagger.watch.time.monotonic", lambda: clock)
+    photo = _make_photo(tmp_path / "a.jpg")
+    step = 0
+
+    def _stop() -> bool:
+        nonlocal clock, step
+        step += 1
+        if step == 4:  # noqa: PLR2004 - the photo that failed goes away
+            photo.unlink()
+        elif step == 6:  # noqa: PLR2004 - and the next one comes just as the wait is over
+            _make_photo(photo, content="another photo")
+            clock = 3600.0
+        return step > 10  # noqa: PLR2004 - bounded poll count
+
+    watcher = watch_batches(
+        [tmp_path],
+        "jpg",
+        interval_seconds=0,
+        settle_seconds=0,
+        should_stop=_stop,
+        retry_delay_seconds=3600,
+    )
+    assert next(watcher) == [photo]
+    watcher.retry_failed([photo])
+
+    assert next(watcher) == [photo]
+    assert watcher._failures == {}  # noqa: SLF001 - or the new photo starts with fewer tries
 
 
 def test_watch_skips_a_file_that_vanishes_between_listing_and_stat(tmp_path: Path) -> None:
@@ -234,7 +340,7 @@ def test_watch_stops_tracking_a_file_once_it_is_yielded(tmp_path: Path) -> None:
 
     assert _settled_files([photo], state, settle_seconds=1.0, now=now) == [photo]
     assert state.fingerprints == {}
-    assert state.seen == {photo}
+    assert set(state.seen) == {photo}
 
 
 def test_watch_honours_the_extension_filter_and_recursion(tmp_path: Path) -> None:

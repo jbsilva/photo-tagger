@@ -843,12 +843,15 @@ rewrites it. Stop the watch with Ctrl-C.
 | `--interval` SEC | `5.0`   | Seconds between folder scans.                          |
 | `--settle` SEC   | `2.0`   | Seconds a file must sit unchanged before it is tagged. |
 
-Three behaviors worth knowing:
+Four behaviors worth knowing:
 
 - A file is only tagged once it stops changing. It must be unchanged across two scans *and* its last
     modification must be at least `--settle` seconds old, so a photo still being copied is left
     alone until the copy finishes. This also means the first batch appears one `--interval` after
     the watch starts, not instantly.
+- Each photo is tagged once. After you move a tagged photo away, a new photo with the same name is
+    tagged too, as when a second memory card brings its own `IMG_0001.jpg`. A network share that
+    drops and comes back with the same files does not have them tagged again.
 - A video must also open before it is tagged. A copy writes the index of an MP4 last, so a video can
     stop changing for a moment before its copy is complete. The watch checks the video again at each
     scan. After 10 minutes, it tags the video anyway, and the run reports a broken file.
