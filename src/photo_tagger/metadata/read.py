@@ -62,8 +62,6 @@ from photo_tagger.metadata.tags import (
     KEYWORD_TAG_TO_FIELD,
     SOURCE_IMAGE,
     SOURCE_SIDECAR,
-    TAG_EXIFTOOL_ERROR,
-    TAG_EXIFTOOL_WARNING,
     TAGGED_INDICATOR_TAGS,
     TITLE_TAGS,
     block_damage,
@@ -199,10 +197,6 @@ def read_metadata_sources(
     return sources
 
 
-_EXIFTOOL_WARNING = TAG_EXIFTOOL_WARNING
-_EXIFTOOL_ERROR = TAG_EXIFTOOL_ERROR
-
-
 def _refuse_skipped_targets(paths: list[Path]) -> None:
     """
     Raise when a file of *paths* has a name the batch read skips as unsafe (a newline, a NUL).
@@ -289,10 +283,6 @@ def read_image_context(
             ],
         ),
     )
-    if strict:
-        # A damaged sidecar reads as a block with no tags at all, which looks like a photo with
-        # nothing on it. Only ExifTool's own complaint tells the two apart.
-        all_tags += [_EXIFTOOL_WARNING, _EXIFTOOL_ERROR]
     params: list[str] = []
     if include_content_hash:
         all_tags.append(IMAGE_DATA_HASH_TAG)
@@ -307,6 +297,8 @@ def read_image_context(
         logger.exception("failed_to_read_image_context", error=str(exc))
         return ImageContext()
 
+    # A damaged sidecar reads as a block with no tags at all, which looks like a photo with nothing
+    # on it. Only ExifTool's own complaint tells the two apart.
     if strict and (problem := _damaged_block(blocks) or _unread_target(targets, blocks)):
         msg = f"Could not read the metadata already on {image_path.name}: {problem}"
         raise MetadataReadError(msg)
@@ -472,10 +464,8 @@ def read_field_sources(
         _refuse_skipped_targets(paths)
     if not targets:
         return answers
-    # Strict reads ask for ExifTool's complaints too: a damaged sidecar reads as an empty block.
-    read_tags = [*tags, _EXIFTOOL_WARNING, _EXIFTOOL_ERROR] if strict else list(tags)
     try:
-        blocks = batched_get_tags(et, files=targets, tags=read_tags)
+        blocks = batched_get_tags(et, files=targets, tags=list(tags))
     except EXIFTOOL_ERRORS as exc:
         if strict:
             msg = f"Could not read the tags already on the photos: {exc}"

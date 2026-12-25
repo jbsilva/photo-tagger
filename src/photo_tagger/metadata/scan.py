@@ -29,8 +29,6 @@ from photo_tagger.metadata.tags import (
     FIELD_PRESENCE_TAGS,
     KEYWORD_TAG_TO_FIELD,
     PRESENCE_BATCH_SIZE,
-    TAG_EXIFTOOL_ERROR,
-    TAG_EXIFTOOL_WARNING,
     TAGGED_INDICATOR_TAGS,
     block_damage,
 )
@@ -153,11 +151,7 @@ def _read_field_presence(
         return presence
 
     try:
-        blocks = batched_get_tags(
-            et,
-            files=all_targets,
-            tags=[*tags, TAG_EXIFTOOL_ERROR, TAG_EXIFTOOL_WARNING],
-        )
+        blocks = batched_get_tags(et, files=all_targets, tags=tags)
     except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_open_exiftool_for_field_presence", error=str(exc))
         return {}

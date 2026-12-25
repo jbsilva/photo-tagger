@@ -26,7 +26,12 @@ from loguru import logger
 from photo_tagger.config import exiftool_executable
 from photo_tagger.errors import PhotoTaggerError
 from photo_tagger.metadata.codec import escaped_for_arguments
-from photo_tagger.metadata.tags import IGNORE_MINOR_ERRORS, MINOR_ERROR_MARKER
+from photo_tagger.metadata.tags import (
+    IGNORE_MINOR_ERRORS,
+    MINOR_ERROR_MARKER,
+    TAG_EXIFTOOL_ERROR,
+    TAG_EXIFTOOL_WARNING,
+)
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
 
@@ -153,8 +158,8 @@ EXIFTOOL_COMMON_ARGS = ("-G", "-n", "-charset", "filename=utf8")
 # Reads only: the same option makes a write parse structure values ({Action=saved}) as JSON.
 READ_PARAMS = ("-api", "StructFormat=JSONQ")
 
-# Bulk reads are chunked to keep pyexiftool's stdout/stderr pipe from deadlocking when thousands
-# of files emit warnings into stderr before pyexiftool drains stdout.
+# Bulk reads are chunked to bound the size of one answer, and what a chunk can still print on stderr
+# (a line per file that was deleted since it was listed; see batched_get_tags for the rest).
 _BULK_READ_BATCH_SIZE = 200
 
 # Per-target write locks serialize concurrent writes to the same file (for example, a RAW+JPEG pair
@@ -347,10 +352,16 @@ def salvage_partial_json(
         raise exc from None
     if not isinstance(blocks, list):
         raise exc
+    # A read that asks for the errors as tags has them in the blocks, and nothing on stderr.
+    errors = [
+        f"{block[TAG_EXIFTOOL_ERROR]} - {block.get('SourceFile')}"
+        for block in blocks
+        if TAG_EXIFTOOL_ERROR in block
+    ]
     logger.warning(
         "exiftool_batch_partial_failure",
         files=file_count,
-        error=str(exc.stderr).strip(),
+        error="\n".join([*errors, str(exc.stderr).strip()]).strip(),
     )
     return blocks
 
@@ -368,11 +379,15 @@ def batched_get_tags(
     exiftool exits non-zero when any file in the batch has a format error, and pyexiftool then
     raises even though the JSON for every file (including the healthy ones) is already on stdout.
     Without the salvage, one corrupt or zero-byte photo would wipe out the whole folder's read, and
-    a broken sidecar would hide what the photo itself carries. Chunking also prevents stderr
-    warnings across thousands of files from overflowing the OS pipe buffer before pyexiftool reads
-    stderr.
+    a broken sidecar would hide what the photo itself carries.
+
+    Every read also asks for ExifTool's complaints as tags (see
+    :func:`~photo_tagger.metadata.tags.block_damage`), which keeps them off stderr. pyexiftool reads
+    stderr only after the whole answer, so the warnings of one chunk could fill the pipe, and
+    ExifTool and this process then waited for each other for ever.
     """
     safe_files = safe_exiftool_paths(files)
+    read_tags = [*tags, TAG_EXIFTOOL_WARNING, TAG_EXIFTOOL_ERROR]
     all_blocks: list[dict[str, Any]] = []
     with managed_helper(et) as helper:
         for chunk in batched(safe_files, _BULK_READ_BATCH_SIZE, strict=False):
@@ -380,7 +395,7 @@ def batched_get_tags(
             try:
                 blocks: list[dict[str, Any]] = helper.get_tags(
                     files=chunk_files,
-                    tags=tags,
+                    tags=read_tags,
                     params=[*READ_PARAMS, *(params or [])],
                 )
             except ExifToolExecuteError as exc:

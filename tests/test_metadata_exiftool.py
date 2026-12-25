@@ -37,6 +37,7 @@ from photo_tagger.metadata import (
     PhotoChanges,
     WritePolicy,
     WriteResult,
+    find_tagged_images,
     first_caption,
     iter_field_presence,
     managed_helper,
@@ -409,6 +410,34 @@ def test_an_exiftool_that_stops_mid_command_ends_the_wait(tmp_path: Path) -> Non
         assert isinstance(errors[0], ExifToolStoppedError)
         # The same helper starts a new ExifTool for the next photo.
         assert helper.get_tags([str(img)], ["File:MIMEType"])[0]["File:MIMEType"] == "image/jpeg"
+
+
+def test_warnings_about_every_photo_do_not_block_a_bulk_read(tmp_path: Path) -> None:
+    """The warnings of 200 photos filled the stderr pipe, and the read never came back."""
+    folder = tmp_path / ("x" * 100)  # each warning names the whole path
+    folder.mkdir()
+    broken = BytesIO()
+    packet = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF"
+    Image.new("RGB", (4, 4)).save(broken, format="JPEG", xmp=packet)
+    photos = [folder / f"{index}.jpg" for index in range(200)]
+    for photo in photos[1:]:
+        photo.write_bytes(broken.getvalue())
+    write_metadata(_write_jpeg(photos[0]), KeywordSet(subject=["Beach"]), use_sidecar=False)
+    found: list[set[Path]] = []
+
+    with managed_helper(None) as opened:
+        helper = cast("Any", opened)
+        thread = threading.Thread(
+            target=lambda: found.append(find_tagged_images(photos, et=helper)),
+            daemon=True,
+        )
+        thread.start()
+        thread.join(timeout=20)
+        if thread.is_alive():
+            helper._process.kill()  # noqa: SLF001 - ends the wait, so that the test can fail
+            thread.join(timeout=20)
+
+    assert found == [{photos[0]}]
 
 
 def test_iter_field_presence_reads_every_batch_through_one_exiftool(tmp_path: Path) -> None:

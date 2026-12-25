@@ -37,7 +37,9 @@
       "QuickTime:CreateDate",
       "Composite:GPSPosition",
       "XMP-dc:Creator",
-      "ImageDataHash"
+      "ImageDataHash",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -78,7 +80,9 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
-      "QuickTime:Keywords"
+      "QuickTime:Keywords",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -109,7 +113,9 @@
       "XMP:Description",
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
-      "IPTC:Caption-Abstract"
+      "IPTC:Caption-Abstract",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -138,7 +144,9 @@
       "EXIF:ImageDescription",
       "IPTC:Caption-Abstract",
       "XMP:Title",
-      "IPTC:ObjectName"
+      "IPTC:ObjectName",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -172,7 +180,9 @@
       "EXIF:CreateDate",
       "EXIF:OffsetTimeOriginal",
       "QuickTime:CreationDate",
-      "QuickTime:CreateDate"
+      "QuickTime:CreateDate",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -204,8 +214,8 @@
       "XMP:Subject",
       "XMP:Title",
       "XMP:WeightedFlatSubject",
-      "ExifTool:Error",
-      "ExifTool:Warning"
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -234,7 +244,9 @@
      ],
      "tags": [
       "EXIF:DateTimeOriginal",
-      "XMP-dc:Creator"
+      "XMP-dc:Creator",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -280,7 +292,9 @@
       "IPTC:City",
       "XMP:Country",
       "IPTC:Country-PrimaryLocationName",
-      "Composite:GPSPosition"
+      "Composite:GPSPosition",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -348,7 +362,9 @@
       "QuickTime:CreateDate",
       "Composite:GPSPosition",
       "XMP-dc:Creator",
-      "ImageDataHash"
+      "ImageDataHash",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -375,7 +391,9 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
-      "QuickTime:Keywords"
+      "QuickTime:Keywords",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -400,7 +418,9 @@
       "XMP:Description",
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
-      "IPTC:Caption-Abstract"
+      "IPTC:Caption-Abstract",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -427,7 +447,9 @@
       "EXIF:ImageDescription",
       "IPTC:Caption-Abstract",
       "XMP:Title",
-      "IPTC:ObjectName"
+      "IPTC:ObjectName",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -453,7 +475,9 @@
       "EXIF:CreateDate",
       "EXIF:OffsetTimeOriginal",
       "QuickTime:CreationDate",
-      "QuickTime:CreateDate"
+      "QuickTime:CreateDate",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -484,8 +508,8 @@
       "XMP:Subject",
       "XMP:Title",
       "XMP:WeightedFlatSubject",
-      "ExifTool:Error",
-      "ExifTool:Warning"
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -506,7 +530,9 @@
      ],
      "tags": [
       "EXIF:DateTimeOriginal",
-      "XMP-dc:Creator"
+      "XMP-dc:Creator",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -550,7 +576,9 @@
       "IPTC:City",
       "XMP:Country",
       "IPTC:Country-PrimaryLocationName",
-      "Composite:GPSPosition"
+      "Composite:GPSPosition",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -606,7 +634,9 @@
       "QuickTime:CreateDate",
       "Composite:GPSPosition",
       "XMP-dc:Creator",
-      "ImageDataHash"
+      "ImageDataHash",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -641,7 +671,9 @@
       "XMP:HierarchicalSubject",
       "XMP:WeightedFlatSubject",
       "IPTC:Keywords",
-      "QuickTime:Keywords"
+      "QuickTime:Keywords",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -672,7 +704,9 @@
       "XMP:Description",
       "XMP:ImageDescription",
       "EXIF:ImageDescription",
-      "IPTC:Caption-Abstract"
+      "IPTC:Caption-Abstract",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -705,7 +739,9 @@
       "EXIF:ImageDescription",
       "IPTC:Caption-Abstract",
       "XMP:Title",
-      "IPTC:ObjectName"
+      "IPTC:ObjectName",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -739,7 +775,9 @@
       "EXIF:CreateDate",
       "EXIF:OffsetTimeOriginal",
       "QuickTime:CreationDate",
-      "QuickTime:CreateDate"
+      "QuickTime:CreateDate",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -774,8 +812,8 @@
       "XMP:Subject",
       "XMP:Title",
       "XMP:WeightedFlatSubject",
-      "ExifTool:Error",
-      "ExifTool:Warning"
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -804,7 +842,9 @@
      ],
      "tags": [
       "EXIF:DateTimeOriginal",
-      "XMP-dc:Creator"
+      "XMP-dc:Creator",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
@@ -852,7 +892,9 @@
       "IPTC:City",
       "XMP:Country",
       "IPTC:Country-PrimaryLocationName",
-      "Composite:GPSPosition"
+      "Composite:GPSPosition",
+      "ExifTool:Warning",
+      "ExifTool:Error"
      ],
      "params": [
       "-api",
