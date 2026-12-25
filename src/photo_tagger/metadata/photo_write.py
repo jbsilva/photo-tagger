@@ -15,11 +15,13 @@ from loguru import logger
 
 from photo_tagger.metadata.codec import build_write_payload, sidecar_writable
 from photo_tagger.metadata.exiftool_io import ExifToolLike, target_lock
+from photo_tagger.metadata.read import read_field_sources
 from photo_tagger.metadata.tags import WriteResult
-from photo_tagger.metadata.write import file_state, write_metadata
+from photo_tagger.metadata.write import file_state, seed_source, write_metadata
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
 lazy from photo_tagger.config import SidecarMode, SidecarOverrides
+lazy from photo_tagger.fields import ExtraFields
 lazy from photo_tagger.metadata.undo import UndoJournal
 
 
@@ -101,16 +103,22 @@ class WritePolicy:
 
     *keep_current* also keeps the keywords a target holds at the moment of the write, read under
     its lock: a RAW+JPEG pair shares one sidecar, so the second photo's save must not drop what
-    the first just wrote. *seed_raws* maps a JPEG to the RAW of the same name (see
+    the first just wrote. *keep_title* and *keep_description* say the same of a caption in the
+    sidecar. *seed_raws* maps a JPEG to the RAW of the same name (see
     :func:`~photo_tagger.metadata.write_plan.raws_by_jpeg`): when the JPEG makes their sidecar,
-    it starts from the RAW's XMP.
+    it starts from the RAW's XMP, and the RAW's own keywords and captions count as held there.
+    *extra_fields* is what each photo's *extra* tags were rendered from: a JPEG that writes the
+    sidecar of its RAW also keeps the name and the notice that the RAW keeps there.
     """
 
     sidecar_mode: SidecarMode
     sidecar_overrides: SidecarOverrides | None = None
     backup: bool = True
     keep_current: bool = False
+    keep_title: bool = False
+    keep_description: bool = False
     seed_raws: Mapping[Path, Path] = field(default_factory=dict)
+    extra_fields: ExtraFields | None = None
 
 
 class PhotoWrite(NamedTuple):
@@ -153,6 +161,39 @@ def _payload_for(target: WriteTarget, changes: PhotoChanges) -> dict[str, str | 
     )
 
 
+def _keep_raw_credit(
+    image_path: Path,
+    target: WriteTarget,
+    changes: PhotoChanges,
+    policy: WritePolicy,
+    et: ExifToolLike | None,
+) -> PhotoChanges:
+    """
+    Return *changes* for *target*, less the credit that the RAW whose sidecar it is keeps there.
+
+    A JPEG's tags were rendered from what the JPEG holds. Written over the notice of its RAW, they
+    changed who owns the RAW in every catalog that reads the sidecar first. So the RAW is asked too,
+    and its rendering is used: both save orders of a pair then leave the same name and notice.
+    """
+    fields, raw = policy.extra_fields, policy.seed_raws.get(image_path)
+    if fields is None or not fields.preserve or not changes.extra:
+        return changes
+    if raw is None or seed_source(image_path, target.path, raw) != raw:
+        return changes
+    unreadable: dict[Path, str] = {}
+    sources = read_field_sources([raw], fields.source_tags, et=et, unreadable=unreadable).get(raw)
+    if sources is not None:
+        allowed = sources.resolve(fields, target, photo=str(raw))
+    elif raw.exists():
+        # It may hold a notice, so its own save has to decide on the credit. --set still goes on.
+        logger.warning("raw_credit_not_read", file=str(raw), error=unreadable[raw])
+        allowed = dict(fields.tags)
+    else:
+        return changes  # deleted since the scan: nothing to keep
+    extra = {tag: allowed[tag] for tag in changes.extra if tag in allowed}
+    return replace(changes, extra=extra)  # NOSONAR S5886 - replace() returns the type of changes
+
+
 def write_photo(  # noqa: PLR0913 - the change and the policy and three optional run helpers.
     image_path: Path,
     changes: PhotoChanges,
@@ -184,43 +225,59 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     saved = 0
     written: list[WriteTarget] = []
     for target in targets:
-        wanted = changes.for_target(target)
-        with target_lock(target.path):
-            now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
-            before = file_state(target.path)
-            try:
-                result = write_metadata(
-                    image_path,
-                    wanted.keywords,
-                    description=wanted.description,
-                    title=wanted.title,
-                    extra=wanted.extra,
-                    backup=policy.backup,
-                    use_sidecar=target.use_sidecar,
-                    et=et,
-                    keep_current=policy.keep_current,
-                    run_backups=journal.run_backups if journal is not None else None,
-                    seed_from=policy.seed_raws.get(image_path),
-                )
-            except BaseException:
-                # Ctrl-C included: it stops the wait, and the photo may be cut short by then.
-                if journal is not None and file_state(target.path) != before:
-                    journal.record_writes(image_path, [now], backup=policy.backup)
-                raise
-            # A write can fail with the file already changed (a full disk, a killed ExifTool). It
-            # goes in the journal too, so undo restores it from its backup. With backups off, the
-            # log names the copy that the write kept.
-            touched = (
-                result != WriteResult.UNCHANGED if result else file_state(target.path) != before
-            )
-            if touched:
-                written.append(now)
-                if journal is not None:
-                    journal.record_writes(image_path, [now], backup=policy.backup)
-            if not result:
-                continue
-            if result != WriteResult.REFUSED:
-                saved += 1
-            elif on_refused is not None:
+        result, touched = _write_target(image_path, target, changes, policy, et=et, journal=journal)
+        if touched is not None:
+            written.append(touched)
+        if result == WriteResult.REFUSED:
+            if on_refused is not None:
                 on_refused(target.path)
+        elif result:
+            saved += 1
     return PhotoWrite(saved=saved == len(targets), written=written)
+
+
+def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo was given.
+    image_path: Path,
+    target: WriteTarget,
+    changes: PhotoChanges,
+    policy: WritePolicy,
+    *,
+    et: ExifToolLike | None,
+    journal: UndoJournal | None,
+) -> tuple[WriteResult, WriteTarget | None]:
+    """Write one file under its lock; return the result, and the file when it was changed."""
+    with target_lock(target.path):
+        asked = changes.for_target(target)
+        wanted = _keep_raw_credit(image_path, target, asked, policy, et)
+        if _payload_for(target, asked) and not _payload_for(target, wanted):
+            return WriteResult.UNCHANGED, None  # the RAW keeps all of it, which is no failure
+        now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
+        before = file_state(target.path)
+        try:
+            result = write_metadata(
+                image_path,
+                wanted.keywords,
+                description=wanted.description,
+                title=wanted.title,
+                extra=wanted.extra,
+                backup=policy.backup,
+                use_sidecar=target.use_sidecar,
+                et=et,
+                keep_current=policy.keep_current,
+                keep_title=policy.keep_title,
+                keep_description=policy.keep_description,
+                run_backups=journal.run_backups if journal is not None else None,
+                seed_from=policy.seed_raws.get(image_path),
+            )
+        except BaseException:
+            # Ctrl-C included: it stops the wait, and the photo may be cut short by then.
+            if journal is not None and file_state(target.path) != before:
+                journal.record_writes(image_path, [now], backup=policy.backup)
+            raise
+        # A write can fail with the file already changed (a full disk, a killed ExifTool). It goes
+        # in the journal too, so undo restores it from its backup. With backups off, the log names
+        # the copy that the write kept.
+        touched = result != WriteResult.UNCHANGED if result else file_state(target.path) != before
+        if touched and journal is not None:
+            journal.record_writes(image_path, [now], backup=policy.backup)
+        return result, now if touched else None

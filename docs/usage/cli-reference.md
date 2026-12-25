@@ -338,8 +338,9 @@ first, so a new notice there would hide the one in the photo. `--no-preserve-cop
 checks only the sidecar. A notice in a sidecar does not stop a save into the photo. With
 `--sidecar-mode both`, each of the two files follows these rules on its own: if only the sidecar has
 a notice, the sidecar keeps it and the photo gets yours. `--preserve-title` and
-`--preserve-description` work in the same way. `--no-preserve-copyright` writes your values over the
-old ones. `--set` is always written.
+`--preserve-description` work in the same way. A RAW and its JPEG share one sidecar, so a save of
+the JPEG into it also keeps the notice and the creator of the RAW. `--no-preserve-copyright` writes
+your values over the old ones. `--set` is always written.
 
 EXIF types its copyright and artist fields as ASCII. UTF-8 only became legal there in Exif 3.0 (CIPA
 DC-008-2023). Nothing in a file says which of the two a value uses, so a `©` in `EXIF:Copyright` is

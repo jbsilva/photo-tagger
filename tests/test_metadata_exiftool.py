@@ -34,7 +34,14 @@ from photo_tagger.cli import (
 )
 from photo_tagger.config import NON_RAW_EXTENSIONS, TAG_EXIF_DATE_TIME_ORIGINAL, SidecarMode
 from photo_tagger.errors import MetadataReadError
-from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
+from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS, ExtraFields
+from photo_tagger.gui_state.items import PhotoItem
+from photo_tagger.gui_state.saving import (
+    SaveOptions,
+    build_save_job,
+    save_changes,
+    write_save_job,
+)
 from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
     FIELD_DESCRIPTION,
@@ -46,6 +53,7 @@ from photo_tagger.metadata import (
     PhotoChanges,
     WritePolicy,
     WriteResult,
+    changes_per_file,
     find_tagged_images,
     first_caption,
     iter_field_presence,
@@ -75,6 +83,7 @@ from photo_tagger.metadata.undo import (
     undo_run,
 )
 from photo_tagger.metadata.write import write_metadata
+from photo_tagger.metadata.write_plan import plan_writes, raws_by_jpeg
 from photo_tagger.models import KeywordSet
 
 
@@ -1282,8 +1291,6 @@ def test_the_installed_exiftool_meets_the_minimum_version() -> None:
 
 def test_window_saves_of_a_raw_and_jpeg_pair_keep_each_others_keywords(tmp_path: Path) -> None:
     """Both photos were generated against the same old read; the second save keeps the first's."""
-    from photo_tagger.gui_state.saving import SaveOptions, write_save_job  # noqa: PLC0415
-
     jpeg = _write_jpeg(tmp_path / "IMG.jpg")
     raw = tmp_path / "IMG.cr3"
     raw.write_bytes(b"raw")
@@ -1954,6 +1961,231 @@ def test_a_jpeg_that_makes_the_shared_sidecar_starts_it_from_the_raw(tmp_path: P
     assert tags["XMP:Subject"] == "Heron"
 
 
+@pytest.mark.parametrize("first", ["IMG.JPG", "IMG.orf"])
+def test_a_pair_keeps_the_raw_s_keywords_and_title_in_either_order(
+    tmp_path: Path,
+    first: str,
+) -> None:
+    """A JPEG written first replaced both in the shared sidecar, which catalogs read first."""
+    taken = {"EXIF:DateTimeOriginal": "2024:05:04 03:02:01"}  # what makes the two one shot
+    raw = _raw_with_xmp(
+        tmp_path / "IMG.orf",
+        **taken,
+        **{
+            "XMP-dc:Subject": "Anna",
+            "XMP-lr:HierarchicalSubject": "People|Anna",
+            "XMP-dc:Title": "My own title",
+        },
+    )
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags([str(jpeg)], taken, params=["-overwrite_original"])
+    inputs = sorted([raw, jpeg], key=lambda path: path.name != first)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(
+            cli_run,
+            "create_agent",
+            side_effect=fake_agent_factory(
+                title="AI title",
+                description="AI description",
+                keywords=("Bird",),
+            ),
+        ),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.app([*(f"--input={path}" for path in inputs), "--preserve-title"])
+
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:all"])
+    assert set(tags["XMP:Subject"]) == {"Anna", "Bird"}
+    assert tags["XMP:HierarchicalSubject"] == "People|Anna"
+    assert tags["XMP:Title"] == "My own title"
+    assert tags["XMP:Description"] == "AI description"
+
+
+@pytest.mark.parametrize("first", ["IMG.JPG", "IMG.orf"])
+def test_a_title_in_the_iptc_of_the_raw_keeps_the_jpeg_s_out_of_their_sidecar(
+    tmp_path: Path,
+    first: str,
+) -> None:
+    """The RAW's save leaves its title where it is, so the sidecar looked free to the JPEG."""
+    pair = _one_shot(tmp_path, **{"IPTC:ObjectName": "My own title"})
+    inputs = sorted(pair, key=lambda path: path.name != first)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=fake_agent_factory(title="AI title")),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.app([*(f"--input={path}" for path in inputs), "--preserve-title"])
+
+    assert (tmp_path / "IMG.xmp").exists()
+    assert read_caption(tmp_path / "IMG.orf")[0] == "My own title"
+
+
+def _one_shot(folder: Path, **raw_tags: str) -> tuple[Path, Path]:
+    """Make a RAW with *raw_tags* and its JPEG, one shot by their capture time."""
+    taken = {"EXIF:DateTimeOriginal": "2024:05:04 03:02:01"}
+    raw = _raw_with_xmp(folder / "IMG.orf", **taken, **raw_tags)
+    jpeg = _write_jpeg(folder / "IMG.JPG")
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        et.set_tags([str(jpeg)], taken, params=["-overwrite_original"])
+    return raw, jpeg
+
+
+@pytest.mark.parametrize("command", ["tag", "tag in shoots", "tag with workers", "set", "window"])
+@pytest.mark.parametrize("first", ["IMG.JPG", "IMG.orf"])
+def test_a_pair_keeps_the_raw_s_notice_and_creator_in_either_order(
+    tmp_path: Path,
+    first: str,
+    command: str,
+) -> None:
+    """The JPEG knew only its own credit, and put the user's over the RAW's in their sidecar."""
+    pair = _one_shot(
+        tmp_path,
+        **{"XMP-dc:Rights": "(c) Grace", "XMP-dc:Creator": "Grace", "XMP-xmp:Rating": "4"},
+    )
+
+    _credit(command, *sorted(pair, key=lambda path: path.name != first))
+
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:all"])
+    assert (tags["XMP:Rights"], tags["XMP:Creator"]) == ("(c) Grace", "Grace")
+    assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rating the RAW carried
+    assert tags["XMP:WebStatement"] == "https://example.com"  # --set is always written
+
+
+@pytest.mark.parametrize("first", ["IMG.JPG", "IMG.orf"])
+def test_a_pair_s_new_notice_names_the_creator_of_the_raw_in_either_order(
+    tmp_path: Path,
+    first: str,
+) -> None:
+    """The RAW's EXIF names its creator, which no sidecar copies: the JPEG has to look for it."""
+    pair = _one_shot(tmp_path, **{"EXIF:Artist": "Grace"})
+
+    _credit("tag", *sorted(pair, key=lambda path: path.name != first))
+
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:all"])
+    assert tags["XMP:Rights"] == "(c) Grace"
+    assert "XMP:Creator" not in tags
+
+
+def test_a_jpeg_whose_raw_keeps_its_whole_credit_is_saved_without_a_write(tmp_path: Path) -> None:
+    """Nothing is left to write, which is no failure, and no sidecar that no journal lists."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Rights": "(c) Grace"})
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+
+    saved = write_photo(
+        jpeg,
+        PhotoChanges(extra={TAG_XMP_RIGHTS: "(c) Ada"}),
+        WritePolicy(
+            sidecar_mode="all",
+            seed_raws={jpeg: raw},
+            extra_fields=ExtraFields(notice="(c) Ada"),
+        ),
+    )
+
+    assert saved == (True, [])
+    assert not (tmp_path / "IMG.xmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("fields", "raw_tags"),
+    [
+        (
+            # The sidecar has a creator already, so it and the JPEG are not asked for the same.
+            ExtraFields(artist="Ada", notice="(c) Ada"),
+            {"XMP-dc:Creator": "Grace", "XMP-dc:Rights": "(c) Grace"},
+        ),
+        # What is left for the sidecar is a tag that no sidecar holds.
+        (ExtraFields(artist="Ada", tags={"EXIF:UserComment": "x"}), {"XMP-dc:Creator": "Grace"}),
+    ],
+    ids=["other tags for each file", "an EXIF tag left"],
+)
+def test_a_jpeg_saves_into_itself_and_leaves_the_sidecar_to_the_credit_of_its_raw(
+    tmp_path: Path,
+    fields: ExtraFields,
+    raw_tags: dict[str, str],
+) -> None:
+    """Under "both", a sidecar that had nothing to get counted as a failed save of the JPEG."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **raw_tags)
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+    if fields.notice:
+        with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+            et.execute("-XMP-dc:Creator=Grace", str(tmp_path / "IMG.xmp"))
+    policy = WritePolicy(sidecar_mode="both", seed_raws={jpeg: raw}, extra_fields=fields)
+    sources = read_field_sources([jpeg], fields.source_tags)[jpeg]
+    changes = changes_per_file(
+        plan_writes(jpeg, "both"),
+        lambda target: PhotoChanges(extra=sources.resolve(fields, target)),
+    )
+
+    saved, written = write_photo(jpeg, changes, policy)
+
+    assert saved
+    assert [target.path for target in written] == [jpeg]
+
+
+def test_a_jpeg_puts_no_credit_in_the_sidecar_of_a_raw_that_cannot_be_read(tmp_path: Path) -> None:
+    """The RAW may hold a notice that the read did not show, so its own save has to decide."""
+    raw = tmp_path / "IMG.orf"
+    raw.touch()  # an upload that was cut short, say
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+    fields = ExtraFields(notice="(c) Ada", tags={"XMP-xmpRights:WebStatement": "https://a.example"})
+
+    saved, _ = write_photo(
+        jpeg,
+        PhotoChanges(title="Heron", extra=fields.resolve({})),
+        WritePolicy(sidecar_mode="all", seed_raws={jpeg: raw}, extra_fields=fields),
+    )
+
+    assert saved
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:all"])
+    assert "XMP:Rights" not in tags
+    assert (tags["XMP:Title"], tags["XMP:WebStatement"]) == ("Heron", "https://a.example")
+
+
+def _credit(command: str, *photos: Path) -> None:
+    """Put a name, a notice, and a ``--set`` tag on *photos*, in this order, with *command*."""
+    if command == "window":
+        _credit_in_window(*photos)
+        return
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=fake_agent_factory(title="AI title")),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.app(
+            [
+                *(["set"] if command == "set" else []),
+                *(f"--input={path}" for path in photos),
+                "--artist=Ada",
+                "--copyright=(c) {artist}",
+                "--set=XMP-xmpRights:WebStatement=https://example.com",
+                *(["--session-gap=30"] if command == "tag in shoots" else []),
+                *(["--workers=2"] if command == "tag with workers" else []),
+            ],
+        )
+
+
+def _credit_in_window(*photos: Path) -> None:
+    """Do as :func:`_credit` through the save of the window, which reads both photos first."""
+    fields = ExtraFields(
+        artist="Ada",
+        notice="(c) {artist}",
+        tags={"XMP-xmpRights:WebStatement": "https://example.com"},
+    )
+    options = SaveOptions(extra_fields=fields)
+    sources = read_field_sources(photos, fields.source_tags)
+    for photo in photos:
+        changes = save_changes(build_save_job(PhotoItem(path=photo), options), options, sources)
+        assert write_save_job(photo, changes, options, seed_raws=raws_by_jpeg(photos)).saved
+
+
 def _notice_and_title(path: Path) -> tuple[str | None, str | None]:
     """Return the XMP rights and title that *path* itself holds."""
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
@@ -2016,6 +2248,56 @@ def test_mode_both_stamps_a_photo_whose_notice_is_only_in_its_sidecar(
 
     assert _notice_and_title(photo) == in_photo
     assert _notice_and_title(tmp_path / "IMG.xmp") == ("(c) 2011 Grace", "My own title")
+
+
+def test_a_photo_keeps_the_title_its_partner_put_in_the_sidecar_since_the_read(
+    tmp_path: Path,
+) -> None:
+    """In shoot mode both photos are read before the first write, so the read shows no title."""
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+    assert write_metadata(tmp_path / "IMG.orf", KeywordSet(subject=["Bird"]), title="My own title")
+
+    saved, _ = write_photo(
+        jpeg,
+        PhotoChanges(title="AI title", description="AI description"),
+        WritePolicy(sidecar_mode="all", keep_title=True),
+    )
+
+    assert saved
+    assert read_caption(jpeg) == ("My own title", "AI description")
+
+
+def test_a_jpeg_with_nothing_to_add_leaves_no_seeded_sidecar(tmp_path: Path) -> None:
+    """No write, no file: a sidecar that no journal lists would stay behind after an undo."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Title": "My own title"})
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+
+    saved = write_photo(
+        jpeg,
+        PhotoChanges(title="AI title"),
+        WritePolicy(
+            sidecar_mode="all",
+            keep_title=True,
+            seed_raws={jpeg: raw},
+        ),
+    )
+
+    assert saved == (True, [])
+    assert not (tmp_path / "IMG.xmp").exists()
+
+
+def test_a_jpeg_saves_without_the_raw_that_was_deleted_since_the_scan(tmp_path: Path) -> None:
+    """Nobody is left whose keywords the new sidecar could hide, so the save must go on."""
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+
+    saved, _ = write_photo(
+        jpeg,
+        PhotoChanges(title="AI title"),
+        WritePolicy(sidecar_mode="all", keep_title=True, seed_raws={jpeg: tmp_path / "IMG.orf"}),
+    )
+
+    assert saved
+    assert read_caption(jpeg)[0] == "AI title"
 
 
 def test_a_jpeg_does_not_seed_from_a_raw_with_a_sidecar_of_its_own(tmp_path: Path) -> None:
@@ -2164,7 +2446,7 @@ def test_a_video_sidecar_is_seeded_from_the_video(tmp_path: Path) -> None:
 
     clip = tmp_path / "clip.MOV"
 
-    seed = write_module._seed_source(clip, tmp_path / "clip.xmp", None)  # noqa: SLF001
+    seed = write_module.seed_source(clip, tmp_path / "clip.xmp", None)
 
     assert seed == clip
 

@@ -591,7 +591,10 @@ def write_save_job(  # noqa: PLR0913 - the change and its options plus three opt
         # RAW+JPEG pair shares one sidecar, so saving the second photo must not drop the keywords
         # the first just wrote. Edits made in another app since the read are kept the same way.
         keep_current=not options.overwrite_keywords,
+        keep_title=not options.overwrite_title,
+        keep_description=not options.overwrite_description,
         seed_raws=seed_raws or {},
+        extra_fields=options.extra_fields,
     )
     return write_photo(path, changes, policy, et=et, journal=journal)
 

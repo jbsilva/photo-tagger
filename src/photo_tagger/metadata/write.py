@@ -18,6 +18,7 @@ from photo_tagger.metadata.codec import (
     build_write_payload,
     changed_payload,
     dedup_keyword_set,
+    first_tag_value,
     fit_iptc,
     history_event_param,
     iptc_digest_refresh,
@@ -33,12 +34,21 @@ from photo_tagger.metadata.exiftool_io import (
     READ_PARAMS,
     ExifToolLike,
     apply_tags,
+    batched_get_tags,
     exiftool_reason,
     managed_helper,
     safe_exiftool_path,
     target_lock,
 )
-from photo_tagger.metadata.tags import FOREIGN_KEYWORD_TAGS, WriteResult
+from photo_tagger.metadata.tags import (
+    DESCRIPTION_TAGS,
+    FIELD_DESCRIPTION,
+    FIELD_TITLE,
+    FOREIGN_KEYWORD_TAGS,
+    TAGGED_INDICATOR_TAGS,
+    TITLE_TAGS,
+    WriteResult,
+)
 from photo_tagger.metadata.undo import BACKUP_SUFFIX, RunBackups
 from photo_tagger.metadata.write_plan import is_raw_file, write_target
 from photo_tagger.models import KeywordSet
@@ -286,7 +296,7 @@ def _keywords_in(current: Mapping[str, Any]) -> KeywordSet:
     return found
 
 
-def _seed_source(image_path: Path, target_path: Path, seed_from: Path | None) -> Path | None:
+def seed_source(image_path: Path, target_path: Path, seed_from: Path | None) -> Path | None:
     """
     Return the file whose XMP a new sidecar at *target_path* starts from, or None.
 
@@ -300,6 +310,38 @@ def _seed_source(image_path: Path, target_path: Path, seed_from: Path | None) ->
     if seed_from is not None and write_target(seed_from, use_sidecar=True) == target_path:
         return seed_from
     return None
+
+
+def _held_captions(
+    guarded: Mapping[str, tuple[str, ...]],
+    block: Mapping[str, Any],
+) -> dict[str, str]:
+    """Return the captions that *block*, one file's tags, holds, of the *guarded* fields."""
+    found = {name: first_tag_value([dict(block)], tags) for name, tags in guarded.items()}
+    return {name: value for name, value in found.items() if value}
+
+
+def _held_by_raw(
+    helper: ExifToolLike,
+    image_path: Path,
+    target_path: Path,
+    seed_from: Path | None,
+) -> dict[str, Any] | None:
+    """
+    Read the keywords and captions of the RAW whose sidecar a JPEG is about to write, or None.
+
+    Catalogs read the sidecar first, so the JPEG's own values there would hide the RAW's.
+    """
+    source = seed_source(image_path, target_path, seed_from)
+    if source is None or source == image_path:
+        return None  # the photo's own values were read before this write
+    try:
+        blocks = batched_get_tags(helper, files=[str(source)], tags=list(TAGGED_INDICATOR_TAGS))
+    except OSError:
+        raise  # ExifTool itself stopped: written blind, the sidecar would hide the RAW's keywords
+    except EXIFTOOL_ERRORS:
+        return None  # a RAW deleted since the scan, say; the copy of its XMP logs the reason
+    return blocks[0] if blocks else None
 
 
 def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a distinct input.
@@ -324,7 +366,7 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
     # file, which dropped Finder tags and the creation date, turned a symlinked photo into
     # a separate copy, and broke hard links. The backup is made here instead, as a copy.
     made_backup = _backup_before_write(target_path, run_backups) if backup else None
-    source = _seed_source(image_path, target_path, seed_from)
+    source = seed_source(image_path, target_path, seed_from)
     seeded = (
         use_sidecar
         and source is not None
@@ -365,6 +407,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
     keep_current: bool = False,
     run_backups: RunBackups | None = None,
     seed_from: Path | None = None,
+    keep_title: bool = False,
+    keep_description: bool = False,
 ) -> WriteResult:
     """
     Write tags to either the image file or an XMP sidecar in Lightroom-compatible format.
@@ -392,6 +436,10 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             :class:`~photo_tagger.metadata.undo.RunBackups`). Only used when *backup* is set.
         seed_from: For a JPEG, the RAW of the same name. A new sidecar that is that RAW's own
             starts from the RAW's XMP, as it would if the RAW had written it first.
+        keep_title: If True, a sidecar that holds a title at the time of the write keeps it, for the
+            same reason as *keep_current*, and so does one whose RAW (*seed_from*) holds one. The
+            caller decides for the photo itself.
+        keep_description: The same for the description.
 
     Returns:
         WRITTEN on success, UNCHANGED when the target already carried every value (it is not
@@ -422,10 +470,34 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             msg = f"the sidecar name is a symlink to nothing: {target_path}"
             raise FileExistsError(msg)
         with target_lock(target_path), managed_helper(et) as helper:
+            existed = target_path.exists()
+            # Under the lock, so no other writer of this file can land between read and write.
             current = _read_current(helper, target_path, read_list(payload))
-            if keep_current and current is not None and not keywords.is_empty():
-                # Under the lock, so no other writer of this file can land between read and write.
-                keywords = _keep_current_keywords(keywords, _keywords_in(current))
+            guarded = {
+                name: tags
+                for name, tags, caption, keep in (
+                    (FIELD_TITLE, TITLE_TAGS, title, keep_title),
+                    (FIELD_DESCRIPTION, DESCRIPTION_TAGS, description, keep_description),
+                )
+                if use_sidecar and keep and caption is not None
+            }
+            # A sidecar without a title does not mean that its RAW has none: one that sits in the
+            # RAW's IPTC or EXIF is left out of the sidecar by the RAW's own save.
+            in_raw = (
+                _held_by_raw(helper, image_path, target_path, seed_from)
+                if not existed or len(_held_captions(guarded, current or {})) < len(guarded)
+                else None
+            )
+            held = current or in_raw
+            if held:
+                if keep_current and not keywords.is_empty():
+                    keywords = _keep_current_keywords(keywords, _keywords_in(held))
+                left_out = _held_captions(guarded, current or {}) | _held_captions(
+                    guarded,
+                    in_raw or {},
+                )
+                title = None if FIELD_TITLE in left_out else title
+                description = None if FIELD_DESCRIPTION in left_out else description
                 payload = _target_payload(
                     target_path,
                     keywords,

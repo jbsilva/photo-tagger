@@ -76,7 +76,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.codec import one_spelling_each
 from photo_tagger.metadata.undo import UndoJournal, open_journal
-from photo_tagger.metadata.write_plan import plan_writes
+from photo_tagger.metadata.write_plan import plan_writes, raws_by_jpeg
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
@@ -304,6 +304,13 @@ def _write_fields(
     it, so a thousand photos cost two round trips plus one write each. Counts go into *tally* as
     they happen, so a Ctrl-C still leaves the count of what was written.
     """
+    policy = WritePolicy(
+        sidecar_mode=resolve_sidecar_mode(output),
+        sidecar_overrides=resolve_sidecar_overrides(output),
+        backup=output.backup_xmp,
+        seed_raws=raws_by_jpeg(image_files),
+        extra_fields=fields,
+    )
     with managed_helper(None) as helper:
         unreadable: dict[Path, str] = {}
         sources = read_field_sources(
@@ -333,7 +340,7 @@ def _write_fields(
                 _count_write(
                     tally,
                     image_file,
-                    _write_extra(image_file, changes, output=output, journal=journal, et=helper),
+                    write_photo(image_file, changes, policy, et=helper, journal=journal),
                 )
 
 
@@ -367,29 +374,6 @@ def _resolve_for(
         lambda target: PhotoChanges(
             extra=sources.resolve(fields, target, photo=str(image_file), skipped=skipped),
         ),
-    )
-
-
-def _write_extra(
-    image_file: Path,
-    changes: PhotoChanges,
-    *,
-    output: OutputConfig,
-    journal: UndoJournal | None,
-    et: ExifToolLike,
-) -> PhotoWrite:
-    """Write one photo's resolved fields and journal the files it touched."""
-    policy = WritePolicy(
-        sidecar_mode=resolve_sidecar_mode(output),
-        sidecar_overrides=resolve_sidecar_overrides(output),
-        backup=output.backup_xmp,
-    )
-    return write_photo(
-        image_file,
-        changes,
-        policy,
-        et=et,
-        journal=journal,
     )
 
 

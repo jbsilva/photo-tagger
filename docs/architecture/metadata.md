@@ -136,6 +136,14 @@ itself. Replacing is the default, so a camera-written placeholder (some fill `Im
 one on every photo) does not outlive the first run. Preserving writes the generated text only where
 the field is empty, which is how a hand-written caption survives a re-run.
 
+A RAW+JPEG pair shares one sidecar, so a write also looks at what that sidecar holds at that moment.
+It adds to the keywords there, and it keeps a title or a description that the flags preserve. When
+the JPEG creates the sidecar, the sidecar starts from the XMP of the RAW, and the keywords of the
+RAW count as held there. The captions of the RAW always do: one that sits in its IPTC or EXIF is in
+no sidecar, and a caption of the JPEG there would hide it. With `--preserve-copyright`, the JPEG
+also keeps the creator and the notice that the RAW itself or that sidecar holds, whichever of the
+two is written first.
+
 !!! example
 
     Existing `Animal|Bird` plus the model output `Seagull<Bird<Animal` and `bird` merges to a

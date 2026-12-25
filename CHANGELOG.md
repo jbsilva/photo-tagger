@@ -125,8 +125,14 @@ This file lists all notable changes to this project. The format follows the
   ended in a traceback and a crash beacon, after they emptied the report.
 - `--sidecar-mode both` puts your copyright, or a title you preserve, into a photo also when only
   its sidecar has one. One file of each RAW+JPEG pair was left without it.
+- A JPEG saved before its RAW keeps the RAW's own keywords, and with `--preserve-title` its title,
+  in the sidecar the two share. The JPEG's replaced them there; the RAW file itself was not touched.
+- `--preserve-title` and `--preserve-description` keep a caption that a RAW holds in IPTC or EXIF
+  also when the RAW is saved first. The JPEG's went into the shared sidecar, which hid it.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
   with each try.
+- A JPEG keeps the creator and the copyright notice of its RAW in the sidecar the two share, also
+  with `set` and in the GUI. It put yours over them; `--no-preserve-copyright` still does.
 - `photo-tagger config` prints valid TOML for an emoji and an infinite number, and prints accented
   letters as themselves instead of as escapes.
 - `photo-tagger config` and the GUI read a configuration value as a run does: a quoted `"4"` or
