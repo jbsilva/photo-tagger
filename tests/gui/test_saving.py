@@ -182,6 +182,65 @@ def test_remove_and_clear_stop_when_a_run_starts_during_the_question(
     window.runs._pending_pass = None  # noqa: SLF001
 
 
+@pytest.mark.parametrize("action", ["remove", "clear"])
+def test_remove_and_clear_ask_again_about_work_done_during_the_question(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    """A short watch batch can start and end behind the question, which did not count its photo."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    window.library.add_inputs([a, b] if action == "remove" else [a], picked=True)
+    window._items[str(a)].edited_fields.add("title")  # noqa: SLF001
+    asked: list[str] = []
+
+    def question(_parent: object, _title: str, text: str, *_a: object) -> object:
+        asked.append(text)
+        if len(asked) > 1:
+            return QMessageBox.StandardButton.No
+        window.library.add_inputs([b], picked=True)  # the watch adds what it finds
+        window._items[str(b)].proposal = ProposalSnapshot()  # noqa: SLF001
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    if action == "remove":
+        window.library.remove_items([str(a), str(b)])
+    else:
+        window.library.clear()
+
+    assert ["1 photo has" in asked[0], "2 photos have" in asked[-1]] == [True, True]
+    assert set(window._items) == {str(a), str(b)}  # noqa: SLF001
+
+
+def test_remove_asks_again_about_a_photo_replaced_during_the_question(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The watch gives a replaced file a new row, and the work on that row was not counted."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    window.library.add_inputs([a, b], picked=True)
+    window._items[str(a)].edited_fields.add("title")  # noqa: SLF001
+    asked: list[str] = []
+
+    def question(_parent: object, _title: str, text: str, *_a: object) -> object:
+        asked.append(text)
+        if len(asked) > 1:
+            return QMessageBox.StandardButton.No
+        window.library.drop_replaced([b])
+        window.library.add_inputs([b], picked=True)
+        window._items[str(b)].proposal = ProposalSnapshot()  # noqa: SLF001
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    window.library.remove_items([str(a), str(b)])
+
+    assert len(asked) == 2  # noqa: PLR2004
+    assert "2 photos have" in asked[1]
+    assert set(window._items) == {str(a), str(b)}  # noqa: SLF001
+
+
 def test_select_by_status_checks_only_the_photos_without_a_copyright(
     window: gui.MainWindow,
     tmp_path: Path,

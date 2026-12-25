@@ -976,7 +976,7 @@ class LibraryPanel(QWidget):
         if not keys:
             return
         items = self._host.items
-        if not self._confirm_discard([items[key] for key in keys if key in items]):
+        if not self._confirm_discard(lambda: [items[key] for key in keys if key in items]):
             return
         # The question is modal: a watch batch or the pass timer may have started a run meanwhile.
         if self._busy_refused(busy_message):
@@ -1015,28 +1015,34 @@ class LibraryPanel(QWidget):
         self.status.emit(message)
         return True
 
-    def _confirm_discard(self, items: list[PhotoItem]) -> bool:
+    def _confirm_discard(self, items: Callable[[], Iterable[PhotoItem]]) -> bool:
         """
         Ask before dropping photos that hold unsaved proposals or edits; True to go ahead.
 
         Closing the window asked, but Remove and Clear List dropped that work without a word, a
-        search-hidden photo inside a removed folder included.
+        search-hidden photo inside a removed folder included. A short watch batch can start and end
+        while the question is open, and give a replaced file a new item, so *items* is asked and
+        counted again after each answer: a yes covers only as many as the question named.
         """
         self._host.commit_current()
-        if not (unsaved := unsaved_count(items)):
-            return True
-        reply = QMessageBox.question(
-            self,
-            _("Unsaved changes"),
-            ngettext(
-                "{n} photo has a proposal or edits that have not been saved. Remove it anyway?",
-                "{n} photos have proposals or edits that have not been saved. Remove them anyway?",
-                unsaved,
-            ).format(n=unsaved),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return reply == QMessageBox.StandardButton.Yes
+        confirmed = 0
+        while (unsaved := unsaved_count(items())) > confirmed:
+            reply = QMessageBox.question(
+                self,
+                _("Unsaved changes"),
+                ngettext(
+                    "{n} photo has a proposal or edits that have not been saved. Remove it anyway?",
+                    "{n} photos have proposals or edits that have not been saved. Remove them "
+                    "anyway?",
+                    unsaved,
+                ).format(n=unsaved),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return False
+            confirmed = unsaved
+        return True
 
     def _forget_items(self, keys: list[str]) -> None:
         """Drop each key from the list, from every cache holding its pixels, and from the view."""
@@ -1060,7 +1066,7 @@ class LibraryPanel(QWidget):
         busy_message = _("Cancel the run in flight before clearing the list.")
         if self._busy_refused(busy_message):
             return
-        if not self._confirm_discard(list(self._host.items.values())):
+        if not self._confirm_discard(self._host.items.values):
             return
         # The question is modal: a run may have started while it was open.
         if self._busy_refused(busy_message):

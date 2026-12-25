@@ -178,6 +178,8 @@ This file lists all notable changes to this project. The format follows the
   the model's own keywords instead.
 - GUI: a save no longer says that a cleared title is gone when the photo's files could not be read
   as it was opened. The photo is read again the next time.
+- GUI: **Remove** and **Clear List** ask again when a watch generated more photos while their
+  question was open; those proposals were dropped without a word.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not
