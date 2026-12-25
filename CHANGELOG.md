@@ -98,6 +98,8 @@ This file lists all notable changes to this project. The format follows the
   block into UTF-8. The accented letter and the mark after it became one foreign letter.
 - A keyword such as `Łódź` keeps its letters in IPTC also when the block has accented text in a
   field of another program (`OwnerID`, `DocumentNotes`). Only the XMP copy was whole.
+- `set` writes the photos it can read when one of the batch is damaged, and names every photo it
+  cannot read. Before, one empty file failed them all.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

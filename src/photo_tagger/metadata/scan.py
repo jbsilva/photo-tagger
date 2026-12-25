@@ -25,13 +25,13 @@ from photo_tagger.metadata.exiftool_io import (
     images_for_block,
     managed_helper,
     safe_exiftool_path,
+    unread_images,
 )
 from photo_tagger.metadata.tags import (
     FIELD_PRESENCE_TAGS,
     KEYWORD_TAG_TO_FIELD,
     PRESENCE_BATCH_SIZE,
     TAGGED_INDICATOR_TAGS,
-    block_damage,
 )
 from photo_tagger.models import KeywordSet
 
@@ -109,29 +109,6 @@ def find_live_photo_videos(
     }
 
 
-def _unknown_images(
-    blocks: list[dict[str, Any]],
-    target_to_images: dict[Path, list[Path]],
-) -> set[Path]:
-    """
-    Return the images whose files did not all answer cleanly.
-
-    One missing or damaged block, of the photo or its sidecar, makes what the image holds unknown.
-    """
-    answered: set[Path] = set()
-    unknown: set[Path] = set()
-    for block in blocks:
-        images = images_for_block(block, target_to_images)
-        if block_damage(block) is not None:
-            unknown.update(images)
-        elif images:
-            answered.add(Path(str(block.get("SourceFile", ""))))
-    for target, images in target_to_images.items():
-        if target not in answered:
-            unknown.update(images)
-    return unknown
-
-
 def _read_field_presence(
     paths: list[Path],
     *,
@@ -157,7 +134,7 @@ def _read_field_presence(
         logger.exception("failed_to_open_exiftool_for_field_presence", error=exiftool_reason(exc))
         return {}
 
-    unknown = _unknown_images(blocks, target_to_images)
+    unknown = unread_images(blocks, target_to_images)
     for block in blocks:
         images = [i for i in images_for_block(block, target_to_images) if i not in unknown]
         if not images:

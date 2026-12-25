@@ -32,6 +32,7 @@ from photo_tagger.metadata.tags import (
     MINOR_ERROR_MARKER,
     TAG_EXIFTOOL_ERROR,
     TAG_EXIFTOOL_WARNING,
+    block_damage,
 )
 from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
@@ -355,6 +356,28 @@ def images_for_block(
     if not source_file:
         return []
     return target_to_images.get(Path(str(source_file)), [])
+
+
+def unread_images(
+    blocks: list[dict[str, Any]],
+    target_to_images: dict[Path, list[Path]],
+) -> dict[Path, str]:
+    """
+    Return each image whose files did not all answer cleanly, with the reason.
+
+    One missing or damaged block, of the photo or its sidecar, makes what the image holds unknown.
+    ExifTool can leave a file out of its answer (gone in the middle of the read), and a damaged
+    sidecar reads as a block with no tags. Taken for "nothing there", both would let a write replace
+    what the file holds.
+    """
+    problems = {Path(str(block.get("SourceFile", ""))): block_damage(block) for block in blocks}
+    unread: dict[Path, str] = {}
+    for target, images in target_to_images.items():
+        problem = problems.get(target, "ExifTool returned nothing for it")
+        if problem is not None:
+            for image in images:
+                unread.setdefault(image, f"{target.name}: {problem}")
+    return unread
 
 
 def salvage_partial_json(

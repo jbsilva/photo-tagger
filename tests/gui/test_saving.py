@@ -2320,13 +2320,15 @@ def test_save_worker_skips_only_the_photo_whose_notice_cannot_be_read(
     """An unreadable notice would be taken for none and written over; the other photo saves."""
     _patch_gui(monkeypatch, "managed_helper", lambda _et: nullcontext(None))
     good, bad = tmp_path / "good.jpg", tmp_path / "bad.jpg"
-    strict_flags: list[bool] = []
 
-    def fake_sources(paths: list[Path], _tags: object, **kwargs: object) -> dict[Path, object]:
-        strict_flags.append(bool(kwargs.get("strict")))
-        if bad in paths:
-            msg = "bad.xmp: format error"
-            raise MetadataReadError(msg)
+    def fake_sources(
+        _paths: list[Path],
+        _tags: object,
+        *,
+        unreadable: dict[Path, str],
+        **_kwargs: object,
+    ) -> dict[Path, object]:
+        unreadable[bad] = "bad.xmp: format error"
         return {good: _taken(2011)}
 
     _patch_gui(monkeypatch, "read_field_sources", fake_sources)
@@ -2353,7 +2355,6 @@ def test_save_worker_skips_only_the_photo_whose_notice_cannot_be_read(
 
     worker.run()
 
-    assert all(strict_flags)
     assert written == ["good.jpg"]
     assert results == {"good.jpg": True, "bad.jpg": False}
 

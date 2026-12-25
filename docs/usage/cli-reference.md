@@ -380,6 +380,10 @@ flags, with the meanings they have everywhere else:
 The command records every write, so `photo-tagger undo` puts back a run that went to the wrong
 folder. `--dry-run` prints the tags for each photo and writes none.
 
+If `set` cannot read a photo (an empty file, a damaged sidecar), it does not write to it, because a
+notice that it cannot see would be lost. It names the photo, writes the others, and ends with exit
+status 1.
+
 ### Reading metadata back
 
 `photo-tagger show` prints what a photo already carries and changes nothing. Every line names the

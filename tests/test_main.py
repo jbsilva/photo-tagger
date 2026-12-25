@@ -49,7 +49,7 @@ from photo_tagger.cli.options import (
     to_pacing_plan,
     to_telemetry_settings,
 )
-from photo_tagger.errors import BatchError, DiscoveryError, MetadataReadError, ProviderError
+from photo_tagger.errors import BatchError, DiscoveryError, ProviderError
 from photo_tagger.metadata import (
     SOURCE_SIDECAR,
     FieldReading,
@@ -3279,27 +3279,32 @@ def test_a_stopped_set_says_what_it_wrote_and_where_undo_finds_it(
     assert "Stopped" in out.err
 
 
+def _cannot_read(
+    paths: list[Path],
+    _tags: object,
+    *,
+    unreadable: dict[Path, str],
+    **_kwargs: object,
+) -> dict[Path, FieldSources]:
+    """Stand in for read_field_sources when every photo has a sidecar that does not parse."""
+    unreadable.update(dict.fromkeys(paths, "img.xmp: format error"))
+    return {}
+
+
 def test_set_dry_run_refuses_a_photo_whose_notice_cannot_be_read(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The preview read loosely, and showed a write over a notice the real run refuses to touch."""
     image = _make_jpeg(tmp_path / "img.cr3")
-    strict_flags: list[object] = []
-
-    def strict_read(*_args: object, **kwargs: object) -> object:
-        strict_flags.append(kwargs.get("strict"))
-        msg = "img.xmp: format error"
-        raise MetadataReadError(msg)
 
     with (
-        patch.object(cli_fields, "read_field_sources", side_effect=strict_read),
+        patch.object(cli_fields, "read_field_sources", side_effect=_cannot_read),
         pytest.raises(SystemExit) as exit_info,
     ):
         main_module.app(["set", "--input", str(image), "--artist", "Ada", "--dry-run"])
 
     assert exit_info.value.code == 1
-    assert strict_flags == [True]
     assert "format error" in capsys.readouterr().err
 
 
@@ -5070,11 +5075,7 @@ def test_set_writes_nothing_when_it_cannot_read_what_to_preserve(tmp_path: Path)
     """
     image = _make_jpeg(tmp_path / "img.jpg")
     with (
-        patch.object(
-            cli_fields,
-            "read_field_sources",
-            side_effect=MetadataReadError("exiftool died"),
-        ),
+        patch.object(cli_fields, "read_field_sources", side_effect=_cannot_read),
         patch.object(cli_fields, "write_photo") as write,
         pytest.raises(SystemExit) as stopped,
     ):

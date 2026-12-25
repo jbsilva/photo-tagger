@@ -1,8 +1,9 @@
 """Single-photo and targeted metadata reads via ExifTool."""
 
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
-lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from collections.abc import Container, Iterable, Mapping, Sequence
 lazy from datetime import datetime
 
 from exiftool.exceptions import ExifToolExecuteError
@@ -54,6 +55,7 @@ from photo_tagger.metadata.exiftool_io import (
     safe_exiftool_path,
     safe_exiftool_paths,
     salvage_partial_json,
+    unread_images,
 )
 from photo_tagger.metadata.tags import (
     DESCRIPTION_TAGS,
@@ -66,7 +68,6 @@ from photo_tagger.metadata.tags import (
     SOURCE_SIDECAR,
     TAGGED_INDICATOR_TAGS,
     TITLE_TAGS,
-    block_damage,
 )
 from photo_tagger.models import KeywordSet
 
@@ -203,45 +204,6 @@ def read_metadata_sources(
     return sources
 
 
-def _refuse_skipped_targets(paths: list[Path]) -> None:
-    """
-    Raise when a file of *paths* has a name the batch read skips as unsafe (a newline, a NUL).
-
-    The skip keeps one odd name from blinding a whole scan, but a strict read answered "no tags" for
-    that photo, and the write after it replaced a notice it had never seen.
-    """
-    for path in paths:
-        for target in exiftool_io.metadata_targets(path):
-            try:
-                safe_exiftool_path(target)
-            except ValueError as exc:
-                msg = f"Could not read the tags already on {path.name}: {exc}"
-                raise MetadataReadError(msg) from exc
-
-
-def _damaged_block(blocks: list[dict[str, Any]]) -> str | None:
-    """Name the first file ExifTool could not parse (see :func:`block_damage`), or None."""
-    for block in blocks:
-        if (damage := block_damage(block)) is not None:
-            return f"{Path(str(block.get('SourceFile', ''))).name}: {damage}"
-    return None
-
-
-def _unread_target(targets: Sequence[str], blocks: list[dict[str, Any]]) -> str | None:
-    """
-    Name the first of *targets* that came back without a block, or None.
-
-    ExifTool leaves a file it cannot open (no permission, gone mid-read) out of its answer, and
-    exits 1. The salvage keeps the other blocks, so a strict read must look for the gap itself: a
-    missing sidecar block reads as "no keywords" and the write would replace them.
-    """
-    returned = {Path(str(block.get("SourceFile", ""))) for block in blocks}
-    for target in targets:
-        if Path(target) not in returned and Path(safe_exiftool_path(target)) not in returned:
-            return f"{Path(target).name}: ExifTool returned nothing for it"
-    return None
-
-
 def read_image_context(
     image_path: Path,
     *,
@@ -304,10 +266,9 @@ def read_image_context(
         logger.exception("failed_to_read_image_context", error=exiftool_reason(exc))
         return ImageContext()
 
-    # A damaged sidecar reads as a block with no tags at all, which looks like a photo with nothing
-    # on it. Only ExifTool's own complaint tells the two apart.
-    if strict and (problem := _damaged_block(blocks) or _unread_target(targets, blocks)):
-        msg = f"Could not read the metadata already on {image_path.name}: {problem}"
+    unread = unread_images(blocks, {Path(target): [image_path] for target in targets})
+    if strict and unread:
+        msg = f"Could not read the metadata already on {image_path.name}: {unread[image_path]}"
         raise MetadataReadError(msg)
 
     ordered = sidecar_first(blocks)
@@ -442,12 +403,39 @@ def read_capture_times(
     return times
 
 
+def _drop_unreadable(
+    paths: list[Path],
+    unreadable: dict[Path, str],
+    listed: Container[Path],
+) -> list[Path]:
+    """
+    Move the photos that cannot be read at all from *paths* to *unreadable*, with the reason.
+
+    A photo that is gone can still have a sidecar, which alone would pass for the whole answer. The
+    batch read skips a name with a newline, which would pass for a photo with no tags. *listed*
+    holds the files ExifTool is asked for. It decides, not a new look at the disk: a photo that goes
+    later is missing from ExifTool's answer, and one that comes back later was never asked for.
+    """
+    kept: list[Path] = []
+    for path in paths:
+        try:
+            safe_exiftool_path(path)  # a sidecar has the same folder and stem
+        except ValueError as exc:
+            unreadable[path] = str(exc)
+            continue
+        if path not in listed:
+            unreadable[path] = "the file is gone"
+            continue
+        kept.append(path)
+    return kept
+
+
 def read_field_sources(
     image_paths: Iterable[Path],
     tags: Sequence[str],
     *,
     et: ExifToolLike | None = None,
-    strict: bool = False,
+    unreadable: dict[Path, str] | None = None,
 ) -> dict[Path, FieldSources]:
     """
     Read *tags* from every photo in *image_paths* and its sidecar, in one batched exiftool call.
@@ -456,34 +444,45 @@ def read_field_sources(
     pipeline reads the same tags with the rest of a photo's context instead (see
     :func:`read_image_context`). Every input path gets an answer, empty when the read failed.
 
-    With *strict*, a failed read raises :class:`~photo_tagger.errors.MetadataReadError` instead: a
-    caller that writes next would take "empty" for "nothing to keep" and overwrite the notices.
+    A caller that writes next passes *unreadable*: it would take "empty" for "nothing to keep" and
+    overwrite the notices. Each photo that could not be read in full then goes there, with the
+    reason, and gets no answer. The other photos are not affected.
     """
     paths = list(image_paths)
+    targets, target_to_images = build_target_index(paths) if tags else ([], {})
+    if tags and unreadable is not None:
+        paths = _drop_unreadable(paths, unreadable, target_to_images)
+        # The sidecar of a dropped photo is not asked for: its damage would fail the others.
+        readable = set(paths)
+        target_to_images = {
+            target: kept
+            for target, images in target_to_images.items()
+            if (kept := [image for image in images if image in readable])
+        }
+        targets = [target for target in targets if Path(target) in target_to_images]
     answers = {path: FieldSources() for path in paths}
-    if not tags:
-        return answers
-    targets, target_to_images = build_target_index(paths)
-    if strict and (missing := [path for path in paths if not path.exists()]):
-        msg = f"Could not read the tags already on {missing[0].name}: the file is gone"
-        raise MetadataReadError(msg)
-    if strict:
-        _refuse_skipped_targets(paths)
     if not targets:
         return answers
     try:
         blocks = batched_get_tags(et, files=targets, tags=list(tags))
     except EXIFTOOL_ERRORS as exc:
-        if strict:
-            msg = f"Could not read the tags already on the photos: {exiftool_reason(exc)}"
-            raise MetadataReadError(msg) from exc
-        logger.exception("failed_to_read_field_sources", error=exiftool_reason(exc))
-        return answers
-    if strict and (problem := _damaged_block(blocks) or _unread_target(targets, blocks)):
-        msg = f"Could not read the tags already on the photos: {problem}"
-        raise MetadataReadError(msg)
-    per_photo: dict[Path, list[dict[str, Any]]] = {path: [] for path in paths}
+        if unreadable is None:
+            logger.exception("failed_to_read_field_sources", error=exiftool_reason(exc))
+            return answers
+        if len(paths) == 1:
+            unreadable[paths[0]] = exiftool_reason(exc)
+            return {}
+        # The call failed as a whole and names no photo, so ask for each one alone.
+        alone: dict[Path, FieldSources] = {}
+        for path in paths:
+            alone |= read_field_sources([path], tags, et=et, unreadable=unreadable)
+        return alone
+    if unreadable is not None:
+        unread = unread_images(blocks, target_to_images)
+        unreadable.update(unread)
+        paths = [path for path in paths if path not in unread]
+    per_photo: defaultdict[Path, list[dict[str, Any]]] = defaultdict(list)
     for block in blocks:
         for path in images_for_block(block, target_to_images):
             per_photo[path].append(block)
-    return {path: field_values(found, tags) for path, found in per_photo.items()}
+    return {path: field_values(per_photo[path], tags) for path in paths}

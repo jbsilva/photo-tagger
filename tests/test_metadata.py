@@ -54,6 +54,7 @@ from photo_tagger.metadata import (
     read_caption_values,
     read_capture_times,
     read_content_hash,
+    read_field_sources,
     read_fields,
     read_image_context,
     read_keyword_sets,
@@ -2738,8 +2739,6 @@ def test_field_sources_written_adds_the_photo_to_a_sidecar_unless_opted_out() ->
 
 def test_read_field_sources_answers_every_photo_even_when_the_read_fails(tmp_path: Path) -> None:
     """A failed read leaves the photos undated rather than stopping the write."""
-    from photo_tagger.metadata import read_field_sources  # noqa: PLC0415
-
     image = tmp_path / "a.jpg"
     image.write_bytes(b"x")
     assert read_field_sources([image], ())[image].values == {}
@@ -3551,10 +3550,112 @@ def test_a_strict_field_read_refuses_a_name_it_cannot_send(tmp_path: Path) -> No
     photo = tmp_path / "a\nb.jpg"
     photo.write_text("x")
 
-    from photo_tagger.metadata import read_field_sources  # noqa: PLC0415
+    unreadable: dict[Path, str] = {}
+    assert read_field_sources([photo], ["XMP:Rights"], unreadable=unreadable) == {}
+    assert "newline" in unreadable[photo]
 
-    with pytest.raises(MetadataReadError, match="newline"):
-        read_field_sources([photo], ["XMP:Rights"], strict=True)
+
+def test_a_read_that_fails_as_a_whole_asks_for_each_photo_alone(tmp_path: Path) -> None:
+    """ExifTool names no photo when the whole call fails, and the good ones must still be read."""
+    good, bad = tmp_path / "good.jpg", tmp_path / "bad.jpg"
+    for photo in (good, bad):
+        photo.write_text("x")
+
+    def get_tags(files: list[str], **_kwargs: object) -> list[dict[str, str]]:
+        if str(bad) in files:
+            raise ExifToolExecuteError(1, "", "Error: bad name", [])
+        return [{"SourceFile": name, "XMP:Rights": "(c) Ada"} for name in files]
+
+    helper = _fake_helper()
+    helper.get_tags.side_effect = get_tags
+    unreadable: dict[Path, str] = {}
+
+    # Named twice, the bad one must not come back as read and empty the second time.
+    found = read_field_sources([bad, good, bad], ["XMP:Rights"], et=helper, unreadable=unreadable)
+
+    assert {path: sources.values for path, sources in found.items()} == {
+        good: {"XMP:Rights": "(c) Ada"},
+    }
+    assert unreadable == {bad: "Error: bad name"}
+
+
+def test_the_sidecar_of_a_photo_that_is_gone_is_not_read(tmp_path: Path) -> None:
+    """Asked for with the rest, a damaged one failed the healthy photo that was left alone."""
+    gone, good = tmp_path / "gone.jpg", tmp_path / "good.jpg"
+    good.write_text("x")
+    (tmp_path / "gone.xmp").write_text("x")
+
+    def get_tags(files: list[str], **_kwargs: object) -> list[dict[str, str]]:
+        if files != [str(good)]:
+            raise ExifToolExecuteError(1, "", "Error: bad sidecar", [])
+        return [{"SourceFile": str(good), "XMP:Rights": "(c) Ada"}]
+
+    helper = _fake_helper()
+    helper.get_tags.side_effect = get_tags
+    unreadable: dict[Path, str] = {}
+
+    found = read_field_sources([gone, good], ["XMP:Rights"], et=helper, unreadable=unreadable)
+
+    assert [sources.values for sources in found.values()] == [{"XMP:Rights": "(c) Ada"}]
+    assert unreadable == {gone: "the file is gone"}
+
+
+@pytest.mark.parametrize("sidecar", [False, True])
+def test_a_photo_that_goes_while_its_files_are_listed_is_not_one_without_tags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    sidecar: bool,
+) -> None:
+    """An empty answer, or the sidecar's alone, would let a save replace the photo's notice."""
+    photo = tmp_path / "a.jpg"
+    photo.write_text("x")
+    if sidecar:
+        (tmp_path / "a.xmp").write_text("x")
+
+    def list_then_lose_it(path: Path) -> list[str]:
+        targets = metadata_targets(path)
+        path.unlink(missing_ok=True)
+        return targets
+
+    monkeypatch.setattr("photo_tagger.metadata.exiftool_io.metadata_targets", list_then_lose_it)
+    helper = _fake_helper()
+    helper.get_tags.side_effect = lambda files, **_kwargs: [
+        {"SourceFile": name} for name in files if Path(name).exists()
+    ]
+    unreadable: dict[Path, str] = {}
+
+    assert read_field_sources([photo], ["XMP:Rights"], et=helper, unreadable=unreadable) == {}
+    assert list(unreadable) == [photo]
+
+
+@pytest.mark.parametrize("sidecar", [False, True])
+def test_a_photo_that_comes_back_after_its_files_are_listed_is_not_one_without_tags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    sidecar: bool,
+) -> None:
+    """Another program can delete a photo and write it again: ExifTool was never asked for it."""
+    photo = tmp_path / "a.jpg"
+    if sidecar:
+        (tmp_path / "a.xmp").write_text("x")
+
+    def list_then_bring_it_back(path: Path) -> list[str]:
+        targets = metadata_targets(path)
+        path.write_text("x")
+        return targets
+
+    monkeypatch.setattr(
+        "photo_tagger.metadata.exiftool_io.metadata_targets",
+        list_then_bring_it_back,
+    )
+    helper = _fake_helper()
+    helper.get_tags.side_effect = lambda files, **_kwargs: [{"SourceFile": name} for name in files]
+    unreadable: dict[Path, str] = {}
+
+    assert read_field_sources([photo], ["XMP:Rights"], et=helper, unreadable=unreadable) == {}
+    assert unreadable == {photo: "the file is gone"}
 
 
 def test_an_empty_change_saves_without_touching_a_file(tmp_path: Path) -> None:

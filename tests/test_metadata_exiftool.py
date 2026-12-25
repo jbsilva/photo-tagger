@@ -23,6 +23,7 @@ from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 from loguru import logger
 from PIL import Image
 
+from photo_tagger.cli import app as main_module
 from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL, SidecarMode
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
@@ -1577,6 +1578,13 @@ def test_a_strict_read_still_takes_a_healthy_photo_with_no_tags(tmp_path: Path) 
     assert read_image_context(img, strict=True).existing_keywords.is_empty()
 
 
+def _why_unreadable(photo: Path) -> str:
+    """Return the reason a read before a write gives for *photo*, which must get no answer."""
+    unreadable: dict[Path, str] = {}
+    assert read_field_sources([photo], ["XMP:Rights"], unreadable=unreadable) == {}
+    return unreadable[photo]
+
+
 @pytest.mark.skipif(
     sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
     reason="mode 0 blocks no read on Windows, nor for root",
@@ -1591,8 +1599,7 @@ def test_a_strict_read_refuses_a_sidecar_it_cannot_open(tmp_path: Path) -> None:
     try:
         with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
             read_image_context(img, strict=True)
-        with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
-            read_field_sources([img], ["XMP:Rights"], strict=True)
+        assert "IMG.xmp" in _why_unreadable(img)
     finally:
         sidecar.chmod(0o600)
 
@@ -1603,8 +1610,7 @@ def test_a_strict_read_refuses_a_sidecar_of_nul_bytes(tmp_path: Path) -> None:
     (tmp_path / "IMG.xmp").write_bytes(b"\0" * 64)
     with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
         read_image_context(img, strict=True)
-    with pytest.raises(MetadataReadError, match=r"IMG\.xmp"):
-        read_field_sources([img], ["XMP:Rights"], strict=True)
+    assert "IMG.xmp" in _why_unreadable(img)
 
 
 def test_a_strict_field_read_refuses_a_truncated_sidecar(tmp_path: Path) -> None:
@@ -1614,8 +1620,41 @@ def test_a_strict_field_read_refuses_a_truncated_sidecar(tmp_path: Path) -> None
         '<?xpacket begin=""?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>',
         encoding="utf-8",
     )
-    with pytest.raises(MetadataReadError, match="format error"):
-        read_field_sources([img], ["XMP:Rights"], strict=True)
+    assert "format error" in _why_unreadable(img)
+
+
+def test_set_writes_the_readable_photos_of_a_batch(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One empty file among the photos failed them all, and only the first bad one was named."""
+    good = _write_jpeg(tmp_path / "good.jpg")
+    for name in ("empty1.jpg", "empty2.jpg"):
+        (tmp_path / name).touch()
+    command = ["set", "--input", str(tmp_path), "--copyright", "(c) Ada", "--embed-in-photo"]
+
+    untouched = good.read_bytes()
+    with pytest.raises(SystemExit) as stopped:
+        main_module.app([*command, "--dry-run"])
+    assert stopped.value.code == 1
+    out = capsys.readouterr()
+    assert "(c) Ada" in out.out
+    assert good.read_bytes() == untouched
+    named = out.err.replace("\n", "")
+    assert "empty1.jpg: File is empty" in named
+    assert "empty2.jpg: File is empty" in named
+
+    with pytest.raises(SystemExit) as stopped:
+        main_module.app(command)
+    assert stopped.value.code == 1
+    out = capsys.readouterr()
+    assert "Wrote 1 of 3 photo(s)" in out.out
+    assert "2 failed" in out.err
+    preview = out.err.replace("\n", "")
+    assert "empty1.jpg: File is empty" in preview
+    assert "empty2.jpg: File is empty" in preview
+    [notice] = read_fields(good, [spec for spec in SHOWN_FIELDS if spec.label == "Copyright"])
+    assert notice.value == "(c) Ada"
 
 
 def test_a_strict_read_refuses_a_photo_that_is_gone(tmp_path: Path) -> None:

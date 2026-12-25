@@ -535,20 +535,11 @@ class SaveWorker(QObject):
         if fields is None or fields.is_empty:
             return {}, set()
         paths = [job.path for job in self._jobs]
-        try:
-            return read_field_sources(paths, fields.source_tags, et=helper, strict=True), set()
-        except MetadataReadError:
-            pass
-        # One unreadable photo must not cost the rest of the batch, so read them one by one.
-        sources: dict[Path, FieldSources] = {}
-        unreadable: set[Path] = set()
-        for path in paths:
-            try:
-                sources |= read_field_sources([path], fields.source_tags, et=helper, strict=True)
-            except MetadataReadError as exc:
-                logger.warning("gui_field_read_failed", file=path.name, error=str(exc))
-                unreadable.add(path)
-        return sources, unreadable
+        unreadable: dict[Path, str] = {}
+        sources = read_field_sources(paths, fields.source_tags, et=helper, unreadable=unreadable)
+        for path, reason in unreadable.items():
+            logger.warning("gui_field_read_failed", file=path.name, error=reason)
+        return sources, set(unreadable)
 
     def _write_all(self, helper: ExifToolLike) -> None:
         """Write each job in turn, one photo's failure never stopping the rest."""

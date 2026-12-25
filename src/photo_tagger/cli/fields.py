@@ -56,7 +56,6 @@ from photo_tagger.discovery import discover_batch
 from photo_tagger.errors import (
     DiscoveryError,
     FieldError,
-    MetadataReadError,
     PhotoTaggerError,
 )
 from photo_tagger.fields import SHOWN_FIELDS, ExtraFields
@@ -271,15 +270,23 @@ def _write_fields(
     they happen, so a Ctrl-C still leaves the count of what was written.
     """
     with managed_helper(None) as helper:
-        try:
-            # Strict: an empty answer reads as "nothing to keep", and --preserve-copyright would
-            # then overwrite the notices it was asked to protect.
-            sources = read_field_sources(image_files, fields.source_tags, et=helper, strict=True)
-        except MetadataReadError as exc:
-            logger.error("field_sources_read_failed", error=str(exc))
-            tally.failed.extend(image_files)
-            return
+        unreadable: dict[Path, str] = {}
+        sources = read_field_sources(
+            image_files,
+            fields.source_tags,
+            et=helper,
+            unreadable=unreadable,
+        )
         for image_file in image_files:
+            if image_file in unreadable:
+                # Written blind, --preserve-copyright would replace the notice it must protect.
+                logger.error(
+                    "field_sources_read_failed",
+                    file=str(image_file),
+                    error=unreadable[image_file],
+                )
+                tally.failed.append(image_file)
+                continue
             missing: list[str] = []
             extra = _resolve_for(fields, image_file, sources[image_file], output, skipped=missing)
             tally.skipped += bool(missing)
@@ -422,7 +429,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     note_videos_get_sidecars(errors, image_files, resolve_sidecar_mode(output))
     if dry_run:
         try:
-            _preview_fields(console, image_files, fields, output)
+            _preview_fields(console, errors, image_files, fields, output)
         except FileNotFoundError as exc:
             _stop_on_missing_file(errors, exc)
         except PhotoTaggerError as exc:
@@ -550,15 +557,29 @@ def _refuse_fields_no_target_can_hold(
 
 def _preview_fields(
     console: Console,
+    errors: Console,
     image_files: list[Path],
     fields: ExtraFields,
     output: OutputConfig,
 ) -> None:
-    """Print the tags each photo would get under ``--dry-run``, without opening it for writing."""
+    """
+    Print the tags each photo would get under ``--dry-run``, without opening it for writing.
+
+    A photo that the real run would refuse to touch is named as an error, and exits 1 as there.
+    """
+    unreadable: dict[Path, str] = {}
     with managed_helper(None) as helper:
-        # Strict like the write: a preview of a notice the real run would refuse to touch misleads.
-        sources = read_field_sources(image_files, fields.source_tags, et=helper, strict=True)
+        sources = read_field_sources(
+            image_files,
+            fields.source_tags,
+            et=helper,
+            unreadable=unreadable,
+        )
     for image_file in image_files:
+        if image_file in unreadable:
+            reason = escape_markup(f"{image_file}: {unreadable[image_file]}")
+            errors.print(f"[red]Could not read the tags already on {reason}[/red]")
+            continue
         console.print(str(image_file), style="bold", markup=False)
         table = _two_column_table("Tag", "Value")
         # One row per tag, as the write sends them: two spellings of one tag are one write.
@@ -566,3 +587,5 @@ def _preview_fields(
         for tag, value in one_spelling_each(resolved).items():
             table.add_row(Text(tag), Text(value))
         console.print(table)
+    if unreadable:
+        raise SystemExit(1)
