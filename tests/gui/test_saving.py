@@ -745,6 +745,26 @@ def test_an_undone_save_takes_the_shared_sidecar_off_the_raw_too(
     assert item.status == SAVED  # its own save was not undone
 
 
+def test_an_undo_leaves_an_unread_photo_unread(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The undo offered Save again for photos that no read had got through."""
+    _jpeg(tmp_path / "IMG.dng")
+    jpeg = _jpeg(tmp_path / "IMG.jpg")
+    window.library.extensions.setText("jpg,dng")
+    window.library.add_inputs([tmp_path])
+    items = window._items  # noqa: SLF001
+    for item in items.values():
+        item.metadata_unreadable, item.error = True, "not readable"
+
+    window._on_undone([str(jpeg)])  # noqa: SLF001
+
+    assert [(i.metadata_unreadable, i.error) for i in items.values()] == [
+        (True, "not readable"),
+    ] * 2
+
+
 def test_save_marks_failed_when_write_raises(
     window: gui.MainWindow,
     tmp_path: Path,

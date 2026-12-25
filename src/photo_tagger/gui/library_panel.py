@@ -1337,7 +1337,10 @@ class LibraryPanel(QWidget):
                 # an edit, and the next read keeps only the fields the file does not hold.
                 hold_edits_after_undo(item)
             item.save_failed = False
-            item.error = ""
+            if not item.metadata_unreadable:
+                # That mark and its reason stay: undo reads nothing, so only a read can say that
+                # the file is fine now. Until then, no save writes over what it may hold.
+                item.error = ""
             read_again.append(key)
         read_again.extend(photos_beside(self._host.items, images))
         for key in read_again:
@@ -1346,7 +1349,6 @@ class LibraryPanel(QWidget):
             item.has_sidecar = False
             self.scan.reread(key)  # the file changed, so read it again
             mark_for_reread(item)
-            item.metadata_unreadable = False
             self._host.refresh_status_cell(item)
         if read_again:
             self.scan.start()

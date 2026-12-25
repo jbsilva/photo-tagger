@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from photo_tagger.gui_state.items import (
+    FAILED,
     MetadataSnapshot,
     PhotoItem,
     normalized_text,
@@ -96,6 +97,8 @@ def _apply_context(
     captions: dict[str, list[CaptionValue]],
 ) -> None:
     """Take the existing metadata of a photo read for the first time (or again after a save)."""
+    if item.metadata_unreadable and item.status != FAILED:
+        item.error = ""  # why the last read failed
     item.metadata_unreadable = False
     # Every caption value, not just the winning one: the pane names what a sidecar shadows.
     item.existing_caption_sources = captions

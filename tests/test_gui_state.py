@@ -4604,6 +4604,17 @@ def test_apply_open_reads_keeps_what_the_photo_already_has() -> None:
     assert item.existing_caption_sources == {}
 
 
+def test_a_read_that_works_drops_the_reason_of_the_one_before() -> None:
+    """The report showed "bad file" for a photo that reads well by now."""
+    from photo_tagger.gui_state.opening import OpenReads, apply_open_reads  # noqa: PLC0415
+
+    item = PhotoItem(path=Path("/a.jpg"))
+    apply_open_reads(item, OpenReads(unreadable="bad file"))
+    apply_open_reads(item, OpenReads(context=_context(["Frog"])))
+
+    assert (item.metadata_unreadable, item.error, item.loaded) == (False, "", True)
+
+
 def _titled_in_photo() -> PhotoItem:
     """Return a photo whose title lives in the image file, read and on show, with it cleared."""
     item = PhotoItem(
