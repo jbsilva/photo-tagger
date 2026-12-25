@@ -554,6 +554,7 @@ class SaveWorker(QObject):
             resolved_job = job
             kept = False
             ok, targets = False, []
+            refused: list[Path] = []
             try:
                 if job.path not in unreadable:
                     changes = save_changes(job, self._options, sources)
@@ -564,6 +565,7 @@ class SaveWorker(QObject):
                         et=helper,
                         journal=self._journal,
                         seed_raws=self._seed_raws,
+                        on_refused=refused.append,
                     )
                     resolved_job = with_changes_landed(job, landed)
                     kept = landed.is_empty()
@@ -571,7 +573,7 @@ class SaveWorker(QObject):
                 logger.exception("gui_save_failed", file=job.path.name, error=str(exc))
                 ok, targets = False, []
             self._emitted += 1
-            resolved_job = with_targets_written(resolved_job, targets)
+            resolved_job = with_targets_written(resolved_job, targets, refused=bool(refused))
             self.file_done.emit(str(job.path), ok, resolved_job, kept)
 
 

@@ -213,9 +213,14 @@ class PhotoRetries:
         # How often each photo that failed in a batch was handed back.
         self._tries: dict[Path, int] = {}
 
-    def later(self, paths: Iterable[Path]) -> None:
-        """Offer *paths* again after the first wait, and count no try: their batch never ran."""
-        self._due.update(dict.fromkeys(paths, time.monotonic() + self._delay))
+    def later(self, paths: Iterable[Path], *, seconds: float | None = None) -> None:
+        """
+        Offer *paths* again after the first wait, and count no try: their batch never ran.
+
+        *seconds* is another wait: 0 for photos that only let a run before them go first.
+        """
+        wait = self._delay if seconds is None else seconds
+        self._due.update(dict.fromkeys(paths, time.monotonic() + wait))
 
     def failed(self, paths: Iterable[Path]) -> list[Path]:
         """

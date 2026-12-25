@@ -375,6 +375,22 @@ def failed_generations(items: Iterable[PhotoItem]) -> list[PhotoItem]:
     return [item for item in items if item.status == FAILED and not item.save_failed]
 
 
+def failed_saves(items: Iterable[PhotoItem]) -> list[PhotoItem]:
+    """
+    Return the photos whose save failed and may yet succeed.
+
+    Not one with a value that ExifTool refused: it would refuse it again, after one more write.
+    """
+    return [
+        item
+        for item in items
+        if item.status == FAILED
+        and item.save_failed
+        and not item.permanent_failure
+        and not item.metadata_unreadable
+    ]
+
+
 def extra_pass_status(name: str, count: int) -> str:
     """Say what a run about to ask the model again for part of its batch is doing."""
     if name == RERUN_FAILED:

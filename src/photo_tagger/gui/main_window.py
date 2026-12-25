@@ -307,6 +307,7 @@ class MainWindow(QMainWindow):
         self._watch.generate_requested.connect(
             lambda items: self._runs.run_generation(items, trigger=TRIGGER_WATCH),
         )
+        self._watch.save_requested.connect(self._runs.save_for_watch)
 
     def _init_worker_state(self) -> None:
         """

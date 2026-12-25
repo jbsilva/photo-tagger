@@ -497,7 +497,16 @@ class RunCoordinator(QObject):
             return
         self._run_save(targets)
 
-    def _run_save(self, items: list[PhotoItem]) -> None:
+    def save_for_watch(self, items: list[PhotoItem]) -> None:
+        """Write *items* again, whose save failed in a batch of a watch that saves."""
+        self._host.commit_current()
+        if refusal := self._host.save_refusal():
+            self.status.emit(refusal)
+            self._host.watch.retry_later(TRIGGER_WATCH, items)
+            return
+        self._run_save(items, trigger=TRIGGER_WATCH)
+
+    def _run_save(self, items: list[PhotoItem], *, trigger: str = TRIGGER_BATCH) -> None:
         """
         Write *items* on a background thread, reporting each file as it lands.
 
@@ -509,7 +518,7 @@ class RunCoordinator(QObject):
         if self.busy():
             return
         if self._host.usage.run is None:
-            self._host.start_run(JOB_SAVE, TRIGGER_BATCH, items)
+            self._host.start_run(JOB_SAVE, trigger, items)
         else:
             # The save a finished generation chains: part of that run.
             self._host.usage.run.save_begun(time.monotonic())

@@ -137,6 +137,8 @@ This file lists all notable changes to this project. The format follows the
   longer shows yours in its place, and a title that you typed goes on with the next save.
 - GUI: a save of a JPEG that makes the sidecar it shares with its RAW shows in the RAW's **Type**
   too, and a title cleared in the RAW alone no longer counts as gone while the sidecar has it.
+- GUI: a **Watch Folder** that saves also saves a photo again whose save failed, after the same
+  waits as `watch`. A share that was down only for the write cost the photo its tags.
 - GUI: a long save keeps a copyright notice that another app gave a later photo in the meantime. It
   read the notices of all photos at its start, and wrote yours over the new one.
 - GUI: a grid sorted by **Tagged** is in order again when the metadata scan is done.

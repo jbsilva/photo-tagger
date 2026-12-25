@@ -634,13 +634,15 @@ writes each photo straight away instead. Saving is opt-in, because reviewing bef
 point of the window. Turn it on for an unattended import, where it behaves like the CLI command. A
 photo that lands mid-run waits for the run already in flight, instead of starting a second one. A
 photo whose generation fails is tried again after 5 minutes, then after longer waits, up to 8 times,
-as in the CLI. It is not tried again after you press **Cancel**, and one whose *save* failed waits
-for you to save it. Photos that could not start because the prompt file or the vocabulary file
-cannot be read are tried again every 5 minutes. If you type in a photo before its turn comes, your
-text stays, and the model fills in only the other fields. When a new photo has the name of one that
-you moved away, it takes that one's row in the list. If the row still holds text that you did not
-save, the row stays, and the status bar names it: remove the row, then add the photo again. The menu
-entry becomes **Stop Watching** while a watch is running, and closing the window stops it.
+as in the CLI. With **Save it too**, a photo whose *save* failed is saved again after the same
+waits, with the text it has by then, and without a new model call. A photo is not tried again after
+you press **Cancel**, or when ExifTool refused one of its values. Photos that could not start
+because the prompt file or the vocabulary file cannot be read are tried again every 5 minutes. If
+you type in a photo before its turn comes, your text stays, and the model fills in only the other
+fields. When a new photo has the name of one that you moved away, it takes that one's row in the
+list. If the row still holds text that you did not save, the row stays, and the status bar names it:
+remove the row, then add the photo again. The menu entry becomes **Stop Watching** while a watch is
+running, and closing the window stops it.
 
 ### Be told when a run ends
 

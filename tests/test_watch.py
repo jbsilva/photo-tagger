@@ -102,6 +102,17 @@ def test_a_photo_that_always_fails_waits_longer_each_time_and_is_then_given_up(
     assert retries.seconds_to_next() == 300  # noqa: PLR2004 - the other's first wait
 
 
+def test_a_photo_that_only_let_others_go_first_is_due_at_once() -> None:
+    """It waited its turn already: another five minutes would be for nothing."""
+    photo, other = Path("a.jpg"), Path("b.jpg")
+    retries = PhotoRetries()
+
+    retries.later([photo], seconds=0)
+    retries.later([other])
+
+    assert retries.take_due() == [photo]
+
+
 def test_a_photo_that_no_longer_waits_starts_over_at_its_next_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from photo_tagger import gui
+from photo_tagger import gui, metadata
 from photo_tagger.cache import open_memory_cache
 from photo_tagger.errors import PromptFileError, ProviderError
 from photo_tagger.gui import (
@@ -67,6 +67,7 @@ from photo_tagger.gui_state.usage import (
     TRIGGER_BATCH,
     TRIGGER_WATCH,
 )
+from photo_tagger.metadata import FIELD_TITLE, WriteResult
 from photo_tagger.settings import load_defaults
 from photo_tagger.watch import PhotoRetries
 
@@ -386,6 +387,148 @@ def test_a_watch_generates_and_saves_a_failed_photo_once_the_server_is_back(
     window._watch._settings = None  # noqa: SLF001
 
     assert written["title"] == "T"
+
+
+def _watch_with_a_failed_save(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    results: list[WriteResult],
+) -> tuple[PhotoItem, list[str]]:
+    """Run a saving watch over one photo whose writes end in *results*, until its batch is over."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_save_helper(monkeypatch)
+    titles: list[str] = []
+
+    def write(_path: Path, _keywords: object, **kwargs: object) -> WriteResult:
+        titles.append(str(kwargs["title"]))
+        return results[len(titles) - 1]
+
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", write)
+    _use_services(window, _stub_generation(monkeypatch))
+    window._watch._retries = PhotoRetries(delay_seconds=0.2)  # noqa: SLF001
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=True)  # noqa: SLF001
+    window._watch._on_batch([photo])  # noqa: SLF001
+    _pump_until(lambda: not window.runs.busy())
+    item = window._items[str(photo)]  # noqa: SLF001
+    assert (item.status, item.save_failed) == (FAILED, True)
+    return item, titles
+
+
+def test_a_saving_watch_saves_a_photo_again_once_its_share_is_back(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A share down only for the write cost the photo its tags, though the CLI's watch goes on."""
+    results = [WriteResult.FAILED, WriteResult.FAILED, WriteResult.WRITTEN]
+    item, titles = _watch_with_a_failed_save(window, tmp_path, monkeypatch, results)
+    item.title, item.edited_fields = "Grandma", {FIELD_TITLE}
+    generated: list[object] = []
+    window._watch.generate_requested.connect(generated.append)  # noqa: SLF001
+
+    _pump_until(lambda: item.status == SAVED and not window.runs.busy())
+    window._watch._settings = None  # noqa: SLF001
+
+    assert titles == ["T", "Grandma", "Grandma"]
+    assert generated == []  # the answer is there: only the write is tried again
+
+
+def test_a_watch_does_not_save_again_what_exiftool_refused(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each more try rewrites the file, only to be refused the same value."""
+    _watch_with_a_failed_save(window, tmp_path, monkeypatch, [WriteResult.REFUSED])
+    window._watch._settings = None  # noqa: SLF001
+
+    assert window._watch._retries.seconds_to_next() is None  # noqa: SLF001
+
+
+def test_a_photo_due_for_a_new_answer_waits_for_the_save_that_is_due_too(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The window does one run at a time, and what it does not start must not be dropped."""
+    unsaved, failed = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _stub_save_helper(monkeypatch)
+    share_up = threading.Event()
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: share_up.wait(10))
+    _add_dir(window, {"a": unsaved, "b": failed})
+    for path in (unsaved, failed):
+        window._items[str(path)].status = FAILED  # noqa: SLF001
+    item = window._items[str(unsaved)]  # noqa: SLF001
+    item.title, item.edited_fields, item.save_failed = "Heron", {FIELD_TITLE}, True
+    watch = window._watch  # noqa: SLF001
+    watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=True)  # noqa: SLF001
+    watch._retries.later([unsaved, failed], seconds=0)  # noqa: SLF001
+    generated: list[tuple[list[str], str]] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda items, **_k: generated.append(([i.path.name for i in items], item.status)),
+    )
+
+    watch.take_queued()
+    during_the_save = (window.runs.busy(), list(generated))
+    share_up.set()
+    _pump_until(lambda: bool(generated))
+    watch._settings = None  # noqa: SLF001
+
+    assert during_the_save == (True, [])
+    assert generated == [(["b.jpg"], SAVED)]
+
+
+def test_a_watch_whose_save_options_refuse_a_save_offers_the_photo_later(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copyright half typed in the settings stops the save, and must not cost the photo."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": photo})
+    monkeypatch.setattr(window, "save_refusal", lambda: "Fix the copyright first.")
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=True)  # noqa: SLF001
+
+    window.runs.save_for_watch([window._items[str(photo)]])  # noqa: SLF001
+    window._watch._settings = None  # noqa: SLF001
+
+    assert window._status.text() == "Fix the copyright first."  # noqa: SLF001
+    assert window._watch._retries.seconds_to_next() > 0  # noqa: SLF001
+
+
+def test_new_photos_do_not_wait_for_a_save_that_the_options_refuse(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No run came of the save, so nothing took them up until the next retry, which went first."""
+    unsaved, fresh = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": unsaved, "b": fresh})
+    item = window._items[str(unsaved)]  # noqa: SLF001
+    item.status, item.save_failed = FAILED, True
+    monkeypatch.setattr(window, "save_refusal", lambda: "Fix the copyright first.")
+    asked: list[str] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda items, **_k: asked.extend(item.path.name for item in items),
+    )
+    watch = window._watch  # noqa: SLF001
+    watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=True)  # noqa: SLF001
+    watch._retries.later([unsaved], seconds=0)  # noqa: SLF001
+    watch._pending = [str(fresh)]  # noqa: SLF001
+
+    watch.take_queued()
+    watch._settings = None  # noqa: SLF001
+
+    assert asked == ["b.jpg"]
+    assert watch._retries.seconds_to_next() > 0  # noqa: SLF001 - the save is offered later
 
 
 @pytest.mark.parametrize("end", ["removed", "stopped"])
@@ -846,7 +989,7 @@ def test_a_watch_batch_borrows_the_watch_s_earlier_photos_and_cache(
 ) -> None:
     """As in the CLI's watch, a RAW a poll after its JPEG pairs with it and replays its answer."""
     monkeypatch.setattr(window.settings_menu, "active_cache_file", lambda: None)
-    window._watch._settings = object()  # noqa: SLF001 - any running watch
+    window._watch._settings = WatchSettings()  # noqa: SLF001 - any running watch
     jpeg, raw = tmp_path / "IMG_1.jpg", tmp_path / "IMG_1.cr3"
 
     def plan(trigger: str, path: Path) -> GenerateOptions:

@@ -1,7 +1,7 @@
 """What a save writes for each photo, and how its result folds back into the list."""
 
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Iterable, Mapping
+lazy from collections.abc import Callable, Iterable, Mapping
 lazy from pathlib import Path
 
 from photo_tagger.config import (
@@ -148,6 +148,8 @@ class SaveJob:
     written: tuple[WriteTarget, ...] = ()
     # Whether an XMP sidecar was beside the photo after the write.
     has_sidecar: bool = False
+    # ExifTool refused a value of it, and would again: no unattended save may try it another time.
+    refused: bool = False
     # The photo's edit revision when the job was built: a save finishing after a newer edit did
     # not write that edit, so it must not clear it.
     edit_revision: int = 0
@@ -404,18 +406,26 @@ def with_changes_landed(job: SaveJob, changes: PhotoChanges) -> SaveJob:
     return replace(landed, not_taken=not_taken)  # NOSONAR S5886 - replace() returns its type
 
 
-def with_targets_written(job: SaveJob, targets: Iterable[WriteTarget]) -> SaveJob:
+def with_targets_written(
+    job: SaveJob,
+    targets: Iterable[WriteTarget],
+    *,
+    refused: bool = False,
+) -> SaveJob:
     """
     Return *job* with what its write left on the disk, for :func:`apply_write_result`.
 
     That is the files it touched, and whether the photo has a sidecar now. *targets* cannot tell the
     second: a sidecar that held every value already is not among them. This looks at the disk, so it
     runs on the save's own thread, never on the UI thread.
+
+    *refused* says that ExifTool refused a value in one of them.
     """
     return replace(  # NOSONAR S5886 - replace() returns the type of job
         job,
         written=tuple(targets),
         has_sidecar=existing_sidecar(job.path) is not None,
+        refused=refused,
     )
 
 
@@ -432,6 +442,7 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
     if reports_status(item, job):
         item.status = SAVED if ok else FAILED
         item.save_failed = not ok
+        item.permanent_failure = job.refused and not ok
         # The edits this job wrote are on the file now. One made since the job was built is not,
         # and neither is a field the job left out (Write Title off): those stay pending.
         if ok and job.edit_revision == item.edit_revision:
@@ -754,6 +765,7 @@ def write_save_job(  # noqa: PLR0913 - the change and its options plus three opt
     et: ExifToolLike | None = None,
     journal: UndoJournal | None = None,
     seed_raws: Mapping[Path, Path] | None = None,
+    on_refused: Callable[[Path], None] | None = None,
 ) -> PhotoWrite:
     """
     Write one job's changes through :func:`~photo_tagger.metadata.write_photo`, for any save.
@@ -762,8 +774,8 @@ def write_save_job(  # noqa: PLR0913 - the change and its options plus three opt
     sidecar the JPEG makes then starts from the RAW's XMP.
 
     Each file written is recorded in *journal* as it is written, under its lock. An empty change
-    succeeds and touches no file. ExifTool failing to start raises, and each caller logs that in its
-    own words.
+    succeeds and touches no file. *on_refused* is that of write_photo. ExifTool failing to start
+    raises, and each caller logs that in its own words.
     """
     policy = WritePolicy(
         sidecar_mode=options.sidecar_mode,
@@ -778,7 +790,7 @@ def write_save_job(  # noqa: PLR0913 - the change and its options plus three opt
         seed_raws=seed_raws or {},
         extra_fields=options.extra_fields,
     )
-    return write_photo(path, changes, policy, et=et, journal=journal)
+    return write_photo(path, changes, policy, et=et, journal=journal, on_refused=on_refused)
 
 
 def load_sidecar_overrides(

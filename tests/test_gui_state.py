@@ -129,6 +129,7 @@ from photo_tagger.gui_state.runs import (
     estimate_remaining,
     extra_pass_status,
     failed_generations,
+    failed_saves,
     failure_summary,
     gui_retries,
     photos_for_pass,
@@ -3377,6 +3378,22 @@ def test_a_save_of_the_jpeg_tells_the_raw_about_the_sidecar_it_made(tmp_path: Pa
 
     assert raw.fields_to_save == {FIELD_TITLE}
     assert raw.disk.title == "Camera title"
+
+
+def test_only_a_failed_save_that_may_yet_succeed_is_tried_again() -> None:
+    """A refused value is refused again, and a failed generation has nothing to save."""
+    options = SaveOptions()
+    down, refused, unread = (
+        PhotoItem(path=Path(f"/{name}.jpg"), title="Heron", edited_fields={FIELD_TITLE})
+        for name in ("down", "refused", "unread")
+    )
+    for item in (down, refused, unread):
+        job = with_targets_written(build_save_job(item, options), [], refused=item is refused)
+        apply_write_result(item, job, ok=False)
+    unread.metadata_unreadable = True
+    never_made = PhotoItem(path=Path("/d.jpg"), status=FAILED)
+
+    assert failed_saves([down, refused, unread, never_made]) == [down]
 
 
 def test_a_clear_after_an_undo_waits_for_the_read_again() -> None:
