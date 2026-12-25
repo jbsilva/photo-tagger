@@ -83,15 +83,25 @@ def test_worker_and_backfill_derive_the_layout_from_schema_json() -> None:
     assert _slots(sql) == _schema_slots()
 
 
+def _worker_keys(name: str) -> set[str]:
+    """Return the string keys of the allowlist *name* in worker.js."""
+    source = (_TELEMETRY / "worker.js").read_text(encoding="utf-8")
+    match = re.search(rf"{name} = new Set\(\[([^\]]*)\]", source)
+    assert match is not None
+    return set(re.findall(r'"([a-z][a-z0-9_]*)"', match.group(1)))
+
+
+def test_readme_names_every_group_the_worker_accepts() -> None:
+    """A reader checks the privacy claims against this list, so it must be the Worker's own."""
+    readme = (_TELEMETRY / "README.md").read_text(encoding="utf-8")
+    match = re.search(r"second\s+allowlist \(([^)]*)\)", readme)
+    assert match is not None
+    assert set(re.findall(r"`(\w+)`", match.group(1))) == _worker_keys("ALLOWED_NESTED_KEYS")
+
+
 def test_worker_allowlist_covers_all_emitted_fields_and_blocks_sample_weight() -> None:
     """Every field built by telemetry.py is allowlisted in worker.js, and sample_weight is not."""
-    source = (_TELEMETRY / "worker.js").read_text(encoding="utf-8")
-    match = re.search(r"ALLOWED_TOP_LEVEL_KEYS = new Set\(\[([^\]]*)\]", source, re.DOTALL)
-    assert match is not None
-    allowed = set(re.findall(r'"([a-z][a-z0-9_]*)"', match.group(1)))
-    nested_match = re.search(r"ALLOWED_NESTED_KEYS = new Set\(\[([^\]]*)\]", source, re.DOTALL)
-    assert nested_match is not None
-    allowed |= set(re.findall(r'"([a-z][a-z0-9_]*)"', nested_match.group(1)))
+    allowed = _worker_keys("ALLOWED_TOP_LEVEL_KEYS") | _worker_keys("ALLOWED_NESTED_KEYS")
 
     assert "sample_weight" not in allowed
     emitted: set[str] = set()

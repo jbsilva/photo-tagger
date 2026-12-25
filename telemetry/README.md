@@ -39,8 +39,8 @@ D1 keeps it with no expiry date, as one row of the `events` table, with the same
 Before it stores a beacon, the Worker keeps only the top-level keys on a closed allowlist
 (`ALLOWED_TOP_LEVEL_KEYS` in [`worker.js`](worker.js)) and drops every other key. `sample_weight` is
 not on the list: only the backfill sets it, for a sampled AE row. Only the groups on a second
-allowlist (`settings`, `setup`, `gui`, `review`, `display`, `features`, `details`) may hold an
-object, and that object may hold plain values only. The Worker drops each list and each deeper
+allowlist (`settings`, `setup`, `gui`, `review`, `video`, `display`, `features`, `details`) may hold
+an object, and that object may hold plain values only. The Worker drops each list and each deeper
 object, caps the number of keys, and cuts every string to a fixed length without splitting a
 character. Thus a hostile client cannot make a row bigger or change its shape. Older clients still
 send schema v1 or v2, and the Worker accepts both.
@@ -51,7 +51,9 @@ The Worker refuses a request that it cannot store:
   `POST`.
 - `415 Unsupported Media Type` for a body that is not `application/json`.
 - `400 Bad Request` for a body that is not JSON, or not a beacon it knows: an unknown schema
-  version, event, or interface, or a v3 install id that is not a UUID.
+  version, event, or interface; an install or session id that is not a UUID; a v3 beacon without its
+  app version, ids, event, or interface; a group that is not an object; or a local clock out of
+  range.
 - `413 Payload Too Large` for a body over 32 KB, however it is sent.
 - `429 Too Many Requests` for more than 60 beacons a minute from one IPv4 address or one IPv6 `/64`
   network, which is what one IPv6 user usually holds.
