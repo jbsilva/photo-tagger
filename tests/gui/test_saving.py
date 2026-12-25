@@ -1888,6 +1888,33 @@ def test_undo_waits_for_a_run_in_progress(
     assert "Wait for the run in progress" in window._undo_dialog._details.toPlainText()  # noqa: SLF001
 
 
+def test_undo_stops_when_a_run_started_while_its_question_was_open(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A watch that saves by itself would write the very files the undo is putting back."""
+    a, b = _save_two_photos(window, tmp_path, monkeypatch)
+    dialog = window._undo_dialog  # noqa: SLF001
+    dialog.refresh()
+    running: list[bool] = []
+
+    def answer_yes_after_a_run_started(_count: int) -> bool:
+        running.append(True)
+        return True
+
+    monkeypatch.setattr(dialog, "_busy", lambda: bool(running))
+    monkeypatch.setattr(dialog, "_confirm", answer_yes_after_a_run_started)
+
+    _run_undo(window, dry_run=False)
+
+    assert running == [True]
+    assert a.with_suffix(".xmp").exists()
+    assert b.with_suffix(".xmp").exists()
+    assert dialog._job.worker is None  # noqa: SLF001
+    assert "Wait for the run in progress" in dialog._details.toPlainText()  # noqa: SLF001
+
+
 def test_saving_writes_the_vocabulary_spelling_verbatim(
     window: gui.MainWindow,
     tmp_path: Path,

@@ -18,6 +18,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
 import pillow_heif
 import pytest
@@ -1868,6 +1869,47 @@ def test_a_new_raw_sidecar_starts_with_the_raw_s_own_xmp(tmp_path: Path) -> None
     assert tags["XMP:Rating"] == 4  # noqa: PLR2004 - the rating the RAW carried
     assert tags["XMP:Subject"] == "Heron"
     assert not (tmp_path / ("IMG.xmp" + BACKUP_SUFFIX)).exists()
+
+
+def test_a_failed_write_deletes_the_sidecar_it_started(tmp_path: Path) -> None:
+    """Left behind, the copy of the RAW's XMP would pass for a sidecar that somebody made."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
+    sidecar = tmp_path / "IMG.xmp"
+
+    def fail(*_args: object) -> list[str]:
+        assert b"Rating" in sidecar.read_bytes()  # the write had started it from the RAW
+        raise OSError(28, "No space left on device")
+
+    with patch("photo_tagger.metadata.write.apply_tags", side_effect=fail) as apply:
+        saved = write_photo(raw, PhotoChanges(title="Heron"), WritePolicy(sidecar_mode="all"))
+
+    assert saved == (False, [])
+    apply.assert_called_once()
+    assert list(tmp_path.iterdir()) == [raw]
+
+
+@pytest.mark.parametrize("backup", [True, False])
+def test_a_failed_write_keeps_the_sidecar_that_was_there(tmp_path: Path, *, backup: bool) -> None:
+    """It holds the user's own edits, so only a sidecar that the write itself made may go."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
+    assert write_metadata(raw, KeywordSet(subject=["Heron"]), backup=False)
+    sidecar = tmp_path / "IMG.xmp"
+    before = sidecar.read_bytes()
+
+    with patch(
+        "photo_tagger.metadata.write.apply_tags",
+        side_effect=OSError(28, "No space left on device"),
+    ) as apply:
+        saved = write_photo(
+            raw,
+            PhotoChanges(title="Heron"),
+            WritePolicy(sidecar_mode="all", backup=backup),
+        )
+
+    assert saved == (False, [])
+    apply.assert_called_once()
+    assert sidecar.read_bytes() == before
+    assert sorted(tmp_path.iterdir()) == [raw, sidecar]
 
 
 def test_a_jpeg_that_makes_the_shared_sidecar_starts_it_from_the_raw(tmp_path: Path) -> None:

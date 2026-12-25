@@ -734,6 +734,19 @@ def test_settle_journal_survives_a_failed_rename(tmp_path: Path) -> None:
     assert settle_journal(gone, [record], [UndoResult(tmp_path / "a.xmp", DELETED)]) is None
 
 
+def test_settle_journal_survives_a_failed_rewrite(tmp_path: Path) -> None:
+    """The file is already back; the journal stays whole, so the other one can still be undone."""
+    records = [_plain_record(tmp_path / "a.xmp"), _plain_record(tmp_path / "b.xmp")]
+    journal = tmp_path / "run.jsonl"
+    journal.write_text("".join(map(undo_module._journal_line, records)), encoding="utf-8")  # noqa: SLF001
+    results = [UndoResult(tmp_path / "a.xmp", DELETED), UndoResult(tmp_path / "b.xmp", CHANGED)]
+
+    with patch.object(undo_module, "write_text_atomic", side_effect=OSError("disk full")):
+        assert settle_journal(journal, records, results) is None
+
+    assert read_journal(journal) == records
+
+
 def test_prune_journals_also_drops_retired_runs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
