@@ -5,7 +5,9 @@ Each sink is an ``on_image_result`` callback, so the pipeline knows nothing of f
 writes its own CSV through csv_report, which is why this module lives on the CLI side.
 """
 
+import errno
 import json
+import sys
 import threading
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -52,6 +54,17 @@ def json_line(payload: dict[str, object]) -> str:
     return text.encode(errors="backslashreplace").decode() + "\n"
 
 
+def is_closed_pipe(error: OSError) -> bool:
+    """
+    Say whether *error* is what a write to a pipe raises once its reader is gone.
+
+    Windows calls it an invalid argument (EINVAL). Elsewhere that error is a real fault.
+    """
+    return isinstance(error, BrokenPipeError) or (
+        sys.platform == "win32" and error.errno == errno.EINVAL
+    )
+
+
 class NDJSONEmitter:
     """
     Thread-safe ``on_image_result`` callback that writes NDJSON to a stream.
@@ -72,7 +85,11 @@ class NDJSONEmitter:
         self._lock = threading.Lock()
 
     def __call__(self, outcome: ImageOutcome) -> None:
-        """Serialize *outcome* to a single NDJSON line and flush."""
+        """
+        Serialize *outcome* to a single NDJSON line and flush.
+
+        A closed pipe is a BrokenPipeError on every system: the pipeline stops the batch for it.
+        """
         payload: dict[str, object] = {
             "file": str(outcome.file),
             "status": "ok" if outcome.success else "failed",
@@ -93,8 +110,13 @@ class NDJSONEmitter:
         }
         line = json_line(payload)
         with self._lock:
-            self._stream.write(line)
-            self._stream.flush()
+            try:
+                self._stream.write(line)
+                self._stream.flush()
+            except OSError as exc:
+                if is_closed_pipe(exc):
+                    raise BrokenPipeError from exc
+                raise
 
 
 def open_csv_report(path: Path | None) -> CsvReportWriter | None:

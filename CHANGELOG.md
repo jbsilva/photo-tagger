@@ -136,6 +136,8 @@ This file lists all notable changes to this project. The format follows the
   report over the new file. The keywords that a build dropped were gone from the export.
 - `watch` refuses an `--interval` or a `--settle` above a day. `--interval inf` ended in a
   traceback, and with `--settle inf` no new photo was ever tagged.
+- Windows: a command whose reader closes the pipe early (`show --json | more`, then `q`) ends
+  quietly, as on macOS and Linux, instead of with a traceback and a crash beacon.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot
   make the icon. It built an app with the icon of PyInstaller.
 

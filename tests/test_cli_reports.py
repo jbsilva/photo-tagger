@@ -1,11 +1,13 @@
 """Tests for the report sinks of a CLI run: NDJSON, the CSV report, the summary, the alert."""
 
 import dataclasses
+import errno
 import io
 import json
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 lazy from pathlib import Path
 
 import pytest
@@ -194,6 +196,25 @@ def test_ndjson_emitter_keeps_a_file_name_that_is_not_utf8(tmp_path: Path, error
     cli_reports.NDJSONEmitter(stdout)(_outcome(photo, success=False))
 
     assert json.loads(sink.getvalue().decode("utf-8"))["file"] == str(photo)
+
+
+@pytest.mark.parametrize(
+    ("platform", "raised"),
+    [("win32", BrokenPipeError), ("linux", OSError)],
+)
+def test_the_json_stream_names_a_closed_pipe_of_windows(
+    tmp_path: Path,
+    platform: str,
+    raised: type[OSError],
+) -> None:
+    """The pipeline stops for a BrokenPipeError; Windows reports the same as an invalid argument."""
+    stdout = MagicMock()
+    stdout.flush.side_effect = OSError(errno.EINVAL, "Invalid argument")
+
+    with patch.object(sys, "platform", platform), pytest.raises(OSError) as caught:  # noqa: PT011
+        cli_reports.NDJSONEmitter(stdout)(_rich_outcome(tmp_path / "img.cr3"))
+
+    assert caught.type is raised
 
 
 def test_a_closed_pipe_still_reaches_the_other_sinks(tmp_path: Path) -> None:

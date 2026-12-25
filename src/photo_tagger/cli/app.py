@@ -40,6 +40,7 @@ from photo_tagger.cli.options import (
     DoctorProviderFlag,
     DoctorUrlFlag,
 )
+from photo_tagger.cli.reports import is_closed_pipe
 from photo_tagger.cli.tag import tag
 from photo_tagger.cli.telemetry import (
     INTERRUPTED_EXIT,
@@ -175,21 +176,25 @@ def _stdout_is_closed() -> bool:
 
     The data that failed to go out is still in the buffer, so a closed stdout fails again on flush.
     A broken pipe anywhere else (ExifTool's stdin, a socket) leaves stdout able to flush. An
-    unbuffered stdout (PYTHONUNBUFFERED, common in containers) keeps nothing to flush, so the pipe
-    itself is asked too.
+    unbuffered stdout (PYTHONUNBUFFERED, common in containers) and a write larger than the buffer
+    keep nothing to flush, so the pipe itself is asked too.
     """
     try:
+        if sys.platform == "win32":
+            # No poll there. Only a write tells, and a blank line spoils no output: if the pipe is
+            # open, a traceback follows.
+            sys.stdout.write("\n")
         sys.stdout.flush()
-    except BrokenPipeError:
-        return True
-    except OSError, ValueError:
+    except OSError as exc:
+        return is_closed_pipe(exc)
+    except ValueError:
         return False
     return _reader_has_left(sys.stdout)
 
 
 def _reader_has_left(stream: TextIO) -> bool:
     """Say whether the other end of the pipe *stream* writes to is closed."""
-    if sys.platform == "win32":  # no poll there, and it only works on sockets
+    if sys.platform == "win32":  # no poll there, and select only works on sockets
         return False
     try:
         poller = select.poll()
@@ -328,9 +333,9 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt as exc:
         exit_code, error = INTERRUPTED_EXIT, exc
         raise
-    except BrokenPipeError as exc:
-        if not _stdout_is_closed():
-            # Some other pipe broke: that is a real failure, and it surfaces like any crash.
+    except OSError as exc:
+        if not (is_closed_pipe(exc) and _stdout_is_closed()):
+            # Some other pipe broke, or a file failed: that surfaces like any crash.
             exit_code, error = 1, exc
             reporter.crashed(exc)
             raise

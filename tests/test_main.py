@@ -9,6 +9,7 @@ tests.
 
 import contextlib
 import csv
+import errno
 import importlib
 import json
 import os
@@ -4898,6 +4899,66 @@ def test_main_handles_broken_pipe_without_crash_beacon(beacons: list[object]) ->
     assert command.exit_code == main_module.CLOSED_PIPE_EXIT
 
 
+@pytest.mark.parametrize(
+    ("platform", "stops_quietly"),
+    [("win32", True), ("linux", False)],
+)
+def test_main_takes_an_invalid_write_for_a_closed_pipe_on_windows_only(
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    *,
+    stops_quietly: bool,
+) -> None:
+    """Windows reports a closed pipe as an invalid argument; elsewhere that is a real fault."""
+    crashes: list[object] = []
+    refused = OSError(errno.EINVAL, "Invalid argument")
+    app = MagicMock(side_effect=refused)
+    app.__iter__.return_value = iter(["show"])
+    monkeypatch.setattr(telemetry, "emit_crash", lambda exc, **_k: crashes.append(exc))
+    monkeypatch.setattr(main_module, "app", app)
+    # The real one would point this test process's own fd 1 at devnull.
+    monkeypatch.setattr(os, "dup2", MagicMock())
+    with patch.object(sys, "stdout") as stdout, patch.object(sys, "platform", platform):
+        stdout.flush.side_effect = refused
+        if stops_quietly:
+            main_module.main(["show"])
+        else:
+            with pytest.raises(OSError, match="Invalid argument"):
+                main_module.main(["show"])
+
+    assert crashes == ([] if stops_quietly else [refused])
+
+
+def test_a_json_reader_that_leaves_early_ends_the_command_quietly(tmp_path: Path) -> None:
+    """A real pipe, as each system closes it: `show --json | head -n 1` is no crash."""
+    for number in range(100):
+        _make_jpeg(tmp_path / f"{number}.jpg")
+    script = (
+        "import contextlib, sys\n"
+        "from photo_tagger.cli import app, fields\n"
+        "from photo_tagger.metadata import FieldReading\n"
+        "reading = FieldReading('Title', 'x' * 50_000, 'XMP-dc:Title', 'image')\n"
+        "fields.managed_helper = lambda _et: contextlib.nullcontext()\n"
+        "fields.read_fields = lambda *_args, **_kwargs: ([reading], None)\n"
+        "app.main(sys.argv[1:])\n"
+    )
+    with subprocess.Popen(  # noqa: S603 - fixed sys.executable and arguments made here.
+        [sys.executable, "-c", script, "show", "--input", str(tmp_path), "--json"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        # The stub that keeps beacons on this machine does not reach a child process.
+        env={**os.environ, "PHOTO_TAGGER_TELEMETRY": "off"},
+    ) as process:
+        assert process.stdout is not None
+        assert process.stderr is not None
+        assert json.loads(process.stdout.readline())["fields"]
+        process.stdout.close()
+        errors = process.stderr.read().decode(errors="replace")
+
+    assert process.returncode == 0, errors
+    assert "Traceback" not in errors
+
+
 @pytest.mark.parametrize("command", [[], ["watch"]])
 def test_a_run_whose_json_reader_left_ends_as_any_closed_stdout_does(
     tmp_path: Path,
@@ -4961,6 +5022,31 @@ def test_an_unbuffered_stdout_counts_as_closed_once_its_reader_left() -> None:
         assert main_module._stdout_is_closed() is False  # noqa: SLF001
         os.close(reader)
         assert main_module._stdout_is_closed() is True  # noqa: SLF001
+
+
+@pytest.mark.parametrize("reader_left", [True, False])
+def test_a_closed_pipe_of_windows_is_known_without_data_left_to_flush(
+    *,
+    reader_left: bool,
+) -> None:
+    """A write past the buffer, or with none, fails and keeps nothing, so a flush then succeeds."""
+    crashes: list[object] = []
+    refused = OSError(errno.EINVAL, "Invalid argument")
+    app = MagicMock(side_effect=refused)
+    app.__iter__.return_value = iter(["show"])
+    stdout = MagicMock()
+    stdout.write.side_effect = refused if reader_left else None
+    with (
+        patch.object(telemetry, "emit_crash", lambda exc, **_k: crashes.append(exc)),
+        patch.object(main_module, "app", app),
+        patch.object(main_module, "_silence_stdout"),
+        patch.object(sys, "stdout", stdout),
+        patch.object(sys, "platform", "win32"),
+        contextlib.nullcontext() if reader_left else pytest.raises(OSError, match="Invalid"),
+    ):
+        main_module.main(["show"])
+
+    assert crashes == ([] if reader_left else [refused])
 
 
 def test_a_stdout_thrown_away_does_not_count_as_closed() -> None:
