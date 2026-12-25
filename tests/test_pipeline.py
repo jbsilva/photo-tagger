@@ -5,7 +5,7 @@ import json
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import fields, replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -13,6 +13,7 @@ lazy from collections.abc import Generator, Iterator, Sequence
 lazy from pathlib import Path
 
 import pytest
+from fakes import ANALYSIS_SETTINGS
 from loguru import logger
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
@@ -55,6 +56,13 @@ from photo_tagger.pipeline.context import (
 )
 from photo_tagger.pipeline.passes import _drain_after_stop, _WorkerHelperPool
 from photo_tagger.pipeline.photo import _process_photo, execute_process
+from photo_tagger.settings import (
+    InferenceSettings,
+    OutputSettings,
+    VideoScanSettings,
+    VideoSettings,
+    to_processing_options,
+)
 from photo_tagger.vocabulary import Vocabulary
 from photo_tagger.vocabulary.matcher import MAX_REPORTED_DROPPED_TERMS
 from photo_tagger.vocabulary.sessions import SessionPlan
@@ -4849,18 +4857,54 @@ def test_a_gateway_s_error_page_does_not_fill_the_report(tmp_path: Path) -> None
     assert len(outcome.error) < 1000  # noqa: PLR2004 - under 1 KB
 
 
-def test_processing_options_build_the_analysis_config_they_ask_for() -> None:
-    """Every analysis knob comes from the options, and the prompt from the caller."""
-    options = ProcessingOptions(temperature=0.3, jpeg_quality=70, retries=4, repair_language=True)
+def test_the_table_of_analysis_settings_is_complete() -> None:
+    """The tests that follow each setting through the bundles are as good as this table."""
+    # The prompt, which each frontend builds itself, what follows from the copyright templates,
+    # and what one photo asks for.
+    not_settings = {
+        "user_prompt",
+        "raw_user_prompt",
+        "field_tags",
+        "hint",
+        "bypass_cache_read",
+        "bypass_cache_all",
+    }
+    defaults = {spec.name: spec.default for spec in fields(AnalysisConfig)}
+
+    assert ANALYSIS_SETTINGS.keys() == defaults.keys() - not_settings
+    assert [name for name, value in ANALYSIS_SETTINGS.items() if value == defaults[name]] == []
+
+
+def test_every_analysis_setting_of_a_cli_run_reaches_the_analysis() -> None:
+    """Every analysis setting comes from the settings groups, and the prompt from the caller."""
+    sheet = {spec.name for spec in fields(VideoSettings)} - {
+        spec.name for spec in fields(VideoScanSettings)
+    }
+    options = to_processing_options(
+        OutputSettings(
+            vocabulary_strict=ANALYSIS_SETTINGS["vocabulary_strict"],
+            max_keywords=ANALYSIS_SETTINGS["max_new_keywords"],
+            max_keyword_depth=ANALYSIS_SETTINGS["max_keyword_depth"],
+        ),
+        # By the names of the groups, so a new one fails here until the options take it. The hint
+        # is part of the prompt, and what a scan takes is no analysis setting.
+        InferenceSettings(
+            **{
+                spec.name: ANALYSIS_SETTINGS[spec.name]
+                for spec in fields(InferenceSettings)
+                if spec.name != "hint"
+            },
+        ),
+        vocabulary=ANALYSIS_SETTINGS["vocabulary"],
+        retries=ANALYSIS_SETTINGS["retries"],
+        video=VideoSettings(
+            **{name: ANALYSIS_SETTINGS[name] for name in sheet},
+        ),
+    )
 
     config = options.analysis_config("Describe it.")
 
-    assert (config.user_prompt, config.temperature, config.jpeg_quality) == (
-        "Describe it.",
-        0.3,
-        70,
-    )
-    assert (config.retries, config.repair_language, config.field_tags) == (4, True, ())
+    assert config == AnalysisConfig(user_prompt="Describe it.", **ANALYSIS_SETTINGS)
 
 
 def test_a_refused_write_is_not_written_again_by_the_retry_pass(

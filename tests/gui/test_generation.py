@@ -3,8 +3,8 @@
 
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import replace
+from contextlib import closing, contextmanager
+from dataclasses import fields, replace
 from itertools import batched
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +16,7 @@ pytest.importorskip("PySide6")
 # Must be set before the first QApplication is created.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from fakes import ANALYSIS_SETTINGS
 from gui_helpers import (
     _GUI_MIXED,
     _GUI_REPAIRED,
@@ -95,11 +96,15 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
+from photo_tagger.pipeline import AnalysisConfig
 from photo_tagger.prompt_context import prompt_with_hint
-from photo_tagger.settings import load_defaults
-from photo_tagger.vocabulary import (
-    Vocabulary,
+from photo_tagger.settings import (
+    InferenceSettings,
+    VideoScanSettings,
+    VideoSettings,
+    load_defaults,
 )
+from photo_tagger.vocabulary import Vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.organize import OrganizeStats
 from photo_tagger.vocabulary.trim import (
     KeywordCensus,
@@ -1862,6 +1867,60 @@ def test_the_hint_of_the_config_reaches_every_photo(
     assert alone.startswith(prompt_with_hint("Describe it.", "All taken in Peru"))
     # The photo's own note comes last: it is about this photo, the other about all of them.
     assert 0 < both.index("All taken in Peru") < both.index("It is a llama")
+
+
+def test_every_analysis_setting_of_the_config_reaches_the_plan(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    """A setting the window forgets runs on its built-in value there, while the CLI follows it."""
+    vocabulary_file = tmp_path / "vocabulary.txt"
+    vocabulary_file.write_text("Osprey\n", encoding="utf-8")
+    sheet = {spec.name for spec in fields(VideoSettings)} - {
+        spec.name for spec in fields(VideoScanSettings)
+    }
+    raw = {
+        "provider": {"retries": ANALYSIS_SETTINGS["retries"]},
+        # By the names of the settings groups, so a new one fails here until the plan takes it.
+        "inference": {"hint": "In Peru"}
+        | {
+            spec.name: ANALYSIS_SETTINGS[spec.name]
+            for spec in fields(InferenceSettings)
+            if spec.name != "hint"
+        },
+        "video": {name: ANALYSIS_SETTINGS[name] for name in sheet},
+        "output": {
+            "vocabulary": str(vocabulary_file),
+            "vocabulary_strict": ANALYSIS_SETTINGS["vocabulary_strict"],
+            "max_keywords": ANALYSIS_SETTINGS["max_new_keywords"],
+            "max_keyword_depth": ANALYSIS_SETTINGS["max_keyword_depth"],
+            "pair_raw_jpeg": False,
+        },
+    }
+    with closing(gui.MainWindow(raw_config=raw)) as window:
+        options = window.runs._generation_plan(  # noqa: SLF001
+            "Describe it.",
+            use_cache=False,
+            trigger=TRIGGER_BATCH,
+            paths=[],
+        ).options
+
+    assert {name: getattr(options, name) for name in ANALYSIS_SETTINGS} == ANALYSIS_SETTINGS
+    assert (options.user_prompt, options.run_hint) == ("Describe it.", "In Peru")
+    assert options.pair_raw_jpeg is False
+
+
+def test_every_analysis_setting_of_a_run_reaches_the_analysis(qapp: QApplication) -> None:
+    """The worker hands on each setting it was given, and the prompt with the vocabulary in it."""
+    options = GenerateOptions(user_prompt="Describe it.", **ANALYSIS_SETTINGS)
+
+    worker = workers.GenerateWorker("lmstudio", "m", None, [], options=options)
+
+    assert worker._config() == AnalysisConfig(  # noqa: SLF001
+        user_prompt=prompt_with_vocabulary("Describe it.", options.vocabulary),
+        raw_user_prompt="Describe it.",
+        **ANALYSIS_SETTINGS,
+    )
 
 
 def test_vocabulary_is_part_of_the_cache_namespace(

@@ -19,9 +19,36 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from photo_tagger.models import GeneratedMetadata
+from photo_tagger.vocabulary import Vocabulary
 
 
 RECORDING = Path(__file__).parent / "data" / "exiftool" / "recorded.json"
+
+# Every setting of AnalysisConfig that a user picks for a whole run, each at another value than its
+# default. The settings pass through several bundles that all have defaults, so a bundle that
+# forgets one runs on the built-in value and says nothing. Only a value that is not the default
+# shows it. A test keeps this table complete.
+ANALYSIS_SETTINGS: frozendict[str, Any] = frozendict(
+    {
+        "output_language": "German",
+        "temperature": 0.25,
+        "max_tokens": 1024,
+        "timeout_seconds": 45.0,
+        "frequency_penalty": 0.25,
+        "jpeg_dimensions": 1000,
+        "jpeg_quality": 71,
+        "video_frames": 7,
+        "video_sheet_size": 900,
+        "video_layout": "frames",
+        "retries": 4,
+        "repair_language": True,
+        # Plurals stay apart, as they do in a German vocabulary.
+        "vocabulary": Vocabulary.from_entries(["Osprey"], fold_plurals=False),
+        "vocabulary_strict": True,
+        "max_new_keywords": 9,
+        "max_keyword_depth": 2,
+    },
+)
 
 
 def recorded() -> dict[str, Any]:
