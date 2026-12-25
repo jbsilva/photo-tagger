@@ -219,6 +219,8 @@ This file lists all notable changes to this project. The format follows the
   request for it fails. It counted as failed and stayed unsaved, although its first answer was good.
 - GUI: with a copyright set, **Cancel** and closing the window stop a save also before its first
   write. Both waited until the tags of every photo in the save were read.
+- GUI: **Save Selected** finishes a title, description, or keyword list that you cleared when only
+  the sidecar was written before. After you changed **Write To**, it still passed the photo over.
 - GUI: **Refresh** and **Test Connection** no longer freeze the window while the model server does
   not answer.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

@@ -3073,6 +3073,90 @@ def test_a_photo_edited_by_hand_is_saved_with_its_edits() -> None:
     assert build_save_job(edited, narrowed).title == "Mine"
 
 
+def test_save_selected_finishes_a_clear_that_reached_only_the_sidecar() -> None:
+    """The window advised another Write To, and Save Selected then passed the photo over."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        edited_fields={FIELD_TITLE},
+        disk=MetadataSnapshot(title="Holiday"),
+    )
+    options = SaveOptions(sidecar_mode="all")
+    job = build_save_job(item, save_options_for(item, options))
+    apply_write_result(item, with_targets_written(job, [_SIDECAR]), ok=True)
+    assert not item.edited
+
+    options = SaveOptions(sidecar_mode="none")
+    assert photos_to_save([item], options) == [item]
+    assert build_save_job(item, save_options_for(item, options)).title == ""
+
+
+@pytest.mark.parametrize("written", [[_SIDECAR], []], ids=["sidecar", "no-sidecar-yet"])
+def test_the_save_that_finishes_a_clear_ends_it(written: list[WriteTarget]) -> None:
+    """Every Save Selected after it wrote the photo again, and the title still showed as there."""
+    item = replace(_titled_in_photo(), proposal=None)
+    item.existing_sources, item.sources_read = [SOURCE_IMAGE], True
+    item.disk = replace(item.disk, keywords=KeywordSet(subject=["Beach"]))
+    item.known_fields = {FIELD_TITLE, FIELD_KEYWORDS}
+    item.edited_fields = {FIELD_TITLE, FIELD_KEYWORDS}
+    options = SaveOptions(sidecar_mode="all", overwrite_keywords=True)
+    job = build_save_job(item, save_options_for(item, options))
+    apply_write_result(item, with_targets_written(job, written), ok=True)
+    assert item.fields_to_save == {FIELD_TITLE, FIELD_KEYWORDS}
+
+    # Not opened in between, so nothing read the photo again.
+    options = replace(options, sidecar_mode="none")
+    job = build_save_job(item, save_options_for(item, options))
+    job = with_targets_written(job, [_EMBEDDED])
+    assert not clear_left_in_photo(item, job)
+    apply_write_result(item, job, ok=True)
+
+    assert photos_to_save([item], options) == []
+    assert (item.disk.title, item.known_fields) == ("", set())
+
+
+@pytest.mark.parametrize("existed", [False, True])
+def test_a_clear_reckons_with_a_sidecar_that_began_as_a_copy_of_the_raw(*, existed: bool) -> None:
+    """
+    A new sidecar gets the RAW's title too, so a clear in the RAW alone does not finish.
+
+    One that was there before gets only what the save writes. Taken for a copy as well, it kept a
+    finished clear pending, and the title on show, though no file held it any more.
+    """
+    item = replace(
+        _titled_in_photo(),
+        path=Path("/a.dng"),
+        proposal=None,
+        title="Camera title",
+        description="A beach.",
+        edited_fields={FIELD_DESCRIPTION},
+    )
+    options = SaveOptions(sidecar_mode="all")
+    job = build_save_job(item, save_options_for(item, options))
+    job = with_targets_written(job, [replace(_SIDECAR, existed=existed)])
+    apply_write_result(item, job, ok=True)
+
+    item.title = ""
+    item.edited_fields = {FIELD_TITLE}
+    options = replace(options, sidecar_mode="none")
+    job = build_save_job(item, save_options_for(item, options))
+    apply_write_result(item, with_targets_written(job, [_EMBEDDED]), ok=True)
+
+    assert item.fields_to_save == (set() if existed else {FIELD_TITLE})
+    assert item.disk.title == ("" if existed else "Camera title")
+
+
+def test_a_clear_after_an_undo_waits_for_the_read_again() -> None:
+    """The undo may put a title back in the sidecar that the earlier clear had emptied."""
+    item = _titled_in_photo()
+    job = with_targets_written(build_save_job(item, SaveOptions()), [_SIDECAR])
+    apply_write_result(item, job, ok=True)
+    mark_for_reread(item)  # what an undo does
+
+    job = with_targets_written(build_save_job(item, SaveOptions()), [_EMBEDDED])
+
+    assert clear_left_in_photo(item, job)
+
+
 def test_a_field_emptied_by_hand_clears_what_the_file_holds() -> None:
     """An empty field read as "leave it", so an old wrong caption could never be taken away."""
     item = PhotoItem(

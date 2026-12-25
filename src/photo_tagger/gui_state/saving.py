@@ -165,6 +165,23 @@ class SaveJob:
         return written
 
     @property
+    def fields_cleared(self) -> set[str]:
+        """The editable fields this job empties."""
+        cleared = {
+            name
+            for name, value in ((FIELD_TITLE, self.title), (FIELD_DESCRIPTION, self.description))
+            if value == ""
+        }
+        if self.keywords.replace and self.keywords.is_empty():
+            cleared.add(FIELD_KEYWORDS)
+        return cleared
+
+    @property
+    def sources_written(self) -> set[str]:
+        """The files the write touched, as the sources a read names them by."""
+        return {SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in self.written}
+
+    @property
     def fields(self) -> set[str]:
         """Which scanned fields this job puts on the file, for the Tagged column and its filters."""
         written = fields_written(self.title, self.description, self.keywords)
@@ -382,6 +399,7 @@ def _unfinished_edits(item: PhotoItem, job: SaveJob) -> set[str]:
 
 def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     """Update the Existing column and the Tagged fields after *job* wrote, without a reread."""
+    holders = _holders_after(item, job)
     gone: set[str] = set()
     if job.title is not None and (job.title or _clear_reached_every_holder(item, job, FIELD_TITLE)):
         item.disk = replace(item.disk, title=job.title)
@@ -409,6 +427,37 @@ def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     # On-disk sources and caption provenance changed (e.g. a new sidecar was written), so
     # re-read them the next time this photo is opened.
     mark_for_reread(item)
+    item.holders_after_save = holders
+
+
+def _holders(item: PhotoItem, field: str) -> set[str]:
+    """Return the files that may hold *field*: as last read, or as the saves since then left it."""
+    if field == FIELD_KEYWORDS:
+        if item.sources_read:
+            return set(item.existing_sources)
+    elif item.caption_sources_read:
+        return {
+            value.source for value in item.existing_caption_sources.get(field, []) if value.value
+        }
+    # Sources never read are no sources: a file may hold a value that nobody has seen.
+    return set(item.holders_after_save.get(field, (SOURCE_IMAGE, SOURCE_SIDECAR)))
+
+
+def _holders_after(item: PhotoItem, job: SaveJob) -> dict[str, set[str]]:
+    """Work out which files hold each field once *job* is written."""
+    holders = {
+        name: _holders(item, name) for name in (FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS)
+    }
+    made_sidecar = any(target.use_sidecar and not target.existed for target in job.written)
+    for name, held in holders.items():
+        if name in job.fields_cleared:
+            held.difference_update(job.sources_written)
+        elif name in job.edits_written:
+            held.update(job.sources_written)
+        elif made_sidecar:
+            # A new sidecar starts as a copy of the RAW's XMP, so it may hold this field too.
+            held.add(SOURCE_SIDECAR)
+    return holders
 
 
 def _clear_reached_every_holder(item: PhotoItem, job: SaveJob, field: str) -> bool:
@@ -419,13 +468,7 @@ def _clear_reached_every_holder(item: PhotoItem, job: SaveJob, field: str) -> bo
     through, to photo-tagger's reads and to Lightroom alike. So a clear written only to the sidecar
     leaves the photo titled, and the Existing column must not say otherwise.
     """
-    cleared = {SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written}
-    if not item.caption_sources_read:
-        # Sources never read are no sources: the photo may hold a caption the clear did not reach.
-        return cleared >= {SOURCE_IMAGE, SOURCE_SIDECAR}
-    found = item.existing_caption_sources.get(field, [])
-    holders = {value.source for value in found if value.value}
-    return cleared >= holders
+    return job.sources_written >= _holders(item, field)
 
 
 def clear_left_in_photo(item: PhotoItem, job: SaveJob) -> bool:
@@ -460,12 +503,9 @@ def _cleared_every_keyword_source(item: PhotoItem, job: SaveJob) -> bool:
     A clear in sidecar mode with no sidecar writes nothing, and one that writes the sidecar leaves
     the photo's own keywords: in both, the photo is still tagged.
     """
-    if not (job.keywords.replace and job.keywords.is_empty()) or not job.written:
+    if FIELD_KEYWORDS not in job.fields_cleared or not job.written:
         return False
-    cleared = {SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written}
-    # Sources never read are no sources: the photo may hold keywords the clear did not reach.
-    holders = set(item.existing_sources) if item.sources_read else {SOURCE_IMAGE, SOURCE_SIDECAR}
-    return cleared >= holders
+    return job.sources_written >= _holders(item, FIELD_KEYWORDS)
 
 
 def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
@@ -479,8 +519,7 @@ def _note_written_sources(item: PhotoItem, job: SaveJob) -> None:
     # A cleared keyword list puts no text on the file, so it names no new source.
     if job.edits_written <= {FIELD_KEYWORDS} and job.keywords.is_empty():
         return
-    found = set(item.existing_sources)
-    found.update(SOURCE_SIDECAR if target.use_sidecar else SOURCE_IMAGE for target in job.written)
+    found = {*item.existing_sources, *job.sources_written}
     # Photo before sidecar, the order the read reports them in.
     item.existing_sources = [source for source in (SOURCE_IMAGE, SOURCE_SIDECAR) if source in found]
 
@@ -492,13 +531,14 @@ def photos_to_save(items: Iterable[PhotoItem], options: SaveOptions) -> list[Pho
     With a copyright set, the checked photos that were never generated come too, so the window can
     stamp a notice on photos that are already tagged without generating them again. A photo edited
     by hand and never generated came only then, so the window used as a plain editor saved nothing.
+    One whose edit an earlier save could not finish comes again, as other save options may do it.
     """
     return [
         item
         for item in items
         if item.selected
         and not item.metadata_unreadable
-        and (item.has_proposal or item.edited or options.writes_copyright)
+        and (item.has_proposal or item.fields_to_save or options.writes_copyright)
     ]
 
 

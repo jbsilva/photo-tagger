@@ -144,6 +144,9 @@ class PhotoItem:
     existing_caption_sources: dict[str, list[CaptionValue]] = field(default_factory=dict)
     caption_sources_read: bool = False
     sources_read: bool = False
+    # Which files hold each field after the saves since the last read, as far as a save can tell. A
+    # clear is over once it reached them all, also when the photo was not opened again in between.
+    holders_after_save: dict[str, set[str]] = field(default_factory=dict)
     # Counts the times what was read of the file stopped being current (a save, an undo, new
     # template tags). A read still in flight from before then must not land on the photo.
     reads_epoch: int = 0
@@ -439,6 +442,7 @@ def mark_for_reread(item: PhotoItem) -> None:
     item.caption_sources_read = False
     item.field_sources_read = False
     item.sources_read = False
+    item.holders_after_save = {}
     item.reads_epoch += 1
 
 
