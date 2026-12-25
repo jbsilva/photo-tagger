@@ -610,6 +610,10 @@ markers = [
 filterwarnings = ["error"]
 
 [tool.mutmut]
+# By default each mutant's process is a fork of the one that ran the whole suite. The threads of the
+# image and video libraries do not survive a fork, so a test that needs them waited for a dead one
+# until its time was up. The fork server only imports the tests.
+process_isolation = "forkserver"
 source_paths = ["src/photo_tagger/"]
 # The Qt shell has no tests in the normal run (see [tool.coverage.run]), so each of its mutants
 # would survive and say nothing.
@@ -626,8 +630,10 @@ pytest_add_cli_args = [
     "--hypothesis-profile=mutation",
     "-p",
     "no:cacheprovider",
-    # mutmut renames each function to route calls to its mutants, so a test that reads a function
-    # name off a stack trace cannot pass on the copy.
+    # mutmut renames each function and calls it from a function of its own, so a test that reads a
+    # function name or the caller off the stack cannot pass on the copy.
+    "--deselect=tests/test_config.py::test_a_bad_numeric_env_var_says_what_happens_instead",
+    "--deselect=tests/test_telemetry_facts.py::test_stack_frames_keep_functions_and_lines_only",
     "--deselect=tests/test_telemetry.py::test_crash_summary_reports_type_and_in_package_location",
     "--deselect=tests/test_telemetry.py::test_crash_payload_carries_the_whole_stack_by_module_never_by_path",
 ]

@@ -133,8 +133,9 @@ Not every survivor is a gap. A change to the arguments of a log call, or a chang
 same result by another way, is an equivalent mutant: no test can catch it. If the mutant changes
 what the code does, add a test that catches it.
 
-mutmut renames each function to route calls to its mutants. A test that reads a function name off a
-stack trace cannot pass on the copy, so `[tool.mutmut]` in `pyproject.toml` deselects it.
+mutmut renames each function, and calls it from a function of its own. A test that reads a function
+name or the caller off the stack cannot pass on the copy, so `[tool.mutmut]` in `pyproject.toml`
+deselects it.
 
 ## Integration tests
 
