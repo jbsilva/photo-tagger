@@ -163,9 +163,10 @@ flowchart TD
 Steps 1 to 6 above run as usual. Then, instead of the merge and the write (steps 7 and 8), each
 photo's analysis is held in a `PendingWrite`. Once the session's last photo is analyzed, its own
 output becomes a `Vocabulary` (majority spelling, majority hierarchy). Every held analysis is then
-snapped onto it, merged with the existing keywords, and the session is written in one burst. The
-signals that must follow a real write (the `--append-to-skip-file` callback and the per-photo
-`ImageOutcome`) fire from that burst rather than from the analysis.
+snapped onto it (except the terms of a `--vocabulary` file, which step 6 has placed), merged with
+the existing keywords, and the session is written in one burst. The signals that must follow a real
+write (the `--append-to-skip-file` callback and the per-photo `ImageOutcome`) fire from that burst
+rather than from the analysis.
 
 Sessions run in sequence. The photos inside a session still use the thread pool. A write that fails
 in the burst is final rather than retried, because the model work is already done and harmonized: an

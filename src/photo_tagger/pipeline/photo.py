@@ -28,6 +28,7 @@ from photo_tagger.models import KeywordSet
 from photo_tagger.pipeline.context import BatchContext, PendingWrite, PhotoRecord, emit_outcome
 from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
 from photo_tagger.providers import redact_urls_in, scrubbed_traceback
+from photo_tagger.vocabulary.sessions import join_shoot
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
@@ -49,7 +50,7 @@ def _apply_session_vocabulary(
     vocabulary = ctx.session_plan.vocabulary_for(image_path)
     if not vocabulary:
         return keywords
-    return vocabulary.snap(keywords).keywords
+    return join_shoot(keywords, vocabulary, ctx.options.vocabulary)
 
 
 def _existing_caption(

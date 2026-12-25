@@ -398,6 +398,40 @@ def test_a_shoot_never_merges_two_terms_the_user_vocabulary_keeps_apart() -> Non
     assert merged.match("musical") == "musica"
 
 
+# Words that the loose key folds together, and a term in two trees.
+_TWO_TERMS = ["Clothing|Shorts", "Sound|Short", "Nature|Woods", "Material|Wood"]
+_TWO_TREES = ["Animal|Bird|Crane", "Machine|Construction|Crane"]
+
+
+@pytest.mark.parametrize(
+    ("lines", "minority", "majority"),
+    [
+        (_TWO_TERMS, "Shorts<Clothing", "Short<Sound"),
+        (_TWO_TERMS, "Woods<Nature", "Wood<Material"),
+        (_TWO_TREES, "Crane<Bird<Animal", "Crane<Construction<Machine"),
+        # The parents of a keyword that the vocabulary lacks.
+        (_TWO_TERMS, "Denim<Shorts<Clothing", "Beep<Short<Sound"),
+    ],
+)
+def test_a_shoot_leaves_the_terms_of_the_user_vocabulary_alone(
+    lines: list[str],
+    minority: str,
+    majority: str,
+) -> None:
+    """The first snap filed each term where the user has it; the shoot moved it to another."""
+    first, second, third = (Path(f"/shoot/{name}.jpg") for name in "abc")
+    keywords = {first: ["Sky", minority, "Pond"], second: [majority], third: [majority, "Ponds"]}
+
+    _vocabulary, snapped = harmonize_shoot(
+        keywords,
+        [first, second, third],
+        user_vocabulary=Vocabulary.from_entries(lines),
+    )
+
+    # In the order each photo had them, and what the vocabulary lacks still agrees.
+    assert snapped == keywords | {third: [majority, "Pond"]}
+
+
 def test_variant_map_only_compares_concepts_that_start_alike() -> None:
     """A concept can only fold into one that starts like it, so no other pair is compared."""
     # cspell:ignore sonnenaufgang hafen hafens - German words, to tell the buckets apart.

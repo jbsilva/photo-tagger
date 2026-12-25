@@ -263,6 +263,8 @@ photo-tagger -i ~/Pictures/Trip -r --session-gap 60
 Because the vocabulary is derived from the finished results rather than fed to the model, the
 outcome does not depend on which photo finished first: the same batch harmonizes the same way every
 time, at any `--workers` setting. It composes with `--vocabulary`, which is applied per photo first.
+A keyword that is a term of that file then stays as it is: the shoot settles only the keywords that
+the file lacks.
 
 Two details worth knowing:
 

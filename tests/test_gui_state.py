@@ -2496,6 +2496,18 @@ def test_harmonize_sessions_changes_only_the_photos_asked_for(tmp_path: Path) ->
     assert (result.sessions, result.keywords) == (1, {str(retried): ["Osprey"]})
 
 
+def test_harmonize_sessions_leaves_a_term_of_the_vocabulary_where_it_is(tmp_path: Path) -> None:
+    """One bird in a shoot of machines went to the machines, against the user's own file."""
+    bird, *machines = (_photo(tmp_path / f"{index}.jpg", index) for index in range(3))
+    vocabulary = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane"])
+    keywords = {bird: ["Crane<Bird<Animal"]}
+    keywords |= {machine: ["Crane<Construction<Machine"] for machine in machines}
+
+    result = harmonize_sessions(keywords, gap_minutes=30, user_vocabulary=vocabulary)
+
+    assert (result.sessions, result.keywords) == (1, {})
+
+
 def test_harmonize_summary_describes_each_outcome() -> None:
     """The status line has to say something useful whether or not anything moved."""
     assert "generate some photos first" in harmonize_summary(HarmonizeResult())

@@ -24,7 +24,7 @@ lazy from pathlib import Path
 from loguru import logger
 
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, is_video
-from photo_tagger.keywords import parse_hierarchical_keyword
+from photo_tagger.keywords import dedupe_keywords, fold_key, parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
 from photo_tagger.metadata.write_plan import pairs_by_name
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
@@ -146,10 +146,22 @@ def plan_sessions(
     return plan
 
 
+def _is_term(word: str, vocabulary: Vocabulary | None) -> bool:
+    """
+    Say whether the user's *vocabulary* lists *word* itself: not a synonym, nor a word close to it.
+
+    The user keeps such a word apart from every other, and the snap onto that vocabulary has filed
+    it already, so a shoot has nothing to settle about it.
+    """
+    key = fold_key(word)
+    return vocabulary is not None and fold_key(vocabulary.exact.get(key, "")) == key
+
+
 def _count_keywords(
     keyword_lists: Iterable[Iterable[str]],
     *,
     fold_plurals: bool,
+    user_vocabulary: Vocabulary | None,
 ) -> tuple[Counter[str], dict[str, Counter[str]], dict[str, Counter[tuple[str, ...]]]]:
     """
     Tally how a session used each concept.
@@ -157,7 +169,8 @@ def _count_keywords(
     Returns per-concept totals (leaves only, which is what orders the output), the spellings seen
     for each concept, and the hierarchies seen for each leaf concept. A concept is a loose key
     (case- and punctuation-insensitive, plus plurals for English), so "Reflections" and "reflection"
-    are counted as one thing with two spellings.
+    are counted as one thing with two spellings. A term of *user_vocabulary* is a concept of its
+    own: its "Shorts" and "Short" are two.
 
     Hierarchies are counted as chains *of concepts*, not of spellings. Counting the spellings would
     split one shoot's vote between "Птица<Животное" and "птица<Животное" and let a third, genuinely
@@ -169,7 +182,12 @@ def _count_keywords(
     for keywords in keyword_lists:
         for keyword in keywords:
             _, parts = parse_hierarchical_keyword(keyword)
-            concepts = [loose_key(part, fold_plurals=fold_plurals) for part in parts]
+            concepts = [
+                fold_key(part)
+                if _is_term(part, user_vocabulary)
+                else loose_key(part, fold_plurals=fold_plurals)
+                for part in parts
+            ]
             if not parts or not all(concepts):
                 continue
             for part, concept in zip(parts, concepts, strict=True):
@@ -202,37 +220,17 @@ def _spell(concepts: Iterable[str], spellings: dict[str, Counter[str]]) -> list[
     return [_most_common_spelling(spellings[concept]) for concept in concepts]
 
 
-def _distinct_terms(word: str, other: str, vocabulary: Vocabulary | None) -> bool:
-    """Say whether the user's vocabulary lists *word* and *other* as two terms of their own."""
-    if vocabulary is None:
-        return False
-    mine, theirs = vocabulary.match(word), vocabulary.match(other)
-    return mine is not None and theirs is not None and mine != theirs
-
-
-def _plural_map(
-    spellings: dict[str, Counter[str]],
-    vocabulary: Vocabulary | None,
-) -> dict[str, str]:
+def _plural_map(spellings: dict[str, Counter[str]]) -> dict[str, str]:
     """Map each English concept onto its singular's, where the loose key keeps the two apart."""
     keys = concept_keys(*counter for counter in spellings.values())
-    canonical: dict[str, str] = {}
-    for concept, counter in spellings.items():
-        singular = keys[next(iter(counter))]
-        apart = singular != concept and _distinct_terms(concept, singular, vocabulary)
-        canonical[concept] = concept if apart else singular
+    canonical = {concept: keys[next(iter(counter))] for concept, counter in spellings.items()}
     for concept, singular in canonical.items():
         if singular != concept:
             spellings[singular].update(spellings[concept])
     return canonical
 
 
-def _variant_map(
-    spellings: dict[str, Counter[str]],
-    *,
-    fold_plurals: bool,
-    vocabulary: Vocabulary | None = None,
-) -> dict[str, str]:
+def _variant_map(spellings: dict[str, Counter[str]], *, fold_plurals: bool) -> dict[str, str]:
     """
     Map each concept onto the busier concept it is merely a variant of, if there is one.
 
@@ -249,11 +247,10 @@ def _variant_map(
     Closeness alone merged different words of one shoot: "Bride" into "Bridge", "Lighting" into
     "Lightning". So a variant must also extend the word it folds into (an ending added, as both
     examples above do), and English takes no part: there, only the plurals that the loose key misses
-    are folded, and what is left close in spelling is another word. Two words the user's
-    *vocabulary* lists as terms of their own are never one.
+    are folded, and what is left close in spelling is another word.
     """
     if fold_plurals:
-        return _plural_map(spellings, vocabulary)
+        return _plural_map(spellings)
     mentions = Counter({concept: counter.total() for concept, counter in spellings.items()})
     canonical: dict[str, str] = {}
     # Accepted concepts by first character. fuzzy_key_match only ever accepts a stem that starts
@@ -262,11 +259,7 @@ def _variant_map(
     accepted: dict[str, list[str]] = {}
     # Sort by (-count, concept) so ties break deterministically regardless of worker arrival order.
     for concept, _count in sorted(mentions.items(), key=lambda item: (-item[1], item[0])):
-        stems = [
-            other
-            for other in accepted.get(concept[:1], ())
-            if is_inflection(concept, other) and not _distinct_terms(concept, other, vocabulary)
-        ]
+        stems = [other for other in accepted.get(concept[:1], ()) if is_inflection(concept, other)]
         target = fuzzy_key_match(concept, stems)
         if target is None:
             accepted.setdefault(concept[:1], []).append(concept)
@@ -296,11 +289,22 @@ def build_session_vocabulary(
     vocabulary file: singular and plural are one concept in English, two in a language whose plurals
     this code cannot read (see :func:`~photo_tagger.vocabulary.folds_plurals`). Whatever the
     language, :func:`_variant_map` then folds the close-enough leftovers together, which is how a
-    Russian or German shoot converges without anyone teaching this module those languages.
+    Russian or German shoot converges without anyone teaching this module those languages. A term of
+    *user_vocabulary* is never folded, in any language (see :func:`_is_term`).
     """
     fold_plurals = folds_plurals(output_language)
-    totals, spellings, chains = _count_keywords(keyword_lists, fold_plurals=fold_plurals)
-    canonical = _variant_map(spellings, fold_plurals=fold_plurals, vocabulary=user_vocabulary)
+    totals, spellings, chains = _count_keywords(
+        keyword_lists,
+        fold_plurals=fold_plurals,
+        user_vocabulary=user_vocabulary,
+    )
+    free = {
+        concept: counter
+        for concept, counter in spellings.items()
+        if not any(_is_term(word, user_vocabulary) for word in counter)
+    }
+    canonical = {concept: concept for concept in spellings}
+    canonical |= _variant_map(free, fold_plurals=fold_plurals)
 
     merged_chains: dict[str, Counter[tuple[str, ...]]] = {}
     for leaf, seen in chains.items():
@@ -345,6 +349,32 @@ def _one_vote_per_shot(members: list[Path], keywords: Mapping[Path, list[str]]) 
     ]
 
 
+def _is_filed(keyword: str, user_vocabulary: Vocabulary | None) -> bool:
+    """Say whether *keyword* ends on a term of the user's vocabulary (see :func:`_is_term`)."""
+    _, parts = parse_hierarchical_keyword(keyword)
+    return bool(parts) and _is_term(parts[-1], user_vocabulary)
+
+
+def join_shoot(
+    keywords: Iterable[str],
+    vocabulary: Vocabulary,
+    user_vocabulary: Vocabulary | None,
+) -> list[str]:
+    """
+    Snap one photo's *keywords* onto its shoot's *vocabulary*, those of the user's own aside.
+
+    The run's --vocabulary filed its terms photo by photo. The majority of the shoot knows no
+    better: it moved the one bird among the cranes of a building site to the machines.
+    """
+    joined: list[str] = []
+    for keyword in keywords:
+        if _is_filed(keyword, user_vocabulary):
+            joined.append(keyword)
+        else:
+            joined += vocabulary.snap([keyword]).keywords
+    return dedupe_keywords(joined)
+
+
 def harmonize_shoot(
     keywords: Mapping[Path, list[str]],
     shoot: Iterable[Path],
@@ -357,15 +387,20 @@ def harmonize_shoot(
 
     *shoot* lists the photos in capture order, which the vocabulary is built in; a photo missing
     from *keywords* (its analysis failed) is left out. The CLI runs this as it writes a session and
-    the GUI over the finished proposals, so both land on the same keywords for the same photos. Two
-    words *user_vocabulary* (the run's --vocabulary) lists as terms of their own stay apart.
+    the GUI over the finished proposals, so both land on the same keywords for the same photos. The
+    terms of *user_vocabulary* (the run's --vocabulary) have no vote and stay as they are.
     """
     members = [path for path in shoot if path in keywords]
     vocabulary = build_session_vocabulary(
-        (keywords[path] for path in _one_vote_per_shot(members, keywords)),
+        (
+            [keyword for keyword in keywords[path] if not _is_filed(keyword, user_vocabulary)]
+            for path in _one_vote_per_shot(members, keywords)
+        ),
         output_language=output_language,
         user_vocabulary=user_vocabulary,
     )
     if not vocabulary:
         return vocabulary, {path: keywords[path] for path in members}
-    return vocabulary, {path: vocabulary.snap(keywords[path]).keywords for path in members}
+    return vocabulary, {
+        path: join_shoot(keywords[path], vocabulary, user_vocabulary) for path in members
+    }

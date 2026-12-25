@@ -2318,6 +2318,32 @@ def test_run_batch_session_retry_reuses_the_session_vocabulary(
     assert written[flaky].subject == ["Animal", "Bird", "Osprey"]
 
 
+def test_run_batch_session_retry_leaves_a_term_of_the_vocabulary_alone(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """The shoot's "Short" (a sound) took the "Shorts" of a photo that the retry pass recovered."""
+    steady, flaky = tmp_path / "steady.cr3", tmp_path / "flaky.cr3"
+    for path in (steady, flaky):
+        path.write_text(path.name)
+    patched_pipeline["write"].return_value = True
+    answer = InferenceResult(title="T", description="D", keywords=["Beep<Short<Sound"])
+    retried = InferenceResult(title="T", description="D", keywords=["Shorts"])
+    patched_pipeline["analyze"].side_effect = [answer, RuntimeError("model hiccup"), retried]
+
+    totals = run_batch(
+        [steady, flaky],
+        agent=_FAKE_AGENT,
+        options=ProcessingOptions(
+            vocabulary=Vocabulary.from_entries(["Clothing|Shorts", "Sound|Short"]),
+        ),
+        session_plan=_session_plan([steady, flaky]),
+    )
+
+    assert totals.retry_successes == 1
+    assert patched_pipeline["write"].call_args.args[1].subject == ["Clothing", "Shorts"]
+
+
 @pytest.mark.parametrize("workers", [1, 2])
 def test_run_batch_harmonizes_a_session_that_only_the_retry_pass_recovers(
     tmp_path: Path,

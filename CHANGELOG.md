@@ -48,6 +48,8 @@ This file lists all notable changes to this project. The format follows the
   editor replaces it). It took the list for an empty one and tagged the photos on it.
 - A `--skip-from` list behind a read error of its folder or share stops the run; it counted as
   missing, and the photos on it were tagged again.
+- `--session-gap` leaves the terms of a `--vocabulary` file as they are. The majority of a shoot
+  rewrote `Shorts` to `Short`, and moved a bird `Crane` to the machines.
 - Vocabulary: a term in two trees goes only to the tree that the photo's keywords name. A flat copy,
   or one whose parents fit both trees, also put it in the first tree.
 - Vocabulary: a flat keyword goes with its parent where the file has both in two trees. With
