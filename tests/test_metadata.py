@@ -198,6 +198,24 @@ def test_managed_helper_runs_exiftool_by_its_absolute_path(monkeypatch: pytest.M
     )
 
 
+def test_managed_helper_refuses_an_exiftool_that_is_too_old(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The suite skips the check for its fakes, so nothing else says that a new helper runs it."""
+    monkeypatch.setattr(
+        "photo_tagger.metadata.exiftool_io.check_exiftool_version",
+        check_exiftool_version,  # the real one: this module imported it before the suite's fixture
+    )
+    helper = _fake_helper()
+    helper.version = "12.76"  # Ubuntu 24.04's, which reads the keyword 2024.10 as a number
+    with (
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
+        pytest.raises(ExifToolTooOldError, match=r"12\.76"),
+        managed_helper(None),
+    ):
+        pass
+
+
 def test_exiftool_starts_with_no_python_between_fork_and_exec(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
