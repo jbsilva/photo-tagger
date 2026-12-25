@@ -655,7 +655,11 @@ def _(
     _named = ev[ev["install_id"] != ""]
     _crashes_named = crashes[crashes["install_id"] != ""]
     _cli = runs[runs["interface"] == "cli"]
-    _gui = runs[runs["interface"] == "gui"]
+    _worked = telemetry_transforms.worked_runs(runs.to_dict("records"))
+
+    def _duration(rows: list) -> str:
+        return fmt_duration(telemetry_transforms.weighted_quantile(rows, "duration_seconds"))
+
     _gui_sessions = sessions[sessions["interface"] == "gui"]
     _inferred = runs[runs["photo_seconds_median"] > 0]
     # Up to 0.12.0, a run stopped by Ctrl-C sent the photos it never reached as failures.
@@ -682,11 +686,11 @@ def _(
                         bordered=True,
                     ),
                     mo.stat(
-                        fmt_duration(quantile(runs, "duration_seconds")),
+                        _duration(_worked),
                         label="Median run duration",
                         caption=(
-                            f"CLI {fmt_duration(quantile(_cli, 'duration_seconds'))} · "
-                            f"GUI {fmt_duration(quantile(_gui, 'duration_seconds'))}"
+                            f"CLI {_duration([r for r in _worked if r['interface'] == 'cli'])} · "
+                            f"GUI {_duration([r for r in _worked if r['interface'] == 'gui'])}"
                         ),
                         bordered=True,
                     ),
@@ -727,7 +731,7 @@ def _(
                         bordered=True,
                     ),
                     mo.stat(
-                        fmt_pct(_r(total(_real, "cache_hits"), total(_real, "batch_size"))),
+                        fmt_pct(telemetry_transforms.cache_hit_rate(_real.to_dict("records"))),
                         label="Cache hit rate",
                         caption="photos served without a model call",
                         bordered=True,

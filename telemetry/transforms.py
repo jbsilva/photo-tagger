@@ -153,6 +153,13 @@ NUMERIC_COLUMNS: tuple[str, ...] = (
     "review.review_seconds_max",
 )
 
+# The ones that may be below zero: -1 is a machine with no battery, or a window closed before its
+# first run. In any other, less than nothing is a made-up count, and it would take from the total of
+# the honest rows.
+_SIGNED_COLUMNS = frozenset(
+    {"battery_percent", "exit_code", "first_run_seconds", "utc_offset_minutes"},
+)
+
 
 def _flatten(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Flatten one level of nested dicts into dotted keys (``settings.endpoint``)."""
@@ -210,6 +217,7 @@ def normalize_event(payload: Mapping[str, Any]) -> dict[str, Any]:
     Normalize one raw event payload into flat dotted keys with safe types and legacy fixes.
 
     - Clamps ``weight`` to ``>= 1.0`` (an untrusted or missing ``sample_weight`` becomes 1.0).
+    - Reads a count below zero as 0.
     - Normalizes v1 empty ``event`` to ``"run"``.
     - Converts pre-v3 GUI ``"run"`` rows (which timed the whole window) into ``"session"`` rows.
     - Fills missing pre-v3 CLI ``command`` with ``"tag"``.
@@ -219,7 +227,8 @@ def normalize_event(payload: Mapping[str, Any]) -> dict[str, Any]:
         raw = flat.get(col)
         flat[col] = "" if raw is None else str(raw)
     for col in NUMERIC_COLUMNS:
-        flat[col] = _as_float(flat.get(col))
+        value = _as_float(flat.get(col))
+        flat[col] = value if value is None or col in _SIGNED_COLUMNS else max(0.0, value)
     flat["weight"] = clamp_weight(flat.get("sample_weight"))
     if not flat["event"]:
         flat["event"] = "run"
@@ -366,6 +375,43 @@ def version_key(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", str(text))[:4]) or (0,)
 
 
+def worked_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """
+    Return the runs that had photos to work on and started.
+
+    A nightly job that finds nothing new sends a run of 0 photos and 0.0 s each time, which would
+    pull a median down to zero.
+    """
+    return [
+        run
+        for run in runs
+        if (_as_float(run.get("batch_size")) or 0.0) > 0 and run.get("outcome") != "setup-failed"
+    ]
+
+
+def _photos_tried(run: Mapping[str, Any]) -> float:
+    """
+    Return how many photos *run* spent work on.
+
+    The batch size of a stopped run holds photos it never reached. Up to 0.12.0 its failures held
+    them too, so only the photos it finished count. The cache can have answered more than those: the
+    answer comes before the write, and a photo removed from the window does not count as finished.
+    """
+    stopped = run.get("outcome") in {"interrupted", "cancelled"}
+    tried = _as_float(run.get("success_count" if stopped else "batch_size")) or 0.0
+    return max(tried, _as_float(run.get("cache_hits")) or 0.0)
+
+
+def cache_hit_rate(runs: Iterable[Mapping[str, Any]]) -> float:
+    """Return the share of the photos tried in *runs* that the cache answered."""
+    hits = photos = 0.0
+    for run in runs:
+        weight = clamp_weight(run.get("weight", run.get("sample_weight")))
+        hits += (_as_float(run.get("cache_hits")) or 0.0) * weight
+        photos += _photos_tried(run) * weight
+    return ratio(hits, photos)
+
+
 def token_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     """Summarize token volume, input/output split, throughput, and inference calls across *runs*."""
     input_tokens = weighted_sum(runs, "input_tokens")
@@ -374,7 +420,7 @@ def token_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     calls = weighted_sum(runs, "inference_calls")
     inf_seconds = weighted_sum(runs, "inference_seconds")
     inferred_photos = sum(
-        max(0.0, (_as_float(r.get("batch_size")) or 0.0) - (_as_float(r.get("cache_hits")) or 0.0))
+        (_photos_tried(r) - (_as_float(r.get("cache_hits")) or 0.0))
         * clamp_weight(r.get("weight", r.get("sample_weight")))
         for r in runs
         if (_as_float(r.get("total_tokens")) or 0.0) > 0

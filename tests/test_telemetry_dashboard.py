@@ -322,3 +322,97 @@ def test_a_setting_turned_off_or_zero_still_counts_its_install(transforms: Modul
 
     assert sum(row["installs"] for row in backups) == 2  # noqa: PLR2004 - both installs
     assert [row["memory_gb"] for row in memory] == [16]  # zero memory is "not measured"
+
+
+def test_runs_that_did_no_work_stay_out_of_the_duration_median(transforms: ModuleType) -> None:
+    """Six nightly runs that found nothing hid five runs of ten minutes: the median was 0.0 s."""
+    empty = {"outcome": "empty", "batch_size": 0, "duration_seconds": 0.0}
+    no_start = {"outcome": "setup-failed", "batch_size": 100, "duration_seconds": 1.0}
+    worked = {"outcome": "ok", "batch_size": 100, "duration_seconds": 600.0}
+
+    runs = transforms.worked_runs([empty] * 6 + [no_start] * 6 + [worked] * 5)
+
+    assert runs == [worked] * 5
+    assert transforms.weighted_quantile(runs, "duration_seconds") == worked["duration_seconds"]
+
+
+@pytest.mark.parametrize("outcome", ["interrupted", "cancelled"])
+def test_a_stopped_run_counts_only_the_photos_it_finished(
+    transforms: ModuleType,
+    outcome: str,
+) -> None:
+    """A run of 1000 photos stopped after 20 read as 15 tokens per photo and no cache hits."""
+    run = {
+        "outcome": outcome,
+        "batch_size": 1000,
+        "success_count": 20,
+        "cache_hits": 10,
+        "total_tokens": 15_000,
+    }
+
+    assert transforms.token_summary([run])["tokens_per_photo"] == pytest.approx(1500)
+    assert transforms.cache_hit_rate([run]) == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("finished", [0, 5])
+def test_a_stopped_run_counts_the_cached_photos_it_did_not_write(
+    transforms: ModuleType,
+    finished: int,
+) -> None:
+    """Ctrl-C before the writes, or photos removed from the window, read as 200% or as nothing."""
+    run = {
+        "outcome": "cancelled",
+        "batch_size": 1000,
+        "success_count": finished,
+        "cache_hits": 10,
+    }
+
+    assert transforms.cache_hit_rate([run]) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    "posted",
+    [
+        {"batch_size": -10, "cache_hits": -20, "total_tokens": 1},
+        {"cache_hits": -50},
+        {"total_tokens": -4000},
+    ],
+)
+def test_a_run_with_counts_below_zero_does_not_move_the_rates(
+    transforms: ModuleType,
+    posted: dict[str, int],
+) -> None:
+    """Anyone can post a beacon, and one such row took hits and photos off the honest runs."""
+    honest = {"batch_size": 10, "cache_hits": 5, "total_tokens": 5000}
+    runs = [transforms.normalize_event(row) for row in (honest, posted)]
+
+    assert transforms.cache_hit_rate(runs) == pytest.approx(0.5)
+    assert transforms.token_summary(runs)["tokens_per_photo"] == pytest.approx(1000, abs=1)
+
+
+def test_a_reading_that_may_be_below_zero_keeps_its_sign(transforms: ModuleType) -> None:
+    """A zone west of Greenwich, a program a signal ended, no first run, and no battery."""
+    signed = {
+        "utc_offset_minutes": -180,
+        "exit_code": -9,
+        "first_run_seconds": -1,
+        "battery_percent": -1,
+    }
+
+    event = transforms.normalize_event(signed)
+
+    assert {name: event[name] for name in signed} == signed
+
+
+def test_a_finished_run_counts_its_failed_photos_too(transforms: ModuleType) -> None:
+    """The photos that failed cost tokens as well, so they stay in the count."""
+    run = {
+        "outcome": "partial",
+        "batch_size": 10,
+        "success_count": 5,
+        "cache_hits": 0,
+        "total_tokens": 15_000,
+    }
+
+    assert transforms.token_summary([run])["tokens_per_photo"] == pytest.approx(1500)
+    assert transforms.cache_hit_rate([run]) == 0.0

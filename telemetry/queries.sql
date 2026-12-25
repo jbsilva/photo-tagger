@@ -43,11 +43,11 @@ GROUP BY model
 ORDER BY runs DESC;
 
 
--- 2. Typical batch size: the median number of photos per run.
+-- 2. Typical batch size: the median number of photos per run, without the runs that found none.
 SELECT quantileWeighted(0.5)(double2, _sample_interval) AS median_batch_size
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob12 IN ('run', '')
-  AND position('"job":"save"' IN blob19) = 0;
+  AND position('"job":"save"' IN blob19) = 0 AND double2 > 0;
 
 
 -- 3. CLI vs GUI split.
@@ -61,6 +61,7 @@ ORDER BY runs DESC;
 
 -- 4. Performance by CPU model: median run duration per chip. A CLI run and a v3 GUI run both time
 -- the work itself; a v1/v2 GUI row timed the whole window, idle time included, so it is left out.
+-- So is a run that found no photo, which took 0 seconds.
 SELECT
   blob13 AS cpu,
   quantileWeighted(0.5)(double3, _sample_interval) AS median_seconds,
@@ -69,6 +70,7 @@ FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY
   AND blob12 IN ('run', '')
   AND position('"job":"save"' IN blob19) = 0 AND (blob2 = 'cli' OR double1 >= 3) AND blob13 != ''
+  AND double2 > 0
 GROUP BY cpu
 ORDER BY runs DESC;
 
@@ -146,8 +148,8 @@ ORDER BY memory_gb;
 
 
 -- 12. Success and cache-hit rates (schema v2, real writes only: dry runs excluded). Divide
--- client-side: ok / (ok + failed), and cache_hits / photos. Runs stopped by Ctrl-C are excluded
--- too: up to 0.12.0 they counted the photos they never reached as failed.
+-- client-side: ok / (ok + failed), and cache_hits / photos. Runs stopped by Ctrl-C or in the window
+-- are excluded too: their photos include those never reached, which up to 0.12.0 counted as failed.
 SELECT
   SUM(double4 * _sample_interval) AS ok,
   SUM(double5 * _sample_interval) AS failed,
@@ -157,7 +159,8 @@ FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY
   AND blob12 IN ('run', '')
   AND position('"job":"save"' IN blob19) = 0 AND double1 >= 2 AND double13 = 0
-  AND position('"outcome":"interrupted"' IN blob19) = 0;
+  AND position('"outcome":"interrupted"' IN blob19) = 0
+  AND position('"outcome":"cancelled"' IN blob19) = 0;
 
 
 -- 13. Token appetite: median tokens per run, and total (schema v2).
