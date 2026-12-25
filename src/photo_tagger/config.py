@@ -27,18 +27,17 @@ HEIF_EXTENSIONS = frozenset(
     {".heic", ".heif", ".hif", ".heics", ".heifs", ".hifs", ".avif", ".avifs"},
 )
 
-# Photo formats that are not a camera RAW. Everything else counts as one, for two callers: the
-# image loader tries rawpy first, and the "raw" sidecar mode keeps those files untouched. An
+# Photo formats that ExifTool writes metadata into. Everything else counts as a camera RAW, for two
+# callers: the "raw" sidecar mode embeds in these files and leaves the others untouched, and the
+# image loader tries rawpy first on what neither this list nor Pillow knows (see image_io.py). An
 # extension nobody here knows is therefore treated as RAW, which is the cautious answer both times.
-# The "raw" mode embeds in the files listed here, so a new one must be a format ExifTool can write:
-# not .tga or .j2k, which Pillow reads as well (image_io.py knows about those by itself).
+# A format that Pillow reads and ExifTool cannot write stays out: .bmp, .ico, .ppm, .tga, .j2k.
 NON_RAW_EXTENSIONS = frozenset(
     {
         ".jpg",
         ".jpeg",
         ".png",
         ".webp",
-        ".bmp",
         ".gif",
         ".jpe",
         ".jfif",
@@ -52,10 +51,6 @@ NON_RAW_EXTENSIONS = frozenset(
         # sidecar mode, where `set` and `show` treat it as the photo format it is, not a RAW.
         ".jxl",
         ".psd",
-        ".ico",
-        ".ppm",
-        ".pgm",
-        ".pbm",
     },
 )
 

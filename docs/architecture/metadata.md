@@ -273,7 +273,8 @@ answers. `--write-sidecar` and `--embed-in-photo` are shorthand for the first tw
 produces: the RAWs keep their bytes, and each JPEG carries its own metadata so it travels intact.
 RAW is decided by extension, by exclusion: a known photo suffix (`.jpg`, `.png`, `.tif`, `.heic`,
 `.hif`, ...) is not RAW, a video suffix (`.mp4`, `.mov`, ...) is not RAW, and anything else is. So
-an unfamiliar extension gets the cautious answer and keeps its file untouched.
+an unfamiliar extension gets the cautious answer and keeps its file untouched. So does a photo in a
+format that ExifTool cannot write, such as `.bmp`, `.ico`, `.ppm`, or `.tga`.
 
 `--sidecar-mode both` is the safest and most redundant choice: every photo is written twice, into
 itself and into a sidecar. The photo then carries its metadata wherever it is copied, while the

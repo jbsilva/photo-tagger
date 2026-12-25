@@ -25,7 +25,7 @@ from loguru import logger
 from PIL import Image
 
 from photo_tagger.cli import app as main_module
-from photo_tagger.config import TAG_EXIF_DATE_TIME_ORIGINAL, SidecarMode
+from photo_tagger.config import NON_RAW_EXTENSIONS, TAG_EXIF_DATE_TIME_ORIGINAL, SidecarMode
 from photo_tagger.errors import MetadataReadError
 from photo_tagger.fields import SHOWN_FIELDS, TAG_XMP_RIGHTS
 from photo_tagger.keywords import merge_keywords
@@ -98,28 +98,29 @@ def _write_jpeg(path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize(
-    ("suffix", "image_format"),
-    [
-        (".avifs", "AVIF"),
-        (".heics", "HEIF"),
-        (".heifs", "HEIF"),
-        (".hif", "HEIF"),
-        (".hifs", "HEIF"),
-        (".jfif", "JPEG"),
-        (".jpf", "JPEG2000"),
-        (".jpx", "JPEG2000"),
-    ],
-)
-def test_raw_mode_embeds_in_a_photo_under_its_rarer_suffixes(
-    tmp_path: Path,
-    suffix: str,
-    image_format: str,
-) -> None:
-    """The same format as a .heic or a .jpg: a sidecar beside it was the answer for a RAW."""
+def _write_photo_file(path: Path) -> Path:
+    """Save a small red photo in the format that the suffix of *path* names."""
+    match path.suffix:
+        case ".jxl":  # Pillow writes no JPEG XL: the signature and size of a bare 64x64 stream.
+            path.write_bytes(b"\xff\x0a\x0f" + bytes(16))
+            return path
+        case ".psd":  # Nor a PSD: a 1x1 RGB header, three empty sections, and three raw bytes.
+            header = b"8BPS" + bytes.fromhex("0001 000000000000 0003 00000001 00000001 0008 0003")
+            path.write_bytes(header + bytes(12) + bytes(2) + b"\xff\x00\x00")
+            return path
+        case ".hifs":  # The one HEIF name that pillow-heif does not register.
+            image_format = "HEIF"
+        case suffix:
+            image_format = Image.registered_extensions()[suffix]
+    Image.new("RGB", (64, 64), color="red").save(path, format=image_format)
+    return path
+
+
+@pytest.mark.parametrize("suffix", sorted(NON_RAW_EXTENSIONS))
+def test_raw_mode_embeds_in_every_photo_format_on_the_list(tmp_path: Path, suffix: str) -> None:
+    """Each listed format must take the write: a BMP failed on every run, after its model call."""
     pillow_heif.register_heif_opener()
-    photo = tmp_path / f"IMG_0001{suffix}"
-    Image.new("RGB", (64, 64), color="red").save(photo, format=image_format)
+    photo = _write_photo_file(tmp_path / f"IMG_0001{suffix}")
 
     saved, targets = write_photo(
         photo,
@@ -130,6 +131,26 @@ def test_raw_mode_embeds_in_a_photo_under_its_rarer_suffixes(
     assert saved
     assert [target.path for target in targets] == [photo]
     assert read_image_context(photo).existing_keywords.subject == ["Heron"]
+
+
+@pytest.mark.parametrize("suffix", [".bmp", ".ico", ".pbm", ".pgm", ".ppm"])
+def test_raw_mode_gives_a_format_exiftool_cannot_write_a_sidecar(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """ExifTool puts no XMP into these, so the metadata goes beside them, as in the default mode."""
+    photo = _write_photo_file(tmp_path / f"scan{suffix}")
+    before = photo.read_bytes()
+
+    saved, targets = write_photo(
+        photo,
+        PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+        WritePolicy(backup=False, sidecar_mode="raw"),
+    )
+
+    assert saved
+    assert [target.path for target in targets] == [photo.with_suffix(".xmp")]
+    assert photo.read_bytes() == before
 
 
 def test_metadata_targets_lists_jpeg_and_sidecar(tmp_path: Path) -> None:

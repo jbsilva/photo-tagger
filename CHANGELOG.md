@@ -29,6 +29,8 @@ This file lists all notable changes to this project. The format follows the
   shown to the model as a player shows it. It came out upside down.
 - `--sidecar-mode raw` embeds the metadata in a `.hif` photo (Canon, Sony, Fujifilm, Nikon) and a
   `.jfif`; they counted as RAW files. A `.hif` written in place no longer counts as failed.
+- `--sidecar-mode raw` writes a sidecar for a BMP, ICO, PPM, PGM, or PBM photo, which ExifTool
+  cannot write into. Each one failed after its model call, on every run.
 - `--skip-from`, the search box, and **Name Pattern...** match an accented name that an old Mac disk
   stores in the other Unicode form. A photo on the skip list was tagged.
 - `--append-to-skip-file` adds no second line for a photo that the list names in another case, in
