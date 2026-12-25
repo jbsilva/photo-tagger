@@ -285,9 +285,7 @@ class InferenceCache:
         self._path = db_path
         self._owns_connection = True
         try:
-            # WAL keeps other processes (a concurrent CLI run, the GUI) from blocking behind this
-            # one's writes. Within this process the lock above serializes everything anyway.
-            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._switch_to_wal()
             self._conn.execute(_SCHEMA)
             self._add_repair_tried_column()
             self._conn.execute(_CREATED_AT_INDEX)
@@ -300,6 +298,19 @@ class InferenceCache:
             self._conn.close()
             raise
         logger.debug("inference_cache_opened", file=str(db_path), model=model_name)
+
+    def _switch_to_wal(self) -> None:
+        """
+        Keep other processes (a concurrent CLI run, the GUI) from blocking behind this one's writes.
+
+        Within this process the cache's own lock serializes everything anyway. The switch does not
+        wait for a lock as other statements do, so it fails while another run creates the same file.
+        That run makes the switch, or the next one to open the file. The cache works without it.
+        """
+        try:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError as exc:
+            logger.debug("inference_cache_wal_skipped", file=str(self._path), error=str(exc))
 
     def _has_repair_tried_column(self) -> bool:
         """Say whether the inference table already has the repair flag."""

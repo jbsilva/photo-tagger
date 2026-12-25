@@ -15,6 +15,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
   model check passed, then every photo failed.
+- Two runs that create the same `--cache-file` at the same moment both use it. One of them ran
+  without a cache.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot
   make the icon. It built an app with the icon of PyInstaller.
 

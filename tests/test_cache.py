@@ -2,6 +2,7 @@
 
 import inspect
 import sqlite3
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime
@@ -602,3 +603,27 @@ def test_an_answer_goes_in_with_its_repair_flag(tmp_path: Path) -> None:
     with InferenceCache(tmp_path / "c.sqlite", model_name="m") as cache:
         safe_cache_put(cache, "h", _sample_result(), file_name="a.jpg", repair_tried=True)
         assert cache.repair_tried("h") is True
+
+
+def test_a_cache_file_that_another_run_is_creating_is_used_all_the_same(tmp_path: Path) -> None:
+    """The switch to WAL does not wait for a lock, and its error left the run with no cache."""
+    path = tmp_path / "new.sqlite"
+    with closing(sqlite3.connect(path, check_same_thread=False)) as other_run:
+        other_run.execute("BEGIN IMMEDIATE")
+        done = threading.Timer(0.3, other_run.commit)
+        done.start()
+        try:
+            with closing(InferenceCache(path, model_name="m")) as cache:
+                cache.put("hash", _sample_result())
+                assert cache.get("hash") == _sample_result()
+        finally:
+            done.join()  # or the timer commits on a closed connection
+
+
+def test_a_file_that_is_no_database_is_refused(tmp_path: Path) -> None:
+    """Only the lock is forgiven."""
+    path = tmp_path / "notes.txt"
+    path.write_text("not a database, but long enough to have a header to look at\n" * 20)
+
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        InferenceCache(path, model_name="m")
