@@ -58,18 +58,58 @@ lazy from photo_tagger.video.prepare import PreparedVideo, SheetSettings, prepar
 type _PreparedVideo = PreparedVideo
 
 
+@dataclass(frozen=True, slots=True)
+class AnswerRequest:
+    """One photo's question to the model: every step that gets its answer takes this one value."""
+
+    source: PixelSource
+    agent: Agent[None, GeneratedMetadata]
+    config: AnalysisConfig
+    prompt: str
+    callbacks: AnalysisCallbacks
+
+    @property
+    def file_name(self) -> str:
+        """The name the log lines give the photo: the file its pixels come from."""
+        return self.source.path.name
+
+
+@dataclass(frozen=True, slots=True)
+class CacheSlot:
+    """Where a photo's answer is kept: the run's cache, and the key of the photo's pixels."""
+
+    cache: InferenceCache
+    key: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Resolution:
+    """
+    A photo's answer, and where it came from.
+
+    ``replayed`` says the cache held an answer for these pixels; ``from_cache`` that it settled the
+    photo with no model call (a replay the repair had to redo is not one); ``repaired`` that a
+    mixed-script answer was asked again. Named fields, where a 4-tuple of booleans was easy to
+    unpack in the wrong order.
+    """
+
+    inference: InferenceResult
+    from_cache: bool = False
+    replayed: bool = False
+    repaired: bool = False
+
+
 def _invoke_model(
-    agent: Agent[None, GeneratedMetadata],
+    request: AnswerRequest,
     jpeg_bytes: BinaryContent | tuple[BinaryContent, ...],
     prompt: str,
-    config: AnalysisConfig,
-    callbacks: AnalysisCallbacks,
 ) -> InferenceResult:
     """Run one inference on prepared bytes, reporting both completed and failed retry usage."""
+    config, callbacks = request.config, request.callbacks
     try:
         inference = analyze_image_with_ai(
             image_bytes=jpeg_bytes,
-            agent=agent,
+            agent=request.agent,
             user_prompt=prompt,
             temperature=config.temperature,
             max_tokens=config.max_tokens,
@@ -105,222 +145,140 @@ def _as_written(
     return replace(inference, keywords=kept)  # NOSONAR
 
 
-def _mixes_as_written(inference: InferenceResult, config: AnalysisConfig, file_name: str) -> bool:
+def _mixes_as_written(request: AnswerRequest, inference: InferenceResult) -> bool:
     """
     Say whether what will be written mixes writing systems.
 
     A foreign keyword that --vocabulary-strict or --max-keywords drops later still cost a repair
     call and flagged the photo, though nothing foreign reached the file.
     """
-    return find_in_result(_as_written(inference, config, file_name)) is not None
-
-
-def _load_pixels(image_path: Path, config: AnalysisConfig) -> BinaryContent:
-    """
-    Load the image the model sees, while no worker of this run writes into the file.
-
-    The JPEG of a RAW+JPEG pair is read by the RAW's worker too, and the JPEG's own worker may be
-    embedding its metadata at that moment: ExifTool rewrites the file in place, and a read halfway
-    through gets a broken image.
-    """
-    with target_lock(image_path):
-        return prepare_image_for_agent(
-            image_path,
-            jpg_quality=config.jpeg_quality,
-            max_size=config.jpeg_dimensions,
-        )
+    written = _as_written(inference, request.config, request.file_name)
+    return find_in_result(written) is not None
 
 
 _ONE_IMAGE = "if the model takes one image per request, use --video-layout sheet"
 
 
-def _run_model_for_photo(
-    source: PixelSource,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    contextual_prompt: str,
-    callbacks: AnalysisCallbacks,
-) -> tuple[InferenceResult, bool]:
+def _ask_model(request: AnswerRequest) -> tuple[InferenceResult, bool]:
     """Load the source's bytes, call the model, and repair mixed writing systems when enabled."""
+    source, config = request.source, request.config
     jpeg_bytes = source.load()
     try:
-        inference = _invoke_model(agent, jpeg_bytes, contextual_prompt, config, callbacks)
+        inference = _invoke_model(request, jpeg_bytes, request.prompt)
     except Exception:
         if source.media == "video" and config.video_layout == "frames":
             # Some backends take one image per request and fail on several in their own words.
-            logger.warning("video_frames_request_failed", file=source.path.name, hint=_ONE_IMAGE)
+            logger.warning("video_frames_request_failed", file=request.file_name, hint=_ONE_IMAGE)
         raise
-    if not config.repair_language or not _mixes_as_written(inference, config, source.path.name):
+    if not config.repair_language or not _mixes_as_written(request, inference):
         return inference, False
     result, status = repair_mixed_script(
         inference,
-        lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
+        lambda prompt: _invoke_model(request, jpeg_bytes, prompt),
         output_language=config.output_language,
-        file_name=source.path.name,
-        as_written=lambda answer: _as_written(answer, config, source.path.name),
-        api_key=sent_api_key(client_of_agent(agent)),
+        file_name=request.file_name,
+        as_written=lambda answer: _as_written(answer, config, request.file_name),
+        api_key=sent_api_key(client_of_agent(request.agent)),
         media=source.media,
     )
-    if status.answered and callbacks.on_repair is not None:
-        callbacks.on_repair()
+    if status.answered and request.callbacks.on_repair is not None:
+        request.callbacks.on_repair()
     return result, status.answered
 
 
-def _repair_cached_result(  # noqa: PLR0913 - cache replay repair needs path and cache context.
-    source: PixelSource,
+def _repair_cached_result(
+    request: AnswerRequest,
+    slot: CacheSlot,
     cached: InferenceResult,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    cache: InferenceCache,
-    content_key: str,
-    callbacks: AnalysisCallbacks,
 ) -> tuple[InferenceResult, bool]:
     """Repair a replayed mixed-script answer when enabled and update the cache if fixed."""
-    if not config.repair_language or not _mixes_as_written(cached, config, source.path.name):
+    config, file_name = request.config, request.file_name
+    if not config.repair_language or not _mixes_as_written(request, cached):
         return cached, False
-    if _repair_tried(cache, content_key):
+    if _repair_tried(slot):
         # An earlier run asked and got a mixed answer back: the photo shows that text.
-        logger.info("foreign_script_repair_skipped", file=source.path.name, reason="tried_before")
+        logger.info("foreign_script_repair_skipped", file=file_name, reason="tried_before")
         return cached, False
     try:
-        jpeg_bytes = source.load()
+        jpeg_bytes = request.source.load()
     except Exception as exc:  # noqa: BLE001 - a failed repair keeps the cached answer.
         # The cached answer is still good; losing it to a decoder hiccup would fail a tagged photo.
-        logger.warning("foreign_script_repair_failed", file=source.path.name, error=str(exc))
+        logger.warning("foreign_script_repair_failed", file=file_name, error=str(exc))
         return cached, False
     result, status = repair_replay(
         cached,
-        lambda prompt: _invoke_model(agent, jpeg_bytes, prompt, config, callbacks),
+        lambda prompt: _invoke_model(request, jpeg_bytes, prompt),
         output_language=config.output_language,
-        file_name=source.path.name,
-        as_written=lambda answer: _as_written(answer, config, source.path.name),
-        api_key=sent_api_key(client_of_agent(agent)),
-        media=source.media,
+        file_name=file_name,
+        as_written=lambda answer: _as_written(answer, config, file_name),
+        api_key=sent_api_key(client_of_agent(request.agent)),
+        media=request.source.media,
     )
-    if status.answered and callbacks.on_repair is not None:
-        callbacks.on_repair()
+    if status.answered and request.callbacks.on_repair is not None:
+        request.callbacks.on_repair()
     if status is RepairStatus.FIXED:
-        safe_cache_put(cache, content_key, result, file_name=source.path.name)
+        safe_cache_put(slot.cache, slot.key, result, file_name=file_name)
     elif status is RepairStatus.MIXED_AGAIN:
-        _mark_repair_tried(cache, content_key, file_name=source.path.name)
+        _mark_repair_tried(slot, file_name=file_name)
     return result, status.answered
 
 
-def _cache_answer(  # noqa: PLR0913 - the cache row and what decides its repair flag.
-    cache: InferenceCache,
-    content_key: str,
-    inference: InferenceResult,
-    *,
-    repaired: bool,
-    config: AnalysisConfig,
-    path: Path,
-) -> None:
-    """
-    Cache a fresh answer, flagged when its repair came back mixed again.
-
-    A repair that fixed the answer leaves one script; one that answered and still mixes is the
-    MIXED_AGAIN case, and a rerun must not pay to ask the same question once more.
-    """
-    tried = repaired and _mixes_as_written(inference, config, path.name)
-    safe_cache_put(cache, content_key, inference, file_name=path.name, repair_tried=tried)
-
-
-def _repair_tried(cache: InferenceCache, content_key: str) -> bool:
-    """Say whether the cache holds a failed repair for *content_key*; a read error says no."""
+def _repair_tried(slot: CacheSlot) -> bool:
+    """Say whether the cache holds a failed repair for the answer; a read error says no."""
     try:
-        return cache.repair_tried(content_key)
+        return slot.cache.repair_tried(slot.key)
     except Exception:  # noqa: BLE001 - sqlite errors must not abort the photo.
         return False
 
 
-def _mark_repair_tried(cache: InferenceCache, content_key: str, *, file_name: str) -> None:
-    """Flag the cached answer for *content_key* as repaired once already, best-effort."""
+def _mark_repair_tried(slot: CacheSlot, *, file_name: str) -> None:
+    """Flag the cached answer as repaired once already, best-effort."""
     try:
-        cache.mark_repair_tried(content_key)
+        slot.cache.mark_repair_tried(slot.key)
     except Exception as exc:  # noqa: BLE001 - sqlite errors must not abort the photo.
         logger.warning("inference_cache_put_failed", file=file_name, error=str(exc))
 
 
-@dataclass(frozen=True, slots=True)
-class _Resolution:
+def _replay_cached(request: AnswerRequest, slot: CacheSlot) -> _Resolution | None:
     """
-    A photo's answer, and where it came from.
+    Replay the answer the cache holds, or return None on a miss.
 
-    ``replayed`` says the cache held an answer for these pixels; ``from_cache`` that it settled the
-    photo with no model call (a replay the repair had to redo is not one); ``repaired`` that a
-    mixed-script answer was asked again. Named fields, where a 4-tuple of booleans was easy to
-    unpack in the wrong order.
+    An answer that mixes writing systems is repaired first.
     """
-
-    inference: InferenceResult
-    from_cache: bool = False
-    replayed: bool = False
-    repaired: bool = False
-
-
-def _replay(  # noqa: PLR0913 - the cached answer and what a repair of it needs.
-    source: PixelSource,
-    cached: InferenceResult,
-    *,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    cache: InferenceCache,
-    content_key: str,
-    callbacks: AnalysisCallbacks,
-) -> _Resolution:
-    """Replay a cached answer, repairing it first when it mixes writing systems."""
-    logger.info("cache_hit", file=source.path.name)
-    result, repaired = _repair_cached_result(
-        source,
-        cached,
-        agent,
-        config,
-        cache=cache,
-        content_key=content_key,
-        callbacks=callbacks,
-    )
+    cached = safe_cache_get(slot.cache, slot.key, file_name=request.file_name)
+    if cached is None:
+        return None
+    logger.info("cache_hit", file=request.file_name)
+    result, repaired = _repair_cached_result(request, slot, cached)
     # Only an answer the cache settled is a hit: a repaired one paid for a model call, and counting
     # it as both made the summary's hits and calls add up to more than the photos.
-    if not repaired and callbacks.on_cache_hit is not None:
-        callbacks.on_cache_hit()
+    if not repaired and request.callbacks.on_cache_hit is not None:
+        request.callbacks.on_cache_hit()
     return _Resolution(result, from_cache=not repaired, replayed=True, repaired=repaired)
 
 
-def _replay_cached(  # noqa: PLR0913 - the lookup and what a replay of it needs.
-    source: PixelSource,
-    *,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    cache: InferenceCache,
-    content_key: str,
-    callbacks: AnalysisCallbacks,
-) -> _Resolution | None:
-    """Replay the answer the cache holds for *content_key*, or return None on a miss."""
-    cached = safe_cache_get(cache, content_key, file_name=source.path.name)
-    if cached is None:
-        return None
-    return _replay(
-        source,
-        cached,
-        agent=agent,
-        config=config,
-        cache=cache,
-        content_key=content_key,
-        callbacks=callbacks,
-    )
+def _ask_and_cache(request: AnswerRequest, slot: CacheSlot) -> _Resolution:
+    """
+    Ask the model and cache its answer, flagged when its repair came back mixed again.
+
+    A repair that fixed the answer leaves one script; one that answered and still mixes is the
+    MIXED_AGAIN case, and a rerun must not pay to ask the same question once more.
+    """
+    inference, repaired = _ask_model(request)
+    tried = repaired and _mixes_as_written(request, inference)
+    safe_cache_put(slot.cache, slot.key, inference, file_name=request.file_name, repair_tried=tried)
+    return _Resolution(inference, repaired=repaired)
 
 
-def _resolve_in_turn(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
-    source: PixelSource,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    contextual_prompt: str,
-    cache: InferenceCache,
-    content_key: str,
+def _replay_or_ask(request: AnswerRequest, slot: CacheSlot) -> _Resolution:
+    """Replay the cached answer, or pay for a model call on a miss."""
+    return _replay_cached(request, slot) or _ask_and_cache(request, slot)
+
+
+def _resolve_in_turn(
+    request: AnswerRequest,
+    slot: CacheSlot,
     inflight: tuple[dict[str, threading.Event], threading.Lock],
-    callbacks: AnalysisCallbacks,
 ) -> _Resolution:
     """
     Let one worker at a time resolve these pixels: the first one leads, the others wait for it.
@@ -331,46 +289,19 @@ def _resolve_in_turn(  # noqa: PLR0913 - coordinates leader/follower cache dedup
     inflight_map, inflight_lock = inflight
     while True:
         with inflight_lock:
-            leader_event = inflight_map.get(content_key)
+            leader_event = inflight_map.get(slot.key)
             if leader_event is None:
-                inflight_map[content_key] = threading.Event()
+                inflight_map[slot.key] = threading.Event()
         if leader_event is None:
-            return _lead_inference(
-                source,
-                agent,
-                config,
-                contextual_prompt=contextual_prompt,
-                cache=cache,
-                content_key=content_key,
-                inflight=inflight,
-                callbacks=callbacks,
-            )
+            return _lead_inference(request, slot, inflight)
         # Another worker is already on these pixels. When it is done, lead in turn: its answer is in
         # the cache by then. If it failed, one waiter at a time asks again, so a rate limit that
         # failed the leader does not get one call from every waiter at once.
-        if not leader_event.wait(timeout=_leader_wait_seconds(config)):
+        if not leader_event.wait(timeout=_leader_wait_seconds(request.config)):
             break
     # The leader hangs past every request it may make: replay or pay our own call rather than wait
     # on, and cache it like a leader would, so the next photo with these pixels need not pay again.
-    hit = _replay_cached(
-        source,
-        agent=agent,
-        config=config,
-        cache=cache,
-        content_key=content_key,
-        callbacks=callbacks,
-    )
-    if hit is not None:
-        return hit
-    inference, repaired = _run_model_for_photo(
-        source,
-        agent,
-        config,
-        contextual_prompt,
-        callbacks,
-    )
-    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=source.path)
-    return _Resolution(inference, repaired=repaired)
+    return _replay_or_ask(request, slot)
 
 
 def _leader_wait_seconds(config: AnalysisConfig) -> float:
@@ -380,116 +311,45 @@ def _leader_wait_seconds(config: AnalysisConfig) -> float:
     return config.timeout_seconds * requests + 30.0
 
 
-def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its waiters watch.
-    source: PixelSource,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    contextual_prompt: str,
-    cache: InferenceCache,
-    content_key: str,
+def _lead_inference(
+    request: AnswerRequest,
+    slot: CacheSlot,
     inflight: tuple[dict[str, threading.Event], threading.Lock],
-    callbacks: AnalysisCallbacks,
 ) -> _Resolution:
     """Replay or ask for the pixels this worker now leads, then wake the workers waiting on them."""
     inflight_map, inflight_lock = inflight
     try:
-        hit = _replay_cached(
-            source,
-            agent=agent,
-            config=config,
-            cache=cache,
-            content_key=content_key,
-            callbacks=callbacks,
-        )
-        if hit is not None:
-            return hit
-        inference, repaired = _run_model_for_photo(
-            source,
-            agent,
-            config,
-            contextual_prompt,
-            callbacks,
-        )
-        _cache_answer(
-            cache,
-            content_key,
-            inference,
-            repaired=repaired,
-            config=config,
-            path=source.path,
-        )
-        return _Resolution(inference, repaired=repaired)
+        return _replay_or_ask(request, slot)
     finally:
         # Wake the waiters whether we succeeded or raised; they re-check the cache either way.
         with inflight_lock:
-            our_event = inflight_map.pop(content_key, None)
+            our_event = inflight_map.pop(slot.key, None)
         if our_event is not None:
             our_event.set()
 
 
-def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight dedup and callbacks.
-    source: PixelSource,
-    agent: Agent[None, GeneratedMetadata],
-    config: AnalysisConfig,
-    *,
-    contextual_prompt: str,
-    cache: InferenceCache | None,
-    content_key: str | None,
+def _resolve_answer(
+    request: AnswerRequest,
+    slot: CacheSlot | None,
     inflight: tuple[dict[str, threading.Event], threading.Lock] | None,
-    callbacks: AnalysisCallbacks,
 ) -> _Resolution:
     """
-    Resolve the answer for *source* and where it came from (see :class:`_Resolution`).
+    Resolve the answer to *request* and where it came from (see :class:`_Resolution`).
 
-    Coordinates cache lookups, optional per-content-key concurrent deduplication (*inflight*), cache
-    refresh bypasses, and mixed-script repair before caching.
+    Coordinates cache lookups in *slot* (None without a cache), optional concurrent deduplication
+    per key (*inflight*), cache refresh bypasses, and mixed-script repair before caching.
 
     Cache I/O failures are logged at warning level but never raised: a broken SQLite file or full
     disk degrades the run to "no cache" without aborting photos the model would otherwise process.
     """
-    if cache is None or content_key is None or config.bypass_cache_all:
-        inference, repaired = _run_model_for_photo(
-            source,
-            agent,
-            config,
-            contextual_prompt,
-            callbacks,
-        )
+    if slot is None:
+        inference, repaired = _ask_model(request)
         return _Resolution(inference, repaired=repaired)
-
-    if not config.bypass_cache_read:
-        if inflight is not None:
-            return _resolve_in_turn(
-                source,
-                agent,
-                config,
-                contextual_prompt=contextual_prompt,
-                cache=cache,
-                content_key=content_key,
-                inflight=inflight,
-                callbacks=callbacks,
-            )
-        hit = _replay_cached(
-            source,
-            agent=agent,
-            config=config,
-            cache=cache,
-            content_key=content_key,
-            callbacks=callbacks,
-        )
-        if hit is not None:
-            return hit
-
-    inference, repaired = _run_model_for_photo(
-        source,
-        agent,
-        config,
-        contextual_prompt,
-        callbacks,
-    )
-    _cache_answer(cache, content_key, inference, repaired=repaired, config=config, path=source.path)
-    return _Resolution(inference, repaired=repaired)
+    if request.config.bypass_cache_read:
+        return _ask_and_cache(request, slot)
+    if inflight is None:
+        return _replay_or_ask(request, slot)
+    return _resolve_in_turn(request, slot, inflight)
 
 
 def _build_analysis_prompt(config: AnalysisConfig, context: ImageContext) -> str:
@@ -549,6 +409,22 @@ def _apply_vocabulary_and_cap(
     # keywords at depth 1 does not crowd the other keywords out.
     keywords = limit_keyword_depth(kept, config.max_keyword_depth)
     return keywords, mapped, dropped, unmatched
+
+
+def _load_pixels(image_path: Path, config: AnalysisConfig) -> BinaryContent:
+    """
+    Load the image the model sees, while no worker of this run writes into the file.
+
+    The JPEG of a RAW+JPEG pair is read by the RAW's worker too, and the JPEG's own worker may be
+    embedding its metadata at that moment: ExifTool rewrites the file in place, and a read halfway
+    through gets a broken image.
+    """
+    with target_lock(image_path):
+        return prepare_image_for_agent(
+            image_path,
+            jpg_quality=config.jpeg_quality,
+            max_size=config.jpeg_dimensions,
+        )
 
 
 def _usable_stand_in(
@@ -796,13 +672,14 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
     out, and the photo is analyzed from its own pixels.
     """
     cb = callbacks or AnalysisCallbacks()
-    use_cache = cache is not None and not config.bypass_cache_all
-    source = _source_for(image_path, stand_in, config, cache if use_cache else None)
+    if config.bypass_cache_all:
+        cache = None
+    source = _source_for(image_path, stand_in, config, cache)
     with managed_helper(et) as helper:
         context = read_image_context(
             image_path,
             et=helper,
-            include_content_hash=use_cache and source.reads_content_hash,
+            include_content_hash=cache is not None and source.reads_content_hash,
             field_tags=config.field_tags,
             # The write that follows replaces keywords and captions with what it was given, so
             # a photo whose metadata could not be read fails rather than lose it.
@@ -816,18 +693,12 @@ def analyze_photo(  # noqa: PLR0913 - single entry point shared by CLI and GUI f
         if source.path != image_path:
             logger.info("analyzing_pair_from", file=image_path.name, pixels=source.path.name)
         # The key first: a video's fingerprint hit gives the prompt its frame times with no decode.
-        content_key = source.cache_key(context, et=helper) if use_cache else None
-        contextual_prompt = _prompt_for(source, config, context)
-        resolution = _resolve_photo_inference(
-            source,
-            agent,
-            config,
-            contextual_prompt=contextual_prompt,
-            cache=cache,
-            content_key=content_key,
-            inflight=inflight,
-            callbacks=cb,
-        )
+        slot = None
+        if cache is not None and (key := source.cache_key(context, et=helper)) is not None:
+            slot = CacheSlot(cache, key)
+        prompt = _prompt_for(source, config, context)
+        request = AnswerRequest(source, agent, config, prompt, cb)
+        resolution = _resolve_answer(request, slot, inflight)
         inference = resolution.inference
 
         finding = find_in_result(_as_written(inference, config, image_path.name))

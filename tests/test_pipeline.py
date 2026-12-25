@@ -44,7 +44,12 @@ from photo_tagger.pipeline import (
     analyze_photo,
     run_batch,
 )
-from photo_tagger.pipeline.analysis import _PhotoPixels, _resolve_photo_inference
+from photo_tagger.pipeline.analysis import (
+    AnswerRequest,
+    CacheSlot,
+    _PhotoPixels,
+    _resolve_answer,
+)
 from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.batch import _may_hold_copies
 from photo_tagger.pipeline.context import (
@@ -973,20 +978,23 @@ def _resolve_for_ctx(
     contextual_prompt: str,
     content_key: str,
 ) -> tuple[InferenceResult, bool]:
-    resolution = _resolve_photo_inference(
-        _PhotoPixels(path, None, ctx.analyzer.config),
-        ctx.analyzer.agent,
-        ctx.analyzer.config,
-        contextual_prompt=contextual_prompt,
-        cache=ctx.analyzer.cache,
-        content_key=content_key,
-        inflight=(ctx.analyzer.inflight, ctx.analyzer.inflight_lock),
+    assert ctx.analyzer.cache is not None
+    request = AnswerRequest(
+        source=_PhotoPixels(path, None, ctx.analyzer.config),
+        agent=ctx.analyzer.agent,
+        config=ctx.analyzer.config,
+        prompt=contextual_prompt,
         callbacks=AnalysisCallbacks(
             on_inference=ctx.usage.add,
             on_failed_usage=ctx.usage.add_failed_usage,
             on_cache_hit=ctx.usage.add_cache_hit,
             on_repair=ctx.usage.add_repair,
         ),
+    )
+    resolution = _resolve_answer(
+        request,
+        CacheSlot(ctx.analyzer.cache, content_key),
+        (ctx.analyzer.inflight, ctx.analyzer.inflight_lock),
     )
     return resolution.inference, resolution.from_cache
 
