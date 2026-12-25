@@ -1,6 +1,7 @@
 """Tests for controlled-vocabulary parsing, matching, and snapping."""
 
 import unicodedata
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -249,6 +250,20 @@ def test_a_leaf_in_two_trees_follows_the_parents_the_model_gave() -> None:
     assert "- Machine | Construction | Crane" in section
 
 
+def test_a_leaf_in_two_trees_with_no_clue_takes_the_deepest_one() -> None:
+    """The order of the file decides only between two trees of the same depth."""
+    vocab = Vocabulary.from_entries(["Machine|Crane", "Animal|Bird|Crane"])
+    assert vocab.snap(["Crane"]).keywords == ["Crane<Bird<Animal"]
+    vocab = Vocabulary.from_entries(["Machine|Crane", "Animal|Crane"])
+    assert vocab.snap(["Crane"]).keywords == ["Crane<Machine"]
+
+
+def test_a_parent_in_two_trees_with_no_clue_takes_the_first_path_through_it() -> None:
+    """A term with no line of its own goes by the order of the file, not by depth."""
+    vocab = Vocabulary.from_entries(["Machine|Crane|Tower Crane", "Animal|Bird|Crane|White Crane"])
+    assert vocab.snap(["Crane"]).keywords == ["Crane<Machine"]
+
+
 @pytest.mark.parametrize(
     "lines",
     [
@@ -359,7 +374,7 @@ def test_a_guessed_tree_says_nothing_about_the_other_keywords(
     assert Vocabulary.from_entries(lines).snap(answer).keywords == expected
 
 
-@pytest.mark.parametrize("crane", [["Animal|Bird|Crane", "Machine|Crane"]])
+@pytest.mark.parametrize("crane", [[], ["Animal|Bird|Crane", "Machine|Crane"]])
 @pytest.mark.parametrize(
     "answer",
     [
@@ -377,6 +392,29 @@ def test_a_keyword_in_two_trees_goes_with_its_parent(answer: list[str], crane: l
     assert sorted(vocab.snap(answer).keywords) == ["Crane<Machine", "White Crane<Crane<Machine"]
     # A parent that is a guess itself says nothing.
     assert vocab.snap(["White Crane", "Crane"]).keywords[0] == "White Crane<Crane<Bird<Animal"
+
+
+def test_a_keyword_goes_with_its_parent_whatever_the_order_of_the_keywords() -> None:
+    """The trees left by the first White Crane decided for its flat copy too."""
+    vocab = Vocabulary.from_entries(
+        [
+            "Nature|Animal|Crane|White Crane",
+            "Nature|Machine|Crane|White Crane",
+            "Art|Crane|White Crane",
+        ],
+    )
+
+    for answer in permutations(["White Crane<Nature", "White Crane", "Crane<Art"]):
+        assert "White Crane<Crane<Art" in vocab.snap(answer).keywords
+
+
+def test_a_keyword_goes_with_its_parent_past_a_tree_that_starts_at_the_parent() -> None:
+    """Nothing is above the Paris of the first line, so it is no Texan one, nor any other."""
+    vocab = Vocabulary.from_entries(
+        ["Paris|Center|Museum|Louvre", "USA|Texas|Paris|Louvre", "Place|France|Paris|Cafe"],
+    )
+
+    assert vocab.snap(["Louvre", "Paris<Texas"]).keywords[0] == "Louvre<Paris<Texas<USA"
 
 
 @pytest.mark.parametrize(
@@ -411,6 +449,153 @@ def test_a_leaf_in_two_trees_follows_the_known_parent_of_an_unknown_keyword(
     result = vocab.snap(["Crane", "Yellow Tower Crane<Tower Crane"], strict=strict)
 
     assert result.keywords[0] == "Crane<Construction<Machine"
+
+
+@pytest.mark.parametrize(
+    ("keyword", "expected"),
+    [
+        ("Bird<Sports", "Bird<Sports"),
+        ("Bird<Wildlife<Animal", "Bird<Animal"),
+        ("Shuttle Bird<Bird<Sports", "Shuttle Bird<Bird<Sports"),
+        ("Bird", "Bird<Animal"),
+    ],
+)
+def test_a_parent_in_two_trees_needs_no_line_of_its_own(keyword: str, expected: str) -> None:
+    """Only the first path through "Bird" counted, so a sports photo was filed under Animal."""
+    paths = ["Animal|Bird|Osprey", "Sports|Bird|Shuttlecock"]
+    vocab = Vocabulary.from_entries(paths)
+
+    assert vocab.snap([keyword]).keywords == [expected]
+    # The prompt lists what it did, so the answers cached under it still count.
+    assert vocab.cache_fingerprint() == "\n".join(paths)
+    assert "Bird\n" not in vocab.prompt_section()
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_the_line_of_a_term_outweighs_a_longer_path_through_it(
+    first: bool,  # noqa: FBT001 - a parametrized value and not a switch.
+) -> None:
+    """A path that came first took the machine's own line away, even from "Crane<Machine"."""
+    lines = ["Animal|Bird|Crane|White Crane", "Machine|Crane"]
+    vocab = Vocabulary.from_entries(lines if first else lines[::-1])
+
+    assert vocab.snap(["Crane"]).keywords == ["Crane<Machine"]
+    assert vocab.snap(["Crane<Machine"]).keywords == ["Crane<Machine"]
+    assert "- Machine | Crane\n" in vocab.prompt_section() + "\n"
+
+
+def test_the_deepest_line_of_a_term_wins_and_the_first_on_a_tie() -> None:
+    """A path through the term changes nothing about which of its own lines comes first."""
+    lines = ["Bird|Crane", "Machine|Heavy|Crane", "Animal|Bird|Crane"]
+
+    longer = ["Toy|Wood|Crane|Red Crane", "Animal|Bird|Crane|White Crane"]
+
+    for paths in (lines, *([path, *lines] for path in longer)):
+        assert Vocabulary.from_entries(paths).snap(["Crane"]).keywords == ["Crane<Heavy<Machine"]
+
+
+def test_a_longer_path_completes_the_line_of_a_term() -> None:
+    """The line names the same place without its top levels, so it is no second tree."""
+    path = "Animal|Bird|Crane|White Crane"
+    vocab = Vocabulary.from_entries([path, "Bird|Crane", "Machine|Crane"])
+
+    assert vocab.snap(["Crane"]).keywords == ["Crane<Bird<Animal"]
+    assert vocab.snap(["Crane<Bird"]).keywords == ["Crane<Bird<Animal"]
+    assert vocab.snap(["Crane<Machine"]).keywords == ["Crane<Machine"]
+    # A line with no parents names no place at all.
+    assert Vocabulary.from_entries([path, "Crane"]).snap(["Crane"]).keywords == [
+        "Crane<Bird<Animal",
+    ]
+
+
+@pytest.mark.parametrize("machine", [[], ["Machine|Crane|Tower Crane"]])
+def test_a_longer_path_completes_a_line_wherever_it_stands(machine: list[str]) -> None:
+    """Only the first path through Crane could, so its place depended on the order of the file."""
+    for lines in permutations([*machine, "Animal|Bird|Crane|White Crane", "Bird|Crane"]):
+        vocab = Vocabulary.from_entries(lines)
+
+        assert vocab.snap(["Crane", "White Crane"]).keywords == [
+            "Crane<Bird<Animal",
+            "White Crane<Crane<Bird<Animal",
+        ]
+
+
+@pytest.mark.parametrize(
+    ("lines", "fingerprint"),
+    [
+        (
+            ["Animal|Bird|Crane|White Crane", "Machine|Crane"],
+            "Animal|Bird|Crane|White Crane\nMachine",
+        ),
+        (
+            ["Animal|Bird|Owl|Snowy", "Animal|Cat|Lion", "Zoo|Cat|Owl"],
+            "Animal|Bird|Owl|Snowy\nAnimal|Cat|Lion\nZoo",
+        ),
+        (
+            ["Animal|Bird|Owl|Snowy", "Zoo|Cat|Owl", "Animal|Cat|Lion"],
+            "Animal|Bird|Owl|Snowy\nAnimal|Cat|Lion\nZoo|Cat",
+        ),
+        (
+            ["Animal|Bird|Crane|White Crane", "Bird|Crane", "Machine|Crane"],
+            "Animal|Bird|Crane|White Crane\nBird|Crane\nMachine|Crane",
+        ),
+        (
+            ["Bird|Crane", "Animal|Bird|Crane|White Crane"],
+            "Animal|Bird|Crane|White Crane\nBird|Crane",
+        ),
+    ],
+)
+def test_a_better_place_keeps_the_cache_fingerprint(lines: list[str], fingerprint: str) -> None:
+    """The key of the user's cache stays what it was when such a line counted for nothing."""
+    assert Vocabulary.from_entries(lines).cache_fingerprint() == fingerprint
+
+
+def test_a_parent_takes_the_first_path_that_names_it() -> None:
+    """The line of Owl counts, though a longer path came first, so its Cat does too."""
+    lines = ["Animal|Bird|Owl|Snowy", "Zoo|Cat|Owl", "Animal|Cat|Lion"]
+    vocab = Vocabulary.from_entries(lines)
+
+    assert vocab.snap(["Cat"]).keywords == ["Cat<Zoo"]
+    assert vocab.snap(["Cat<Animal"]).keywords == ["Cat<Animal"]
+    # The keywords of one photo that belong together are in one hierarchy.
+    assert vocab.snap(["Cat", "Lion"]).keywords == ["Cat<Animal", "Lion<Cat<Animal"]
+    assert vocab.snap(["Lion", "Owl"]).keywords == ["Lion<Cat<Animal", "Owl<Cat<Zoo"]
+
+
+def test_a_parent_in_one_tree_moves_no_other_keyword() -> None:
+    """With a first path that was not its place, Bird counted as in two trees and took Crane."""
+    birds = ["Sub|Bird|Osprey", "Animal|Sub|Bird|Osprey"]
+    cranes = ["Machine|Heavy|Construction|Crane", "Animal|Sub|Bird|Crane"]
+
+    for lines in ([*birds, *cranes], [*reversed(birds), *cranes]):
+        snapped = Vocabulary.from_entries(lines).snap(["Crane", "Osprey"]).keywords
+        assert snapped == ["Crane<Construction<Heavy<Machine", "Osprey<Bird<Sub<Animal"]
+
+    cats = ["Animal|Cat|Lion", "Brand|Spot|Tiger", "Animal|Cat|Tiger"]
+    snapped = Vocabulary.from_entries(cats).snap(["Tiger", "Lion"]).keywords
+    assert snapped == ["Tiger<Spot<Brand", "Lion<Cat<Animal"]
+
+
+def test_a_parent_takes_the_longest_path_to_its_place() -> None:
+    """The first path lacked the root, and the photo lost Animal or went to the sports."""
+    lines = ["Sub|Bird|Osprey", "Animal|Sub|Bird|Osprey"]
+    in_two_trees = Vocabulary.from_entries([*lines, "Sports|Bird|Shuttlecock"])
+
+    for vocab in (Vocabulary.from_entries(lines), in_two_trees):
+        assert vocab.snap(["Bird<Animal"]).keywords == ["Bird<Sub<Animal"]
+        assert vocab.snap(["Bird"]).keywords == ["Bird<Sub<Animal"]
+    answer = ["Bird<Animal", "Shuttlecock"]
+    assert in_two_trees.snap(answer).keywords[0] == "Bird<Sub<Animal"
+    # The key of the user's cache stays what it was.
+    fingerprint = "Animal|Sub|Bird|Osprey\nSports|Bird|Shuttlecock\nSub|Bird"
+    assert in_two_trees.cache_fingerprint() == fingerprint
+
+
+def test_the_lines_of_a_term_outweigh_the_paths_through_it() -> None:
+    """A shoot settles on one line per keyword; another's parents must not undo that."""
+    vocab = Vocabulary.from_entries(["Animal|Bird", "Sports|Bird|Shuttlecock"])
+
+    assert vocab.snap(["Bird<Sports"]).keywords == ["Bird<Animal"]
 
 
 def test_a_shorter_path_to_the_same_leaf_is_no_homonym() -> None:

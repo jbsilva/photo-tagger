@@ -158,19 +158,94 @@ def _register_synonyms(
 
 def _record_chain(
     canonical_chain: list[str],
-    chains: dict[str, list[str]],
-    placements: dict[str, list[list[str]]],
+    first_paths: dict[str, list[str]],
+    own_lines: dict[str, list[list[str]]],
+    paths_through: dict[str, list[list[str]]],
 ) -> None:
-    """Note *canonical_chain* under its leaf, and under each parent that has no chain yet."""
+    """Note *canonical_chain* as a line of its leaf, and as a path to each of its parents."""
     leaf_key = fold_key(canonical_chain[-1])
-    add_placement(placements.setdefault(leaf_key, []), canonical_chain)
-    current = chains.get(leaf_key)
+    own_lines.setdefault(leaf_key, []).append(canonical_chain)
+    current = first_paths.get(leaf_key)
     if current is None or len(canonical_chain) > len(current):
-        chains[leaf_key] = canonical_chain
+        first_paths[leaf_key] = canonical_chain
     # A one-line path names its parents too: Bird in Animal|Bird|Osprey is Animal|Bird, as
     # it would be on an indented line. Only where the parent has no chain of its own.
     for depth in range(2, len(canonical_chain)):
-        chains.setdefault(fold_key(canonical_chain[depth - 1]), canonical_chain[:depth])
+        parent_key, path = fold_key(canonical_chain[depth - 1]), canonical_chain[:depth]
+        first_paths.setdefault(parent_key, path)
+        paths_through.setdefault(parent_key, []).append(path)
+
+
+def _placements(lines: list[list[str]]) -> list[list[str]]:
+    """Return the different placements that the *lines* of one term name."""
+    found: list[list[str]] = []
+    for line in lines:
+        add_placement(found, line)
+    return found
+
+
+def _own_places(lines: list[list[str]], paths: list[list[str]]) -> list[list[str]]:
+    """
+    Return the places that the *lines* of a term name, the deepest first.
+
+    The *paths* through the term count only where one completes a line: with
+    "Animal|Bird|Crane|White Crane" in the file, "Bird|Crane" is under Animal too. The first path
+    that ends in the whole line does, also one that comes after the line: with the order to decide,
+    a photo with both cranes got two trees.
+    """
+    places: list[list[str]] = []
+    for line in _placements(sorted(lines, key=len, reverse=True)):
+        place = line
+        for path in paths:
+            if path[-len(place) :] == place:
+                place = path
+        places.append(place)
+    return sorted(places, key=len, reverse=True)
+
+
+def _places(
+    first_paths: dict[str, list[str]],
+    own_lines: dict[str, list[list[str]]],
+    paths_through: dict[str, list[list[str]]],
+) -> dict[str, list[list[str]]]:
+    """
+    Return the chains of each term, one or more for a term in several trees, its main one first.
+
+    The lines of a term's own (*own_lines*) say where it belongs. The paths through it count only
+    for a term that has none: a shoot's vocabulary has a line for each keyword of the shoot, and a
+    rare path through one would keep it in two trees.
+    """
+    places = {
+        key: _own_places(lines, paths_through.get(key, [])) for key, lines in own_lines.items()
+    }
+    passed: dict[str, list[list[str]]] = {}
+    for path in [*trees for trees in places.values()]:
+        for depth in range(2, len(path)):
+            if (key := fold_key(path[depth - 1])) not in places:
+                add_placement(passed.setdefault(key, []), path[:depth])
+    # The first path of the file may lack the levels that a later one to the same place has.
+    for key, found in passed.items():
+        first = first_paths[key]
+        found.sort(key=lambda chain, first=first: chain[-len(first) :] != first)
+    return places | passed
+
+
+def _fingerprint_chains(
+    first_paths: dict[str, list[str]],
+    own_lines: dict[str, list[list[str]]],
+) -> frozenset[tuple[str, ...]]:
+    """
+    Return the chains that the cache fingerprint is made of, by the rule it began with.
+
+    There the first path to a term was its main place, before its own lines, and a line that lost to
+    it counted only beside another. The rule for the places is better now (see :func:`_places`), but
+    a new fingerprint would empty a user's cache, so this one must stay.
+    """
+    chains = [*first_paths.values()]
+    for lines in own_lines.values():
+        if len(found := _placements(lines)) > 1:
+            chains += found
+    return frozenset(tuple(chain) for chain in chains)
 
 
 def _derived_indexes(
@@ -212,7 +287,7 @@ class Vocabulary:
     """
 
     terms: tuple[str, ...] = ()
-    # Canonical (folded, see fold_key) leaf to its full root-to-leaf chain, longest chain per leaf.
+    # Canonical (folded, see fold_key) term to its full root-to-leaf chain, its main place.
     chains: dict[str, list[str]] = field(default_factory=dict)
     # Exact folded term or synonym to the canonical term.
     exact: dict[str, str] = field(default_factory=dict)
@@ -226,13 +301,15 @@ class Vocabulary:
     # loose key, which session clustering and the organizer also use with its spaces.
     compact: dict[str, str] = field(default_factory=dict)
     # A leaf that sits in two unrelated trees (Animal|Bird|Crane, Machine|Construction|Crane): every
-    # chain it has, the one in ``chains`` first. Only such leaves are here.
+    # chain it has, the one in ``chains`` first. Only such terms are here.
     homonyms: dict[str, list[list[str]]] = field(default_factory=dict)
     # The loose key without its accents, so "Sao Paulo" finds "São Paulo". None where two terms
     # share it: "ano" and "año" are different words, and neither may stand for the other.
     unaccented: dict[str, str | None] = field(default_factory=dict)
     # The singulars of the plural terms that the loose key misses (see _plural_index).
     plurals: dict[str, str] = field(default_factory=dict)
+    # Only for the cache fingerprint (see _fingerprint_chains).
+    fingerprint_chains: frozenset[tuple[str, ...]] = frozenset()
 
     @classmethod
     def from_entries(
@@ -252,7 +329,7 @@ class Vocabulary:
         Pass ``fold_plurals=False`` for any language other than English (see :func:`folds_plurals`).
         """
         terms: list[str] = []
-        chains: dict[str, list[str]] = {}
+        first_paths: dict[str, list[str]] = {}
         exact: dict[str, str] = {}
         loose: dict[str, str] = {}
 
@@ -269,7 +346,8 @@ class Vocabulary:
         # Pass 1: register all real terms and chains so a synonym declared early in the file can
         # never shadow a real canonical term declared on a later line.
         deferred_synonyms: list[tuple[list[str], str]] = []
-        placements: dict[str, list[list[str]]] = {}
+        own_lines: dict[str, list[list[str]]] = {}
+        paths_through: dict[str, list[list[str]]] = {}
         for entry in entries:
             parsed = entry if isinstance(entry, KeywordEntry) else entry_from_string(entry)
             if parsed is None:
@@ -278,7 +356,7 @@ class Vocabulary:
                 [register(segment) for segment in parsed.chain],
                 fold_plurals=fold_plurals,
             )
-            _record_chain(canonical_chain, chains, placements)
+            _record_chain(canonical_chain, first_paths, own_lines, paths_through)
             if parsed.synonyms:
                 deferred_synonyms.append((parsed.synonyms, canonical_chain[-1]))
 
@@ -286,9 +364,10 @@ class Vocabulary:
         _register_synonyms(deferred_synonyms, exact, loose, fold_plurals=fold_plurals)
 
         compact, unaccented = _derived_indexes(loose)
+        places = _places(first_paths, own_lines, paths_through)
         return cls(
             terms=tuple(terms),
-            chains=chains,
+            chains={key: found[0] for key, found in places.items()},
             exact=exact,
             spellings=spellings,
             loose=loose,
@@ -296,11 +375,8 @@ class Vocabulary:
             compact=compact,
             unaccented=unaccented,
             plurals=_plural_index(exact) if fold_plurals else {},
-            homonyms={
-                key: [chains[key], *(chain for chain in found if chain != chains[key])]
-                for key, found in placements.items()
-                if len(found) > 1
-            },
+            homonyms={key: found for key, found in places.items() if len(found) > 1},
+            fingerprint_chains=_fingerprint_chains(first_paths, own_lines),
         )
 
     def __bool__(self) -> bool:
@@ -457,13 +533,17 @@ class Vocabulary:
         Return the chains of *term* that share the most levels with the model's own *parents*.
 
         More than one is a tie, which names no tree: ``Crane<Subjects`` where both trees of
-        ``Crane`` are under ``Subjects``, or *parents* that no tree has.
+        ``Crane`` are under ``Subjects``, or *parents* that no tree has. *parents* that are a whole
+        tree name it, though another has them all too: a chain written by a snap stays as it is.
         """
         trees = self._chains_of(term)
         if len(trees) == 1:
             return trees
-        clues = {fold_key(self.match(parent) or parent) for parent in parents}
-        shared = [len(clues & {fold_key(level) for level in tree[:-1]}) for tree in trees]
+        clues = [fold_key(self.match(parent) or parent) for parent in parents]
+        above = [[fold_key(level) for level in tree[:-1]] for tree in trees]
+        if clues in above:
+            return [trees[above.index(clues)]]
+        shared = [len(set(clues) & set(levels)) for levels in above]
         most = max(shared)
         return [tree for tree, count in zip(trees, shared, strict=True) if count == most]
 
@@ -544,7 +624,7 @@ class Vocabulary:
         return self.loose[close[0]] if close else None
 
     def _chains_of(self, term: str) -> list[list[str]]:
-        """Return every chain *term* is the leaf of: one, or more for a homonym."""
+        """Return every place of *term*: one, or more for a homonym."""
         key = fold_key(term)
         return self.homonyms.get(key) or [self.chains.get(key, [term])]
 
@@ -573,7 +653,7 @@ class Vocabulary:
         or ``Animal|Bird`` beside ``Animal|Bird|Osprey``) is left out, so the key does not depend on
         how the parents of a term were registered.
         """
-        chains = {tuple(chain) for term in self.terms for chain in self._chains_of(term)}
+        chains = self.fingerprint_chains | {(term,) for term in self.terms}
         # A proper prefix of a longer chain says nothing new, and neither does a bare term that sits
         # inside one (how the parents of an indented entry are registered today). One pass, so a
         # catalog of thousands of terms costs milliseconds.

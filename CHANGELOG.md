@@ -54,8 +54,14 @@ This file lists all notable changes to this project. The format follows the
   rewrote `Shorts` to `Short`, and moved a bird `Crane` to the machines.
 - Vocabulary: a term in two trees goes only to the tree that the photo's keywords name. A flat copy,
   or one whose parents fit both trees, also put it in the first tree.
+- Vocabulary: `Bird<Sports` finds the file's `Sports|Bird|Shuttlecock` also when no line ends on
+  `Bird`. It went to the first path that names one, such as `Animal|Bird|Osprey`.
 - Vocabulary: a flat keyword goes with its parent where the file has both in two trees. With
   `Crane<Machine` on the photo, a flat `White Crane` was still filed under the bird.
+- Vocabulary: `Crane` goes where its own line (`Machine|Crane`) puts it. An earlier, longer path
+  through it (`Animal|Bird|Crane|White Crane`) took even `Crane<Machine` to the birds.
+- Vocabulary: `Bird|Crane` lands under `Animal` also when `Animal|Bird|Crane|White Crane` comes
+  later in the file. A photo with both cranes got two trees.
 - A `{synonym}` of the vocabulary that a photo has, or that you type in the GUI, stays as it is. A
   save added its term too, under parents that neither the photo nor the file had.
 - `vocabulary --from-export` keeps each tree (up to 5) that the export files a keyword under; it

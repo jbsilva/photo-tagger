@@ -196,13 +196,17 @@ With `--vocabulary-strict`, only terms of the file are written: that `Bald Eagle
 `Nature|Animal|Bird`, and a keyword with no parent in the file is dropped and reported.
 
 A term that sits in two trees of the file (`Animal|Bird|Crane` and `Machine|Construction|Crane`)
-takes the tree that the model's own parents point to. A flat `Crane`, or one whose parents fit both
-trees or neither, follows another keyword on the same photo that names its tree. Such a keyword is
-`Tower Crane<Crane<Machine`, or a flat `Tower Crane` that the file has under one of the two. A
-keyword that is itself in two trees counts only when its own parents name one. A flat `White Crane`
-that the file has below both cranes goes with the `Crane` of the photo. With no such keyword,
-`Crane` takes the first tree. The run summary's `vocabulary_dropped` field names every rejected term
-and how often it came up: that is the list to check as you grow the vocabulary. `vocabulary_mapped`
+takes the tree that the model's own parents point to. The lines of the term itself say which trees
+it is in, or, when it has none, the longer paths that name it as a parent. A flat `Crane`, or one
+whose parents fit both trees or neither, follows another keyword on the same photo that names its
+tree. Such a keyword is `Tower Crane<Crane<Machine`, or a flat `Tower Crane` that the file has under
+one of the two. A keyword that is itself in two trees counts only when its own parents name one. A
+flat `White Crane` that the file has below both cranes goes with the `Crane` of the photo. With no
+such keyword, `Crane` takes the tree where it sits deepest, or the first of the two in the file when
+they are equally deep. A longer path through `Crane`, such as `Animal|Bird|Crane|White Crane`, never
+outweighs a line of its own. If only longer paths name `Crane`, it takes the first of them in the
+file, whatever the depth. The run summary's `vocabulary_dropped` field names every rejected term and
+how often it came up: that is the list to check as you grow the vocabulary. `vocabulary_mapped`
 counts the rewrites, also those that change only the parents.
 
 photo-tagger never snaps a keyword to a term only because the spellings are close: `Bride` is not

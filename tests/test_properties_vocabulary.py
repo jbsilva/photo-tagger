@@ -84,6 +84,12 @@ def test_a_match_is_always_a_term_of_the_vocabulary(vocabulary: Vocabulary, term
 
 
 @given(vocabularies, generated, st.booleans())
+# No line ends on Paris, and its first path is the other one without a level.
+@example(
+    vocabulary=Vocabulary.from_entries(["Place|Paris|Louvre", "Place|France|Paris|Louvre"]),
+    keywords=["Louvre", "Paris"],
+    strict=False,
+)
 def test_a_snap_done_twice_is_a_snap_done_once(
     vocabulary: Vocabulary,
     keywords: list[str],
