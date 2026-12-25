@@ -212,12 +212,29 @@ def parse_timestamp(value: object) -> datetime | None:
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _bound_review(flat: dict[str, Any]) -> None:
+    """
+    Hold the review counts of one row to the photos it says were saved, and edited.
+
+    Anyone can post a beacon, and one row with more photos of a kind than photos would turn the edit
+    rate of every honest session negative, or push it above 100%.
+    """
+    left = flat["review.saved"] = flat["review.saved"] or 0.0
+    for name in ("review.copyright_only", "review.manual_only"):
+        flat[name] = min(flat[name] or 0.0, left)
+        left -= flat[name]
+    edited = flat["review.edited"] = min(flat["review.edited"] or 0.0, left)
+    for name in ("review.edited_title", "review.edited_description", "review.edited_keywords"):
+        flat[name] = min(flat[name] or 0.0, edited)
+
+
 def normalize_event(payload: Mapping[str, Any]) -> dict[str, Any]:
     """
     Normalize one raw event payload into flat dotted keys with safe types and legacy fixes.
 
     - Clamps ``weight`` to ``>= 1.0`` (an untrusted or missing ``sample_weight`` becomes 1.0).
     - Reads a count below zero as 0.
+    - Holds the review counts to the number of saved photos.
     - Normalizes v1 empty ``event`` to ``"run"``.
     - Converts pre-v3 GUI ``"run"`` rows (which timed the whole window) into ``"session"`` rows.
     - Fills missing pre-v3 CLI ``command`` with ``"tag"``.
@@ -229,6 +246,7 @@ def normalize_event(payload: Mapping[str, Any]) -> dict[str, Any]:
     for col in NUMERIC_COLUMNS:
         value = _as_float(flat.get(col))
         flat[col] = value if value is None or col in _SIGNED_COLUMNS else max(0.0, value)
+    _bound_review(flat)
     flat["weight"] = clamp_weight(flat.get("sample_weight"))
     if not flat["event"]:
         flat["event"] = "run"
@@ -475,6 +493,31 @@ def vocabulary_and_pacing_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str
         "rests_taken": weighted_sum(runs, "rests_taken"),
         "rested_seconds": weighted_sum(runs, "rested_seconds"),
         "paced_run_share": ratio(paced_runs, total_runs),
+    }
+
+
+def review_summary(sessions: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """
+    Summarize how proposals were edited before a save, and the saves that had no proposal.
+
+    ``review.saved`` counts every saved photo, also one that only got a copyright stamp or was typed
+    by hand. Nothing was proposed for those, so an edit rate must not divide by them.
+    """
+    saved = weighted_sum(sessions, "review.saved")
+    manual_only = weighted_sum(sessions, "review.manual_only")
+    copyright_only = weighted_sum(sessions, "review.copyright_only")
+    proposals_saved = saved - manual_only - copyright_only
+    edited = {
+        name: weighted_sum(sessions, f"review.{name}")
+        for name in ("edited", "edited_title", "edited_description", "edited_keywords")
+    }
+    return {
+        "proposals_saved": proposals_saved,
+        **edited,
+        **{f"{name}_share": ratio(count, proposals_saved) for name, count in edited.items()},
+        "no_proposal_share": ratio(manual_only + copyright_only, saved),
+        "manual_only_share": ratio(manual_only, saved),
+        "copyright_only_share": ratio(copyright_only, saved),
     }
 
 

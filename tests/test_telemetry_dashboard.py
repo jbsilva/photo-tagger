@@ -1,6 +1,7 @@
 """Unit tests for the decomposed telemetry dashboard modules (client, transforms, demo)."""
 
 import importlib.util
+import math
 import sqlite3
 import sys
 from pathlib import Path
@@ -416,3 +417,73 @@ def test_a_finished_run_counts_its_failed_photos_too(transforms: ModuleType) -> 
 
     assert transforms.token_summary([run])["tokens_per_photo"] == pytest.approx(1500)
     assert transforms.cache_hit_rate([run]) == 0.0
+
+
+def test_the_edit_rate_leaves_out_photos_that_had_no_proposal(transforms: ModuleType) -> None:
+    """900 copyright stamps beside 100 proposals, 50 of them edited, read as 5% edited."""
+    session = {
+        "review": {
+            "saved": 1000,
+            "copyright_only": 880,
+            "manual_only": 20,
+            "edited": 50,
+            "edited_title": 10,
+            "edited_description": 20,
+            "edited_keywords": 50,
+        },
+    }
+
+    summary = transforms.review_summary([transforms.normalize_event(session)])
+
+    assert summary["proposals_saved"] == 100  # noqa: PLR2004 - 1000 less 880 and 20
+    assert summary["edited_share"] == pytest.approx(0.5)
+    assert summary["edited_title_share"] == pytest.approx(0.1)
+    assert summary["edited_description_share"] == pytest.approx(0.2)
+    assert summary["edited_keywords_share"] == pytest.approx(0.5)
+    # These are shares of every saved photo.
+    assert summary["no_proposal_share"] == pytest.approx(0.9)
+    assert summary["copyright_only_share"] == pytest.approx(0.88)
+    assert summary["manual_only_share"] == pytest.approx(0.02)
+
+
+def test_sessions_that_saved_nothing_have_no_edit_rate(transforms: ModuleType) -> None:
+    """No proposal saved is no rate, not a division by zero."""
+    typed_by_hand = transforms.normalize_event({"review": {"saved": 5, "manual_only": 5}})
+
+    assert math.isnan(transforms.review_summary([])["edited_share"])
+    assert math.isnan(transforms.review_summary([typed_by_hand])["edited_share"])
+
+
+@pytest.mark.parametrize(
+    "posted",
+    [
+        {"saved": 0, "manual_only": 100},
+        {"saved": 0, "copyright_only": 40, "manual_only": -40},
+        {"edited": 1000},
+        {"saved": -30},
+    ],
+)
+def test_a_session_with_impossible_counts_does_not_move_the_edit_rate(
+    transforms: ModuleType,
+    posted: dict[str, int],
+) -> None:
+    """Anyone can post a beacon, and one such row made the edit rate -50% or 250%."""
+    sessions = [{"review": {"saved": 50, "edited": 25}}, {"review": posted}]
+
+    summary = transforms.review_summary([transforms.normalize_event(row) for row in sessions])
+
+    assert summary["edited_share"] == pytest.approx(0.5)
+    assert summary["no_proposal_share"] == 0.0
+
+
+def test_no_field_is_edited_more_often_than_its_photo(transforms: ModuleType) -> None:
+    """A posted row said that 50 titles were edited in no photo, so titles beat "Any field"."""
+    sessions = [
+        {"review": {"saved": 50, "edited": 25}},
+        {"review": {"saved": 50, "edited": 0, "edited_title": 50, "edited_keywords": 50}},
+    ]
+
+    summary = transforms.review_summary([transforms.normalize_event(row) for row in sessions])
+
+    assert summary["edited_share"] == pytest.approx(0.25)
+    assert (summary["edited_title_share"], summary["edited_keywords_share"]) == (0.0, 0.0)

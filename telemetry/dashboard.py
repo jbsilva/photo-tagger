@@ -1294,16 +1294,12 @@ def _(
                 "Save Selected, after review",
                 "Saved one photo at a time",
                 "Watched folder autosave",
-                "Manual-only edits (no AI)",
-                "Copyright-only stamps",
             ],
             "photos": [
                 total(_chained[~_watched_run], "gui.saved"),
                 total(save_runs, "success_count"),
                 total(gui_sessions, "single_saves"),
                 total(_chained[_watched_run], "gui.saved"),
-                total(gui_sessions, "review.manual_only"),
-                total(gui_sessions, "review.copyright_only"),
             ],
         },
     )
@@ -1311,20 +1307,22 @@ def _(
     _paths["share"] = _paths["photos"] / _written if _written else 0.0
     _paths["label"] = _paths.apply(lambda r: f"{r['photos']:,.0f} ({r['share']:.0%})", axis=1)
 
-    _saved = total(gui_sessions, "review.saved")
-    _edited = total(gui_sessions, "review.edited")
+    _review = telemetry_transforms.review_summary(gui_sessions.to_dict("records"))
+    _edited = _review["edited"]
+    _fields = {
+        "Any field": "edited",
+        "Title": "edited_title",
+        "Description": "edited_description",
+        "Keywords": "edited_keywords",
+    }
     _edits = pd.DataFrame(
         {
-            "field": ["Any field", "Title", "Description", "Keywords"],
-            "photos": [
-                _edited,
-                total(gui_sessions, "review.edited_title"),
-                total(gui_sessions, "review.edited_description"),
-                total(gui_sessions, "review.edited_keywords"),
-            ],
+            "field": list(_fields),
+            "photos": [_review[name] for name in _fields.values()],
+            "share": [_review[f"{name}_share"] for name in _fields.values()],
         },
     )
-    _edits["share"] = _edits["photos"] / _saved if _saved else 0.0
+    _edits["share"] = _edits["share"].fillna(0.0)
     _edits["label"] = _edits["share"].map(lambda share: f"{share:.0%}")
 
     _closed_unsaved = _r(
@@ -1336,9 +1334,18 @@ def _(
             mo.hstack(
                 [
                     mo.stat(
-                        fmt_pct(_r(_edited, _saved)),
+                        fmt_pct(_review["edited_share"]),
                         label="Edited before saving",
                         caption="saved proposals changed by hand",
+                        bordered=True,
+                    ),
+                    mo.stat(
+                        fmt_pct(_review["no_proposal_share"]),
+                        label="Saved without a proposal",
+                        caption=(
+                            f"{fmt_pct(_review['copyright_only_share'])} copyright only · "
+                            f"{fmt_pct(_review['manual_only_share'])} typed by hand"
+                        ),
                         bordered=True,
                     ),
                     mo.stat(
