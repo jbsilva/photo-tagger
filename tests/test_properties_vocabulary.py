@@ -3,14 +3,17 @@ Property-based tests for the controlled vocabulary: the file parser, the matcher
 
 A vocabulary file is whatever the user exported or typed, and the keywords to snap are whatever the
 model wrote. The rules here hold for both: the parser never raises and never makes a blank level,
-the matcher only answers with a term of the vocabulary, and a snap done twice is a snap done once.
+the matcher only answers with a term of the vocabulary, a snap done twice is a snap done once, and
+the order of the keywords does not matter.
 """
 
 from hypothesis import (
+    example,
     given,
     strategies as st,
 )
 
+from photo_tagger.keywords import fold_key
 from photo_tagger.vocabulary import Vocabulary, loose_key, parse_keyword_lines
 
 
@@ -26,8 +29,16 @@ _LINE = st.one_of(
     st.lists(_WORD, min_size=2, max_size=3).map("<".join),
     st.tuples(_WORD, _WORD).map(lambda pair: f"{pair[0]} {{{pair[1]}}}"),
 )
-vocabularies = st.lists(_LINE, min_size=1, max_size=8).map(Vocabulary.from_entries)
-generated = st.lists(_WORD | st.lists(_WORD, min_size=2, max_size=3).map("<".join), max_size=6)
+# Paths of a few levels, so most of them are in several trees, at different depths.
+_LEVEL = st.sampled_from("ABCDE")
+_PATH = st.lists(_LEVEL, min_size=2, max_size=5).map("|".join)
+vocabularies = (
+    st.lists(_LINE, min_size=1, max_size=8) | st.lists(_PATH, min_size=2, max_size=6)
+).map(Vocabulary.from_entries)
+generated = st.lists(
+    _WORD | st.lists(_WORD, min_size=2, max_size=3).map("<".join),
+    max_size=6,
+) | st.lists(st.lists(_LEVEL, min_size=1, max_size=3).map("<".join), min_size=2, max_size=5)
 # A vocabulary file: indented lines, comments, brackets, braces, and blank lines.
 _FILE_LINE = _LINE | st.sampled_from(["# x", "[Private]", "{Alias}", ""])
 file_texts = st.lists(
@@ -84,6 +95,37 @@ def test_a_snap_done_twice_is_a_snap_done_once(
 
     assert twice.keywords == once.keywords
     assert not twice.dropped
+
+
+@given(
+    vocabularies,
+    generated.flatmap(lambda keywords: st.tuples(st.just(keywords), st.permutations(keywords))),
+)
+# A keyword that names one of two trees says nothing about the third, which its flat copy is in.
+@example(
+    vocabulary=Vocabulary.from_entries(["A|B|D|E", "A|C|D|E", "F|D|E"]),
+    orders=(["E<A", "E", "D<F"], ["E", "E<A", "D<F"]),
+)
+# What follows from the tree of D is a guess, and says nothing about the terms below it.
+@example(
+    vocabulary=Vocabulary.from_entries(["A|F", "E|F", "A|B|D|E", "C|D|E"]),
+    orders=(["E", "F", "D<C"], ["F", "E", "D<C"]),
+)
+# Two keywords that name different trees.
+@example(
+    vocabulary=Vocabulary.from_entries(["A|C", "B|C"]),
+    orders=(["C", "D<C<B", "E<C<A"], ["C", "E<C<A", "D<C<B"]),
+)
+def test_a_snap_does_not_depend_on_the_order_of_the_keywords(
+    vocabulary: Vocabulary,
+    orders: tuple[list[str], list[str]],
+) -> None:
+    """A model lists the same keywords in another order from run to run, and they mean the same."""
+    one, other = (
+        {fold_key(keyword) for keyword in vocabulary.snap(keywords).keywords} for keywords in orders
+    )
+
+    assert one == other
 
 
 @given(vocabularies, generated)

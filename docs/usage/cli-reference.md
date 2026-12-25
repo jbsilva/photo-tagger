@@ -193,9 +193,14 @@ they are dropped and reported. A generated chain whose leaf the file lacks keeps
 that the file has: `Animal|Bird|Bald Eagle` becomes `Animal|Bird`.
 
 A term that sits in two trees of the file (`Animal|Bird|Crane` and `Machine|Construction|Crane`)
-takes the tree that the model's own parents point to. With no parents, it takes the first tree. The
-run summary's `vocabulary_dropped` field names every rejected term and how often it came up: that is
-the list to check as you grow the vocabulary. `vocabulary_mapped` counts the rewrites.
+takes the tree that the model's own parents point to. A flat `Crane`, or one whose parents fit both
+trees or neither, follows another keyword on the same photo that names its tree. Such a keyword is
+`Tower Crane<Crane<Machine`, or a flat `Tower Crane` that the file has under one of the two. A
+keyword that is itself in two trees counts only when its own parents name one. A flat `White Crane`
+that the file has below both cranes goes with the `Crane` of the photo. With no such keyword,
+`Crane` takes the first tree. The run summary's `vocabulary_dropped` field names every rejected term
+and how often it came up: that is the list to check as you grow the vocabulary. `vocabulary_mapped`
+counts the rewrites.
 
 photo-tagger never snaps a keyword to a term only because the spellings are close: `Bride` is not
 `Bridge`. Instead, the end of the run names up to 20 unmatched keywords that are close to a term, in

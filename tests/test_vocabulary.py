@@ -246,6 +246,170 @@ def test_a_leaf_in_two_trees_follows_the_parents_the_model_gave() -> None:
     assert "- Machine | Construction | Crane" in section
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["Animal|Bird|Crane", "Machine|Construction|Crane"],
+        ["Machine|Construction|Crane", "Animal|Bird|Crane"],
+    ],
+)
+@pytest.mark.parametrize("chain", ["Crane<Construction<Machine", "Crane<Bird<Animal"])
+def test_a_flat_copy_of_a_leaf_in_two_trees_follows_its_chain(lines: list[str], chain: str) -> None:
+    """The model names a keyword flat and as a chain; the flat copy took the first tree."""
+    vocab = Vocabulary.from_entries(lines)
+
+    for answer in (["Crane", "Sky", chain], [chain, "Sky", "Cranes"]):
+        assert sorted(vocab.snap(answer).keywords) == [chain, "Sky"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        # The tree is named by a hierarchy that only passes through the term.
+        (
+            ["Crane", "Tower Crane<Crane<Construction<Machine"],
+            ["Crane<Construction<Machine", "Tower Crane<Crane<Construction<Machine"],
+        ),
+        # Parents that no tree has say nothing, so the next hierarchy is asked.
+        (
+            ["Crane", "Crane<Outdoors", "Crane<Construction<Machine"],
+            ["Crane<Construction<Machine"],
+        ),
+        # A hierarchy that ends on the term says more than one that passes through it.
+        (
+            ["Crane", "Common Crane<Crane<Bird", "Crane<Machine"],
+            ["Crane<Construction<Machine", "Common Crane<Crane<Bird"],
+        ),
+        # Nothing names a tree: the file's first one.
+        (["Crane", "Crane<Outdoors"], ["Crane<Bird<Animal"]),
+    ],
+)
+def test_a_leaf_in_two_trees_follows_whatever_on_the_photo_names_its_tree(
+    answer: list[str],
+    expected: list[str],
+) -> None:
+    """A construction photo was filed under Animal too, though its answer named the machine."""
+    vocab = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane"])
+
+    assert vocab.snap(answer).keywords == expected
+
+
+@pytest.mark.parametrize("child", ["Tower Crane", "Tower Crane<Crane", "Tower Crane<Machine"])
+def test_a_leaf_in_two_trees_follows_the_file_s_own_hierarchy_of_another_keyword(
+    child: str,
+) -> None:
+    """The file says that a tower crane is a machine, so the crane beside it is no bird."""
+    tower = "Machine|Construction|Crane|Tower Crane"
+    vocab = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane", tower])
+
+    assert vocab.snap(["Crane", child]).keywords == [
+        "Crane<Construction<Machine",
+        "Tower Crane<Crane<Construction<Machine",
+    ]
+
+
+def test_strict_places_a_parent_in_two_trees_by_the_chain_of_the_photo() -> None:
+    """An unknown leaf leaves its parent alone, which then follows the parent's own chain."""
+    vocab = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane"])
+    result = vocab.snap(["Crane|Tower Crane", "Crane<Machine"], strict=True)
+    assert result.keywords == ["Crane<Construction<Machine"]
+
+
+@pytest.mark.parametrize(
+    ("lines", "answer", "expected"),
+    [
+        # The first "Crane" names no tree, so it cannot place "Bird"; the shuttlecock does.
+        (
+            [
+                "Sports|Badminton|Bird",
+                "Sports|Badminton|Bird|Shuttlecock",
+                "Animal|Bird",
+                "Animal|Bird|Crane",
+                "Machine|Construction|Crane",
+            ],
+            ["Crane", "Crane<Machine", "Bird", "Shuttlecock"],
+            [
+                "Crane<Construction<Machine",
+                "Bird<Badminton<Sports",
+                "Shuttlecock<Bird<Badminton<Sports",
+            ],
+        ),
+        # Nor can a flat "White Crane" place its parent, which is in two trees too.
+        (
+            [
+                "Animal|Bird|Crane",
+                "Machine|Construction|Crane",
+                "Animal|Bird|Crane|White Crane",
+                "Machine|Construction|Crane|White Crane",
+            ],
+            ["White Crane", "Crane", "White Crane<Machine"],
+            ["White Crane<Crane<Construction<Machine", "Crane<Construction<Machine"],
+        ),
+    ],
+)
+def test_a_guessed_tree_says_nothing_about_the_other_keywords(
+    lines: list[str],
+    answer: list[str],
+    expected: list[str],
+) -> None:
+    """The first tree of a flat keyword is a guess, and it filed the photo under both trees."""
+    assert Vocabulary.from_entries(lines).snap(answer).keywords == expected
+
+
+@pytest.mark.parametrize("crane", [["Animal|Bird|Crane", "Machine|Crane"]])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ["White Crane", "Crane<Machine"],
+        ["Crane<Machine", "White Crane<Crane"],
+        ["Crane", "White Crane", "Crane<Machine"],
+    ],
+)
+def test_a_keyword_in_two_trees_goes_with_its_parent(answer: list[str], crane: list[str]) -> None:
+    """The flat "White Crane" went to the first tree, and the photo was filed under both."""
+    vocab = Vocabulary.from_entries(
+        [*crane, "Animal|Bird|Crane|White Crane", "Machine|Crane|White Crane"],
+    )
+
+    assert sorted(vocab.snap(answer).keywords) == ["Crane<Machine", "White Crane<Crane<Machine"]
+    # A parent that is a guess itself says nothing.
+    assert vocab.snap(["White Crane", "Crane"]).keywords[0] == "White Crane<Crane<Bird<Animal"
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (["Paris", "Paris<USA", "Paris<Illinois<USA"], ["Paris<Illinois<USA"]),
+        # Only a tie, so the first of the two trees it names, not the first of the file.
+        (["Paris<USA"], ["Paris<Texas<USA"]),
+        (["Paris<USA", "Paris<Europe"], ["Paris<Texas<USA", "Paris<France<Europe"]),
+    ],
+)
+def test_a_parent_that_two_trees_share_names_neither(
+    answer: list[str],
+    expected: list[str],
+) -> None:
+    """A flat Paris followed "Paris<USA" to Texas, though another keyword said Illinois."""
+    vocab = Vocabulary.from_entries(
+        ["Europe|France|Paris", "USA|Texas|Paris", "USA|Illinois|Paris"],
+    )
+
+    assert vocab.snap(answer).keywords == expected
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_a_leaf_in_two_trees_follows_the_known_parent_of_an_unknown_keyword(
+    strict: bool,  # noqa: FBT001 - a parametrized value and not a switch.
+) -> None:
+    """The file knows no yellow tower crane, but it knows that a tower crane is a machine."""
+    tower = "Machine|Construction|Crane|Tower Crane"
+    vocab = Vocabulary.from_entries(["Animal|Bird|Crane", "Machine|Construction|Crane", tower])
+
+    result = vocab.snap(["Crane", "Yellow Tower Crane<Tower Crane"], strict=strict)
+
+    assert result.keywords[0] == "Crane<Construction<Machine"
+
+
 def test_a_shorter_path_to_the_same_leaf_is_no_homonym() -> None:
     """Bird|Crane is a tail of Animal|Bird|Crane: one placement, and the cache key stays."""
     vocab = Vocabulary.from_entries(["Bird|Crane", "Animal|Bird|Crane"])

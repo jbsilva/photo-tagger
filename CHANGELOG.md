@@ -48,6 +48,10 @@ This file lists all notable changes to this project. The format follows the
   editor replaces it). It took the list for an empty one and tagged the photos on it.
 - A `--skip-from` list behind a read error of its folder or share stops the run; it counted as
   missing, and the photos on it were tagged again.
+- Vocabulary: a term in two trees goes only to the tree that the photo's keywords name. A flat copy,
+  or one whose parents fit both trees, also put it in the first tree.
+- Vocabulary: a flat keyword goes with its parent where the file has both in two trees. With
+  `Crane<Machine` on the photo, a flat `White Crane` was still filed under the bird.
 - The vocabulary's hierarchy, and one typed in the GUI, is written also when the photo already has
   the keyword under other parents. Only its parents were added, as stray flat keywords.
 - GUI: an edited keyword list saved with **Overwrite Existing > Keywords** keeps the photo's own

@@ -23,7 +23,7 @@ Languages that inflect more than English get less unification for free, so the v
 import difflib
 from dataclasses import dataclass, field
 from typing import Self
-lazy from collections.abc import Iterable
+lazy from collections.abc import Iterable, Mapping
 lazy from pathlib import Path
 
 from loguru import logger
@@ -107,6 +107,20 @@ class SnapResult:
     mapped: dict[str, str] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
+
+
+def _runs_through(tree: list[str], named: Mapping[str, list[str]]) -> bool:
+    """
+    Say whether a parent in *tree* sits there where *named* (term to its tree) says it is.
+
+    Compared from the parent up, as a path that lacks the top levels names the same place. A root
+    has nothing above it to compare, so it says nothing.
+    """
+    return any(
+        all(a == b for a, b in zip(reversed(tree[:depth]), reversed(named[parent]), strict=False))
+        for depth, parent in enumerate(tree[1:-1], start=2)
+        if parent in named
+    )
 
 
 def _add_placement(found: list[list[str]], chain: list[str]) -> None:
@@ -363,52 +377,88 @@ class Vocabulary:
         whole = any(len(chain) == len(parts) for chain in own)
         return whole or (bool(own) and not any(_holds(path, parts) for path in on_photo))
 
-    def _snap_one(self, keyword: str) -> str | None:
+    def _nearest(self, keyword: str) -> tuple[str | None, list[str], list[str]]:
         """
-        Map one generated keyword (flat or a ``Leaf<Parent`` chain) onto the vocabulary.
+        Find the lowest level of *keyword* (flat or a ``Leaf<Parent`` chain) that is a term here.
 
-        Only the leaf is matched: the model's own parents are discarded in favour of the catalog's
-        hierarchy, which is the point of having a vocabulary at all.
+        Returns the term (None when no level is one), the levels above it, and the levels below it,
+        both root first. A keyword whose leaf is a term has none below.
         """
         _, parts = parse_hierarchical_keyword(keyword)
-        if not parts:
-            return None
-        canonical = self.match(parts[-1])
-        if canonical is None:
-            return None
-        return self._placed(canonical, parts[:-1])
+        for depth in range(len(parts), 0, -1):
+            if (term := self.match(parts[depth - 1])) is not None:
+                return term, parts[: depth - 1], parts[depth:]
+        return None, [], parts
 
-    def _placed(self, canonical: str, parents: list[str]) -> str:
+    def _named_trees(self, keywords: list[str]) -> dict[str, list[str]]:
         """
-        Return *canonical* with its catalog chain, in the leaf-first form the merge step parses.
+        Map each term in two trees to the tree that one of *keywords* names.
 
-        A leaf in two trees takes the chain that shares the most levels with the model's own
-        *parents*, so ``Bird|Crane`` lands under Animal and ``Machine|Crane`` under Machine. With no
-        clue, it takes the chain a leaf without homonyms would get.
+        A model names a keyword twice, flat and as a chain, and only the chain says which tree it
+        means. Placed on its own, the flat copy went to the file's first tree, and the photo there.
+        Only what is sure counts: a term whose own tree is a guess says nothing about its parents.
+        Where two keywords name different trees, the main one of the two counts, so the order of
+        the keywords, which a model changes from run to run, does not.
         """
-        chain = self.chains.get(fold_key(canonical))
-        if alternatives := self.homonyms.get(fold_key(canonical)):
-            clues = {fold_key(self.match(parent) or parent) for parent in parents}
-            chain = max(
-                alternatives,
-                key=lambda option: len(clues & {fold_key(level) for level in option[:-1]}),
-            )
-        if chain and len(chain) > 1:
-            return "<".join(reversed(chain))
-        return canonical
+        named: dict[str, list[str]] = {}
+        if not self.homonyms:
+            return named
+        own = [parse_hierarchical_keyword(keyword)[1] for keyword in keywords]
+        # The file's chain of another keyword counts too: it may say that a "Tower Crane" is a
+        # machine where the model did not.
+        filed = [
+            trees[0]
+            for term, parents, _below in map(self._nearest, keywords)
+            if term is not None and len(trees := self._trees_of(term, parents)) == 1
+        ]
+        passing, filed_passing = (
+            [chain[:end] for chain in chains for end in range(2, len(chain))]
+            for chains in (own, filed)
+        )
+        # A chain that ends on the term says more than one that only passes through it.
+        for group in ([chain for chain in own if len(chain) > 1], passing, filed_passing):
+            found: dict[str, list[list[str]]] = {}
+            for *parents, leaf in group:
+                term = self.match(leaf)
+                if term is None or term in named or fold_key(term) not in self.homonyms:
+                    continue
+                if len(trees := self._trees_of(term, parents)) == 1:
+                    found.setdefault(term, []).append(trees[0])
+            named |= {
+                term: min(trees, key=self._chains_of(term).index) for term, trees in found.items()
+            }
+        return named
 
-    def _snap_to_parent(self, keyword: str) -> str | None:
+    def _trees_of(self, term: str, parents: list[str]) -> list[list[str]]:
         """
-        Snap a keyword whose leaf is unknown to its nearest parent the vocabulary has, or None.
+        Return the chains of *term* that share the most levels with the model's own *parents*.
 
-        Under ``--vocabulary-strict`` a model's ``Animal|Bird|Bald Eagle`` was dropped whole when
-        the catalog stops at ``Animal|Bird``; the parent keeps what the catalog can say about it.
+        More than one is a tie, which names no tree: ``Crane<Subjects`` where both trees of
+        ``Crane`` are under ``Subjects``, or *parents* that no tree has.
         """
-        _, parts = parse_hierarchical_keyword(keyword)
-        for depth in range(len(parts) - 1, 0, -1):
-            if (canonical := self.match(parts[depth - 1])) is not None:
-                return self._placed(canonical, parts[: depth - 1])
-        return None
+        trees = self._chains_of(term)
+        if len(trees) == 1:
+            return trees
+        clues = {fold_key(self.match(parent) or parent) for parent in parents}
+        shared = [len(clues & {fold_key(level) for level in tree[:-1]}) for tree in trees]
+        most = max(shared)
+        return [tree for tree, count in zip(trees, shared, strict=True) if count == most]
+
+    def _placed(self, term: str, parents: list[str], named: Mapping[str, list[str]]) -> str:
+        """
+        Return *term* with its catalog chain, in the leaf-first form the merge step parses.
+
+        A leaf in two trees takes the one that the model's own *parents* point to, so ``Bird|Crane``
+        lands under Animal and ``Machine|Crane`` under Machine. Where they leave a tie, it goes
+        where the rest of the photo's keywords say (*named*, see :meth:`_named_trees`), or with its
+        parent (a "White Crane" is where the "Crane" is), or else to the first tree of the tie.
+        """
+        trees = self._trees_of(term, parents)
+        tree = named.get(term)
+        if tree is None or tree not in trees:
+            below = [option for option in trees if _runs_through(option, named)]
+            tree = below[0] if len(below) == 1 else trees[0]
+        return "<".join(reversed(tree))
 
     def snap(self, keywords: Iterable[str], *, strict: bool = False) -> SnapResult:
         """
@@ -423,41 +473,27 @@ class Vocabulary:
         mapped: dict[str, str] = {}
         dropped: list[str] = []
         unmatched: list[str] = []
-        for keyword in keywords:
-            original = keyword.strip()
-            if not original:
-                continue
-            snapped = self._snap_or_keep(original, strict=strict, unmatched=unmatched)
-            if snapped is None:
+        originals = [original for keyword in keywords if (original := keyword.strip())]
+        named = self._named_trees(originals)
+        for original in originals:
+            term, parents, below = self._nearest(original)
+            if term is None or below:
+                unmatched.append(original)
+            if term is None and strict:
                 dropped.append(original)
                 continue
+            # The model's own parents give way to the catalog's hierarchy, which is the point of
+            # having a vocabulary. An unknown leaf leaves its nearest known parent in strict mode.
+            if term is not None and (strict or not below):
+                snapped = self._placed(term, parents, named)
+            else:
+                snapped = original
             if snapped != original:
                 mapped[original] = snapped
             if (key := fold_key(snapped)) not in seen:
                 seen.add(key)
                 out.append(snapped)
         return SnapResult(keywords=out, mapped=mapped, dropped=dropped, unmatched=unmatched)
-
-    def _snap_or_keep(
-        self,
-        original: str,
-        *,
-        strict: bool,
-        unmatched: list[str],
-    ) -> str | None:
-        """
-        Return the term for *original*, *original* itself, or None when strict drops it.
-
-        A keyword with no match goes on *unmatched* first, then (when strict) is tried against the
-        parents of a hierarchical keyword before it is dropped.
-        """
-        snapped = self._snap_one(original)
-        if snapped is not None:
-            return snapped
-        unmatched.append(original)
-        if not strict:
-            return original
-        return self._snap_to_parent(original)
 
     def near_match(self, keyword: str) -> str | None:
         """
