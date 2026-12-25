@@ -1603,12 +1603,20 @@ def test_an_unreadable_photo_is_read_once_per_opening(
     assert not window._detail.save_button.isEnabled()  # noqa: SLF001
 
 
+@pytest.mark.parametrize("generated", [False, True], ids=["new", "generated"])
 def test_an_unreadable_photo_keeps_its_follow_up_reads_open(
     window: gui.MainWindow,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    generated: bool,
 ) -> None:
-    """Empty answers from a file that could not be read must not count as read for good."""
+    """
+    Empty answers from a file that could not be read must not count as read for good.
+
+    A photo generated before it was opened passed for one with no title of its own, and a save that
+    cleared the title then said it was gone.
+    """
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
 
@@ -1618,11 +1626,13 @@ def test_an_unreadable_photo_keeps_its_follow_up_reads_open(
 
     _patch_gui(monkeypatch, "read_image_context", unreadable)
     _add_dir(window, {"a": img})
+    item = window._items[str(img)]  # noqa: SLF001
+    # Generating reads the existing metadata too, strictly, so the photo counts as loaded.
+    item.loaded = generated
 
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
 
-    item = window._items[str(img)]  # noqa: SLF001
-    assert item.metadata_unreadable
+    assert item.metadata_unreadable is not generated
     assert not item.caption_sources_read
     assert not item.field_sources_read
     assert not item.sources_read

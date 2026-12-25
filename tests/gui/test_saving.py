@@ -2152,12 +2152,8 @@ def test_a_photo_generated_before_it_was_opened_reads_its_copyright_tags(
     """A proposal fills the existing metadata, not the tags the row needs, so opening reads them."""
     img = _jpeg(tmp_path / "a.jpg")
     _stub_reads(monkeypatch, keywords=[])
-    sources = _taken(2011, XMP_Rights="(c) 2019 Someone Else")
-    _patch_gui(
-        monkeypatch,
-        "read_field_sources",
-        lambda paths, _tags, **_k: dict.fromkeys(paths, sources),
-    )
+    context = ImageContext(field_sources=_taken(2011, XMP_Rights="(c) 2019 Someone Else"))
+    _patch_gui(monkeypatch, "read_image_context", lambda _p, **_k: context)
     _add_dir(window, {"a": img})
     _fill_copyright(window)
     window.runs._on_file_done(  # noqa: SLF001

@@ -51,9 +51,9 @@ class OpenReads:
     a PhotoItem itself.
     """
 
-    # The existing metadata, from the strict read. None when not asked for, or when it failed.
+    # The existing metadata, from the strict read. None when it failed.
     context: ImageContext | None = None
-    # Why the strict read failed: the photo then opens with saving held back.
+    # Why the strict read failed: a photo not read before then opens with saving held back.
     unreadable: str | None = None
     captions: dict[str, list[CaptionValue]] | None = None
     field_sources: FieldSources | None = None

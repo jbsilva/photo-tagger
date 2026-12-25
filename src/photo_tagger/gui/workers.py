@@ -687,30 +687,20 @@ class OpenReadWorker(QObject):
     def _read(self, et: ExifToolLike | None) -> None:
         """Read the parts in turn into ``_reads``, so a failure keeps the ones read before it."""
         needs, path = self._needs, self._path
-        if needs.load:
-            try:
-                # Strict: a photo whose metadata cannot be read must not seed an empty working
-                # copy, or a save would replace the keywords it already has.
-                context = read_image_context(
-                    path,
-                    et=et,
-                    field_tags=self._field_tags,
-                    strict=True,
-                )
-            except MetadataReadError as exc:
-                logger.warning("gui_metadata_read_failed", file=path.name, error=str(exc))
-                self._reads = replace(self._reads, unreadable=str(exc))
-                # Nothing more to read: the non-strict readers below return empty answers for a
-                # file they cannot read, and the window would then take those as read for good.
-                return
-            else:
-                self._reads = replace(self._reads, context=context)
-                self._reads = replace(self._reads, captions=read_caption_values(path, et=et))
-        if needs.captions and self._reads.captions is None:
+        try:
+            # Strict: a photo whose metadata cannot be read must not seed an empty working copy, or
+            # a save would replace the keywords it already has. Asked for a generated photo too,
+            # which needs only the rest: its share may be gone since.
+            context = read_image_context(path, et=et, field_tags=self._field_tags, strict=True)
+        except MetadataReadError as exc:
+            logger.warning("gui_metadata_read_failed", file=path.name, error=str(exc))
+            self._reads = replace(self._reads, unreadable=str(exc))
+            # Nothing more to read: the non-strict readers below return empty answers for a file
+            # they cannot read, and the window would then take those as read for good.
+            return
+        self._reads = replace(self._reads, context=context, field_sources=context.field_sources)
+        if needs.load or needs.captions:
             self._reads = replace(self._reads, captions=read_caption_values(path, et=et))
-        if needs.fields and self._reads.context is None:
-            sources = read_field_sources([path], self._field_tags, et=et)[path]
-            self._reads = replace(self._reads, field_sources=sources)
         if needs.sources:
             self._reads = replace(self._reads, sources=read_metadata_sources(path, et=et))
 
