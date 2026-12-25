@@ -160,6 +160,8 @@ This file lists all notable changes to this project. The format follows the
   says. The run ignored it, or took `log_folder = []` as the current folder.
 - A number or a date as a path in the configuration file (`skip_from = 2024`) counts from the folder
   of that file, as a path in quotes does. It counted from the current folder.
+- `undo` of a run that still writes, such as a `watch`, keeps the photos that the run tags in the
+  meantime for the next `undo`. They were dropped from its journal.
 - `undo`, `set`, `show`, `doctor`, `vocabulary`, and a usage error print a long path on one line.
   They broke it at 80 columns when the output went to a pipe or a file.
 - The log, `--csv-file`, `--json`, and the window show the first 500 characters of a provider's

@@ -352,7 +352,9 @@ Recording happens automatically on every run that writes (not on `--dry-run`, an
 recorded runs and `--run PATH` picks one other than the newest. Files you edited after the run are
 left alone unless you add `--force`. Each undo removes from the journal the files it put back. When
 none is left, undo renames the journal to `*.jsonl.undone`, so the next `photo-tagger undo` goes to
-the run before it.
+the run before it. If the run still writes, as a `watch` does, the photos it adds during the undo
+stay in the journal for the next `photo-tagger undo`. To be sure, stop the `watch` first: a photo it
+writes at the very moment undo saves the journal can be missing from it.
 
 ## Resume a killed run
 

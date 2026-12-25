@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self, TypeIs
-lazy from collections.abc import Iterable
+lazy from collections.abc import Container, Iterable
 
 from loguru import logger
 
@@ -812,13 +812,24 @@ def settle_journal(
 
     A partial undo (one file edited since, say) used to keep every entry. The entries already put
     back then failed the next ``undo --force`` as missing, so the run could never be finished, and
-    the runs before it were out of reach. Return the journal's path afterwards, or None when the
-    rename or the rewrite failed: that is logged and swallowed, since the files are already back.
+    the runs before it were out of reach. Return the journal's path afterwards, or None when it
+    could not be read again, rewritten, or renamed: that is logged and swallowed, since the files
+    are already back.
+
+    *records* is the journal as the undo read it. A run that still writes (``watch``) may have added
+    entries since, and those stay (see :func:`_still_to_undo`). When they cannot be read, the
+    journal stays as it is: a rewrite could lose them, or bring back a journal that is gone.
     """
     put_back = {str(result.target) for result in results if result.action in {RESTORED, DELETED}}
     if not put_back:
         return path
+    try:
+        added = read_journal(path)[len(records) :]
+    except UndoError as exc:
+        logger.warning("undo_journal_reread_failed", file=str(path), error=str(exc))
+        return None
     remaining = [record for record in records if record.target not in put_back]
+    remaining += _still_to_undo(added, put_back)
     if not remaining:
         return _retire_journal(path)
     text = "".join(_journal_line(record) for record in remaining)
@@ -828,6 +839,30 @@ def settle_journal(
         logger.warning("undo_journal_rewrite_failed", file=str(path), error=str(exc))
         return None
     return path
+
+
+def _still_to_undo(added: list[WriteRecord], put_back: Container[str]) -> list[WriteRecord]:
+    """
+    Drop from *added* the writes that the undo already took back; *put_back* names its targets.
+
+    With ``--force``, undo also takes back a write that came after it read the journal. No later
+    undo can finish the entry of that write, so it would keep the runs before this one out of reach.
+    A write after the undo shows: it created the file, or the file and its backup are both there.
+    Undo uses up the backup of a file that it restores, and leaves no file where it deletes one. The
+    entries after such a write stay with it.
+    """
+    kept: list[WriteRecord] = []
+    written_again: set[str] = set()
+    for record in added:
+        if (
+            record.target not in put_back
+            or record.created
+            or (Path(record.target).exists() and _existing_backup(record) is not None)
+        ):
+            written_again.add(record.target)
+        if record.target in written_again:
+            kept.append(record)
+    return kept
 
 
 def _retire_journal(path: Path) -> Path | None:

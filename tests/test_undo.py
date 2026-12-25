@@ -729,6 +729,132 @@ def test_settle_journal_keeps_only_what_a_partial_undo_left(tmp_path: Path) -> N
     )
 
 
+@pytest.mark.parametrize("edited", [False, True])
+def test_undo_of_a_run_that_still_writes_keeps_its_new_entries(
+    tmp_path: Path,
+    *,
+    edited: bool,
+) -> None:
+    """
+    What a watch adds while undo works stays in the journal, for the next undo.
+
+    It went away with the entries put back, whether undo renamed the journal or rewrote it.
+    """
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    sidecars = [tmp_path / name for name in ("a.xmp", "b.xmp", "c.xmp")]
+    for sidecar in sidecars[:2]:
+        sidecar.write_text("x", encoding="utf-8")
+        journal.record(sidecar.with_suffix(".cr3"), sidecar, created=True)
+    records = read_journal(journal.path)
+    if edited:
+        sidecars[1].write_text("edited since", encoding="utf-8")
+    results = undo_run(records)
+    # The run goes on: a new photo, and one that undo just put back.
+    for sidecar in (sidecars[2], sidecars[0]):
+        sidecar.write_text("y", encoding="utf-8")
+        journal.record(sidecar.with_suffix(".cr3"), sidecar, created=True)
+
+    assert settle_journal(journal.path, records, results) == journal.path
+
+    left = [Path(record.target).name for record in read_journal(journal.path)]
+    assert left == (["b.xmp"] if edited else []) + ["c.xmp", "a.xmp"]
+
+
+@pytest.mark.parametrize("created", [True, False])
+def test_undo_drops_a_new_entry_that_it_already_took_back(
+    tmp_path: Path,
+    *,
+    created: bool,
+) -> None:
+    """
+    A watch can write a file again just before a forced undo reaches it.
+
+    That undo takes back both writes. The entry of the second one stayed, failed every later undo,
+    and kept the runs before this one out of reach.
+    """
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    sidecar = tmp_path / "a.xmp"
+    backup = tmp_path / ("a.xmp" + BACKUP_SUFFIX)
+    if not created:
+        backup.write_text("before", encoding="utf-8")
+    sidecar.write_text("first", encoding="utf-8")
+    journal.record(tmp_path / "a.cr3", sidecar, created=created)
+    records = read_journal(journal.path)
+    if created:
+        backup.write_text("first", encoding="utf-8")
+    sidecar.write_text("second", encoding="utf-8")
+    journal.record(tmp_path / "a.cr3", sidecar, created=False)
+    results = undo_run(records, force=True)
+
+    assert settle_journal(journal.path, records, results) == tmp_path / "run.jsonl.undone"
+
+
+def test_undo_keeps_a_new_write_to_a_file_made_since_it_deleted_the_old_one(tmp_path: Path) -> None:
+    """An editor saved a sidecar where undo deleted one, and its backup had no entry any more."""
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    sidecar = tmp_path / "a.xmp"
+    sidecar.write_text("generated", encoding="utf-8")
+    journal.record(tmp_path / "a.cr3", sidecar, created=True)
+    records = read_journal(journal.path)
+    results = undo_run(records)
+    (tmp_path / ("a.xmp" + BACKUP_SUFFIX)).write_text("from the editor", encoding="utf-8")
+    sidecar.write_text("generated again", encoding="utf-8")
+    journal.record(tmp_path / "a.cr3", sidecar, created=False)
+
+    assert settle_journal(journal.path, records, results) == journal.path
+    undo_run(read_journal(journal.path))
+    assert sidecar.read_text(encoding="utf-8") == "from the editor"
+
+
+@pytest.mark.parametrize("created", [True, False])
+def test_undo_keeps_every_new_write_of_a_file_it_put_back(
+    tmp_path: Path,
+    *,
+    created: bool,
+) -> None:
+    """A RAW and its JPEG write their sidecar twice, and undo needs the size of the last write."""
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    sidecar = tmp_path / "a.xmp"
+    backup = tmp_path / ("a.xmp" + BACKUP_SUFFIX)
+
+    def write_pair() -> None:
+        """Write the sidecar as a run does: a backup of what was there, and none of a new one."""
+        if not created:
+            backup.write_text("before", encoding="utf-8")
+        for suffix, new in ((".cr3", created), (".jpg", False)):
+            sidecar.write_text(f"written for {suffix}, new: {new}", encoding="utf-8")
+            journal.record(sidecar.with_suffix(suffix), sidecar, created=new, backed_up=not created)
+
+    write_pair()
+    records = read_journal(journal.path)
+    results = undo_run(records)
+    write_pair()
+
+    assert settle_journal(journal.path, records, results) == journal.path
+    again = undo_run(read_journal(journal.path))
+    assert [result.action for result in again] == [DELETED if created else RESTORED]
+
+
+@pytest.mark.parametrize("state", ["gone", "unreadable"])
+def test_settle_journal_leaves_a_journal_it_cannot_read_again(tmp_path: Path, state: str) -> None:
+    """
+    What a watch added is unknown then, so a rewrite could lose it.
+
+    A journal that another undo retired in the meantime must not come back either.
+    """
+    journal = tmp_path / "run.jsonl"
+    if state == "unreadable":
+        journal.write_bytes(b"\xff\n")
+    records = [_plain_record(tmp_path / "a.xmp"), _plain_record(tmp_path / "b.xmp")]
+    results = [UndoResult(tmp_path / "a.xmp", DELETED), UndoResult(tmp_path / "b.xmp", CHANGED)]
+
+    assert settle_journal(journal, records, results) is None
+    assert settle_journal(journal, records[:1], results[:1]) is None
+
+    left = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    assert left == ({"run.jsonl": b"\xff\n"} if state == "unreadable" else {})
+
+
 def test_settle_journal_leaves_a_journal_nothing_was_put_back_from(tmp_path: Path) -> None:
     """With nothing back, the journal stays as it was."""
     journal = tmp_path / "run.jsonl"
@@ -749,8 +875,11 @@ def test_settle_journal_keeps_the_name_of_a_retired_journal(tmp_path: Path) -> N
 def test_settle_journal_survives_a_failed_rename(tmp_path: Path) -> None:
     """The files are already back, so a rename that fails is only logged."""
     record = _plain_record(tmp_path / "a.xmp")
-    gone = tmp_path / "gone.jsonl"
-    assert settle_journal(gone, [record], [UndoResult(tmp_path / "a.xmp", DELETED)]) is None
+    journal = tmp_path / "run.jsonl"
+    journal.write_text("", encoding="utf-8")
+    with patch.object(Path, "replace", side_effect=OSError("locked")):
+        assert settle_journal(journal, [record], [UndoResult(tmp_path / "a.xmp", DELETED)]) is None
+    assert journal.exists()
 
 
 def test_settle_journal_survives_a_failed_rewrite(tmp_path: Path) -> None:
