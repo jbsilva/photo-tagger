@@ -247,6 +247,8 @@ This file lists all notable changes to this project. The format follows the
   traceback, and with `--settle inf` no new photo was ever tagged.
 - Windows: a command whose reader closes the pipe early (`show --json | more`, then `q`) ends
   quietly, as on macOS and Linux, instead of with a traceback and a crash beacon.
+- GUI: **Export CSV Report** adds `.csv` to the whole name that you type, and asks before that name
+  replaces a file. `photos.2024-05` went over `photos.csv` without a word.
 - Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow
   machine it outlasted the wait at the exit, and no CLI beacon arrived.
 - `config` no longer names the environment as the source of a URL and an API key that no command

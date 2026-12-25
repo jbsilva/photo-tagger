@@ -565,6 +565,53 @@ def test_export_csv_appends_missing_suffix(
     assert (tmp_path / "report.csv").exists()
 
 
+def test_export_csv_keeps_all_of_a_name_with_a_dot(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The date after the dot was cut as a suffix, and the report went over photos.csv."""
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
+    other = tmp_path / "photos.csv"
+    other.write_text("keep me", encoding="utf-8")
+    _patch_save_dialog(monkeypatch, tmp_path / "photos.2024-05")
+
+    window.library.export_csv()
+
+    assert (tmp_path / "photos.2024-05.csv").exists()
+    assert other.read_text(encoding="utf-8") == "keep me"
+
+
+@pytest.mark.parametrize("answer", ["No", "Yes"])
+def test_export_csv_asks_before_the_name_it_completed_replaces_a_file(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+) -> None:
+    """The save dialog asked about "report", not about the report.csv it becomes."""
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
+    report = tmp_path / "report.csv"
+    report.write_text("keep me", encoding="utf-8")
+    asked: list[str] = []
+
+    def question(_parent: object, _title: str, text: str, *_a: object) -> object:
+        asked.append(text)
+        return QMessageBox.StandardButton[answer]
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    _patch_save_dialog(monkeypatch, tmp_path / "report")
+    window.library.export_csv()
+    assert len(asked) == 1
+    assert "report.csv" in asked[0]
+    assert (report.read_text(encoding="utf-8") == "keep me") is (answer == "No")
+
+    # Picked by its full name, the file was asked about in the save dialog itself.
+    _patch_save_dialog(monkeypatch, report)
+    window.library.export_csv()
+    assert len(asked) == 1
+
+
 def test_export_csv_cancel_writes_nothing(
     window: gui.MainWindow,
     tmp_path: Path,

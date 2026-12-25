@@ -1206,7 +1206,11 @@ class LibraryPanel(QWidget):
             return
         target = Path(chosen)
         if target.suffix.lower() != ".csv":
-            target = target.with_suffix(".csv")
+            # Added, not swapped in: "photos.2024-05" is a whole name, not one with a suffix.
+            target = target.with_name(f"{target.name}.csv")
+            # The save dialog asked about the name as typed, not about this one.
+            if target.is_file() and not self._confirm_replace(target):
+                return
         # Fold any unsaved edits in the open photo into its row before exporting.
         self._host.commit_current()
         options = self._host.save_options()
@@ -1223,6 +1227,17 @@ class LibraryPanel(QWidget):
                 len(rows),
             ).format(n=len(rows), name=target.name),
         )
+
+    def _confirm_replace(self, file: Path) -> bool:
+        """Ask before an export replaces *file*."""
+        reply = QMessageBox.question(
+            self,
+            _("Replace the file?"),
+            _("{name} is already there. Replace it?").format(name=file.name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _on_fields_read(self, presence: dict[str, set[str]]) -> None:
         """Record the scanned field sets and repaint the Tagged column."""

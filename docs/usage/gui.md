@@ -702,9 +702,10 @@ Photos that you have not generated yet still get a row, with the generated and u
 blank.
 
 Any unsaved edits in the open photo are folded into its row first, so the export reflects exactly
-what you see. If you omit a `.csv` suffix in the save dialog, the GUI adds one for you. The status
-bar then reports how many photos it wrote. This is handy for reviewing a batch in a spreadsheet, or
-for sharing the results without opening every photo.
+what you see. If you omit a `.csv` suffix in the save dialog, the GUI adds one for you. If a file
+with that name is already there, the GUI asks before it replaces the file. The status bar then
+reports how many photos it wrote. This is handy for reviewing a batch in a spreadsheet, or for
+sharing the results without opening every photo.
 
 ## Configuration
 
