@@ -27,6 +27,8 @@ This file lists all notable changes to this project. The format follows the
   shown to the model as a player shows it. It came out upside down.
 - `--skip-from`, the search box, and **Name Pattern...** match an accented name that an old Mac disk
   stores in the other Unicode form. A photo on the skip list was tagged.
+- `--append-to-skip-file` adds no second line for a photo that the list names in another case, in
+  the other Unicode form, or with a `./` in its path.
 - `--max-keywords` keeps the hierarchy of each keyword it keeps, and counts the two as one. It cut
   the hierarchies first, so a cap of 15 or less often wrote none.
 - `--repair-language` with several workers pays for one repair, not two, when both files of a

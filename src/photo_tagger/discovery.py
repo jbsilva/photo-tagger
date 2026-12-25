@@ -360,6 +360,17 @@ def resolve_image_batch(
     ).files
 
 
+def _parse_skip_file(skip_file: Path) -> set[str]:
+    """Return the entries of *skip_file*: its lines, less the blank ones and the ``#`` comments."""
+    # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
+    content = skip_file.read_text(encoding="utf-8-sig")
+    return {
+        stripped
+        for line in content.splitlines()
+        if (stripped := line.strip()) and not stripped.startswith("#")
+    }
+
+
 def load_skip_list(
     skip_file: Path,
     *,
@@ -376,8 +387,7 @@ def load_skip_list(
     :class:`DiscoveryError`, as one that cannot be read does.
     """
     try:
-        # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
-        content = skip_file.read_text(encoding="utf-8-sig")
+        entries = _parse_skip_file(skip_file)
     except FileNotFoundError:
         # Not a check with exists() first: that is False for a read error of the share as well.
         if must_exist:
@@ -392,11 +402,6 @@ def load_skip_list(
         logger.error("skip_file_read_failed", file=str(skip_file), error=str(exc))
         raise DiscoveryError(str(exc)) from exc
 
-    entries = {
-        stripped
-        for line in content.splitlines()
-        if (stripped := line.strip()) and not stripped.startswith("#")
-    }
     if entries:
         logger.info("skip_entries_loaded", count=len(entries), file=str(skip_file))
     else:
@@ -429,7 +434,7 @@ def skip_list_matches(image_files: list[Path], skip_entries: set[str]) -> set[Pa
     An entry matches either by bare filename or by full path, both compared case-insensitively (the
     rule the CLI's ``--skip-from`` uses) and in either Unicode form: an old Mac disk stores é as e
     plus an accent, and a keyboard types one character. Shared by the CLI's list-filtering and the
-    GUI's "deselect from a file" action so both honour one rule.
+    GUI's "deselect from a file" action, and by the appender, so that all honour one rule.
     """
     if not skip_entries:
         return set()
@@ -579,11 +584,11 @@ def apply_skip_tagged(
 
 
 def _read_skip_entries(skip_file: Path) -> set[str]:
-    """Read *skip_file* into a set of non-blank, non-comment lines; absence is not a warning."""
-    if not skip_file.exists():
-        return set()
+    """Read the entries of *skip_file* for an append, where a missing file is no warning."""
     try:
-        content = skip_file.read_text(encoding="utf-8-sig")
+        return _parse_skip_file(skip_file)
+    except FileNotFoundError:
+        return set()
     except (OSError, UnicodeDecodeError) as exc:
         logger.warning(
             "append_skip_file_unreadable_starting_fresh",
@@ -591,11 +596,6 @@ def _read_skip_entries(skip_file: Path) -> set[str]:
             error=str(exc),
         )
         return set()
-    return {
-        stripped
-        for line in content.splitlines()
-        if (stripped := line.strip()) and not stripped.startswith("#")
-    }
 
 
 # How long a second process may wait for another one's hold on the skip-file lock before giving up
@@ -665,10 +665,9 @@ def make_skip_list_appender(skip_file: Path | None) -> Callable[[Path], None] | 
         entry = str(image_path)
         try:
             with thread_lock, process_lock:
-                seen = _read_skip_entries(skip_file)
-                # The name check keeps files written by older versions (bare names) from being
-                # re-appended as paths.
-                if entry in seen or image_path.name in seen:
+                # The rule of the run's own skip: a photo that the list already leaves out, by path
+                # or by the bare name that older versions wrote, is not added again.
+                if skip_list_matches([image_path], _read_skip_entries(skip_file)):
                     return
                 try:
                     # A list edited by hand may end without a newline; the entry gets its own line.

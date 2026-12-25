@@ -811,6 +811,25 @@ def test_a_skip_entry_matches_an_accented_name_in_either_unicode_form(
     assert skip_list_matches([by_name, by_path], entries) == {by_name, by_path}
 
 
+def test_a_run_and_its_appender_read_one_skip_list_alike(tmp_path: Path) -> None:
+    """The appender compared an entry as typed, so it listed a photo again that the run skips."""
+    folder = unicodedata.normalize("NFD", str(tmp_path / "Zürich"))
+    named = Path(folder, unicodedata.normalize("NFD", "Café 01.jpg"))
+    by_path = Path(folder, "IMG_1.jpg")
+    new = Path(folder, "IMG_2.jpg")
+    lines = ["CAFÉ 01.jpg", "", "# IMG_2.jpg", unicodedata.normalize("NFC", str(by_path))]
+    skip_file = tmp_path / "skip.txt"
+    skip_file.write_text("\n".join([*lines, ""]), encoding="utf-8-sig")
+    appender = make_skip_list_appender(skip_file)
+    assert appender is not None
+
+    assert apply_skip_file([named, by_path, new], skip_file) == [new]
+    for photo in (named, by_path, new):
+        appender(photo)
+
+    assert skip_file.read_text(encoding="utf-8-sig").splitlines() == [*lines, str(new)]
+
+
 def test_a_skip_list_that_is_not_utf8_is_a_clean_error(tmp_path: Path) -> None:
     """A list saved as Latin-1 ended the run with a traceback."""
     skip_file = tmp_path / "skip.txt"

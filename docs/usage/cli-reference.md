@@ -805,7 +805,8 @@ Three flags cooperate to skip work you already did and to resume a run that stop
     that name in any folder, or a full path. The match ignores case, and an accented name matches in
     either Unicode form.
 - `--append-to-skip-file PATH` appends the full path of each successfully tagged photo to PATH as
-    the run continues. If the file does not exist, it creates one.
+    the run continues. If the file does not exist, it creates one. A photo that a line of the file
+    matches, by the rules of `--skip-from`, gets no second line.
 - `--skip-tagged` inspects each file's existing metadata and skips anything that already has
     keywords, a title, or a description (in the image or its XMP sidecar). When you want the skip
     decision to come from the files themselves, rather than from a list, use it instead.
