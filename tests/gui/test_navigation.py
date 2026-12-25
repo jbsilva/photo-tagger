@@ -551,6 +551,95 @@ def test_search_matches_wildcards_and_clears(window: gui.MainWindow, tmp_path: P
     assert "Showing" not in window._status.text()  # noqa: SLF001
 
 
+def _open_folders(window: gui.MainWindow) -> dict[str, bool]:
+    """Return whether each folder row of the list is expanded, by its name."""
+    rows = window._tree._folder_rows  # noqa: SLF001
+    return {Path(folder).name: row.isExpanded() for folder, row in rows.items()}
+
+
+def test_a_collapsed_folder_stays_collapsed(window: gui.MainWindow, tmp_path: Path) -> None:
+    """Check All, a search, and each batch of a folder watch opened every folder again."""
+    first, second = _add_two_shoots(window, tmp_path)
+    folder = Location(path=first.parent, is_dir=True)
+    window._tree.row_for(folder).setExpanded(False)  # noqa: SLF001
+    shoots = {tmp_path.name: True, "shoot1": False, "shoot2": True}
+
+    window.library._set_all_checked(checked=True)  # noqa: SLF001
+    assert _open_folders(window) == shoots
+
+    _search(window, "DSC")  # its matches would stay out of sight in a collapsed folder
+    assert _open_folders(window) == dict.fromkeys(shoots, True)
+    _search(window, second.parent.name)  # no name matches, so no folder is drawn
+    _search(window, "")
+    assert _open_folders(window) == shoots
+
+    window._tree.row_for(folder).setExpanded(True)  # noqa: SLF001
+    window.library.add_inputs([_jpeg(first.with_name("new.jpg"))])
+    assert _open_folders(window) == dict.fromkeys(shoots, True)
+
+
+def test_a_collapsed_folder_stays_collapsed_around_the_open_photo(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Qt scrolls to the current row, and opens the folders above it to get there."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    _stub_reads(monkeypatch, keywords=[])
+    window.show()
+    _select(window, window._tree.leaf_for(first))  # noqa: SLF001
+    folder = Location(path=first.parent, is_dir=True)
+    window._tree.row_for(folder).setExpanded(False)  # noqa: SLF001
+
+    window.library._set_all_checked(checked=True)  # noqa: SLF001
+    QApplication.processEvents()
+
+    assert _open_folders(window)["shoot1"] is False
+    assert window._tree.currentItem() is window._tree.leaf_for(first)  # noqa: SLF001
+
+
+def test_a_folder_added_after_clear_list_starts_open(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Clear List starts over: nothing on screen says why one folder would come back closed."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window._tree.row_for(Location(path=first.parent, is_dir=True)).setExpanded(False)  # noqa: SLF001
+
+    window.library.clear()
+    window.library.add_inputs([tmp_path])
+
+    assert all(_open_folders(window).values())
+
+
+def test_a_folder_removed_and_added_again_starts_open(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The list remembered a folder that was gone, and drew it closed when it came back."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window._tree.row_for(Location(path=first.parent, is_dir=True)).setExpanded(False)  # noqa: SLF001
+
+    window.library.remove_items([str(first)])
+    window.library.add_inputs([first])
+
+    assert all(_open_folders(window).values())
+
+
+def test_a_collapsed_folder_stays_collapsed_when_a_watch_replaces_its_photos(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The watch takes a replaced photo off the list and adds it again; the user removed nothing."""
+    first, _second = _add_two_shoots(window, tmp_path)
+    window._tree.row_for(Location(path=first.parent, is_dir=True)).setExpanded(False)  # noqa: SLF001
+
+    assert window.library.drop_replaced([first]) == []
+    window.library.add_inputs([first])
+
+    assert _open_folders(window)["shoot1"] is False
+
+
 def test_search_narrows_the_flat_list_too(window: gui.MainWindow, tmp_path: Path) -> None:
     """The two view modes filter the same way; only the grouping differs."""
     first, second = _add_two_shoots(window, tmp_path)

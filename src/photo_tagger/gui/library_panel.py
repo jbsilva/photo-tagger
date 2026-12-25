@@ -698,7 +698,11 @@ class LibraryPanel(QWidget):
         with self.sync_guard():
             # Build with sorting off so items do not shuffle on every insert; re-enabling at the
             # end re-applies whatever column/direction the header is currently set to.
-            self.tree.rebuild(self._visible_paths(), flat=self.flat_list())
+            self.tree.rebuild(
+                self._visible_paths(),
+                flat=self.flat_list(),
+                searching=bool(self.search.text().strip()),
+            )
             self._host.after_tree_rebuilt()
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
@@ -1022,6 +1026,7 @@ class LibraryPanel(QWidget):
         if self._busy_refused(busy_message):
             return
         self._drop_rows(keys)
+        self.tree.forget_removed_folders()
 
     def drop_replaced(self, paths: list[Path]) -> list[Path]:
         """
@@ -1114,6 +1119,7 @@ class LibraryPanel(QWidget):
         self.scan.reset()
         # Before the check stops, which lets a Generate that waited for it run on what is listed.
         self._host.items.clear()
+        self.tree.forget_removed_folders()
         # A late result would remove a clip the user adds by hand after the clear.
         self.stop_live_check()
         self._host.detail.forget_all()

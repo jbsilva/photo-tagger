@@ -118,7 +118,8 @@ A search box is above the list. When you type into it, the list shows only the p
 matches. Plain text matches anywhere in the name (`IMG` finds `IMG_0001.dng`). The characters `*`,
 `?`, and `[]` are wildcards (`*_edit.jpg`), with the same rule that **Name Pattern...** in the
 **Select** menu uses. The match ignores case. In the folder tree, the folders that hold a match stay
-visible, so you can still see where the photos are.
+visible and open, so you can still see where the photos are. A folder that you collapsed before the
+search is collapsed again after it.
 
 The search only changes what the list shows. A photo that the search hides is still in the list. If
 that photo is checked, the GUI still generates and saves it. While a search is active, the status

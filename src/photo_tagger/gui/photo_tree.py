@@ -67,6 +67,12 @@ class PhotoTree(QTreeWidget):
         # reachable from Python while Qt is tearing it down.
         self._folder_rows: dict[str, QTreeWidgetItem] = {}
         self._leaf_rows: dict[str, QTreeWidgetItem] = {}
+        # The folders the user collapsed, by path: a rebuild makes every row anew, and a search
+        # leaves some out.
+        self._collapsed: set[str] = set()
+        self._searching = False
+        self.itemCollapsed.connect(self._note_collapsed)
+        self.itemExpanded.connect(self._note_expanded)
         # Grades a save of each photo for the icon in its Type cell (see show_save_marks).
         self._mark_for: Callable[[Path], SaveMark] | None = None
         # The icon and the hover of each mark, built once for every row that shows it. Kept here
@@ -188,9 +194,32 @@ class PhotoTree(QTreeWidget):
         while self.topLevelItemCount():
             self.takeTopLevelItem(0)
 
-    def rebuild(self, paths: list[Path], *, flat: bool) -> None:
+    def _note_collapsed(self, row: QTreeWidgetItem) -> None:
+        """Remember a folder the user collapsed, unless a search shows them all open."""
+        if not self._searching:
+            self._collapsed.add(row.data(0, PATH_ROLE))
+
+    def _note_expanded(self, row: QTreeWidgetItem) -> None:
+        """Forget a folder the user opened again; the ones a search opens stay remembered."""
+        if not self._searching:
+            self._collapsed.discard(row.data(0, PATH_ROLE))
+
+    def forget_removed_folders(self) -> None:
+        """
+        Let a folder whose photos all left the list start open when it is added again.
+
+        Only for photos the user takes off: a watch also drops a replaced photo to add it anew, and
+        its folder stays as the user left it.
+        """
+        holding = {item.path.parent for item in self._items.values()}
+        self._collapsed &= {str(up) for folder in holding for up in (folder, *folder.parents)}
+
+    def rebuild(self, paths: list[Path], *, flat: bool, searching: bool = False) -> None:
         """
         Draw *paths* afresh, nested under their folders or, with *flat*, at one level.
+
+        A folder the user collapsed stays so, except while *searching*: a match inside it would be
+        out of sight.
 
         Built with sorting off so rows do not shuffle on every insert; turning it back on at the end
         re-applies whatever column and direction the header is set to. The caller holds its guard,
@@ -198,6 +227,7 @@ class PhotoTree(QTreeWidget):
         """
         self.setSortingEnabled(False)
         self.empty()
+        self._searching = searching
         if flat:
             self._add_flat_rows(paths)
         else:
@@ -220,7 +250,7 @@ class PhotoTree(QTreeWidget):
         folder_item.setData(0, PATH_ROLE, str(node.path))
         folder_item.setData(0, IS_DIR_ROLE, DIR_MARK)
         folder_item.setFlags(folder_item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-        folder_item.setExpanded(True)
+        folder_item.setExpanded(self._searching or str(node.path) not in self._collapsed)
         self._folder_rows[str(node.path)] = folder_item
         for sub in node.folders:
             self._add_folder_node(folder_item, sub)
@@ -250,8 +280,15 @@ class PhotoTree(QTreeWidget):
         """Highlight the row for *path*, when there is one (the caller holds its guard)."""
         rows = self._folder_rows if is_dir else self._leaf_rows
         entry = rows.get(path)
-        if entry is not None:
-            self.setCurrentItem(entry)
+        if entry is None:
+            return
+        # Qt scrolls to the current row, and to get there opens every collapsed folder above it.
+        above = entry.parent()
+        while above is not None and above.isExpanded():
+            above = above.parent()
+        self.setAutoScroll(above is None)
+        self.setCurrentItem(entry)
+        self.setAutoScroll(True)
 
     def apply_check(self, row: QTreeWidgetItem) -> None:
         """
