@@ -114,10 +114,11 @@ building blocks directly. A background `QThread` worker calls `analyze_photo()` 
 same function that `run_batch()` calls, and emits a `Proposal`. The user reviews and edits each
 proposal.
 
-The window saves only after that review. To save, it calls `merge_keywords()` and
-`write_metadata()`. A batch save also runs on its own worker thread. The UI thread first resolves
-what to write (a `SaveJob` per photo). The worker then reuses one ExifTool process for the whole
-batch.
+The window saves only after that review, unless the user turned on **Save After Generating** or a
+watch that saves. The UI thread first resolves what to write (a `SaveJob` per photo), and merges the
+keywords there. A worker thread then writes each job through `write_photo()`, the same call that
+`run_batch()` and `photo-tagger set` make. A batch save reuses one ExifTool process for all its
+photos.
 
 Both workers reach the UI thread only through Qt signals. As a result, the pipeline and the building
 blocks stay free of any Qt dependency. The Qt-free parts of the GUI live in the

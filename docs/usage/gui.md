@@ -304,9 +304,9 @@ To stop a run early, press **Cancel** (next to *Generate Selected*). The current
 first, because nothing can interrupt a model request in the middle of a call. Then the run stops.
 The same button also cancels a save in progress.
 
-The photos that did not start go back to `pending`. Of these, a photo that already had a proposal
-goes back to `ready` instead. To resume these photos later, click **Generate Selected** again. Each
-photo that the run already generated keeps its proposal.
+The photos that did not start go back to the status that they had before the run. To resume these
+photos later, click **Generate Selected** again. Each photo that the run already generated keeps its
+proposal.
 
 A run that you plan to leave alone can write its photos itself: see
 [Generate and save in one click](#generate-and-save-in-one-click).
@@ -725,23 +725,28 @@ sharing the results without opening every photo.
 
 ## Configuration
 
-The GUI reads the same TOML configuration file and environment variables as the CLI. It pre-fills
-the provider, model, URL, extensions, and save options from them. It can also write that file.
-**Settings > Save Settings as Defaults...** updates the configuration file already in effect, or
-creates `~/.config/photo-tagger/config.toml`. It writes the current provider, model, URL, file
-types, recursion, and save options. It also writes the keyword rules, the copyright fields, **Save
-After Generating**, the pacing, and the switches of the **Settings** menu: telemetry, undo
-recording, notifications, and the mixed-language rewrite. If **Settings > Copyright** holds a
-template with an error, the GUI refuses to save and tells you to fix the template first, because the
-CLI would refuse that template at every later run. The save **merges**: it keeps comments, ordering,
-and anything in the configuration that the GUI does not manage, and it never writes the API key.
-There is one exception. If the file holds an API key and you save another provider, the save removes
-that key and the status line says so. Otherwise, the key would go to the new provider's server. A
-`telemetry = false` at the top level becomes `enabled = false` under `[telemetry]`. For everything
-that the GUI does not surface, for example the prompt file, sampling, and a hint for all photos, use
-**Settings > Edit Config File...**. This opens the file in your editor. The GUI ignores `workers`
-and the `[filter]` table: they are for the CLI only. See
-[Configuration](../getting-started/configuration.md) for the format.
+The GUI reads the same TOML configuration file as the CLI. It pre-fills the provider, model, URL,
+extensions, and save options from it. A setting variable such as `PHOTO_TAGGER_MODEL` does not
+change the window. If the API key or the URL field is blank, the GUI uses the provider's own
+variable, such as `OPENAI_API_KEY` or `OLLAMA_BASE_URL`. See
+[Precedence](../getting-started/configuration.md#precedence) for the other variables that the GUI
+reads.
+
+The GUI can also write the configuration file. **Settings > Save Settings as Defaults...** updates
+the configuration file already in effect, or creates `~/.config/photo-tagger/config.toml`. It writes
+the current provider, model, URL, file types, recursion, and save options. It also writes the
+keyword rules, the copyright fields, **Save After Generating**, the pacing, and the switches of the
+**Settings** menu: telemetry, undo recording, notifications, and the mixed-language rewrite. If
+**Settings > Copyright** holds a template with an error, the GUI refuses to save and tells you to
+fix the template first, because the CLI would refuse that template at every later run. The save
+**merges**: it keeps comments, ordering, and anything in the configuration that the GUI does not
+manage, and it never writes the API key. There is one exception. If the file holds an API key and
+you save another provider, the save removes that key and the status line says so. Otherwise, the key
+would go to the new provider's server. A `telemetry = false` at the top level becomes
+`enabled = false` under `[telemetry]`. For everything that the GUI does not surface, for example the
+prompt file, sampling, and a hint for all photos, use **Settings > Edit Config File...**. This opens
+the file in your editor. The GUI ignores `workers` and the `[filter]` table: they are for the CLI
+only. See [Configuration](../getting-started/configuration.md) for the format.
 
 Generated results are cached in the same SQLite format as the CLI's
 [`--cache-file`](cli-reference.md). If the configuration sets `cache_file`, the GUI uses that path.
