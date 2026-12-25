@@ -48,7 +48,9 @@ from gui_helpers import (
     _unwrapped,
     _use_services,
 )
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QDesktopServices, QTextCursor
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QFormLayout,
@@ -331,6 +333,63 @@ def test_save_this_photo_says_when_there_is_nothing_to_save(
     assert "Nothing to save for a.jpg" in window._status.text()  # noqa: SLF001
     assert window._items[str(img)].status == before  # noqa: SLF001
     assert not window.runs.busy()
+
+
+def _stub_french_caption(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have every photo carry a caption and a keyword with the characters Qt's plain text drops."""
+    _stub_reads(
+        monkeypatch,
+        keywords=["Bird\u00a0Park"],
+        captions={
+            FIELD_DESCRIPTION: [CaptionValue("Paris\u00a0: la tour\u2028Eiffel", SOURCE_SIDECAR)],
+        },
+    )
+
+
+def test_viewing_a_caption_with_no_break_spaces_is_not_an_edit(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Opened and left, such a photo counted as edited, and a save put plain spaces in its files."""
+    a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _stub_french_caption(monkeypatch)
+    _stub_save_helper(monkeypatch)
+    captured = _capture_write(monkeypatch)
+    _add_dir(window, {"a": a, "b": b})
+
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    assert "no change" in window._detail._details_toggle.text()  # noqa: SLF001
+    _select(window, window._tree.leaf_for(b))  # noqa: SLF001
+
+    item = window._items[str(a)]  # noqa: SLF001
+    assert item.edited_fields == set()
+    assert not item.needs_close_prompt
+    window.runs.save_selected()
+    _drain_save(window)
+    assert captured == {}
+
+
+def test_an_edit_keeps_the_no_break_spaces_around_it(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A word typed in a caption changes that word alone, and Shift+Enter is a plain line break."""
+    img = _jpeg(tmp_path / "a.jpg")
+    _stub_french_caption(monkeypatch)
+    _add_dir(window, {"a": img})
+    _select(window, window._tree.leaf_for(img))  # noqa: SLF001
+    box = window._detail._description  # noqa: SLF001
+    box.moveCursor(QTextCursor.MoveOperation.End)
+
+    QTest.keyClick(box, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClicks(box, "2026")
+    window.commit_current()
+
+    item = window._items[str(img)]  # noqa: SLF001
+    assert item.description == "Paris\u00a0: la tour\nEiffel\n2026"
+    assert item.edited_fields == {FIELD_DESCRIPTION}
 
 
 def test_save_this_photo_stamps_an_unedited_photo(

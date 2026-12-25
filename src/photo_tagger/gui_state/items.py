@@ -1,5 +1,6 @@
 """The state of one photo in the window, and the proposal a generation hands it."""
 
+import re
 from dataclasses import dataclass, field, replace
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
@@ -33,6 +34,10 @@ SAVED = "saved"  # written to the file
 
 
 FAILED = "failed"  # generation or save failed
+
+
+# Every line break a caption can hold. str.splitlines() knows more, but Qt keeps those as they are.
+_LINE_BREAK = re.compile("\r\n|[\r\u2028\u2029]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,8 +442,12 @@ def apply_harmonized(item: PhotoItem, keywords: list[str]) -> bool:
 
 
 def normalized_text(text: str | None) -> str:
-    """Return *text* as the detail pane holds it: one kind of line break, outer space stripped."""
-    return (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    """
+    Return *text* as the detail pane holds it: one kind of line break, outer space stripped.
+
+    The line breaks include U+2028, which Shift+Enter types in a Qt text box, and U+2029.
+    """
+    return _LINE_BREAK.sub("\n", text or "").strip()
 
 
 def mark_for_reread(item: PhotoItem) -> None:

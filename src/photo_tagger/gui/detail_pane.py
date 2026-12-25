@@ -48,7 +48,7 @@ from photo_tagger.gui_state.destination import (
     mark_tooltip,
     photo_destination,
 )
-from photo_tagger.gui_state.items import FAILED, PhotoItem, commit_edits
+from photo_tagger.gui_state.items import FAILED, PhotoItem, commit_edits, normalized_text
 from photo_tagger.gui_state.keyword_view import (
     ADDED,
     REMOVED,
@@ -509,8 +509,8 @@ class DetailPane(QScrollArea):
         commit_edits(
             item,
             title=self._title.text().strip(),
-            description=self._description.toPlainText().strip(),
-            keywords=parse_keyword_lines(self._keywords.toPlainText()),
+            description=_typed_text(self._description),
+            keywords=parse_keyword_lines(_typed_text(self._keywords)),
             hint=self._hint.text().strip(),
         )
 
@@ -571,7 +571,7 @@ class DetailPane(QScrollArea):
             self._hierarchy.setPlainText(_(NONE_LABEL))
             self._details_toggle.setText(_("Keyword changes (not written)"))
             return
-        edited = parse_keyword_lines(self._keywords.toPlainText())
+        edited = parse_keyword_lines(_typed_text(self._keywords))
         written = planned_keywords(self._item, options, edited)
         self._hierarchy.setPlainText(hierarchy_tree_text(written.hierarchical) or _(NONE_LABEL))
         diff = keyword_diff(self._item.disk.keywords, written)
@@ -879,6 +879,16 @@ class DetailPane(QScrollArea):
             return self._preview_pixmap(item)
         self._viewer_cache = (key, pixmap)
         return pixmap
+
+
+def _typed_text(box: QPlainTextEdit) -> str:
+    """
+    Return the text of an editable *box*, no-break spaces included.
+
+    Not toPlainText: it turns each one into a plain space, so a French caption ("Paris : la tour")
+    read as edited once it was viewed, and the next save took them out of the file.
+    """
+    return normalized_text(box.document().toRawText())
 
 
 def _plain_label(*, object_name: str, tip: str) -> QLabel:

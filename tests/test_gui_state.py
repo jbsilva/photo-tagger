@@ -79,6 +79,7 @@ from photo_tagger.gui_state.items import (
     apply_proposal,
     mark_for_reread,
     mark_working,
+    normalized_text,
     recheck_foreign_terms,
     release_working,
     unsaved_count,
@@ -4311,6 +4312,12 @@ def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -
     note_edits_against_file(item, title="Theirs", description="", keywords=["Bird"])
     assert item.edited_fields == {FIELD_TITLE}
     assert not item.compare_on_load
+
+
+def test_a_unicode_line_separator_is_one_more_kind_of_line_break() -> None:
+    """The detail pane shows U+2028 as a line break, so a caption is held with a plain one."""
+    assert normalized_text("a\u2028b\u2029c\r\nd") == "a\nb\nc\nd"
+    assert normalized_text("Paris\u00a0: la tour") == "Paris\u00a0: la tour"
 
 
 def test_a_generation_plan_gives_each_pass_its_own_hints_and_cache_rule() -> None:

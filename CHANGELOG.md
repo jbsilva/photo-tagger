@@ -211,6 +211,8 @@ This file lists all notable changes to this project. The format follows the
 - GUI: `hint` in the config file's `[inference]` table reaches the model. Only the CLI sent it.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
+- GUI: opening a photo whose caption or keywords hold a no-break space no longer counts as an edit,
+  and a save keeps the space.
 - GUI: runs and **Save Settings as Defaults** keep the `[pacing]` values of the config file. A rest
   above 240 minutes became 240, and a window below 0.1 minutes became 0.1.
 - GUI: copyright fields cleared in the dialog stay cleared after **Save Settings as Defaults** when
