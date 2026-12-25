@@ -572,16 +572,20 @@ def load_sidecar_overrides(
     entries: Iterable[str] | None,
 ) -> tuple[dict[str, FileTypeTarget], str]:
     """
-    Parse the config file's ``sidecar_overrides``: the overrides, or the message refusing them.
+    Parse the config file's ``sidecar_overrides``: the entries that parse, and what is wrong.
 
     The CLI refuses a malformed entry at parse time, but the window reads the config file without
-    that step. It must still open, so it gets ``({}, message)`` to log, and every save follows the
-    Write To mode alone.
+    that step and must still open. It shows the message, one line per bad entry, and the good
+    entries hold: dropping them too would send more files where nobody wanted them.
     """
-    try:
-        return parse_sidecar_overrides(entries), ""
-    except ValueError as exc:
-        return {}, str(exc)
+    overrides: dict[str, FileTypeTarget] = {}
+    problems: list[str] = []
+    for entry in entries or ():
+        try:
+            overrides |= parse_sidecar_overrides([entry])
+        except ValueError as exc:
+            problems.append(str(exc))
+    return overrides, "\n".join(problems)
 
 
 # How the Save tooltip names each override target. The same words as the Write To summaries in the

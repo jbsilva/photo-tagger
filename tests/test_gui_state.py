@@ -3148,11 +3148,20 @@ def test_load_sidecar_overrides_parses_the_config_entries() -> None:
 
 
 def test_load_sidecar_overrides_reports_a_bad_entry_instead_of_raising() -> None:
-    """A config the CLI refuses must not keep the window from opening; the reason is logged."""
+    """A config the CLI refuses must not keep the window from opening; the window shows why."""
     overrides, error = load_sidecar_overrides(["dng=embed"])
 
     assert overrides == {}
     assert "EXT=TARGET" in error
+
+
+def test_load_sidecar_overrides_keeps_the_good_entries_beside_a_bad_one() -> None:
+    """One typo used to discard every override, so a save went into files meant to stay as is."""
+    overrides, error = load_sidecar_overrides(["dng=sidecar", "tif=embed", "cr3=side", "nef=both"])
+
+    assert overrides == {".dng": "sidecar", ".nef": "both"}
+    assert "tif=embed" in error
+    assert "cr3=side" in error
 
 
 def test_sidecar_overrides_summary_names_each_type() -> None:

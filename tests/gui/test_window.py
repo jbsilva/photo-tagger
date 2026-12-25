@@ -640,6 +640,25 @@ def test_the_app_says_when_the_config_file_cannot_be_used(
     assert _launch(monkeypatch) == []
 
 
+def test_the_app_says_which_settings_of_the_config_file_it_cannot_use(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typo here changes what a save writes, and where; only the log named it."""
+    config = tmp_path / "config.toml"
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+    config.write_text(
+        '[output]\nsidecar_mode = "none"\nsidecar_overrides = ["dng=embed", "tif=both"]\n',
+        encoding="utf-8",
+    )
+
+    [problems] = _launch(monkeypatch)
+
+    assert "dng=embed" in problems
+    assert "tif=both" not in problems
+
+
 def test_settings_are_saved_into_the_file_the_environment_names(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

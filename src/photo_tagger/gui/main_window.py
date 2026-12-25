@@ -324,10 +324,12 @@ class MainWindow(QMainWindow):
         of what was configured.
         """
         output = self._defaults.output
-        self._sidecar_overrides, overrides_error = load_sidecar_overrides(output.sidecar_overrides)
-        if overrides_error:
+        self._sidecar_overrides, self._overrides_error = load_sidecar_overrides(
+            output.sidecar_overrides,
+        )
+        if self._overrides_error:
             # A config the CLI would refuse must not take the window down with it.
-            logger.warning("gui_sidecar_overrides_unusable", error=overrides_error)
+            logger.warning("gui_sidecar_overrides_unusable", error=self._overrides_error)
 
     # --- what the window's parts read off it (see RunHost) ---------------------------------------
 
@@ -817,19 +819,27 @@ class MainWindow(QMainWindow):
 
     def _show_config_problem(self) -> None:
         """
-        Say that the configuration file cannot be used, when it cannot.
+        Say that the configuration file, or a setting in it, cannot be used.
 
-        The CLI stops on such a file. The window opens on the built-in settings, which can save into
-        the photos of a user who chose sidecars.
+        The CLI stops on such a file. The window opens without what it cannot read, and a save can
+        then go into the photos of a user who chose sidecars.
         """
-        if (problem := config_file_problem()) is None:
-            return
-        advice = _(
-            "The window uses the built-in settings instead. Fix this, then start Photo Tagger "
-            "again.",
-        )
-        title = _("Problem with the configuration file")
-        show_warning(self, title, f"{problem}\n\n{advice}")
+        if problem := config_file_problem():
+            advice = _(
+                "The window uses the built-in settings instead. Fix this, then start Photo Tagger "
+                "again.",
+            )
+            parts = [problem, advice]
+        else:
+            parts = []
+            if self._overrides_error:
+                advice = _(
+                    "The window ignores this, so a save can write into photos you meant to leave "
+                    "alone. Fix it, then start Photo Tagger again.",
+                )
+                parts += [self._overrides_error, advice]
+        if parts:
+            show_warning(self, _("Problem with the configuration file"), "\n\n".join(parts))
 
     def telemetry_choice(self) -> tuple[bool, bool]:
         """Return the live ``(enabled, opted_in)`` toggle, for the crash hook outside the window."""

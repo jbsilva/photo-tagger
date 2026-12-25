@@ -389,7 +389,8 @@ those buttons spells out the current choice in its tooltip.
 
     The menu has no control for `sidecar_overrides`, but a save follows it from the configuration
     file. If one is set, the menu shows it in a grayed-out line, and the tooltip of the Save buttons
-    names it. See
+    names it. If an entry has a mistake, the GUI shows a warning when it starts, ignores that entry,
+    and follows the others. See
     [Tag DNG files for Lightroom Classic](recipes.md#tag-dng-files-for-lightroom-classic).
 
     Two small icons next to **Generate Selected** show where a save writes. The first is gray when a
