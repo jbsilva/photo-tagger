@@ -1355,6 +1355,26 @@ def test_a_value_exiftool_refuses_is_reported(tmp_path: Path) -> None:
     assert any("XMP-xmp:Rating" in reason for reason in refused)
 
 
+def test_a_refused_write_logs_what_exiftool_said(tmp_path: Path) -> None:
+    """The log named only "a non-zero exit status: 1", under a traceback that says no more."""
+    photo = tmp_path / "png.jpg"
+    Image.new("RGB", (4, 4)).save(photo, format="PNG")
+    records: list[Any] = []
+    handler = logger.add(
+        lambda message: records.append(message.record),
+        filter=lambda record: record["message"] == "xmp_write_failed",
+    )
+    try:
+        result = write_metadata(photo, KeywordSet(subject=["Frog"]), use_sidecar=False)
+    finally:
+        logger.remove(handler)
+
+    assert result == WriteResult.FAILED
+    [record] = records
+    assert "looks more like a PNG" in record["extra"]["error"]
+    assert record["exception"] is None
+
+
 def test_a_refused_value_fails_the_photo_but_journals_the_write(tmp_path: Path) -> None:
     """Reported as written, the photo was rewritten on every run and never held the value."""
     img = _write_jpeg(tmp_path / "rating.jpg")

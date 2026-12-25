@@ -48,6 +48,19 @@ ExifTool said. If it does not, run the command that it names. Then install ExifT
     automatically uses the same `PATH` as your login shell. As a result, it finds an ExifTool from
     Homebrew or MacPorts.
 
+## A write fails with "Temporary file already exists"
+
+Symptom: every write into one photo or sidecar fails. The log shows `xmp_write_failed` with
+`Temporary file already exists` and a file name that ends in `_exiftool_tmp`.
+
+ExifTool writes to this temporary file first. If ExifTool stops during a write (a crash, a power
+cut), the file stays, and ExifTool refuses to write that photo again. Make sure that no photo-tagger
+run is active and that the photo still opens. Then delete the `_exiftool_tmp` file and run
+photo-tagger again.
+
+For any other refused write, the `error` in the same log line is what ExifTool said. For example,
+`looks more like a PNG` means that the extension of the file is wrong: rename the file.
+
 ## Connection refused / could not list models
 
 Symptom: the run fails with a connection error, or `doctor` reports that it was unable to reach the

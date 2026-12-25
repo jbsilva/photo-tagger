@@ -21,6 +21,7 @@ from photo_tagger.metadata.exiftool_io import (
     ExifToolLike,
     batched_get_tags,
     build_target_index,
+    exiftool_reason,
     images_for_block,
     managed_helper,
     safe_exiftool_path,
@@ -60,7 +61,7 @@ def find_tagged_images(
     try:
         blocks = batched_get_tags(et, files=all_targets, tags=list(TAGGED_INDICATOR_TAGS))
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_open_exiftool_for_tagged_check", error=str(exc))
+        logger.exception("failed_to_open_exiftool_for_tagged_check", error=exiftool_reason(exc))
         return set()
 
     for block in blocks:
@@ -98,7 +99,7 @@ def find_live_photo_videos(
             tags=[TAG_QUICKTIME_CONTENT_IDENTIFIER],
         )
     except EXIFTOOL_ERRORS as exc:
-        logger.warning("live_photo_check_failed", error=str(exc))
+        logger.warning("live_photo_check_failed", error=exiftool_reason(exc))
         return set()
     return {
         by_target[source]
@@ -153,7 +154,7 @@ def _read_field_presence(
     try:
         blocks = batched_get_tags(et, files=all_targets, tags=tags)
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_open_exiftool_for_field_presence", error=str(exc))
+        logger.exception("failed_to_open_exiftool_for_field_presence", error=exiftool_reason(exc))
         return {}
 
     unknown = _unknown_images(blocks, target_to_images)
@@ -202,7 +203,7 @@ def iter_field_presence(
     except EXIFTOOL_ERRORS as exc:
         # Opening the shared helper failed (a missing binary, most likely), so no batch can be
         # read. Yielding nothing leaves every image absent from the results: unknown, not untagged.
-        logger.exception("failed_to_open_exiftool_for_field_presence", error=str(exc))
+        logger.exception("failed_to_open_exiftool_for_field_presence", error=exiftool_reason(exc))
 
 
 def find_field_presence(
@@ -258,7 +259,7 @@ def read_keyword_sets(
     try:
         blocks = batched_get_tags(et, files=all_targets, tags=tags)
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_open_exiftool_for_keyword_census", error=str(exc))
+        logger.exception("failed_to_open_exiftool_for_keyword_census", error=exiftool_reason(exc))
         return {}
 
     by_image: dict[Path, list[dict[str, Any]]] = {}

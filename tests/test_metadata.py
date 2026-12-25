@@ -13,7 +13,11 @@ from unittest.mock import MagicMock, patch
 lazy from collections.abc import Iterator
 
 import pytest
-from exiftool.exceptions import ExifToolExecuteError, ExifToolVersionError
+from exiftool.exceptions import (
+    ExifToolExecuteError,
+    ExifToolJSONInvalidError,
+    ExifToolVersionError,
+)
 
 from photo_tagger.config import (
     TAG_EXIF_IMAGE_DESCRIPTION,
@@ -1568,7 +1572,7 @@ def test_read_image_context_returns_empty_when_no_targets(tmp_path: Path) -> Non
     fake_helper.get_tags.assert_not_called()
 
 
-@pytest.mark.parametrize("error", [BrokenPipeError("pipe"), ExifToolExecuteError(1, [], "", "")])
+@pytest.mark.parametrize("error", [BrokenPipeError("pipe"), ExifToolExecuteError(1, "", "", [])])
 def test_read_image_context_strict_raises_when_the_read_fails(
     tmp_path: Path,
     error: Exception,
@@ -2156,6 +2160,17 @@ def test_an_exiftool_that_stops_while_it_copies_the_raw_s_xmp_fails_the_write(
 def _execute_error(stderr: str) -> ExifToolExecuteError:
     """Build the error pyexiftool raises when exiftool exits non-zero, carrying *stderr*."""
     return ExifToolExecuteError(1, "", stderr, [])
+
+
+def test_an_answer_that_is_not_json_is_named_and_not_repeated(tmp_path: Path) -> None:
+    """The reason for a failed read held the whole answer, which can be the tags of 200 photos."""
+    helper = _fake_helper()
+    helper.get_tags.side_effect = ExifToolJSONInvalidError(0, "[{ the tags", "", [])
+
+    with pytest.raises(MetadataReadError, match="invalid JSON") as failed:
+        read_image_context(_jpeg_file(tmp_path / "a.jpg"), et=helper, strict=True)
+
+    assert "the tags" not in str(failed.value)
 
 
 def test_write_metadata_retries_a_minor_error_ignoring_it(tmp_path: Path) -> None:
@@ -3644,7 +3659,7 @@ def test_a_value_read_back_normalized_leaves_the_write_written(tmp_path: Path) -
 
 @pytest.mark.parametrize(
     "failure",
-    [ExifToolExecuteError(1, ["exiftool"], "", "boom"), ExifToolStoppedError("gone")],
+    [ExifToolExecuteError(1, "", "boom", []), ExifToolStoppedError("gone")],
 )
 def test_a_failed_read_back_leaves_the_write_written(tmp_path: Path, failure: Exception) -> None:
     """The write went through; a read that fails afterwards is no evidence that a tag was lost."""

@@ -147,6 +147,22 @@ class ExifToolLike(Protocol):
 # subclass, and OSError covers missing binaries, permission errors, and broken pipes.
 EXIFTOOL_ERRORS = (OSError, ValueError, TypeError, ExifToolException)
 
+
+def exiftool_reason(exc: Exception) -> str:
+    """
+    Return what ExifTool said about a command it failed, or the text of any other error.
+
+    pyexiftool's own text names only the exit status, which tells nobody why a photo was refused.
+    """
+    if isinstance(exc, ExifToolExecuteError):
+        for stream in (exc.stderr, exc.stdout):
+            # A command that answers in bytes (the copy of a RAW's XMP) has bytes on both.
+            text = stream.decode(errors="replace") if isinstance(stream, bytes) else stream
+            if said := " ".join((text or "").split()):
+                return said
+    return str(exc)
+
+
 # The oldest ExifTool photo-tagger runs with. 12.88 made the JSONQ setting quote every value, and
 # 13.00 fixed it inside structures. Without it, JSON turns the keyword "2024.10" into a number.
 MINIMUM_EXIFTOOL_VERSION = "13.00"
@@ -428,8 +444,7 @@ def apply_tags(helper: ExifToolLike, set_kwargs: dict[str, Any], target: Path) -
         logger.warning(
             "retrying_write_ignoring_minor_errors",
             target=str(target),
-            # The parens bind .strip() to the whole or-chain, not to the "" literal.
-            reason=(exc.stderr or exc.stdout or "").strip(),  # NOSONAR S1110
+            reason=exiftool_reason(exc),
         )
         retry_kwargs: dict[str, Any] = dict(set_kwargs)
         retry_kwargs["params"] = [*set_kwargs.get("params", []), IGNORE_MINOR_ERRORS]

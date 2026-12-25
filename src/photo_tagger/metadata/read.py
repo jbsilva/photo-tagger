@@ -47,6 +47,7 @@ from photo_tagger.metadata.exiftool_io import (
     ExifToolLike,
     batched_get_tags,
     build_target_index,
+    exiftool_reason,
     images_for_block,
     managed_helper,
     safe_exiftool_path,
@@ -91,7 +92,7 @@ def read_fields(
     try:
         blocks = batched_get_tags(et, files=targets, tags=tags)
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_read_fields", file=str(image_path), error=str(exc))
+        logger.exception("failed_to_read_fields", file=str(image_path), error=exiftool_reason(exc))
         return []
     return [*readings_for_field(spec, blocks) for spec in specs]
 
@@ -123,7 +124,11 @@ def read_all_tags(
             except ExifToolExecuteError as exc:
                 blocks = salvage_partial_json(exc, file_count=len(safe_targets))
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_read_all_tags", file=str(image_path), error=str(exc))
+        logger.exception(
+            "failed_to_read_all_tags",
+            file=str(image_path),
+            error=exiftool_reason(exc),
+        )
         return {}
 
     by_file: dict[str, dict[str, str]] = {}
@@ -156,7 +161,7 @@ def read_caption_values(
     try:
         blocks = batched_get_tags(et, files=targets, tags=[*TITLE_TAGS, *DESCRIPTION_TAGS])
     except EXIFTOOL_ERRORS as e:
-        logger.exception("failed_to_read_caption", error=str(e))
+        logger.exception("failed_to_read_caption", error=exiftool_reason(e))
         return fields
 
     fields[FIELD_TITLE] = caption_values(blocks, TITLE_TAGS)
@@ -184,7 +189,7 @@ def read_metadata_sources(
     try:
         blocks = batched_get_tags(et, files=targets, tags=list(TAGGED_INDICATOR_TAGS))
     except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_read_metadata_sources", error=str(exc))
+        logger.exception("failed_to_read_metadata_sources", error=exiftool_reason(exc))
         return []
 
     sources: list[str] = []
@@ -292,9 +297,10 @@ def read_image_context(
         blocks = batched_get_tags(et, files=targets, tags=all_tags, params=params)
     except EXIFTOOL_ERRORS as exc:
         if strict:
-            msg = f"Could not read the metadata already on {image_path.name}: {exc}"
+            reason = exiftool_reason(exc)
+            msg = f"Could not read the metadata already on {image_path.name}: {reason}"
             raise MetadataReadError(msg) from exc
-        logger.exception("failed_to_read_image_context", error=str(exc))
+        logger.exception("failed_to_read_image_context", error=exiftool_reason(exc))
         return ImageContext()
 
     # A damaged sidecar reads as a block with no tags at all, which looks like a photo with nothing
@@ -352,7 +358,7 @@ def read_content_hash(image_path: Path, *, et: ExifToolLike | None = None) -> st
             params=IMAGE_HASH_API,
         )
     except EXIFTOOL_ERRORS as exc:
-        logger.warning("content_hash_read_failed", file=image_path.name, error=str(exc))
+        logger.warning("content_hash_read_failed", file=image_path.name, error=exiftool_reason(exc))
         return None
     return extract_content_hash(blocks)
 
@@ -468,9 +474,9 @@ def read_field_sources(
         blocks = batched_get_tags(et, files=targets, tags=list(tags))
     except EXIFTOOL_ERRORS as exc:
         if strict:
-            msg = f"Could not read the tags already on the photos: {exc}"
+            msg = f"Could not read the tags already on the photos: {exiftool_reason(exc)}"
             raise MetadataReadError(msg) from exc
-        logger.exception("failed_to_read_field_sources", error=str(exc))
+        logger.exception("failed_to_read_field_sources", error=exiftool_reason(exc))
         return answers
     if strict and (problem := _damaged_block(blocks) or _unread_target(targets, blocks)):
         msg = f"Could not read the tags already on the photos: {problem}"

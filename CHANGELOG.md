@@ -90,6 +90,8 @@ This file lists all notable changes to this project. The format follows the
   the middle of its work, or as soon as it starts, is an error instead of an endless wait.
 - `--skip-tagged`, `vocabulary` scans, and shoot mode no longer hang on a folder where ExifTool
   warns about most photos.
+- The log says why ExifTool refused a write (a PNG named `.jpg`, a file left by a crash), not only
+  "a non-zero exit status".
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

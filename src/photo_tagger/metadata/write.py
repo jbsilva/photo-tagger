@@ -7,6 +7,7 @@ from typing import Any
 lazy from collections.abc import Iterable, Mapping
 lazy from pathlib import Path
 
+from exiftool.exceptions import ExifToolExecuteError
 from loguru import logger
 
 from photo_tagger.atomic import copy_with_metadata
@@ -31,6 +32,7 @@ from photo_tagger.metadata.exiftool_io import (
     READ_PARAMS,
     ExifToolLike,
     apply_tags,
+    exiftool_reason,
     managed_helper,
     safe_exiftool_path,
     target_lock,
@@ -62,7 +64,11 @@ def _read_current(
         raise
     except EXIFTOOL_ERRORS as exc:
         # A failed read only costs the comparison: the write goes ahead as before.
-        logger.warning("metadata_compare_read_failed", target=str(target), error=str(exc))
+        logger.warning(
+            "metadata_compare_read_failed",
+            target=str(target),
+            error=exiftool_reason(exc),
+        )
         return None
     return dict(blocks[0]) if blocks else None
 
@@ -115,7 +121,7 @@ def _seed_sidecar_from_raw(helper: ExifToolLike, image_path: Path, sidecar: Path
     except OSError:
         raise  # ExifTool itself stopped: a sidecar without the RAW's XMP would hide it for good
     except EXIFTOOL_ERRORS as exc:
-        logger.warning("raw_xmp_not_copied", file=image_path.name, error=str(exc))
+        logger.warning("raw_xmp_not_copied", file=image_path.name, error=exiftool_reason(exc))
         return False
     if not isinstance(packet, bytes) or b"x:xmpmeta" not in packet:
         logger.debug("raw_has_no_xmp", file=image_path.name)
@@ -445,8 +451,12 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
                 run_backups=run_backups,
                 seed_from=seed_from,
             )
-    except EXIFTOOL_ERRORS as e:
-        logger.exception("xmp_write_failed", error=str(e), target=str(target_path))
+    except ExifToolExecuteError as exc:
+        # ExifTool refused the file. Its own words are the reason, and a traceback adds none.
+        logger.error("xmp_write_failed", error=exiftool_reason(exc), target=str(target_path))
+        return WriteResult.FAILED
+    except EXIFTOOL_ERRORS as exc:
+        logger.exception("xmp_write_failed", error=str(exc), target=str(target_path))
         return WriteResult.FAILED
 
     logger.info(
