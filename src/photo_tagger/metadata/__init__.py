@@ -52,7 +52,6 @@ lazy from photo_tagger.metadata.read import (
     read_metadata_sources,
 )
 lazy from photo_tagger.metadata.scan import (
-    find_field_presence,
     find_live_photo_videos,
     find_tagged_images,
     iter_field_presence,
@@ -83,7 +82,6 @@ __all__ = [
     "caption_in_targets",
     "changes_per_file",
     "field_values",
-    "find_field_presence",
     "find_live_photo_videos",
     "find_tagged_images",
     "first_caption",

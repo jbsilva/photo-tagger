@@ -163,11 +163,17 @@ def iter_field_presence(
     et: ExifToolLike | None = None,
 ) -> Generator[PresenceBatch]:
     """
-    Yield :func:`find_field_presence` results one batch of images at a time.
+    Yield which of title/description/keywords/copyright each image has, one batch at a time.
 
-    The same read, split up: a caller that would otherwise wait minutes for a whole library gets a
-    result every *batch_size* images, so it can paint progress and stop early by abandoning the
-    iterator. All batches share one exiftool process, which is what keeps the split cheap.
+    Each batch maps its images to the set of present field names (:data:`FIELD_TITLE`,
+    :data:`FIELD_DESCRIPTION`, :data:`FIELD_KEYWORDS`, :data:`FIELD_COPYRIGHT`). A field counts as
+    present when any of its tags is populated on the image *or* its XMP sidecar. An empty set means
+    the photo was scanned and carries none. An image that exiftool could not read is absent, so a
+    caller (the GUI's Tagged column) can tell "could not read" from "read and found nothing".
+
+    A caller that would otherwise wait minutes for a whole library gets a result every *batch_size*
+    images, so it can paint progress and stop early by abandoning the iterator. All batches share
+    one exiftool process, which is what keeps the split cheap.
 
     *image_paths* is pulled one batch at a time, never all at once, so a caller that passes a
     generator can still drop images after the read has started (the GUI does this when a folder
@@ -197,32 +203,6 @@ def iter_field_presence(
             batch = next(batches, None)
 
 
-def find_field_presence(
-    image_paths: Iterable[Path],
-    *,
-    et: ExifToolLike | None = None,
-) -> dict[Path, set[str]]:
-    """
-    Report which of title/description/keywords/copyright each image already carries.
-
-    Returns a mapping from every input path to the set of present field names (:data:`FIELD_TITLE`,
-    :data:`FIELD_DESCRIPTION`, :data:`FIELD_KEYWORDS`, :data:`FIELD_COPYRIGHT`); an empty set means
-    the photo was scanned and carries none. An image exiftool could not read at all is left out of
-    the mapping entirely, so callers (the GUI's Tagged column) can tell "could not read" from "read
-    and found nothing" instead of wrongly reporting it as untagged. A field counts as present when
-    any of its tags is populated on the image *or* its XMP sidecar, so presence accumulates across
-    both. The read is batched (see :data:`PRESENCE_BATCH_SIZE`) rather than one exiftool call per
-    image.
-
-    This is the per-field counterpart the GUI uses to deselect, say, photos that already have a
-    title and description while leaving keyword-only photos selected.
-    """
-    presence: dict[Path, set[str]] = {}
-    for batch in iter_field_presence(image_paths, et=et):
-        presence.update(batch.presence)
-    return presence
-
-
 def read_keyword_sets(
     image_paths: Iterable[Path],
     *,
@@ -233,7 +213,7 @@ def read_keyword_sets(
 
     Every input path maps to a :class:`KeywordSet`, empty when the photo carries no keyword; an
     *empty dict* means exiftool could not be run at all, which callers must tell apart from "read
-    and found nothing" (see :func:`find_field_presence`). Like the other census-style reads, this is
+    and found nothing" (see :func:`iter_field_presence`). Like the other census-style reads, this is
     one batched exiftool call rather than one per image, so a whole library can be surveyed without
     paying an IPC round-trip per photo.
     """

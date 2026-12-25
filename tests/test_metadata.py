@@ -42,7 +42,6 @@ from photo_tagger.metadata import (
     PresenceBatch,
     WritePolicy,
     WriteResult,
-    find_field_presence,
     find_tagged_images,
     first_caption,
     format_metadata_value,
@@ -994,7 +993,15 @@ def test_find_tagged_images_names_an_exiftool_that_is_too_old(tmp_path: Path) ->
         find_tagged_images([photo], et=helper)
 
 
-def test_find_field_presence_classifies_each_field(tmp_path: Path) -> None:
+def _field_presence(paths: list[Path]) -> dict[Path, set[str]]:
+    """Merge the batches of one presence scan."""
+    presence: dict[Path, set[str]] = {}
+    for batch in iter_field_presence(paths):
+        presence |= batch.presence
+    return presence
+
+
+def test_field_presence_classifies_each_field(tmp_path: Path) -> None:
     """Each image reports exactly the fields whose tags are populated, across its targets."""
     a = tmp_path / "a.cr3"  # title + description, no keywords
     b = tmp_path / "b.cr3"  # keywords only
@@ -1013,14 +1020,14 @@ def test_find_field_presence_classifies_each_field(tmp_path: Path) -> None:
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
-        presence = find_field_presence([a, b, c])
+        presence = _field_presence([a, b, c])
 
     assert presence[a] == {FIELD_TITLE, FIELD_DESCRIPTION}
     assert presence[b] == {FIELD_KEYWORDS}
     assert presence[c] == set()
 
 
-def test_find_field_presence_reads_the_copyright_notice(tmp_path: Path) -> None:
+def test_field_presence_reads_the_copyright_notice(tmp_path: Path) -> None:
     """A notice in any one of its three tags counts, so one a camera stamped is found too."""
     exif, iptc, xmp, blank = (tmp_path / f"{name}.jpg" for name in ("exif", "iptc", "xmp", "no"))
     for path in (exif, iptc, xmp, blank):
@@ -1038,7 +1045,7 @@ def test_find_field_presence_reads_the_copyright_notice(tmp_path: Path) -> None:
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
-        presence = find_field_presence([exif, iptc, xmp, blank])
+        presence = _field_presence([exif, iptc, xmp, blank])
 
     assert presence == {
         exif: {FIELD_COPYRIGHT},
@@ -1048,7 +1055,7 @@ def test_find_field_presence_reads_the_copyright_notice(tmp_path: Path) -> None:
     }
 
 
-def test_find_field_presence_unions_image_and_sidecar(tmp_path: Path) -> None:
+def test_field_presence_unions_image_and_sidecar(tmp_path: Path) -> None:
     """A field on the image and another on the sidecar both count for the same photo."""
     image = tmp_path / "a.cr3"
     sidecar = tmp_path / "a.xmp"
@@ -1068,12 +1075,12 @@ def test_find_field_presence_unions_image_and_sidecar(tmp_path: Path) -> None:
         ),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper),
     ):
-        presence = find_field_presence([image])
+        presence = _field_presence([image])
 
     assert presence[image] == {FIELD_TITLE, FIELD_KEYWORDS}
 
 
-def test_find_field_presence_credits_every_image_sharing_a_sidecar(tmp_path: Path) -> None:
+def test_field_presence_credits_every_image_sharing_a_sidecar(tmp_path: Path) -> None:
     """The shared-sidecar fix applies to field presence too, not just the tagged/untagged check."""
     raw = tmp_path / "IMG_0001.cr3"
     jpg = tmp_path / "IMG_0001.jpg"
@@ -1090,7 +1097,7 @@ def test_find_field_presence_credits_every_image_sharing_a_sidecar(tmp_path: Pat
         ],
     )
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
-        presence = find_field_presence([raw, jpg])
+        presence = _field_presence([raw, jpg])
 
     assert presence[raw] == {FIELD_TITLE}
     assert presence[jpg] == {FIELD_TITLE}
@@ -1109,17 +1116,17 @@ def test_a_photo_with_a_damaged_or_missing_sidecar_block_is_unknown(tmp_path: Pa
         ],
     )
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=fake_helper):
-        assert find_field_presence([damaged, missing]) == {}
+        assert _field_presence([damaged, missing]) == {}
 
 
-def test_find_field_presence_empty_input_skips_exiftool() -> None:
+def test_field_presence_empty_input_skips_exiftool() -> None:
     """An empty input list returns an empty map without invoking exiftool."""
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper") as helper:
-        assert find_field_presence([]) == {}
+        assert _field_presence([]) == {}
     helper.assert_not_called()
 
 
-def test_find_field_presence_degrades_on_exiftool_error(tmp_path: Path) -> None:
+def test_field_presence_degrades_on_exiftool_error(tmp_path: Path) -> None:
     """
     An exiftool failure yields an empty dict rather than raising.
 
@@ -1135,7 +1142,7 @@ def test_find_field_presence_degrades_on_exiftool_error(tmp_path: Path) -> None:
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_field_presence([img]) == {}
+        assert _field_presence([img]) == {}
 
 
 def _raise_execute_error_with_payload(blocks: list[dict[str, object]]) -> ExifToolExecuteError:
@@ -1200,7 +1207,7 @@ def test_a_broken_sidecar_does_not_hide_what_the_photo_carries(tmp_path: Path) -
     assert context.existing_title == "Shore"
 
 
-def test_find_field_presence_salvages_batch_with_one_bad_file(tmp_path: Path) -> None:
+def test_field_presence_salvages_batch_with_one_bad_file(tmp_path: Path) -> None:
     """The field-presence scan also survives a single corrupt file in the batch."""
     good = tmp_path / "good.cr3"
     bad = tmp_path / "bad.cr3"
@@ -1218,7 +1225,7 @@ def test_find_field_presence_salvages_batch_with_one_bad_file(tmp_path: Path) ->
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        presence = find_field_presence([good, bad])
+        presence = _field_presence([good, bad])
 
     assert presence[good] == {FIELD_TITLE}
     assert presence[bad] == set()
@@ -1236,10 +1243,10 @@ def test_batched_get_tags_falls_back_when_nothing_to_salvage(tmp_path: Path) -> 
     ):
         with pytest.raises(MetadataReadError, match="exiftool blew up"):
             find_tagged_images([img])
-        assert find_field_presence([img]) == {}
+        assert _field_presence([img]) == {}
 
 
-def test_find_field_presence_skips_paths_with_no_targets(tmp_path: Path) -> None:
+def test_field_presence_skips_paths_with_no_targets(tmp_path: Path) -> None:
     """A path with no readable file or sidecar is left out (unknown), and exiftool is not called."""
     ghost = tmp_path / "missing.cr3"  # never created
     helper = _fake_helper()
@@ -1247,11 +1254,11 @@ def test_find_field_presence_skips_paths_with_no_targets(tmp_path: Path) -> None
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", return_value=[]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_field_presence([ghost]) == {}
+        assert _field_presence([ghost]) == {}
     helper.get_tags.assert_not_called()
 
 
-def test_find_field_presence_ignores_unrecognized_source_file(tmp_path: Path) -> None:
+def test_field_presence_ignores_unrecognized_source_file(tmp_path: Path) -> None:
     """
     A result block whose SourceFile maps to no input path is ignored, not crashed on.
 
@@ -1265,10 +1272,10 @@ def test_find_field_presence_ignores_unrecognized_source_file(tmp_path: Path) ->
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_field_presence([img]) == {}
+        assert _field_presence([img]) == {}
 
 
-def test_find_field_presence_counts_a_clean_file_with_no_tags_as_untagged(tmp_path: Path) -> None:
+def test_field_presence_counts_a_clean_file_with_no_tags_as_untagged(tmp_path: Path) -> None:
     """A block with only SourceFile is a healthy photo with nothing on it; an Error block is not."""
     clean, broken = tmp_path / "a.cr3", tmp_path / "b.cr3"
     for path in (clean, broken):
@@ -1280,7 +1287,7 @@ def test_find_field_presence_counts_a_clean_file_with_no_tags_as_untagged(tmp_pa
         patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
         patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
     ):
-        assert find_field_presence([clean, broken]) == {clean: set()}
+        assert _field_presence([clean, broken]) == {clean: set()}
 
 
 def _presence_images(tmp_path: Path, count: int) -> list[Path]:
@@ -1415,7 +1422,7 @@ def test_iter_field_presence_degrades_when_exiftool_cannot_start(tmp_path: Path)
     ):
         batches = list(iter_field_presence(paths, batch_size=2))
         assert batches == [PresenceBatch(2, {}), PresenceBatch(1, {})]
-        assert find_field_presence(paths) == {}
+        assert _field_presence(paths) == {}
 
 
 def test_find_tagged_images_skips_paths_with_no_targets(tmp_path: Path) -> None:
