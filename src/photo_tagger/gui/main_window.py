@@ -477,10 +477,6 @@ class MainWindow(QMainWindow):
         """Apply the grid's filter at once (see ReviewController)."""
         self._review.refilter_grid_now()
 
-    def refresh_grid_after_removal(self) -> None:
-        """Rebuild a visible grid, or close it once its folder emptied (see ReviewController)."""
-        self._review.refresh_grid_after_removal()
-
     def status_text(self) -> str:
         """Return what the status line says now."""
         return self._status.text()

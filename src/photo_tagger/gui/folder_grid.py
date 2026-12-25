@@ -5,7 +5,17 @@
 from collections import OrderedDict
 lazy from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QItemSelectionModel,
+    QObject,
+    QPoint,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -243,12 +253,12 @@ class FolderGrid(QWidget):
 
     def refilter(self) -> None:
         """
-        Apply the filter and order again after photos changed state, without a word or a jump.
+        Show the folder's photos again after some changed, came, or went, without a word or a jump.
 
         A run changes photos one by one: rebuilt through show_folder, the grid posted its count
         over the line that said what had just happened ("Saved 1 photo."), went back to the top,
         and stopped its thumbnails. Here nothing happens unless the photos shown, or their order,
-        changed; and then the scroll position and the current thumbnail stay.
+        changed; and then the scroll position, the current thumbnail, and the selection stay.
         """
         if self._folder is None:
             return
@@ -258,12 +268,16 @@ class FolderGrid(QWidget):
         position = self._list.verticalScrollBar().value()
         current = self._list.currentItem()
         current_key = current.data(PATH_ROLE) if current is not None else None
+        selected = self.selected_keys()
         pending = self._fill(shown)
         if current_key is not None and (cell := self._cells.get(current_key)) is not None:
-            self._list.setCurrentItem(cell)
+            self._list.setCurrentItem(cell, QItemSelectionModel.SelectionFlag.NoUpdate)
+        for key in selected:
+            if (cell := self._cells.get(key)) is not None:
+                cell.setSelected(True)
         self._list.verticalScrollBar().setValue(position)
+        self.stop_thumbs()  # it may still decode photos that left the grid
         if pending:
-            self.stop_thumbs()
             self._start_thumbs(pending)
 
     def _photos_of(self, folder: Path) -> tuple[list[PhotoItem], list[PhotoItem]]:

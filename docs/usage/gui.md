@@ -182,7 +182,8 @@ many are still selected.
 
 If you select a folder (not a file), a thumbnail grid of its photos appears on the right, like a
 contact sheet. Thumbnails load in the background, so the window stays responsive for a large folder
-of RAW files. In the grid, you can do these actions:
+of RAW files. Photos that you or **Watch Folder** add to that folder join the open grid. In the
+grid, you can do these actions:
 
 - Click a thumbnail to open the detail of that photo.
 - Check or uncheck the checkbox of a thumbnail. The tree stays in sync with the grid.

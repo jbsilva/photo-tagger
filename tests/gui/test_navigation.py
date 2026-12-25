@@ -41,7 +41,7 @@ from gui_helpers import (
     _unwrapped,
     _viewer,
 )
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QItemSelectionModel, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -2376,6 +2376,46 @@ def test_a_grid_photo_the_search_hides_takes_the_highlight_off_its_folder(
 
     assert window._tree.currentItem() is None  # noqa: SLF001
     assert window.review.current is window._items[str(b)]  # noqa: SLF001
+
+
+def test_a_photo_added_to_the_folder_on_show_joins_its_grid(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A folder watch filled the tree, but the open grid of that folder stayed as it was."""
+    files = _open_grid(window, tmp_path, monkeypatch, ("a.jpg", "b.jpg", "d.jpg"))
+    grid = window._folder_grid  # noqa: SLF001
+    for path in files.values():
+        grid._on_thumb_ready(str(path), path.read_bytes())  # noqa: SLF001
+    picked = [str(files["a.jpg"]), str(files["b.jpg"])]
+    for key in picked:
+        grid._cells[key].setSelected(True)  # noqa: SLF001
+    asked: list[list[Path]] = []
+    monkeypatch.setattr(grid, "_start_thumbs", asked.append)
+
+    window.library.add_inputs([new := _jpeg(tmp_path / "c.jpg")])
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+    assert asked == [[new]]  # the others keep the thumbnails they have
+    assert sorted(grid.selected_keys()) == picked  # a selection under way is not lost
+
+
+def test_the_current_thumbnail_is_not_selected_by_a_photo_that_joins(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selected by the redraw, it would be the one the next Delete removes."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    grid = window._folder_grid  # noqa: SLF001
+    key = str(files["b.jpg"])
+    grid.view.setCurrentItem(grid._cells[key], QItemSelectionModel.SelectionFlag.NoUpdate)  # noqa: SLF001
+
+    window.library.add_inputs([_jpeg(tmp_path / "c.jpg")])
+
+    assert grid.view.currentItem() is grid._cells[key]  # noqa: SLF001
+    assert grid.selected_keys() == []
 
 
 def test_a_grid_refilter_keeps_the_status_line(

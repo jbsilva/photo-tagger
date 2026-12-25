@@ -442,12 +442,13 @@ class ReviewController(QWidget):
         )
 
     def after_tree_rebuilt(self) -> None:
-        """Mend what a rebuild of the list touched: the grid's checks, the history, the open row."""
+        """Mend what a rebuild of the list touched: the grid, the history, and the open row."""
         self.folder_grid.sync_checks()
         # Photos that just left the list have to leave the history with them, or Back would try to
         # open a row that no longer exists. Folders go too when their last photo did.
         self._history.prune(self._location_exists)
         self._refresh_nav()
+        self._follow_list_in_grid()
         # Emptying the tree dropped the selection (_on_current_changed ignores it while the panel
         # syncs, so the right-hand pane kept whatever was open). Restore the highlight so bulk
         # actions (dragging photos in, Check All, Uncheck Already Tagged) do not kick the user out
@@ -617,18 +618,18 @@ class ReviewController(QWidget):
             # A photo that became Saved or Failed must leave or join a grid filtered by status.
             self._grid_refilter_timer.start()
 
-    def refresh_grid_after_removal(self) -> None:
+    def _follow_list_in_grid(self) -> None:
         """
-        Rebuild a visible grid, or close it once its folder has emptied out.
+        Show in a visible grid what joined or left its folder, or close it once the folder is empty.
 
-        Left alone, the grid still holds the removed thumbnails: dead items whose clicks and
-        checkboxes map to nothing.
+        Left alone, the grid missed the photos a folder watch added, and kept the removed ones: dead
+        thumbnails whose clicks and checkboxes map to nothing.
         """
         folder = self.folder_grid.folder
         if folder is None or self._right.currentIndex() != _PAGE_GRID:
             return
         if paths_under(self._host.library.item_paths(), folder):
-            self._show_grid(folder)
+            self.folder_grid.refilter()
         else:
             self.folder_grid.close_folder()
             self.show_empty()

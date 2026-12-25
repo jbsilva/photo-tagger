@@ -190,10 +190,6 @@ class LibraryHost(Protocol):
         """Show the idle page in the right pane."""
         ...
 
-    def refresh_grid_after_removal(self) -> None:
-        """Rebuild a visible grid, or close it once its folder emptied."""
-        ...
-
     def refilter_grid_now(self) -> None:
         """Apply the grid's filter at once, instead of after the usual pause."""
         ...
@@ -995,7 +991,7 @@ class LibraryPanel(QWidget):
         self.remove_items(keys)
 
     def remove_items(self, keys: list[str]) -> None:
-        """Drop the photos behind *keys* from the list and refresh the tree and grid."""
+        """Drop the photos behind *keys* from the list, and from the tree and grid with it."""
         # As for Clear: a save writes from its own job list, so the removed photos would still
         # be written, and its progress and tally would count photos the list no longer has.
         busy_message = _("Cancel the run in flight before removing photos.")
@@ -1031,7 +1027,6 @@ class LibraryPanel(QWidget):
         self.scan.drop(keys)
         self._forget_items(keys)
         self.rebuild_tree()
-        self._host.refresh_grid_after_removal()
         self._host.update_status()
         # After the summary above, so the line of an uncheck it settles is the one that stays up.
         self.scan.settle_after_removal()
