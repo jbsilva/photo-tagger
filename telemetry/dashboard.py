@@ -1244,6 +1244,99 @@ def _(
 
 @app.cell
 def _(mo):
+    mo.md("## Videos")
+
+
+@app.cell
+def _(
+    chart_card,
+    counts,
+    empty,
+    fmt_int,
+    fmt_pct,
+    hbar,
+    mo,
+    pair,
+    telemetry_transforms,
+    v3_runs,
+):
+    # Only a CLI run sends the video group. The charts leave out stopped runs, as the figures do.
+    _cli = v3_runs[(v3_runs["interface"] == "cli") & (v3_runs["outcome"] != "interrupted")]
+    _vid = telemetry_transforms.video_summary(_cli.to_dict("records"))
+    mo.stop(
+        not _vid["videos"] + _vid["without_extra"] + _vid["live_photos_skipped"],
+        empty("No runs with videos in this window."),
+    )
+    _lengths = counts(_cli, "video.duration")
+    _decodes = counts(_cli, "video.decode")
+    mo.vstack(
+        [
+            mo.hstack(
+                [
+                    mo.stat(
+                        fmt_pct(_vid["run_share"]),
+                        label="Runs with videos",
+                        caption=f"of CLI runs · {fmt_int(_vid['videos'])} videos",
+                        bordered=True,
+                    ),
+                    mo.stat(
+                        fmt_pct(_vid["failed_share"]),
+                        label="Videos that failed",
+                        caption=(
+                            f"{fmt_int(_vid['failed'])} failed · {fmt_int(_vid['tagged'])} tagged, "
+                            "without stopped runs"
+                        ),
+                        bordered=True,
+                    ),
+                    mo.stat(
+                        fmt_pct(_vid["without_extra_share"]),
+                        label="Left out, no video extra",
+                        caption=(
+                            f"{fmt_int(_vid['without_extra'])} videos · "
+                            f"{fmt_int(_vid['live_photos_skipped'])} Live Photo clips skipped"
+                        ),
+                        bordered=True,
+                    ),
+                ],
+                widths="equal",
+                gap=1,
+                wrap=True,
+            ),
+            pair(
+                chart_card(
+                    hbar(
+                        _lengths,
+                        "video.duration",
+                        "events",
+                        title="Video length",
+                        subtitle="runs by the median length of their videos",
+                        label="label",
+                    ),
+                    _lengths,
+                )
+                if not _lengths.empty
+                else empty("No video lengths yet."),
+                chart_card(
+                    hbar(
+                        _decodes,
+                        "video.decode",
+                        "events",
+                        title="Time to build a contact sheet",
+                        subtitle="runs by the median time of their videos",
+                        label="label",
+                    ),
+                    _decodes,
+                )
+                if not _decodes.empty
+                else empty("No decode times yet."),
+            ),
+        ],
+        gap=1,
+    )
+
+
+@app.cell
+def _(mo):
     mo.md("## GUI sessions, workflows, and review")
 
 

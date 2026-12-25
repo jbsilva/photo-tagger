@@ -9,6 +9,7 @@ from types import ModuleType, SimpleNamespace
 lazy from collections.abc import Iterator
 
 import pytest
+from telemetry_samples import sample_payloads
 
 
 _TELEMETRY = Path(__file__).resolve().parent.parent / "telemetry"
@@ -496,3 +497,54 @@ def test_a_feature_count_that_is_no_number_is_no_count(transforms: ModuleType) -
     assert event["features.viewer"] is None
     assert (event["features.grid"], event["features.undo"]) == (3.0, 2.0)
     assert "features.search" not in event
+
+
+def test_the_videos_of_a_run_are_summed_up(transforms: ModuleType) -> None:
+    """A stopped run stays out: up to 0.12.0 its failed videos held those it never reached."""
+    groups = [
+        ("ok", {"videos": 8, "tagged": 6, "failed": 2, "live_photos_skipped": 3}),
+        ("ok", {"without_extra": 2}),
+        ("interrupted", {"videos": 90, "tagged": 1, "failed": 89}),
+        ("ok", {}),
+        ("ok", {}),
+    ]
+    runs = [
+        transforms.normalize_event({"event": "run", "outcome": outcome, "video": video})
+        for outcome, video in groups
+    ]
+
+    summary = transforms.video_summary(runs)
+
+    assert (summary["videos"], summary["live_photos_skipped"]) == (8, 3)
+    assert summary["run_share"] == pytest.approx(0.25)
+    assert summary["failed_share"] == pytest.approx(0.25)
+    assert summary["without_extra_share"] == pytest.approx(0.2)
+
+
+def test_the_demo_shows_videos(transforms: ModuleType, demo: ModuleType) -> None:
+    """The demo is where a renamed or broken field shows, so it has to hold the group."""
+    runs = [transforms.normalize_event(event) for event in demo.demo_events(0)]
+
+    summary = transforms.video_summary(runs)
+
+    assert summary["videos"] > 0
+    assert summary["failed_share"] > 0
+    assert summary["without_extra_share"] > 0
+    assert {"<10s", "10s-1m"} <= {run["video.duration"] for run in runs}
+
+
+def test_every_group_of_a_beacon_is_read_by_the_dashboard() -> None:
+    """The video group was collected for a release with nothing that read it."""
+    # Not transforms.py: its lists of columns name every group, whether or not a chart reads it.
+    source = (_TELEMETRY / "dashboard.py").read_text(encoding="utf-8")
+    groups = {
+        name
+        for payload in sample_payloads()
+        for name, value in payload.items()
+        if isinstance(value, dict)
+    }
+    assert "video" in groups
+    # The facts of a helper command differ for each command, so no figure sums them up.
+    unread = {name for name in groups - {"details"} if f'"{name}.' not in source}
+
+    assert unread == set()

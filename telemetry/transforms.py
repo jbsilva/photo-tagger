@@ -64,6 +64,8 @@ TEXT_COLUMNS: tuple[str, ...] = (
     "display.screen",
     "display.color_scheme",
     "display.window",
+    "video.duration",
+    "video.decode",
 )
 
 # Every dotted numeric column exposed by normalized events (including rich v3 metrics).
@@ -151,6 +153,11 @@ NUMERIC_COLUMNS: tuple[str, ...] = (
     "review.copyright_only",
     "review.review_seconds_median",
     "review.review_seconds_max",
+    "video.videos",
+    "video.tagged",
+    "video.failed",
+    "video.live_photos_skipped",
+    "video.without_extra",
 )
 
 # The ones that may be below zero: -1 is a machine with no battery, or a window closed before its
@@ -497,6 +504,26 @@ def vocabulary_and_pacing_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str
         "rests_taken": weighted_sum(runs, "rests_taken"),
         "rested_seconds": weighted_sum(runs, "rested_seconds"),
         "paced_run_share": ratio(paced_runs, total_runs),
+    }
+
+
+def video_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """Summarize how many runs hold videos, and how many of the videos failed or were left out."""
+    # A stopped run holds videos it never reached, and up to 0.12.0 it sent them as failures.
+    runs = [run for run in runs if run.get("outcome") != "interrupted"]
+    videos = weighted_sum(runs, "video.videos")
+    failed = weighted_sum(runs, "video.failed")
+    without_extra = weighted_sum(runs, "video.without_extra")
+    with_videos = [run for run in runs if (_as_float(run.get("video.videos")) or 0.0) > 0]
+    return {
+        "videos": videos,
+        "tagged": weighted_sum(runs, "video.tagged"),
+        "failed": failed,
+        "without_extra": without_extra,
+        "live_photos_skipped": weighted_sum(runs, "video.live_photos_skipped"),
+        "run_share": ratio(weighted_sum(with_videos), weighted_sum(runs)),
+        "failed_share": ratio(failed, videos),
+        "without_extra_share": ratio(without_extra, videos + without_extra),
     }
 
 

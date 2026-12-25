@@ -3,7 +3,8 @@ Deterministic synthetic telemetry generator for ``uv run poe dashboard-demo``.
 
 Populates every schema v3 event kind (``run``, ``session``, ``command``, ``launch``, ``crash``) and
 metric group (tokens, retries, vocabulary, pacing, shoots, caption lengths, GUI review modes,
-displays, setup) so every chart on the dashboard can be previewed without live Cloudflare data.
+displays, setup, videos) so every chart on the dashboard can be previewed without live Cloudflare
+data.
 """
 
 import random
@@ -73,6 +74,8 @@ _CRASHES = (
     ("OSError", "main:tag:1204>pipeline:run_batch:714>image_io:load_preview:57"),
 )
 _NO_START = {"outcome": "setup-failed", "error_kind": "ProviderError", "success_count": 0}
+_VIDEO_RUNS = 0.25
+_NO_VIDEO_EXTRA = 0.2
 _GUI_INSTALLS = 0.55
 _GUI_SHARE = 0.7
 _SAVE_LATER = 0.6
@@ -207,6 +210,23 @@ def _demo_run(  # noqa: PLR0913 - synthetic builder for demo beacons
     }
 
 
+def _demo_video(rng: random.Random) -> dict[str, Any]:
+    """Build the video group of one CLI run, on a machine with or without the video extra."""
+    count = rng.randrange(1, 12)
+    if rng.random() < _NO_VIDEO_EXTRA:
+        return {"videos": 0, "tagged": 0, "failed": 0, "without_extra": count}
+    failed = rng.choice([0, 0, 0, 1])
+    return {
+        "videos": count,
+        "tagged": count - failed,
+        "failed": failed,
+        "live_photos_skipped": rng.choice([0, 0, 5, 40]),
+        "without_extra": 0,
+        "duration": rng.choice(["<10s", "10s-1m", "10s-1m", "1-5m", "5-30m"]),
+        "decode": rng.choice(["<1s", "1-5s", "1-5s", "5-20s"]),
+    }
+
+
 def _cli_events(rng: random.Random, install: dict[str, Any], ts: datetime) -> list[dict[str, Any]]:
     base = _demo_envelope(rng, install, ts, "cli", "run")
     kind = rng.choices(("tag", "command", "crash", "no-start"), weights=(76, 18, 3, 3))[0]
@@ -246,6 +266,8 @@ def _cli_events(rng: random.Random, install: dict[str, Any], ts: datetime) -> li
         trigger="",
         size=rng.randrange(1, 400),
     )
+    if rng.random() < _VIDEO_RUNS:
+        run["video"] = _demo_video(rng)
     return [run | _NO_START if kind == "no-start" else run]
 
 

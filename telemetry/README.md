@@ -230,10 +230,10 @@ at once to every view:
 - Development checkouts: by default, the dashboard hides the events of editable installs and of
   checkouts that are not installed.
 
-The sections are Adoption, Usage, Sessions and time, GUI workflows, Setup and configuration,
-Hardware and performance, Reliability and crashes, and Languages. An install explorer lists the
-events of one install. A SQL console runs your own statements against the same store. Each chart has
-a table view, so no value depends on color or on a hover.
+The sections cover adoption, usage (models, tokens, and throughput), retries and pacing, videos, GUI
+sessions, setup and hardware, and reliability and crashes. An install explorer lists the events of
+one install. A SQL console runs your own statements against the same store. Each chart has a table
+view, so no value depends on color or on a hover.
 
 The views of the configuration, the GUI sessions, and the review of proposals read fields that
 schema v3 added. Events from older clients do not have these fields, so those views count v3 events
