@@ -283,8 +283,8 @@ does not cache the corrected answer either. A one-off correction must not become
 that a later run of that photo without a hint replays.
 
 Each photo keeps its own hint. The hint stays after you browse to other photos, and batch runs use
-it too. The GUI never writes the hint to the file. The CLI equivalent for a whole run is
-[`--hint`](cli-reference.md#inference).
+it too. The GUI never writes the hint to the file. For one note about all photos, set `hint` in the
+[configuration](#configuration), as with the CLI's [`--hint`](cli-reference.md#inference).
 
 To stop a run early, press **Cancel** (next to *Generate Selected*). The current photo finishes
 first, because nothing can interrupt a model request in the middle of a call. Then the run stops.
@@ -704,8 +704,9 @@ CLI would refuse that template at every later run. The save **merges**: it keeps
 and anything in the configuration that the GUI does not manage, and it never writes the API key.
 There is one exception. If the file holds an API key and you save another provider, the save removes
 that key and the status line says so. Otherwise, the key would go to the new provider's server. For
-everything that the GUI does not surface, for example the prompt file, sampling, workers, and
-filters, use **Settings > Edit Config File...**. This opens the file in your editor. See
+everything that the GUI does not surface, for example the prompt file, sampling, and a hint for all
+photos, use **Settings > Edit Config File...**. This opens the file in your editor. The GUI ignores
+`workers` and the `[filter]` table: they are for the CLI only. See
 [Configuration](../getting-started/configuration.md) for the format.
 
 Generated results are cached in the same SQLite format as the CLI's
@@ -718,7 +719,8 @@ The window surfaces the most common options. It also reads these settings from t
 the same way the CLI does:
 
 - The `[inference]` table: `jpeg_dimensions`, `jpeg_quality`, `temperature`, `frequency_penalty`,
-    `max_tokens`, and `timeout_seconds`. `jpeg_dimensions` is the size that the model is shown.
+    `max_tokens`, `timeout_seconds`, and `hint`. The hint is a note about every photo, and a photo's
+    own **Hint for the AI** is added to it. `jpeg_dimensions` is the size that the model is shown.
     Raising it is what lets a run read small text in a photo. It costs time per photo and starts a
     fresh cache, so see [Image size](cli-reference.md#image-size) first.
 - `retries` in `[provider]`: how many times a failed model call is tried again, for a generation and

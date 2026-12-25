@@ -678,6 +678,7 @@ class WindowFacts:
     max_tokens: int = GUI_BASELINE.max_tokens
     frequency_penalty: float = GUI_BASELINE.frequency_penalty
     jpeg_quality: int = GUI_BASELINE.jpeg_quality
+    hint_chars: int = 0  # the length of the config file's hint; its text is never sent
     max_keywords: int = 0
     custom_prompt: bool = False
     # [log] tracing. The log levels are fixed in the window (a DEBUG file, no console), so only
@@ -707,6 +708,8 @@ def window_settings(values: GuiConfigValues, facts: WindowFacts) -> telemetry.Se
         frequency_penalty=facts.frequency_penalty,
         jpeg_dimensions=facts.jpeg_dimensions,
         jpeg_quality=facts.jpeg_quality,
+        hint=facts.hint_chars > 0,
+        hint_chars=facts.hint_chars,
         max_keywords=facts.max_keywords,
         custom_prompt=facts.custom_prompt,
         otel=facts.otel,

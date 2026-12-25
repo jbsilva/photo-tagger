@@ -200,6 +200,7 @@ class GuiTelemetryReporter:
                 max_tokens=inference.max_tokens,
                 frequency_penalty=inference.frequency_penalty,
                 jpeg_quality=inference.jpeg_quality,
+                hint_chars=len(inference.hint or ""),
                 max_keywords=self._defaults.output.max_keywords or 0,
                 custom_prompt=self._defaults.artifacts.prompt_file is not None,
                 otel=self._defaults.log.otel,

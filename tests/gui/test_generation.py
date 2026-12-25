@@ -88,6 +88,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
+from photo_tagger.prompt_context import prompt_with_hint
 from photo_tagger.vocabulary import (
     Vocabulary,
 )
@@ -1717,6 +1718,45 @@ def test_worker_lists_the_vocabulary_in_the_prompt(
 
     assert "Controlled Vocabulary" in prompts[0]
     assert "Animal | Bird | Osprey" in prompts[0]
+
+
+def test_the_hint_of_the_config_reaches_every_photo(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI sent [inference] hint and the window did not, so one config gave two answers."""
+    prompts: list[str] = []
+
+    def record(**kwargs: object) -> InferenceResult:
+        prompts.append(str(kwargs["user_prompt"]))
+        return InferenceResult(title="T", description="D", keywords=[])
+
+    services = _stub_generation(monkeypatch)
+    _patch_gui(monkeypatch, "analyze_image_with_ai", record)
+    window = gui.MainWindow(raw_config={"inference": {"hint": "All taken in Peru"}})
+    paths = [Path("/a.jpg"), Path("/b.jpg")]
+    plan = window.runs._generation_plan(  # noqa: SLF001
+        "Describe it.",
+        use_cache=False,
+        trigger=TRIGGER_BATCH,
+        paths=paths,
+    )
+    window.close()
+    worker = workers.GenerateWorker(
+        "lmstudio",
+        "m",
+        None,
+        paths,
+        options=plan.options_for({str(paths[1]): "It is a llama"}, refresh=False),
+        services=services,
+    )
+
+    worker.run()
+
+    alone, both = prompts
+    assert alone.startswith(prompt_with_hint("Describe it.", "All taken in Peru"))
+    # The photo's own note comes last: it is about this photo, the other about all of them.
+    assert 0 < both.index("All taken in Peru") < both.index("It is a llama")
 
 
 def test_vocabulary_is_part_of_the_cache_namespace(

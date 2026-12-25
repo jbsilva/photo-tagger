@@ -153,6 +153,7 @@ This file lists all notable changes to this project. The format follows the
   wrote into the photos they protect.
 - GUI: a mistake in the copyright settings stops a save with a message. The save left out the
   credit.
+- GUI: `hint` in the config file's `[inference]` table reaches the model. Only the CLI sent it.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

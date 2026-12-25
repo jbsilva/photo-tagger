@@ -795,6 +795,7 @@ class RunCoordinator(QObject):
             timeout_seconds=inference_defaults.timeout_seconds,
             frequency_penalty=inference_defaults.frequency_penalty,
             user_prompt=user_prompt,
+            run_hint=inference_defaults.hint or "",
             retries=self.retries(),
             max_new_keywords=self._host.defaults.output.max_keywords,
             max_keyword_depth=self._host.defaults.output.max_keyword_depth,

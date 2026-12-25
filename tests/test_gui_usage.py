@@ -384,8 +384,10 @@ def test_window_settings_keep_no_path_or_text() -> None:
             url="https://gpu.example.net/v1",
             custom_url=True,
             copyright=ExtraFields(artist="Ada", notice="(c) {year} Ada", marked=False),
+            hint_chars=14,
         ),
     )
+    assert (settings.hint, settings.hint_chars) == (True, 14)
     assert (settings.endpoint, settings.secure, settings.custom_url) == ("public", True, True)
     assert (settings.vocabulary, settings.paced, settings.autosave) == (True, True, True)
     assert (settings.artist, settings.copyright_notice, settings.marked) == (

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from photo_tagger.cache import build_cache_namespace, build_video_cache_namespace
 from photo_tagger.config import DEFAULT_VIDEO_EXTENSIONS
 from photo_tagger.gui_state.files import live_photo_candidates, takes_videos, with_videos
 from photo_tagger.gui_state.items import PhotoItem
@@ -81,6 +82,33 @@ def test_the_video_cache_key_ignores_the_photo_image_settings() -> None:
     assert video_cache_namespace("m", small) == video_cache_namespace("m", large)
     assert cache_namespace("m", small) != cache_namespace("m", large)
     assert video_cache_namespace("m", small) != cache_namespace("m", small)
+
+
+@pytest.mark.parametrize("hint", ["", "All taken in Peru"])
+def test_the_config_hint_gives_the_cache_keys_of_the_cli(hint: str) -> None:
+    """The CLI hashes the prompt and the run's hint apart, so an answer of one replays in both."""
+    options = GenerateOptions(user_prompt="Describe it.", run_hint=hint)
+
+    assert cache_namespace("m", options) == build_cache_namespace(
+        "m",
+        base_prompt="Describe it.",
+        hint=hint,
+        vocabulary="",
+        temperature=options.temperature,
+        frequency_penalty=options.frequency_penalty,
+        jpeg_dimensions=options.jpeg_dimensions,
+        jpeg_quality=options.jpeg_quality,
+        output_language=options.output_language,
+    )
+    assert video_cache_namespace("m", options) == build_video_cache_namespace(
+        "m",
+        base_prompt="Describe it.",
+        hint=hint,
+        vocabulary="",
+        temperature=options.temperature,
+        frequency_penalty=options.frequency_penalty,
+        output_language=options.output_language,
+    )
 
 
 def test_the_save_note_appears_only_for_a_video_the_mode_would_write_into() -> None:

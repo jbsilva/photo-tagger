@@ -156,6 +156,7 @@ frequency_penalty = 0.5  # Penalty on repeated tokens; discourages output loops.
 jpeg_dimensions = 640    # Longest edge (px) sent to the model; 896 or 1024 to read text.
 jpeg_quality = 80        # JPEG quality (1-100) of the image sent to the model.
 repair_language = false  # Re-ask the model when its answer mixes writing systems.
+# hint = "All taken in Peru"  # A note about every photo, which the model trusts.
 
 [output]
 preserve_keywords = true  # Merge with existing keywords (false replaces them).

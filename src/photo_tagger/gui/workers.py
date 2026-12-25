@@ -66,6 +66,7 @@ from photo_tagger.metadata.undo import UndoJournal, WriteRecord, settle_journal,
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
+from photo_tagger.prompt_context import prompt_with_hint
 from photo_tagger.providers import error_text, get_backend, scrubbed_traceback
 from photo_tagger.vocabulary import Vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
@@ -168,7 +169,8 @@ class GenerateWorker(QObject):
         self._retries = GUI_GENERATE_RETRIES if options.retries is None else options.retries
         self._max_new_keywords = options.max_new_keywords
         self._max_keyword_depth = options.max_keyword_depth
-        self._base_prompt = options.user_prompt
+        # A photo's own hint goes after this one (see _config).
+        self._base_prompt = prompt_with_hint(options.user_prompt, options.run_hint)
         # The vocabulary listing rides in the user prompt (so the model prefers those terms in the
         # first place), which also puts it in the cache namespace below: swapping vocabularies
         # starts a fresh slice instead of replaying keywords chosen under the old one.
