@@ -966,16 +966,21 @@ class RunCoordinator(QObject):
         error_type: str = "",
         permanent: bool = False,  # noqa: FBT001, FBT002 - Qt signal slot argument.
     ) -> None:
-        if self._host.usage.run is not None:
-            self._host.usage.run.failed(path, kind, error_type)
         item = self._host.items.get(path)
-        if item is None:
-            return
-        item.status = FAILED
-        item.error = message
-        # A generation failed now, whatever an earlier save did: Retry Failed must offer it.
-        item.save_failed = False
-        item.permanent_failure = permanent
+        if item is not None and RERUN_MIXED_SCRIPT in self._passes_done:
+            # Only the second ask for a mixed photo failed, in the last pass of its batch. The first
+            # answer is still in the window, so the photo goes back to it and the save writes it.
+            release_working(item)
+        else:
+            if self._host.usage.run is not None:
+                self._host.usage.run.failed(path, kind, error_type)
+            if item is None:
+                return
+            item.status = FAILED
+            item.error = message
+            # A generation failed now, whatever an earlier save did: Retry Failed must offer it.
+            item.save_failed = False
+            item.permanent_failure = permanent
         self._host.refresh_status_cell(item)
         self._host.run_bar.advance()
         if self._host.current is item:

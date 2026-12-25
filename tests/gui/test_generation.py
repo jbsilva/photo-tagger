@@ -31,6 +31,7 @@ from gui_helpers import (
     _jpeg,
     _keyword_file,
     _patch_gui,
+    _pump_until,
     _ready_pair_for_autosave,
     _scan_reports,
     _select,
@@ -62,6 +63,7 @@ from photo_tagger.gui_state.items import (
     FAILED,
     PENDING,
     READY,
+    SAVED,
     WORKING,
     Proposal,
 )
@@ -2202,6 +2204,47 @@ def test_an_unattended_run_asks_again_for_mixed_writing_systems(
 
     # Refreshed, not cached: the answer it is unhappy with is the one in the cache.
     assert runs == [([b], True)]
+
+
+def test_a_mixed_photo_whose_second_ask_fails_is_saved_with_its_first_answer(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second ask is a bonus: a server that drops out of it must not cost the photo its save."""
+    a, b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    _begin_batch(window, [str(a), str(b)])
+    item = window._items[str(b)]  # noqa: SLF001
+    item.title, item.foreign_terms = "Decorated陶笛", ["陶笛"]
+    window.start_run(JOB_GENERATE, TRIGGER_BATCH, [window._items[str(a)], item])  # noqa: SLF001
+    sent = _capture_beacons(monkeypatch)
+
+    def server_down(*_args: object, **_kwargs: object) -> object:
+        message = "the server went away"
+        raise ProviderError(message)
+
+    _use_services(window, replace(_stub_generation(monkeypatch), create_agent=server_down))
+    written: dict[Path, object] = {}
+
+    def fake_write(path: Path, *_args: object, **kwargs: object) -> bool:
+        written[path] = kwargs["title"]
+        return True
+
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
+
+    window.runs._after_generation()  # noqa: SLF001
+    window.runs._pass_timer.stop()  # noqa: SLF001
+    window.runs._run_pending_pass()  # noqa: SLF001 - without its wait
+    _pump_until(lambda: not window.runs.busy())
+
+    assert written == {a: "T", b: "Decorated陶笛"}
+    assert (item.status, item.error) == (SAVED, "")
+    assert item.foreign_terms == ["陶笛"]  # still marked for whoever looks later
+    assert "Saved 2 of 2" in window._status.text()  # noqa: SLF001
+    [run] = sent
+    # Telemetry must not count the photo as failed either.
+    assert (run.gui.mixed_pass, run.gui.saved) == (1, 2)
+    assert (run.failure_count, run.failure_kinds) == (0, "")
 
 
 def test_a_fix_typed_during_the_pause_keeps_its_photo_out_of_the_extra_pass(

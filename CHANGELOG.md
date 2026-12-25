@@ -205,6 +205,8 @@ This file lists all notable changes to this project. The format follows the
   the config file held them under `[output]`. The next run wrote the old name again.
 - GUI: **Save Settings as Defaults** works with a config file that has `telemetry = false` at the
   top level. It refused to save anything. The opt-out stays.
+- GUI: **Save After Generating** writes a photo that mixes writing systems also when the second
+  request for it fails. It counted as failed and stayed unsaved, although its first answer was good.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the
   report over the new file. The keywords that a build dropped were gone from the export.
 - `watch` refuses an `--interval` or a `--settle` above a day. `--interval inf` ended in a

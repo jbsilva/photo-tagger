@@ -438,7 +438,8 @@ Each pass waits a few seconds before it starts. A failure usually means the serv
 restarting. Each pass also happens only once per batch, so a provider that stays down cannot loop
 forever. Photos still failing keep their `failed ✗` row and are counted in the closing line:
 `Saved 48 of 48 checked photos. 2 photos failed (Retry Failed to try again).` Photos that come back
-mixed a second time keep their amber `⚠` and are saved as they are.
+mixed a second time keep their amber `⚠` and are saved as they are. If the second request itself
+fails, the photo is saved with its first answer.
 
 !!! note "When the foreign word is the right answer"
 
