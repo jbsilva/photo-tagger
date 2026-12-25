@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -22,7 +21,7 @@ from PySide6.QtWidgets import (
 from photo_tagger.diagnostics import run_checks
 from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.threads import WorkerRunner
-from photo_tagger.gui.widgets import close_row, leave_files_to_window
+from photo_tagger.gui.widgets import close_row, field_label, leave_files_to_window
 from photo_tagger.gui.workers import ServerQueryWorker
 from photo_tagger.gui_state.connection import Connection, check_results_html, rank_vision_models
 from photo_tagger.gui_state.text import tooltip
@@ -102,9 +101,9 @@ class ConnectionBar(QWidget):
         row = QHBoxLayout(self)
         # Flush with the window's own margins, as the row was before it had a widget of its own.
         row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(QLabel(_("Provider")))
+        row.addWidget(field_label(_("Provider"), self._provider))
         row.addWidget(self._provider)
-        row.addWidget(QLabel(_("Model")))
+        row.addWidget(field_label(_("Model"), self._model))
         row.addWidget(self._model, stretch=1)
         row.addWidget(refresh)
         row.addWidget(connection)

@@ -8,9 +8,9 @@ lazy from collections.abc import Callable, Generator, Sequence
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
-# QMouseEvent only annotates ClickableLabel's Qt override, but it is imported at runtime on
-# purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
-from PySide6.QtGui import QDragEnterEvent, QMouseEvent, QPixmap, QResizeEvent
+# QKeyEvent and QMouseEvent only annotate ClickableLabel's Qt overrides, but they are imported at
+# runtime on purpose, for the reason given above MainWindow.closeEvent: Qt itself calls those.
+from PySide6.QtGui import QDragEnterEvent, QKeyEvent, QMouseEvent, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -110,6 +110,13 @@ def safe_tooltip(text: str) -> str:
     if "<" in text and ">" in text:
         return f"<p style='white-space:pre'>{html.escape(text)}</p>"
     return text
+
+
+def field_label(text: str, field: QWidget) -> QLabel:
+    """Return the label of *field*, tied to it: a screen reader then reads it with the field."""
+    label = QLabel(text)
+    label.setBuddy(field)
+    return label
 
 
 def hint_label(text: str) -> QLabel:
@@ -221,10 +228,20 @@ class SortableTreeItem(QTreeWidgetItem):  # NOSONAR S8500 - Qt sorts items via _
 
 
 class ClickableLabel(QLabel):
-    """A label that reports left clicks and a new size, for the detail pane's preview."""
+    """
+    A label that reports left clicks and a new size, for the detail pane's preview.
+
+    Enter and Space on it count as a click. Only Tab moves the focus to it: a click leaves the focus
+    in the photo list, so the arrow keys go on from there.
+    """
 
     clicked = Signal()
     resized = Signal()
+
+    def __init__(self, text: str) -> None:
+        """Build the label with *text*, in reach of the Tab key as a button is."""
+        super().__init__(text)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt override.
         """
@@ -256,6 +273,14 @@ class ClickableLabel(QLabel):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override.
+        """Treat Enter and Space as a click, and a key held down as one."""
+        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space}:
+            if not event.isAutoRepeat():
+                self.clicked.emit()
+        else:
+            super().keyPressEvent(event)
 
 
 class InputWatcher(QObject):

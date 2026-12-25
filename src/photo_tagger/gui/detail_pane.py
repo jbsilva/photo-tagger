@@ -34,6 +34,7 @@ from photo_tagger.gui.widgets import (
     ClickableLabel,
     blurb,
     busy_cursor,
+    field_label,
     fit_text_height,
     hint_label,
     leave_files_to_window,
@@ -158,6 +159,7 @@ class DetailPane(QScrollArea):
         box.addWidget(self._error_banner)
         self._preview = ClickableLabel(_("Select a photo to preview it."))
         self._preview.setObjectName("preview")
+        self._preview.setAccessibleName(_("Photo preview"))
         self._preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview.setMinimumHeight(240)
         # The picture is scaled to the box on every resize, so the label's hints ignore it, and
@@ -166,7 +168,10 @@ class DetailPane(QScrollArea):
         self._preview.resized.connect(self._redraw_preview)
         self._preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self._preview.setToolTip(
-            tooltip("Click the photo to open it full size, where it can be zoomed and panned."),
+            tooltip(
+                "Click the photo, or press Enter on it, to open it full size, where it can be "
+                "zoomed and panned.",
+            ),
         )
         self._preview.clicked.connect(self._open_viewer)
         box.addWidget(self._preview)
@@ -176,6 +181,7 @@ class DetailPane(QScrollArea):
 
         self.setWidgetResizable(True)
         self.setWidget(content)
+        self._name_fields()
         for field in self.input_widgets():
             leave_files_to_window(field)
 
@@ -263,6 +269,20 @@ class DetailPane(QScrollArea):
         self._add_copyright_row(grid, 6)
         return grid
 
+    def _name_fields(self) -> None:
+        """Name the fields of both columns for a screen reader, which sees no rows or columns."""
+        for field, name in (
+            (self._existing_title, _("Existing title")),
+            (self._title, _("New title")),
+            (self._existing_description, _("Existing description")),
+            (self._description, _("New description")),
+            (self._existing_keywords, _("Existing keywords")),
+            (self._keywords, _("New keywords")),
+            (self._existing_copyright, _("Existing copyright")),
+            (self._planned_copyright, _("New copyright")),
+        ):
+            field.setAccessibleName(name)
+
     def _add_copyright_row(self, grid: QGridLayout, row: int) -> None:
         """
         Add the Copyright row: the notice on the file, and the one a save writes.
@@ -335,8 +355,8 @@ class DetailPane(QScrollArea):
     def _build_save_row(self, save_options_menu: QMenu, autosave_action: QAction) -> QHBoxLayout:
         """Per-photo actions at the bottom of the pane; the batch actions live in the window."""
         row = QHBoxLayout()
-        hint_caption = QLabel(_("Hint for the AI"))
         self._hint = QLineEdit()
+        hint_caption = field_label(_("Hint for the AI"), self._hint)
         self._hint.setPlaceholderText(_("e.g. 'The animal is a deer, not a boar'"))
         self._hint.setClearButtonEnabled(True)
         self._hint.setToolTip(
@@ -713,7 +733,8 @@ class DetailPane(QScrollArea):
             self._preview.setText(_("(no preview available)"))
             return
         ratio = self._preview.devicePixelRatioF()
-        self._preview.setPixmap(scale_for_screen(pixmap, self._preview.size() * ratio, ratio))
+        size = self._preview.contentsRect().size() * ratio
+        self._preview.setPixmap(scale_for_screen(pixmap, size, ratio))
 
     def _preview_pixmap(self, item: PhotoItem) -> QPixmap | None:
         """Decode *item* at preview size, reusing a bounded LRU cache."""

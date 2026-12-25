@@ -316,8 +316,8 @@ A run that you plan to leave alone can write its photos itself: see
 Click a photo to open it on the right. The detail pane shows two columns side by side: a read-only
 **Existing** column and a **New (editable)** column.
 
-- a **preview** (RAW files are decoded just like a real run). Click it to open the photo in its own
-    window, large enough to judge what the model saw. Inside that window:
+- a **preview** (RAW files are decoded just like a real run). Click it, or press ++enter++ on it, to
+    open the photo in its own window, large enough to judge what the model saw. Inside that window:
     - It starts fitted to the window.
     - **Zoom in** and **Zoom out** (or `+` / `-`, or Ctrl+scroll and the trackpad pinch) magnify up to
         8:1. A large photo stops earlier, at about 4:1, to save memory.

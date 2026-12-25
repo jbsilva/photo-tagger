@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QHBoxLayout,
-    QLabel,
     QListView,
     QListWidget,
     QListWidgetItem,
@@ -35,6 +34,7 @@ from photo_tagger.gui.common import PATH_ROLE
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import (
     check_state,
+    field_label,
     fit_combo,
     safe_tooltip,
     selection_modifiers_active,
@@ -132,6 +132,7 @@ class FolderGrid(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.addLayout(self._build_toolbar())
         grid = QListWidget()
+        grid.setAccessibleName(_("Thumbnails"))
         grid.setViewMode(QListView.ViewMode.IconMode)
         grid.setResizeMode(QListView.ResizeMode.Adjust)
         grid.setMovement(QListView.Movement.Static)
@@ -162,8 +163,8 @@ class FolderGrid(QWidget):
         the widgets are populated, so building them fires no spurious rebuild.
         """
         row = QHBoxLayout()
-        row.addWidget(QLabel(_("Show")))
         self._filter_combo = QComboBox()
+        row.addWidget(field_label(_("Show"), self._filter_combo))
         for label, criterion in FILTER_CHOICES:
             self._filter_combo.addItem(_(label), criterion)
         self._filter_combo.setToolTip(tooltip("Show only the photos in the chosen state."))
@@ -171,8 +172,8 @@ class FolderGrid(QWidget):
         row.addWidget(self._filter_combo)
         row.addSpacing(16)
 
-        row.addWidget(QLabel(_("Sort by")))
         self._sort_combo = QComboBox()
+        row.addWidget(field_label(_("Sort by"), self._sort_combo))
         for label, criterion in SORT_CHOICES:
             self._sort_combo.addItem(_(label), criterion)
         self._sort_combo.setToolTip(

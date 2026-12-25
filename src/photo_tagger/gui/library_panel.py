@@ -411,6 +411,7 @@ class LibraryPanel(QWidget):
         self.search = QLineEdit()
         self.search.setObjectName("search")
         self.search.setPlaceholderText(_("Search photos"))
+        self.search.setAccessibleName(_("Search photos"))
         self.search.setClearButtonEnabled(True)
         leave_files_to_window(self.search)
         self.search.addAction(

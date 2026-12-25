@@ -43,12 +43,26 @@ from gui_helpers import (
     _viewer,
 )
 from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QPointF, Qt
-from PySide6.QtGui import QNativeGestureEvent, QPointingDevice, QScreen, QWheelEvent
+from PySide6.QtGui import (
+    QAccessible,
+    QKeyEvent,
+    QNativeGestureEvent,
+    QPointingDevice,
+    QScreen,
+    QWheelEvent,
+)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QPlainTextEdit,
+    QTextEdit,
     QToolButton,
+    QTreeWidget,
     QTreeWidgetItem,
     QWidget,
 )
@@ -65,6 +79,7 @@ from photo_tagger.gui import (
 )
 from photo_tagger.gui.common import COL_TYPE, IS_DIR_ROLE, PATH_ROLE, VIEW_LIST, VIEW_TREE
 from photo_tagger.gui.run_coordinator import RunCoordinator
+from photo_tagger.gui.widgets import ClickableLabel
 from photo_tagger.gui.window_menus import open_logs
 from photo_tagger.gui_state.columns import SORT_STATUS, SORT_TAGGED, SORT_TYPE
 from photo_tagger.gui_state.items import (
@@ -2627,7 +2642,7 @@ pane._preview_key = "a.jpg"
 pane._cache_preview("a.jpg", photo)
 pane._preview.resize(400, 300)
 pane._redraw_preview()
-print(pane._preview.pixmap().width(), pane._preview.pixmap().deviceIndependentSize().width())
+print(pane._preview.pixmap().width(), pane._preview.contentsRect().width())
 """
 
 
@@ -2645,7 +2660,7 @@ def test_pictures_use_every_pixel_of_a_retina_screen() -> None:
     fitted, actual, preview = (tuple(map(float, x.split())) for x in done.stdout.splitlines())
     assert fitted == (2,)  # two pixels for each point of the viewer
     assert actual == (1200, 600)  # one pixel for each of the photo's, so half as many points
-    assert preview == (800, 400)  # the box is 400 points wide
+    assert preview[0] == preview[1] * 2
 
 
 def test_viewer_keeps_its_zoom_on_a_move_to_another_screen(
@@ -2735,6 +2750,78 @@ def test_preview_click_opens_the_viewer(
     window._detail._preview.clicked.emit()  # noqa: SLF001
 
     assert opened == ["a.jpg"]
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])
+def test_the_preview_opens_from_the_keyboard(window: gui.MainWindow, key: Qt.Key) -> None:
+    """Only a mouse click opened the viewer."""
+    preview = window._detail._preview  # noqa: SLF001
+    asked: list[bool] = []
+    preview.clicked.disconnect()
+    preview.clicked.connect(lambda: asked.append(True))
+
+    assert preview.focusPolicy() & Qt.FocusPolicy.TabFocus
+    QTest.keyClick(preview, key)
+    QTest.keyClick(preview, Qt.Key.Key_A)
+
+    assert asked == [True]
+
+
+def test_a_key_held_on_a_clickable_label_is_one_click(qapp: QApplication) -> None:
+    """While a big RAW decoded, each repeat of the key counted as one more use of the viewer."""
+    label = ClickableLabel("photo")
+    clicks: list[bool] = []
+    label.clicked.connect(lambda: clicks.append(True))
+
+    for repeated in (False, True, True):
+        press = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_Return,
+            Qt.KeyboardModifier.NoModifier,
+            "",
+            repeated,
+        )
+        qapp.sendEvent(label, press)
+
+    assert clicks == [True]
+
+
+def test_a_click_on_the_preview_leaves_the_focus_in_the_list(window: gui.MainWindow) -> None:
+    """The arrow keys go on through the list after the viewer is closed."""
+    _show_active(window)
+    window._tree.setFocus()  # noqa: SLF001
+    preview = window._detail._preview  # noqa: SLF001
+    preview.clicked.disconnect()
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton)
+
+    assert window._tree.hasFocus()  # noqa: SLF001
+
+
+def test_each_field_of_the_window_has_a_name_for_a_screen_reader(window: gui.MainWindow) -> None:
+    """Existing and New read alike, as edit fields with no name."""
+    fields = [
+        *window.findChildren(QLineEdit),
+        *window.findChildren(QPlainTextEdit),
+        *window.findChildren(QTextEdit),
+        *window.findChildren(QTreeWidget),
+        *window.findChildren(QListWidget),
+    ]
+    names = [
+        QAccessible.queryAccessibleInterface(field).text(QAccessible.Text.Name)
+        for field in fields
+        # A dialog of its own, and the text field of an editable box: the box takes its focus.
+        if field.window() is window and not isinstance(field.parent(), QComboBox)
+    ]
+    assert all(names)
+    assert len(set(names)) == len(names)
+    assert {"Existing title", "New title"} <= set(names)
+
+    # Qt gives a box its value as its name on macOS and Linux, and its label beside it.
+    labelled = {label.buddy() for label in window.findChildren(QLabel)}
+    boxes = [box for box in window.findChildren(QComboBox) if box.window() is window]
+    assert boxes
+    assert labelled.issuperset(boxes)
 
 
 def test_preview_click_without_an_open_photo_does_nothing(

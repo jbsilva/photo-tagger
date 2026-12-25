@@ -78,6 +78,7 @@ class PhotoTree(QTreeWidget):
         # The icon and the hover of each mark, built once for every row that shows it. Kept here
         # and not in a module global, so they go with the tree and never outlive the QApplication.
         self._mark_cells: dict[SaveMark, tuple[QIcon, str]] = {}
+        self.setAccessibleName(_("Photos"))
         self.setHeaderLabels([_("Photos"), _("Type"), _("Status"), _("Tagged")])
         # Extended: shift+click selects a range, Cmd/Ctrl+click adds single rows, and
         # shift+arrows grow the selection from the keyboard.

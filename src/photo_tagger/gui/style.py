@@ -116,7 +116,11 @@ QProgressBar {
     border: 1px solid rgba(130, 130, 140, 60%); border-radius: 5px; text-align: center;
 }
 QProgressBar::chunk { background: #6366f1; border-radius: 4px; }
-QLabel#preview { background: #1f1f24; border-radius: 8px; color: #9a9aa5; }
+/* The border is there without the focus too, so the picture keeps its size when Tab reaches it. */
+QLabel#preview {
+    background: #1f1f24; border: 2px solid #1f1f24; border-radius: 8px; color: #9a9aa5;
+}
+QLabel#preview:focus { border-color: #6366f1; }
 /* The full-size viewer: a dark, frameless canvas, so nothing competes with the photo. */
 QScrollArea#viewer { background: #1f1f24; border: none; }
 QScrollArea#viewer > QWidget > QWidget { background: #1f1f24; }
