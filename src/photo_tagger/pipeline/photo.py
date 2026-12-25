@@ -41,7 +41,8 @@ def _apply_session_vocabulary(
 
     Only the retry pass finds one: while a session is being analyzed there is nothing to agree with
     yet, and the flush that follows harmonizes the whole session at once. A photo that comes back
-    through the retry pass afterwards still lands on the same terms as the rest of its shoot.
+    through the retry pass afterwards still lands on the same terms as the rest of its shoot. A
+    shoot that failed whole has none in the retry pass either: it is harmonized there, by a flush.
     """
     if ctx.session_plan is None:
         return keywords

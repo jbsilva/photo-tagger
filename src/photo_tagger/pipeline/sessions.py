@@ -21,14 +21,26 @@ lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
 @dataclass(slots=True, frozen=True)
+class _AnalyzedSession:
+    """One session after its pass: its photos in capture order, and the answers to write."""
+
+    index: int
+    files: list[Path]
+    collected: dict[Path, PendingWrite]
+    # True in the retry pass, for the outcome each photo reports.
+    retry: bool
+
+
+@dataclass(slots=True, frozen=True)
 class _SessionOutcome:
     """
     What one pass over the session plan produced.
 
-    ``retryable`` are photos that failed during analysis and are worth another model call.
-    ``final_failures`` are photos whose analysis succeeded but whose write did not: the model work
-    is already done and harmonized, and an exiftool write that failed (unwritable folder, full disk)
-    is not the kind of failure a second attempt clears, so they skip the retry pass.
+    ``retryable`` are photos that failed during analysis and are worth another model call, unless
+    this was the retry pass. ``final_failures`` are photos whose analysis succeeded but whose write
+    did not: the model work is already done and harmonized, and an exiftool write that failed
+    (unwritable folder, full disk) is not the kind of failure a second attempt clears, so they skip
+    the retry pass.
     """
 
     successes: int = 0
@@ -55,11 +67,9 @@ def _flush_helper(et: ExifToolLike | None, crew: Crew | None) -> ExifToolLike | 
 
 
 def _flush_session(
-    files: list[Path],
+    session: _AnalyzedSession,
     ctx: BatchContext,
-    collected: dict[Path, PendingWrite],
     *,
-    index: int,
     et: ExifToolLike | None,
 ) -> tuple[list[Path], list[Path], bool]:
     """
@@ -72,24 +82,25 @@ def _flush_session(
     vocabulary is kept on the plan so the retry pass can apply it to any photo that reaches the
     write later.
     """
+    collected = session.collected
     if not collected:
         return [], [], False
 
-    # In capture order (files), not in the order the workers finished, so session harmonization is
-    # strictly deterministic under --workers > 1.
+    # In capture order (session.files), not in the order the workers finished, so session
+    # harmonization is strictly deterministic under --workers > 1.
     vocabulary, snapped = harmonize_shoot(
         {path: pending.keywords for path, pending in collected.items()},
-        files,
+        session.files,
         output_language=ctx.options.output_language,
         user_vocabulary=ctx.options.vocabulary,
     )
     for path, keywords in snapped.items():
         collected[path].keywords = keywords
     if ctx.session_plan is not None:
-        ctx.session_plan.remember(index, vocabulary)
+        ctx.session_plan.remember(session.index, vocabulary)
     logger.info(
         "session_harmonized",
-        session=index + 1,
+        session=session.index + 1,
         photos=len(collected),
         terms=len(vocabulary.terms),
     )
@@ -97,7 +108,7 @@ def _flush_session(
     written: list[Path] = []
     failures: list[Path] = []
     try:
-        _write_session(files, ctx, collected, done=(written, failures), et=et)
+        _write_session(session, ctx, done=(written, failures), et=et)
     except KeyboardInterrupt:
         # Report what was written so far, and let the caller end the run as interrupted: escaping
         # from here skipped the batch summary and on_complete.
@@ -107,9 +118,8 @@ def _flush_session(
 
 
 def _write_session(
-    files: list[Path],
+    session: _AnalyzedSession,
     ctx: BatchContext,
-    collected: dict[Path, PendingWrite],
     *,
     done: tuple[list[Path], list[Path]],
     et: ExifToolLike | None,
@@ -121,16 +131,22 @@ def _write_session(
         try:
             helper = stack.enter_context(managed_helper(et))
         except Exception as exc:  # noqa: BLE001 - an ExifTool that will not start for any reason
-            _fail_session_writes(files, ctx, collected, failures, error=str(exc))
+            _fail_session_writes(session, ctx, failures, error=str(exc))
             return
-        for image_file in files:
-            pending = collected.get(image_file)
+        for image_file in session.files:
+            pending = session.collected.get(image_file)
             if pending is None:
-                continue  # Analysis failed; already counted and queued for the retry pass.
+                continue  # Analysis failed; the pass already counted it.
             ok = _write_one(image_file, pending, ctx, helper)
             if not ok:
                 pending.record.error = "metadata write failed"
-            emit_outcome(ctx.on_image_result, image_file, pending.record, success=ok, retry=False)
+            emit_outcome(
+                ctx.on_image_result,
+                image_file,
+                pending.record,
+                success=ok,
+                retry=session.retry,
+            )
             if ctx.progress is not None:
                 # The photo is finished only now, and a write that failed is final: there is no
                 # retry pass for it, so the bar must show it as the failure it is.
@@ -168,6 +184,7 @@ def run_session_passes(
     image_files: list[Path],
     ctx: BatchContext,
     *,
+    retry: bool,
     et: ExifToolLike | None,
     crew: Crew | None,
 ) -> _SessionOutcome:
@@ -191,15 +208,13 @@ def run_session_passes(
         if not files:
             continue
         ctx.pending = {}
-        _, failed, interrupted = run_pass(files, ctx, retry=False, et=et, crew=crew)
+        _, failed, interrupted = run_pass(files, ctx, retry=retry, et=et, crew=crew)
         collected = ctx.pending
         ctx.pending = None
         flush_et = _flush_helper(et, crew) if collected else et
         written, write_failures, flush_interrupted = _flush_session(
-            files,
+            _AnalyzedSession(index, files, collected, retry=retry),
             ctx,
-            collected,
-            index=index,
             et=flush_et,
         )
         interrupted = interrupted or flush_interrupted
@@ -222,21 +237,26 @@ def run_session_passes(
 
 
 def _fail_session_writes(
-    files: list[Path],
+    session: _AnalyzedSession,
     ctx: BatchContext,
-    collected: dict[Path, PendingWrite],
     failures: list[Path],
     *,
     error: str,
 ) -> None:
     """Fail every analyzed photo of a session whose ExifTool could not start, with *error*."""
-    logger.error("session_write_failed_to_start", error=error, photos=len(collected))
-    for image_file in files:
-        pending = collected.get(image_file)
+    logger.error("session_write_failed_to_start", error=error, photos=len(session.collected))
+    for image_file in session.files:
+        pending = session.collected.get(image_file)
         if pending is None:
             continue
         pending.record.error = error
-        emit_outcome(ctx.on_image_result, image_file, pending.record, success=False, retry=False)
+        emit_outcome(
+            ctx.on_image_result,
+            image_file,
+            pending.record,
+            success=False,
+            retry=session.retry,
+        )
         if ctx.progress is not None:
             ctx.progress(image_file, False)  # noqa: FBT003 - the progress callback's own shape.
         ctx.usage.add_failure(FAILURE_METADATA_WRITE)

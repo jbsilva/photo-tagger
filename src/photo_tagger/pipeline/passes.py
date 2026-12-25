@@ -39,8 +39,10 @@ class _PassTally:
             self.failed.append(image_file)
         # A first-pass failure waits for the retry pass, so it must not tick yet: the bar would
         # overshoot when the retry ticks it again. A session's photos tick later too, because the
-        # flush writes them and reports each one with the result of its write.
-        if ctx.progress is not None and (ok or retry) and ctx.pending is None:
+        # flush writes them and reports each one with the result of its write. One whose analysis
+        # fails in the retry pass never reaches the flush, so it ticks here.
+        finished = ctx.pending is None if ok else retry
+        if ctx.progress is not None and finished:
             ctx.progress(image_file, ok)
 
 

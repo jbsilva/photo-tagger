@@ -261,7 +261,7 @@ Two details worth knowing:
     and not retried. The model's work is already done and harmonized. An ExifTool write that failed
     for a filesystem reason is not the kind of failure that a second attempt clears. Analysis
     failures are still retried as usual, and a photo that the retry pass recovers lands on its
-    shoot's agreed terms.
+    shoot's agreed terms. A shoot that failed whole agrees on its terms in the retry pass.
 
 ## Copyright and other fields
 

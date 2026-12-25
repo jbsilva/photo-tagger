@@ -171,7 +171,8 @@ Sessions run in sequence. The photos inside a session still use the thread pool.
 in the burst is final rather than retried, because the model work is already done and harmonized: an
 ExifTool failure there is a filesystem problem, not one a second inference clears. Analysis failures
 are retried as usual. The retry pass applies the session's vocabulary, so a recovered photo lands on
-the same terms as the rest of its shoot.
+the same terms as the rest of its shoot. A session that failed whole has no vocabulary yet, so the
+retry pass analyzes, harmonizes, and writes it as a session again.
 
 ## Retry pass
 

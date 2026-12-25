@@ -40,6 +40,35 @@ lazy from photo_tagger.vocabulary.sessions import SessionPlan
 _RETRY_PASS_DELAY_SECONDS = 5.0
 
 
+def _retry_photos(
+    image_files: list[Path],
+    ctx: BatchContext,
+    *,
+    et: ExifToolLike | None,
+    crew: Crew | None,
+) -> tuple[int, list[Path], bool]:
+    """
+    Run the retry pass over *image_files*; return ``(successes, still_failing, interrupted)``.
+
+    A photo joins the vocabulary its shoot settled on in the first pass. A shoot that failed whole
+    has none, so it goes through the session pass again: its photos must agree before any is
+    written.
+    """
+    plan = ctx.session_plan
+    unsettled = [path for path in image_files if plan and not plan.vocabulary_for(path)]
+    waiting = set(unsettled)
+    settled = [path for path in image_files if path not in waiting]
+    successes, still_failing, interrupted = run_pass(settled, ctx, retry=True, et=et, crew=crew)
+    if interrupted:
+        return successes, still_failing + unsettled, True
+    if unsettled:
+        outcome = run_session_passes(unsettled, ctx, retry=True, et=et, crew=crew)
+        successes += outcome.successes
+        still_failing += outcome.retryable + outcome.final_failures
+        interrupted = outcome.interrupted
+    return successes, still_failing, interrupted
+
+
 def _run_retry_phase(
     pending: list[Path],
     ctx: BatchContext,
@@ -79,10 +108,9 @@ def _run_retry_phase(
             logger.warning("batch_interrupted_by_user", remaining=len(retryable))
             return 0, retryable + permanent, True
 
-    retry_successes, still_failing_from_retry, interrupted = run_pass(
+    retry_successes, still_failing_from_retry, interrupted = _retry_photos(
         retryable,
         ctx,
-        retry=True,
         et=et,
         crew=crew,
     )
@@ -191,7 +219,7 @@ def _run_passes_with(
     """Run the first pass (or the sessions) and then the retry pass, with *et* and *crew*."""
     unrecoverable: list[Path] = []
     if ctx.session_plan is not None:
-        outcome = run_session_passes(image_files, ctx, et=et, crew=crew)
+        outcome = run_session_passes(image_files, ctx, retry=False, et=et, crew=crew)
         success, pending, interrupted = (
             outcome.successes,
             outcome.retryable,

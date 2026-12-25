@@ -2312,6 +2312,123 @@ def test_run_batch_session_retry_reuses_the_session_vocabulary(
     assert written[flaky].subject == ["Animal", "Bird", "Osprey"]
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+def test_run_batch_harmonizes_a_session_that_only_the_retry_pass_recovers(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    workers: int,
+) -> None:
+    """
+    A shoot that failed whole in the first pass still agrees on its keywords before it is written.
+
+    It had no vocabulary for the retry pass to apply, so each photo was written with its own terms.
+    """
+    files = [tmp_path / "a.cr3", tmp_path / "b.cr3"]
+    for size, path in enumerate(files, start=1):
+        path.write_text("x" * size)
+    # The first two calls fail (one per photo); the retries answer with two spellings.
+    patched_pipeline["analyze"].side_effect = [
+        RuntimeError("model still loading"),
+        RuntimeError("model still loading"),
+        InferenceResult(title="T1", description="D1", keywords=["Osprey<Bird<Animal"]),
+        InferenceResult(title="T2", description="D2", keywords=["ospreys<Raptor"]),
+    ]
+    outcomes: list[ImageOutcome] = []
+    ticks: list[tuple[Path, bool]] = []
+
+    totals = run_batch(
+        files,
+        agent=_FAKE_AGENT,
+        options=ProcessingOptions(),
+        session_plan=_session_plan(files),
+        workers=workers,
+        on_image_result=outcomes.append,
+        progress=lambda path, ok: ticks.append((path, ok)),
+    )
+
+    assert totals.success == totals.retry_successes == totals.initial_failures == len(files)
+    written = [call.args[1].subject for call in patched_pipeline["write"].call_args_list]
+    assert written == [["Animal", "Bird", "Osprey"]] * 2
+    assert [(o.file, o.retry) for o in outcomes if o.success] == [(path, True) for path in files]
+    assert ticks == [(path, True) for path in files]
+
+
+def test_run_batch_session_retry_counts_each_photo_that_fails_again(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A retried shoot reports a second failed analysis and a failed write once each, as final."""
+    files = [tmp_path / "a.cr3", tmp_path / "b.cr3"]
+    for size, path in enumerate(files, start=1):
+        path.write_text("x" * size)
+    # Only the second photo's retry gets an answer, and then its write fails.
+    patched_pipeline["analyze"].side_effect = [
+        *[RuntimeError("model still loading")] * 3,
+        InferenceResult(title="T", description="D", keywords=["Osprey"]),
+    ]
+    patched_pipeline["write"].return_value = False
+    outcomes: list[ImageOutcome] = []
+    ticks: list[tuple[Path, bool]] = []
+
+    options = ProcessingOptions()
+    plan = _session_plan(files)
+    with pytest.raises(BatchError) as failed:
+        run_batch(
+            files,
+            agent=_FAKE_AGENT,
+            options=options,
+            session_plan=plan,
+            on_image_result=outcomes.append,
+            progress=lambda path, ok: ticks.append((path, ok)),
+        )
+
+    totals = failed.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert (totals.success, totals.retry_successes) == (0, 0)
+    assert totals.initial_failures == len(files)
+    assert totals.failed_files == [str(path) for path in files]
+    assert sorted(ticks) == [(path, False) for path in files]
+    assert [outcome.file for outcome in outcomes if outcome.retry] == files
+
+
+def test_run_batch_ctrl_c_in_the_retry_leaves_the_other_shoots_pending(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """A Ctrl-C while one shoot's photo is retried still reports the shoots not yet retried."""
+    steady, flaky, other = (tmp_path / name for name in ("a.cr3", "b.cr3", "c.cr3"))
+    for size, path in enumerate((steady, flaky, other), start=1):
+        path.write_text("x" * size)
+    patched_pipeline["write"].return_value = True
+    failed_once: set[Path] = set()
+
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+        if path == steady:
+            return _real_process_photo(path, ctx, **kwargs)
+        if path in failed_once:
+            raise KeyboardInterrupt
+        failed_once.add(path)
+        msg = "model still loading"
+        raise RuntimeError(msg)
+
+    options = ProcessingOptions()
+    plan = SessionPlan(
+        sessions=[[steady, flaky], [other]],
+        index_of={steady: 0, flaky: 0, other: 1},
+    )
+    with (
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=process),
+        pytest.raises(BatchError) as stopped,
+    ):
+        run_batch([steady, flaky, other], agent=_FAKE_AGENT, options=options, session_plan=plan)
+
+    totals = stopped.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert totals.interrupted
+    assert totals.success == 1
+    assert totals.failed_files == [str(flaky), str(other)]
+
+
 def test_run_batch_session_skips_empty_and_filtered_sessions(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],

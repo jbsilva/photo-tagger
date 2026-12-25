@@ -27,6 +27,8 @@ This file lists all notable changes to this project. The format follows the
   the hierarchies first, so a cap of 15 or less often wrote none.
 - `--repair-language` with several workers pays for one repair, not two, when both files of a
   RAW+JPEG pair replay a cached answer that mixes writing systems.
+- `--session-gap` harmonizes a shoot whose photos all failed at first and came back in the retry
+  pass. Each photo was written with its own spellings.
 - A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
   model check passed, then every photo failed.
 - A file named `.jpg` that holds PostScript fails as unreadable; it was run through Ghostscript,
