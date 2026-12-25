@@ -45,6 +45,7 @@ from photo_tagger.cli.options import (
     WatchConfig,
     WatchInputsFlag,
     WatchRecursiveFlag,
+    parse_filter_date,
     validate_pacing,
 )
 from photo_tagger.cli.reports import note_sidecar_mode_spares_videos
@@ -163,8 +164,8 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
         raise SystemExit(1)
     if _scans_videos(run):
         note_sidecar_mode_spares_videos(console, resolve_sidecar_mode(run.output))
-    newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
-    older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
+    newer_than = parse_filter_date(run.filter_.newer_than)
+    older_than = parse_filter_date(run.filter_.older_than)
     cli_run.validate_date_window(newer_than, older_than)
     skip_list_seen = _exists(run.artifacts.skip_from)
     if run.artifacts.skip_from is not None:

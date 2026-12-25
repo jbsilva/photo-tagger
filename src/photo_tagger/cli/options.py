@@ -24,7 +24,6 @@ command line (the GUI).
 
 import typing
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 lazy from collections.abc import Sequence
@@ -108,6 +107,7 @@ from photo_tagger.settings import (
     WatchSettingsConfig,
     known_config_keys,
     load_defaults,
+    parse_filter_date,
     resolve_notify,
     resolve_sidecar_mode,
     resolve_sidecar_overrides,
@@ -184,6 +184,7 @@ __all__ = [
     "expand_home",
     "known_config_keys",
     "load_defaults",
+    "parse_filter_date",
     "resolve_notify",
     "resolve_sidecar_mode",
     "resolve_sidecar_overrides",
@@ -440,17 +441,7 @@ def validate_filter_date(_type: type, value: str | None) -> None:
 
     Checked when the run had already started, it exited 1, like a run that failed.
     """
-    if value is None:
-        return
-    try:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            # The run attaches the local zone to a naive date: 0001-01-01 then overflows in an
-            # east zone. An aware date is used as it is, so it is not converted here either.
-            parsed.astimezone()
-    except ValueError, OverflowError, OSError:
-        msg = f"{value!r} is not an ISO 8601 date, such as 2024-01-01 or 2024-01-01T14:30"
-        raise ValueError(msg) from None
+    parse_filter_date(value)
 
 
 def validate_sidecar_overrides(_type: type, entries: list[str] | None) -> None:

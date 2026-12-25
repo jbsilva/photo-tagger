@@ -618,7 +618,7 @@ def test_parse_filter_date_treats_naive_as_local_time() -> None:
     """A naive ISO date attaches the system local zone, not UTC."""
     from datetime import datetime  # noqa: PLC0415 - test-local import.
 
-    parsed = cli_run.parse_filter_date("2024-01-01T00:00:00", flag="--newer-than")
+    parsed = cli_options.parse_filter_date("2024-01-01T00:00:00")
     assert parsed is not None
     assert parsed.tzinfo is not None
     # Wall-clock fields are preserved verbatim: the user wrote midnight local.
@@ -633,7 +633,7 @@ def test_parse_filter_date_treats_naive_as_local_time() -> None:
 
 def test_parse_filter_date_preserves_explicit_timezone() -> None:
     """An ISO string that already carries a timezone is passed through unchanged."""
-    parsed = cli_run.parse_filter_date("2024-01-01T00:00:00+00:00", flag="--newer-than")
+    parsed = cli_options.parse_filter_date("2024-01-01T00:00:00+00:00")
     assert parsed is not None
     offset = parsed.utcoffset()
     assert offset is not None
@@ -642,7 +642,7 @@ def test_parse_filter_date_preserves_explicit_timezone() -> None:
 
 def test_parse_filter_date_returns_none_for_none() -> None:
     """Passing None short-circuits without raising."""
-    assert cli_run.parse_filter_date(None, flag="--newer-than") is None
+    assert cli_options.parse_filter_date(None) is None
 
 
 def test_cli_skips_cache_when_open_fails(tmp_path: Path) -> None:
@@ -5447,18 +5447,17 @@ def test_an_aware_date_at_the_calendar_end_is_accepted_in_an_east_zone() -> None
     """The check converted an aware date to the local zone, which the run never does."""
     cli_options.validate_filter_date(str, "9999-12-31T23:59:59Z")
 
-    parsed = cli_run.parse_filter_date("9999-12-31T23:59:59Z", flag="--older-than")
+    parsed = cli_options.parse_filter_date("9999-12-31T23:59:59Z")
 
     assert parsed is not None
     assert parsed.year == 9999  # noqa: PLR2004 - the year given
 
 
 @pytest.mark.usefixtures("tokyo_time")
-def test_a_naive_date_the_local_zone_cannot_hold_exits_cleanly() -> None:
-    """The run's own conversion escaped as a traceback when no check ran before it."""
-    with pytest.raises(SystemExit) as exit_info:
-        cli_run.parse_filter_date("0001-01-01", flag="--newer-than")
-    assert exit_info.value.code == 1
+def test_a_naive_date_the_local_zone_cannot_hold_is_refused() -> None:
+    """It parses, then overflows in the local zone: the check must see that, not the run."""
+    with pytest.raises(ValueError, match="ISO 8601"):
+        cli_options.validate_filter_date(str, "0001-01-01")
 
 
 def test_closing_a_run_setup_closes_the_agent_s_client() -> None:

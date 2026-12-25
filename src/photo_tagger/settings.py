@@ -10,6 +10,7 @@ layer.
 import os
 import typing
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
 from typing import Annotated, Any, Literal
 lazy from collections.abc import Callable, Mapping
@@ -431,6 +432,25 @@ def resolve_sidecar_overrides(output: OutputSettings) -> dict[str, FileTypeTarge
     return parse_sidecar_overrides(output.sidecar_overrides)
 
 
+def parse_filter_date(value: str | None) -> datetime | None:
+    """
+    Parse the ISO 8601 text of --newer-than or --older-than into an aware datetime, or None.
+
+    A naive date like ``2024-01-01`` is local time, as in ``git log --since``: it gets the system's
+    zone, so it compares with the UTC times of the files. An aware date is used as it is. Converted,
+    the last day of the calendar overflowed in an east zone.
+    """
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        # 0001-01-01 overflows here in an east zone, so the conversion is part of the check.
+        return parsed if parsed.tzinfo is not None else parsed.astimezone()
+    except ValueError, OverflowError, OSError:
+        msg = f"{value!r} is not an ISO 8601 date, such as 2024-01-01 or 2024-01-01T14:30"
+        raise ValueError(msg) from None
+
+
 def resolve_notify(display: DisplaySettings) -> tuple[bool, bool]:
     """
     Fold the two notification settings into (raise an alert, make it audible).
@@ -613,7 +633,11 @@ def load_defaults(config: dict[str, Any] | None = None) -> Defaults:
 
 # What the flag of a field refuses beyond the type of the value.
 _CHECKS: frozendict[str, Callable[[Any], object]] = frozendict(
-    {"sidecar_overrides": parse_sidecar_overrides},
+    {
+        "newer_than": parse_filter_date,
+        "older_than": parse_filter_date,
+        "sidecar_overrides": parse_sidecar_overrides,
+    },
 )
 # Two numbers that fit one by one, and only make sense together.
 _BATTERY_BAND = frozenset({"battery_floor", "battery_resume"})

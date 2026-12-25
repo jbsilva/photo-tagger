@@ -117,34 +117,6 @@ def read_prompt_file(prompt_file: Path | None) -> str:
     return text
 
 
-def parse_filter_date(value: str | None, *, flag: str) -> datetime | None:
-    """
-    Parse an ISO 8601 string from *flag* into a timezone-aware datetime, or None.
-
-    A naive timestamp like ``2024-01-01`` is read as **local** time (matching ``git log --since``
-    and ``find -newer`` conventions). The system local zone is attached, and the value is returned
-    aware so downstream comparisons with UTC mtimes do the right thing.
-    """
-    if value is None:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError as exc:
-        logger.error("date_filter_parse_failed", flag=flag, value=value, error=str(exc))
-        raise SystemExit(1) from exc
-    if parsed.tzinfo is not None:
-        return parsed
-    # datetime.astimezone() on a naive value attaches the system local zone
-    # (per the stdlib docs), turning it into a tz-aware value without shifting
-    # the wall-clock fields. That is exactly the "user meant their local time"
-    # semantics we want here.
-    try:
-        return parsed.astimezone()
-    except (ValueError, OverflowError, OSError) as exc:
-        logger.error("date_filter_parse_failed", flag=flag, value=value, error=str(exc))
-        raise SystemExit(1) from exc
-
-
 def validate_date_window(newer_than: datetime | None, older_than: datetime | None) -> None:
     """Reject an inverted ``--newer-than`` / ``--older-than`` window that could match nothing."""
     if newer_than is not None and older_than is not None and newer_than >= older_than:

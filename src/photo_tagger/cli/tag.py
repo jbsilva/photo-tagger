@@ -43,6 +43,7 @@ from photo_tagger.cli.options import (
     TagWorkersFlag,
     TelemetryConfig,
     VideoConfig,
+    parse_filter_date,
     validate_pacing,
 )
 from photo_tagger.cli.reports import note_videos_get_sidecars
@@ -196,8 +197,8 @@ def tag(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag 
 def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     """Body of ``tag`` that runs once the optional file lock has been acquired."""
     show_notice_if_due(enabled=beacons.enabled)
-    newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
-    older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
+    newer_than = parse_filter_date(run.filter_.newer_than)
+    older_than = parse_filter_date(run.filter_.older_than)
     cli_run.validate_date_window(newer_than, older_than)
     # Discovery first: building the run truncates the CSV report, opens the cache and validates the
     # model against the server. A batch that turns out to be empty should cost none of that, and
