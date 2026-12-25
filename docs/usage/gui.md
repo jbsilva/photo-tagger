@@ -621,7 +621,8 @@ active vocabulary. Nothing is written to your photos.
 
 **Tools > Watch Folder...** is the import-time workflow. Point it at the folder that your card
 reader, tethered capture, or sync client fills, and photos join the list as they arrive. Photos
-already there are picked up first. It mirrors
+already there are picked up first. If the folder that you type does not exist, the GUI asks first:
+answer **Yes** for a memory card or a network share that comes later. It mirrors
 [`photo-tagger watch`](cli-reference.md#watching-a-folder), including **Check every** and **Settle
 for**. **Check every** sets how often the GUI lists the folder. **Settle for** sets how long a file
 must sit unchanged before the GUI picks it up. This way, a photo still being copied is left alone

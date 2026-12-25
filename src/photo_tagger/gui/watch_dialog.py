@@ -2,7 +2,7 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The Tools > Watch Folder dialog: which folder to poll, how, and what to do with new photos."""
 
-from pathlib import Path
+lazy from pathlib import Path
 
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -11,12 +11,13 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from photo_tagger.config import DEFAULT_INTERVAL_SECONDS, DEFAULT_SETTLE_SECONDS
+from photo_tagger.config import DEFAULT_INTERVAL_SECONDS, DEFAULT_SETTLE_SECONDS, expand_tilde
 from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.widgets import blurb, button_row, path_row
 from photo_tagger.gui_state.runs import WatchSettings
@@ -136,10 +137,14 @@ class WatchDialog(QDialog):
             return None
         return self.settings()
 
+    def _typed_folder(self) -> Path:
+        """Return the folder in the field as a full path, so a question or a log names it all."""
+        return expand_tilde(self._folder.text().strip()).absolute()
+
     def settings(self) -> WatchSettings:
         """Return the watch the dialog describes."""
         return WatchSettings(
-            folders=(Path(self._folder.text().strip()),),
+            folders=(self._typed_folder(),),
             extensions=self._extensions,
             recursive=self._recursive.isChecked(),
             interval=self._interval.value(),
@@ -149,8 +154,35 @@ class WatchDialog(QDialog):
         )
 
     def _on_start(self) -> None:
-        """Close on Start, unless there is no folder yet to watch."""
+        """Close on Start, unless there is no folder to watch, or it is missing by mistake."""
         if not self._folder.text().strip():
             show_warning(self, _("Pick a folder"), _("Choose the folder to watch first."))
             return
-        self.accept()
+        folder = self._typed_folder()
+        if folder.is_dir() or self._confirm_missing(folder):
+            self.accept()
+
+    def _confirm_missing(self, folder: Path) -> bool:
+        """
+        Ask whether to wait for *folder*, which is not a folder now.
+
+        It may be a typo, which would watch nothing without a word, or a card or a share that comes
+        later. A file in its place is refused: no photo can arrive in it.
+        """
+        if folder.exists():
+            show_warning(
+                self,
+                _("Pick a folder"),
+                _("{folder} is a file, not a folder.").format(folder=folder),
+            )
+            return False
+        reply = QMessageBox.question(
+            self,
+            _("Watch a folder that is not there?"),
+            _("{folder} is not there now. Watch it anyway and start when it appears?").format(
+                folder=folder,
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes

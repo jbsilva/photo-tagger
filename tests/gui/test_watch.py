@@ -45,6 +45,7 @@ from photo_tagger.cache import open_memory_cache
 from photo_tagger.gui import (
     workers,
 )
+from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui_state.items import (
     FAILED,
     READY,
@@ -493,6 +494,83 @@ def test_starting_a_watch_needs_a_folder(
     assert window._watch._settings is None  # noqa: SLF001
 
 
+def _press_start_on(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+    *,
+    answer: str = "No",
+) -> tuple[WatchDialog, list[str]]:
+    """Press Start with *folder* typed, answer every box *answer*, and return what they said."""
+    said: list[str] = []
+
+    def _answer(_parent: object, _title: str, text: str, *_buttons: object) -> object:
+        said.append(text)
+        return QMessageBox.StandardButton[answer]
+
+    monkeypatch.setattr(QMessageBox, "question", _answer)
+    monkeypatch.setattr(QMessageBox, "warning", _answer)
+    dialog = WatchDialog(window, recursive=False)
+    dialog._folder.setText(folder)  # noqa: SLF001
+    dialog._on_start()  # noqa: SLF001
+    return dialog, said
+
+
+@pytest.mark.parametrize("typed", ["~/Inbox", "Inbox"], ids=["home", "relative"])
+def test_a_typed_watch_folder_is_the_real_one(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    typed: str,
+) -> None:
+    """A path as typed was taken literally, so the watch looked in a folder named '~'."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Inbox").mkdir()
+
+    dialog, said = _press_start_on(window, monkeypatch, typed)
+
+    assert said == []
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.settings().folders == (tmp_path / "Inbox",)
+
+
+@pytest.mark.parametrize(
+    ("answer", "result"),
+    [("No", QDialog.DialogCode.Rejected), ("Yes", QDialog.DialogCode.Accepted)],
+)
+def test_a_watch_folder_that_is_not_there_is_asked_about(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+    result: QDialog.DialogCode,
+) -> None:
+    """It may be a typo, or a memory card that is not in yet: only the user knows."""
+    missing = tmp_path / "Card"
+
+    dialog, said = _press_start_on(window, monkeypatch, str(missing), answer=answer)
+
+    assert len(said) == 1
+    assert str(missing) in said[0]
+    assert dialog.result() == result
+
+
+def test_a_file_is_not_a_folder_to_watch(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No later arrival can turn a file into a folder, so there is nothing to ask."""
+    photo = _jpeg(tmp_path / "a.jpg")
+
+    dialog, said = _press_start_on(window, monkeypatch, str(photo), answer="Yes")
+
+    assert len(said) == 1
+    assert dialog.result() == QDialog.DialogCode.Rejected
+
+
 def test_a_watch_batch_carries_on_with_the_watch_s_pacer(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
@@ -612,8 +690,6 @@ def test_a_watch_is_warned_once_about_a_file_it_cannot_read(
 
 def test_the_watch_dialog_will_not_save_without_generating(window: gui.MainWindow) -> None:
     """Save without Generate has nothing to save, so the box goes off and out of reach."""
-    from photo_tagger.gui.watch_dialog import WatchDialog  # noqa: PLC0415
-
     dialog = WatchDialog(window, recursive=False)
     dialog._save.setChecked(True)  # noqa: SLF001
     dialog._generate.setChecked(False)  # noqa: SLF001

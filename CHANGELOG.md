@@ -239,6 +239,8 @@ This file lists all notable changes to this project. The format follows the
 - GUI: an open thumbnail grid shows the photos that a folder watch or a drop adds to its folder.
 - GUI: runs and **Save Settings as Defaults** keep the `[pacing]` values of the config file. A rest
   above 240 minutes became 240, and a window below 0.1 minutes became 0.1.
+- GUI: **Watch Folder** understands a typed `~`, and asks before it watches a folder that is not
+  there. It watched nothing without a word.
 - GUI: copyright fields cleared in the dialog stay cleared after **Save Settings as Defaults** when
   the config file held them under `[output]`. The next run wrote the old name again.
 - GUI: **Save Settings as Defaults** works with a config file that has `telemetry = false` at the
