@@ -184,9 +184,5 @@ class BatchChainState:
         self.autosave = False
         self.autosave_by_watch = False
         self.pending_pass = None
-        self.plan = None
-
-    def end_cancelled_chain(self) -> None:
-        """Clear pending chain flags after Cancel stops a chain between steps, and the batch."""
         self.chain_cancelled = False
-        self.finish()
+        self.plan = None

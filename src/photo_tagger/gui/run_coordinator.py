@@ -610,9 +610,7 @@ class RunCoordinator(QObject):
             # exactly what a chained save looks for. Chaining on would rewrite the photos the
             # user stopped it from writing. The watch itself keeps running, so what it queued
             # meanwhile goes ahead, as after a Cancel between the steps of a chain.
-            self._chain.finish()
-            self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self.after_run(cancelled=True)
+            self._go_idle(cancelled=True)
             return
         # Same as a finished generation: the alert is for the run nobody was watching. The save's
         # tally is the one to raise, for the generation that chained it too.
@@ -733,7 +731,7 @@ class RunCoordinator(QObject):
             )
             if user_prompt is None:
                 if extra_pass is not None:
-                    self._end_run_without_pass()
+                    self._go_idle()  # the pass could not start; the batch itself was generated
                 else:
                     self._host.watch.retry_later(trigger, items)
                 return
@@ -848,19 +846,6 @@ class RunCoordinator(QObject):
     def retries(self) -> int:
         """Return the retries per photo a model call from this window makes."""
         return gui_retries(self._host.raw_config, self._host.defaults.provider.retries)
-
-    def _end_run_without_pass(self) -> None:
-        """
-        Close a run whose extra pass could not start; the batch itself was generated.
-
-        The chain held the window for the pass, so without this the buttons stayed off, the run's
-        telemetry never closed, and a watch never took the batches it queued meanwhile.
-        """
-        # The chain is over too: left as it was, its batch would be read by the next run.
-        self._chain.finish()
-        self.set_running(running=False)
-        self._host.finish_run()
-        self.after_run()
 
     def _configured_user_prompt(self, trigger: str = TRIGGER_BATCH) -> str | None:
         """
@@ -1050,9 +1035,7 @@ class RunCoordinator(QObject):
         if cancelled:
             # Same reasoning as the cancelled save: harmonizing and then saving unattended is
             # more work on the batch the user just stopped. What the watch queued meanwhile is not.
-            self._chain.finish()
-            self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self.after_run(cancelled=True)
+            self._go_idle(cancelled=True)
             return
         self._after_generation()
 
@@ -1105,13 +1088,9 @@ class RunCoordinator(QObject):
 
     def _end_chain(self) -> None:
         """Close a chain that Cancel stopped between its steps: no pass, and no chained save."""
-        self._alert_owed = False
-        self._chain.end_cancelled_chain()
         self._pass_timer.stop()
-        self.set_running(running=False)
         self.status.emit(_("Cancelled. Nothing else was generated or saved."))
-        self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-        self.after_run(cancelled=True)
+        self._go_idle(cancelled=True)
 
     def _start_extra_pass(self) -> bool:
         """
@@ -1195,12 +1174,22 @@ class RunCoordinator(QObject):
             self.status.emit(refusal)
         # Nothing more is chained, so whatever the run was, it is over, and the batch with it.
         if self._alert_owed:
-            self._alert_owed = False
             self._host.settings_menu.notify_run_finished(self._host.status_text())
+        self._go_idle()
+
+    def _go_idle(self, *, cancelled: bool = False) -> None:
+        """
+        Close the batch and hand the idle window on: every end of a batch comes through here.
+
+        A step left out here leaves the buttons off, the run's telemetry open, or the batch to be
+        read by the next run. The caller writes its last status line first: what waited for the
+        window starts here, and writes its own.
+        """
+        self._alert_owed = False
         self._chain.finish()
         self.set_running(running=False)
-        self._host.finish_run()
-        self.after_run()
+        self._host.finish_run(telemetry.OUTCOME_CANCELLED if cancelled else None)
+        self.after_run(cancelled=cancelled)
 
     def _reset_working(self) -> int:
         """

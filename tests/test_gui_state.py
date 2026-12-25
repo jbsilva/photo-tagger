@@ -879,7 +879,7 @@ def test_batch_chain_state_has_no_pass_to_take_when_none_is_pending() -> None:
     assert chain.take_pending_pass({str(item.path): item}, wants_save=True) is None
 
 
-def test_batch_chain_state_end_cancelled_chain_clears_the_cancel_and_the_pass() -> None:
+def test_a_cancelled_chain_ends_with_no_cancel_and_no_pass_left() -> None:
     """After Cancel the next run starts clean: no stale flag, no pass still owed."""
     from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
@@ -892,7 +892,7 @@ def test_batch_chain_state_end_cancelled_chain_clears_the_cancel_and_the_pass() 
         chain_cancelled=True,
     )
 
-    chain.end_cancelled_chain()
+    chain.finish()
 
     assert chain.chain_cancelled is False
     assert chain.pending_pass is None
@@ -4223,14 +4223,14 @@ def test_a_finished_chain_leaves_nothing_for_a_later_save_to_write() -> None:
     assert targets == []
 
 
-def test_a_cancelled_chain_forgets_its_batch_too() -> None:
-    """Cancel between the steps ends the batch, so no later save picks its photos up."""
+def test_a_finished_chain_owes_no_save_of_its_own() -> None:
+    """The save it was to end with is off, so no later save picks its photos up."""
     from photo_tagger.gui_state.batch_chain import BatchChainState  # noqa: PLC0415
 
     items = {"/a.jpg": _ready("/a.jpg")}
     chain = BatchChainState()
     chain.begin(items.values(), use_cache=True, autosave=True)
-    chain.end_cancelled_chain()
+    chain.finish()
     assert chain.batch_items(items) == []
     assert not chain.wants_save(setting_on=True)
 
