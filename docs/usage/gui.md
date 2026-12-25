@@ -327,7 +327,7 @@ Click a photo to open it on the right. The detail pane shows two columns side by
         picture takes one pixel of the screen. A double-click toggles between them.
     - Drag the photo to pan it.
     - **Full screen** (`F` or ++f11++) fills the display. In full screen, `Esc` leaves full screen.
-        Otherwise, `Esc` closes the viewer.
+        Otherwise, `Esc` closes the viewer, and so does ++enter++.
 - **Existing** and **New** Title, Description, and Keywords rows, lined up side by side. The **New**
     side is editable and starts from the proposal. Both keyword columns use the same sort order, so
     you can read them line by line. Each keyword hierarchy appears once, as its deepest chain, in

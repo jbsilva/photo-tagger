@@ -99,7 +99,7 @@ class ImageViewerDialog(QDialog):
 
     def _build_toolbar(self) -> QWidget:
         """Build the bottom strip: zoom controls, the current percentage, and Close."""
-        bar = QWidget()
+        bar = QWidget(self)  # already in the dialog, which has to know its default button
         row = QHBoxLayout(bar)
         row.setContentsMargins(10, 6, 10, 6)
         out = QPushButton(_("Zoom out"))
@@ -132,6 +132,8 @@ class ImageViewerDialog(QDialog):
         close = QPushButton(_(CLOSE_LABEL))
         close.clicked.connect(self.accept)
         row.addWidget(close)
+        # Without a default button, Qt gives Enter the first one: Zoom out.
+        close.setDefault(True)
         return bar
 
     def _install_shortcuts(self) -> None:

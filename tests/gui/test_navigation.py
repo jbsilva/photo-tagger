@@ -2471,6 +2471,21 @@ def test_viewer_opens_fitted_to_the_window(qapp: QApplication) -> None:
         dialog.close()
 
 
+def test_enter_closes_the_viewer_it_opened(qapp: QApplication) -> None:
+    """Enter pressed the first button, Zoom out."""
+    dialog = _viewer(qapp)
+    try:
+        zoom = dialog._zoom  # noqa: SLF001
+
+        # Where a key press lands: a button with the focus takes Enter before the default one.
+        QTest.keyClick(dialog.focusWidget() or dialog, Qt.Key.Key_Return)
+
+        assert dialog._zoom == zoom  # noqa: SLF001
+        assert not dialog.isVisible()
+    finally:
+        dialog.close()
+
+
 def test_viewer_zoom_leaves_fit_mode_and_scales_the_canvas(qapp: QApplication) -> None:
     """Zooming in enlarges the drawn pixmap and stops the window resize from refitting."""
     dialog = _viewer(qapp)
