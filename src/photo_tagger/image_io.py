@@ -256,16 +256,15 @@ def _lab_to_rgb(img: Image.Image) -> Image.Image:
 
 
 def _to_rgb(img: Image.Image) -> Image.Image:
-    """Convert to RGB for the JPEG, compositing any transparency onto white rather than black."""
+    """
+    Convert to RGB for the JPEG, compositing any transparency onto white rather than black.
+
+    Not for wide or float gray, whose values ``convert`` clips: :func:`_to_8bit_keeping_profile`
+    scales it first.
+    """
     # An RGB image can still have a color key (a PNG's tRNS) that makes some pixels clear.
     if img.mode == "RGB" and "transparency" not in img.info:
         return img
-    if img.mode in _WIDE_GRAY_MODES:
-        logger.info("scaling_16_bit_grayscale")
-        return _wide_gray_to_8bit(img).convert("RGB")
-    if img.mode == "F":
-        logger.info("scaling_float_grayscale")
-        return _float_to_8bit(img).convert("RGB")
     if img.mode == "LAB":
         logger.info("converting_lab_to_rgb")
         return _lab_to_rgb(img)

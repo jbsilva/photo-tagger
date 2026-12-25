@@ -18,6 +18,7 @@ from pydantic_ai import BinaryContent
 from photo_tagger.errors import ImageDecodeError
 from photo_tagger.image_io import (
     _open_image,
+    _shrink_then_convert,
     _to_rgb,
     decodes,
     prepare_image_for_agent,
@@ -336,11 +337,9 @@ def test_a_gray_tiff_reaches_the_model_as_its_scanner_meant_it(
 
 def test_a_32_bit_grayscale_image_is_clipped_to_16_bits() -> None:
     """Mode I holds 32-bit integers: values outside 0 to 65535 clip, the rest scale to 8 bits."""
-    from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
-
     img = Image.fromarray(np.array([[-5, 32768, 70_000]], dtype=np.int32), mode="I")
 
-    assert [_to_rgb(img).getpixel((x, 0)) for x in range(3)] == [
+    assert [_shrink_then_convert(img, 640).getpixel((x, 0)) for x in range(3)] == [
         (0, 0, 0),
         (_MID_GRAY,) * 3,
         (255, 255, 255),
@@ -350,7 +349,7 @@ def test_a_32_bit_grayscale_image_is_clipped_to_16_bits() -> None:
 def test_an_image_with_premultiplied_alpha_is_put_on_white() -> None:
     """An RGBa image (TIFF with associated alpha) is transparent too: it must not come out black."""
     clear = Image.new("RGBA", (4, 4), (0, 0, 0, 0)).convert("RGBa")
-    assert _to_rgb(clear).getpixel((0, 0)) == (255, 255, 255)
+    assert _shrink_then_convert(clear, 640).getpixel((0, 0)) == (255, 255, 255)
 
 
 @pytest.mark.parametrize("with_profile", [False, True])
@@ -403,8 +402,6 @@ def test_an_iphone_heic_photo_is_prepared_for_the_model(tmp_path: Path) -> None:
 
 def test_a_lab_image_is_converted_as_color_not_as_alpha() -> None:
     """Lab's bands are L, A, and B: read as alpha, a mid-gray Lab image came out in false colors."""
-    from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
-
     img = Image.new("LAB", (4, 4), (128, 128, 128))  # mid-gray: a and b at their neutral 128
 
     rgb = _to_rgb(img)
@@ -416,11 +413,9 @@ def test_a_lab_image_is_converted_as_color_not_as_alpha() -> None:
 
 def test_a_float_image_of_zero_to_one_is_not_black() -> None:
     """Converted by clipping, every pixel of a 0.0 to 1.0 image became 0 or 1."""
-    from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
-
     img = Image.new("F", (4, 4), 0.5)
 
-    assert _to_rgb(img).getpixel((0, 0)) == (127, 127, 127)
+    assert _shrink_then_convert(img, 640).getpixel((0, 0)) == (127, 127, 127)
 
 
 def test_an_embedded_profile_is_applied_and_a_broken_one_ignored() -> None:
@@ -488,8 +483,6 @@ def test_a_gray_image_with_a_profile_is_converted_to_srgb() -> None:
 @pytest.mark.parametrize("mode", ["I;16", "I"])
 def test_a_linear_16_bit_gray_scan_gets_its_profile_applied(mode: str) -> None:
     """Scaled to 8 bits first, the scan lost its profile, and linear light reached it too dark."""
-    from photo_tagger.image_io import _shrink_then_convert  # noqa: PLC0415 - private helper
-
     scan = Image.new(mode, (8, 8), 32768)
     scan.info["icc_profile"] = _gray_profile(gamma=0x0100)
 
@@ -526,8 +519,6 @@ def test_an_image_with_alpha_and_a_profile_gets_it_applied(
 
 def test_a_transparent_gray_pixel_turns_white() -> None:
     """A gray image's clear areas go onto white, as an RGB image's do."""
-    from photo_tagger.image_io import _shrink_then_convert  # noqa: PLC0415 - private helper
-
     img = Image.new("LA", (2, 1), (0, 0))
     img.putpixel((1, 0), (0, 255))
 
