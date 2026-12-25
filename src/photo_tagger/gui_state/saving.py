@@ -220,17 +220,18 @@ def _caption_on_target(
     item: PhotoItem,
     field_name: str,
     on_disk: str | None,
-    target: WriteTarget,
+    target: WriteTarget | None,
 ) -> str | None:
     """
     Return the caption an Overwrite toggle that is off keeps, as the CLI decides it.
 
     Only a caption that counts as held by *target* does (see caption_in_targets): a JPEG saved into
     itself does not keep the title its RAW put in the IMG.xmp the two share. The per-file read is
-    only used while it still says what *on_disk* says; a save since then changed the file.
+    only used while it still says what *on_disk* says; a save since then changed the file. *target*
+    is None where the files do not matter (see _files_decide_captions).
     """
     values = item.existing_caption_sources.get(field_name, [])
-    if not item.caption_sources_read or first_caption(values) != on_disk:
+    if target is None or first_caption(values) != on_disk:
         return on_disk
     return caption_in_targets(values, [target])
 
@@ -238,7 +239,7 @@ def _caption_on_target(
 def _captions_to_save(
     item: PhotoItem,
     options: SaveOptions,
-    target: WriteTarget,
+    target: WriteTarget | None,
 ) -> tuple[str | None, str | None]:
     """Resolve the title and the description that a save of *item* puts on *target*."""
     return (
@@ -256,6 +257,29 @@ def _captions_to_save(
             overwrite=options.overwrite_description,
             cleared=FIELD_DESCRIPTION in item.fields_to_save,
         ),
+    )
+
+
+def _files_decide_captions(item: PhotoItem, options: SaveOptions) -> bool:
+    """
+    Say whether the captions a save puts on *item* depend on which files it writes.
+
+    Only a caption the photo already has does: one kept with Overwrite off, or cleared by hand, and
+    only once it is known which file holds it. Any other save skips the look for a sidecar: the
+    window builds the jobs in the click handler, and on a network share a few disk calls for each of
+    thousands of photos froze it.
+    """
+    return item.caption_sources_read and any(
+        write and (not overwrite or (not text and name in item.fields_to_save))
+        for name, text, write, overwrite in (
+            (FIELD_TITLE, item.title, options.write_title, options.overwrite_title),
+            (
+                FIELD_DESCRIPTION,
+                item.description,
+                options.write_description,
+                options.overwrite_description,
+            ),
+        )
     )
 
 
@@ -287,7 +311,10 @@ def build_save_job(item: PhotoItem, options: SaveOptions) -> SaveJob:
     carries one.
     """
     keywords = planned_keywords(item, options) if options.write_keywords else KeywordSet()
-    *photo, last = save_targets(options, item.path)  # under "both", the photo and its sidecar
+    # Under "both", the photo and its sidecar.
+    *photo, last = (
+        save_targets(options, item.path) if _files_decide_captions(item, options) else [None]
+    )
     title, description = _captions_to_save(item, options, last)
     photo_title, photo_description = (
         _captions_to_save(item, options, photo[0]) if photo else (None, None)

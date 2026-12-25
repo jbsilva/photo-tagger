@@ -3073,6 +3073,46 @@ def test_a_photo_edited_by_hand_is_saved_with_its_edits() -> None:
     assert build_save_job(edited, narrowed).title == "Mine"
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        SaveOptions(),
+        SaveOptions(sidecar_mode="both"),
+        SaveOptions(
+            write_title=False,
+            overwrite_title=False,
+            write_description=False,
+            overwrite_description=False,
+        ),
+    ],
+    ids=["default", "both", "no captions"],
+)
+def test_a_save_that_keeps_no_caption_does_not_look_for_sidecars(
+    monkeypatch: pytest.MonkeyPatch,
+    options: SaveOptions,
+) -> None:
+    """The jobs are built in the click handler: a look per photo froze it on a network share."""
+
+    def look(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("the save looked at the disk")
+
+    monkeypatch.setattr("photo_tagger.gui_state.saving.plan_writes", look)
+    item = PhotoItem(
+        path=Path("/share/a.cr3"),
+        title="Heron",
+        description="A heron.",
+        edited_fields={FIELD_TITLE},
+        proposal=ProposalSnapshot(),
+        disk=MetadataSnapshot(title="Old"),
+        existing_caption_sources={FIELD_TITLE: [CaptionValue("Old", SOURCE_IMAGE)]},
+        caption_sources_read=True,
+    )
+
+    job = build_save_job(item, options)
+
+    assert job.title == ("Heron" if options.write_title else None)
+
+
 def test_save_selected_finishes_a_clear_that_reached_only_the_sidecar() -> None:
     """The window advised another Write To, and Save Selected then passed the photo over."""
     item = PhotoItem(

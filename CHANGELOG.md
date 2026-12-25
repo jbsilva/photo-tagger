@@ -221,6 +221,8 @@ This file lists all notable changes to this project. The format follows the
   write. Both waited until the tags of every photo in the save were read.
 - GUI: **Save Selected** finishes a title, description, or keyword list that you cleared when only
   the sidecar was written before. After you changed **Write To**, it still passed the photo over.
+- GUI: **Save Selected** no longer freezes the window at its start when thousands of photos are on a
+  network share. It looked for the sidecar of each one first.
 - GUI: **Refresh** and **Test Connection** no longer freeze the window while the model server does
   not answer.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the
