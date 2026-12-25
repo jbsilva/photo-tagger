@@ -3,13 +3,18 @@
 import contextlib
 import os
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
+from unittest.mock import patch
+lazy from collections.abc import Generator, Iterator
 
 import pytest
 from hypothesis import settings
 from pydantic_ai import Agent, BinaryContent
+lazy from pipeline_helpers import _patch_helpers
 
 lazy from photo_tagger import telemetry
+lazy from photo_tagger.metadata import ImageContext
+lazy from photo_tagger.models import InferenceResult
 
 
 # The Hypothesis budgets. "default" keeps every commit fast, "thorough" is for a deliberate bug hunt
@@ -182,3 +187,55 @@ def beacons(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     monkeypatch.setattr(telemetry, "_notes", {})
     monkeypatch.setattr(telemetry, "emit", fake_emit)
     return sent
+
+
+@contextlib.contextmanager
+def _stub_helper(_et: object | None = None) -> Generator[object]:
+    """Stand-in for photo_tagger.metadata.managed_helper that never spawns an exiftool process."""
+    yield object()
+
+
+@pytest.fixture
+def _no_real_exiftool() -> Iterator[None]:
+    """Make a pipeline test safe to run without an exiftool binary on PATH."""
+    with (
+        patch("photo_tagger.pipeline.analysis.managed_helper", _stub_helper),
+        _patch_helpers(_stub_helper),
+    ):
+        yield
+
+
+@pytest.fixture
+def stub_image_bytes() -> BinaryContent:
+    """Return a tiny placeholder JPEG payload used to short-circuit image preparation."""
+    return BinaryContent(data=b"\xff\xd8stub", media_type="image/jpeg")
+
+
+@pytest.fixture
+def patched_pipeline(stub_image_bytes: BinaryContent) -> Any:  # noqa: ANN401
+    """Patch every IO collaborator the pipeline uses with deterministic stubs."""
+    with (
+        patch(
+            "photo_tagger.pipeline.pixels.prepare_image_for_agent",
+            return_value=stub_image_bytes,
+        ),
+        patch("photo_tagger.pipeline.pixels.decodes", return_value=True),
+        patch(
+            "photo_tagger.pipeline.analysis.read_image_context",
+            return_value=ImageContext(),
+        ),
+        patch(
+            "photo_tagger.pipeline.answers.analyze_image_with_ai",
+            return_value=InferenceResult(
+                title="Title",
+                description="Description.",
+                keywords=["Beach", "Sunset"],
+                input_tokens=10,
+                output_tokens=5,
+                total_tokens=15,
+                seconds=0.1,
+            ),
+        ) as analyze,
+        patch("photo_tagger.metadata.photo_write.write_metadata", return_value=True) as write,
+    ):
+        yield {"analyze": analyze, "write": write}
