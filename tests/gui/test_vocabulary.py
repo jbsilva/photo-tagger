@@ -23,13 +23,17 @@ from gui_helpers import (
     _use_services,
 )
 from PySide6.QtCore import QThread
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QMessageBox,
+    QPushButton,
+)
 
 from photo_tagger import gui
-from photo_tagger.gui import workers
-from photo_tagger.gui_state.items import (
-    PENDING,
+from photo_tagger.gui import (
+    workers,
 )
+from photo_tagger.gui_state.items import PENDING
 from photo_tagger.gui_state.runs import GUI_GENERATE_RETRIES
 from photo_tagger.settings import load_defaults
 from photo_tagger.vocabulary.organize import OrganizeStats
@@ -313,3 +317,36 @@ def test_vocabulary_build_worker_reads_an_export_too(
     assert "Osprey" in text
     assert "keyword export export.txt" in text
     assert "photo(s)" in text
+
+
+def test_reopening_the_builder_during_a_build_keeps_its_working_line(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reopened while a build ran, the dialog cleared "Working..." and looked idle."""
+    dialog = window._builder_dialog  # noqa: SLF001
+    monkeypatch.setattr(dialog, "exec", lambda: None)
+    dialog._status.setText("Working...")  # noqa: SLF001
+    dialog._job.thread = object()  # noqa: SLF001 - as if a build were running
+
+    dialog.show_for(3)
+
+    assert dialog._status.text() == "Working..."  # noqa: SLF001
+    dialog._job.thread = None  # noqa: SLF001
+
+
+def test_keyword_rules_persist_to_the_config_file(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """Save Settings as Defaults carries the rules over to CLI runs too."""
+    listing = _keyword_file(tmp_path)
+    window._keyword_rules_dialog.load_vocabulary(listing)  # noqa: SLF001
+    window._keyword_rules_dialog._strict_box.setChecked(True)  # noqa: SLF001
+    window._keyword_rules_dialog._session_gap_box.setValue(45.0)  # noqa: SLF001
+
+    values = window._current_config_values()  # noqa: SLF001
+
+    assert values.vocabulary == listing
+    assert values.vocabulary_strict is True
+    assert values.session_gap_minutes == 45.0  # noqa: PLR2004 - the value just set

@@ -180,8 +180,8 @@ people maintain by hand agree with it.
   starts the thread, and its `join` or `release` cuts the worker loose and frees the thread. Never
   create a `QThread` by hand.
 
-  The GUI tests live in `tests/gui/`, one file per area (generation, saving, navigation, dialogs,
-  the watch, the window), with their fixtures in `tests/gui/conftest.py` and shared helpers in
+  The GUI tests live in `tests/gui/`, one file per part of the window (the photo tree, the folder
+  grid, undo, the viewer), with their fixtures in `tests/gui/conftest.py` and shared helpers in
   `tests/gui_helpers.py`. No type checker reads them (`[tool.ty.src]`, and a `# mypy: ignore-errors`
   header for zuban): their test doubles stand in for Qt threads, menus, and workers. To test the
   GUI, run `uv run poe test-gui`, which installs the extra and runs Qt offscreen in one process. The

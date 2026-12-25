@@ -23,6 +23,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from fakes import fake_agent, fake_agent_factory
 from pydantic_ai import BinaryContent
 from PySide6.QtCore import QObject, Qt, QThread, Signal
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QLineEdit,
@@ -766,3 +767,10 @@ def _window_with_missing_prompt(tmp_path: Path) -> gui.MainWindow:
 
     raw = {"artifacts": {"prompt_file": str(tmp_path / "missing_prompt.txt")}}
     return gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
+
+
+def _show_active(window: gui.MainWindow) -> None:
+    """Put the window on screen as the active one, without which no widget has the focus."""
+    window.show()
+    window.activateWindow()
+    assert QTest.qWaitForWindowActive(window)

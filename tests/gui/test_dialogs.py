@@ -25,10 +25,19 @@ from gui_helpers import (
     _use_services,
 )
 from PySide6.QtCore import Qt, QThread
+from PySide6.QtGui import (
+    QAccessible,
+)
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QLabel,
     QLineEdit,
+    QListWidget,
     QMessageBox,
+    QPlainTextEdit,
+    QTextEdit,
+    QTreeWidget,
 )
 
 from photo_tagger import gui
@@ -39,14 +48,13 @@ from photo_tagger.gui import (
 )
 from photo_tagger.gui.pacing import PacingDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
+from photo_tagger.gui.window_menus import open_logs
 from photo_tagger.gui_state.selection import (
     TaggedCriterion,
 )
 from photo_tagger.pacing import PacingPlan
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
-from photo_tagger.vocabulary.trim import (
-    TrimRules,
-)
+from photo_tagger.vocabulary.trim import TrimRules
 
 
 # Each test process opens a Qt app that talks to the window server, so several in parallel stall
@@ -809,3 +817,118 @@ def test_a_language_the_config_file_refused_leaves_the_menu_as_it_was(
     assert menu._output_language == before  # noqa: SLF001
     checked = [a for a in menu._output_language_group.actions() if a.isChecked()]  # noqa: SLF001
     assert all("Klingon" not in action.text() for action in checked)
+
+
+def test_open_logs_creates_the_folder_and_reveals_it(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Open logs makes sure the folder exists and hands it to the OS file browser."""
+    folder = tmp_path / "logs"
+    _patch_gui(monkeypatch, "LOG_FOLDER", folder)
+    opened: list[str] = []
+    _patch_gui(
+        monkeypatch,
+        "QDesktopServices",
+        SimpleNamespace(openUrl=lambda url: opened.append(url.toLocalFile()) or True),
+    )
+    open_logs(window._count)  # noqa: SLF001
+    assert folder.is_dir()
+    assert opened == [str(folder)]
+
+
+@pytest.mark.parametrize(
+    ("configured", "checked"),
+    [("pt-br", "pt_BR"), ("pt_BR.UTF-8", "pt_BR"), ("xx", "auto"), ("auto", "auto")],
+)
+def test_the_language_menu_checks_the_language_in_effect(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    configured: str,
+    checked: str,
+) -> None:
+    """A code spelled another way, or one no catalog serves, left no entry checked."""
+    from photo_tagger.gui.settings_menu import SettingsMenu  # noqa: PLC0415
+
+    menu = SettingsMenu(
+        window,
+        raw_config={"interface_language": configured},
+        defaults=window._defaults,  # noqa: SLF001
+        cache_file=tmp_path / "cache.db",
+    )
+
+    assert [a.data() for a in menu._language_group.actions() if a.isChecked()] == [checked]  # noqa: SLF001
+
+
+def test_output_language_custom_value_gets_its_own_checked_entry(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """
+    A language typed via Other...
+
+    joins the menu as a new checked entry above Other.
+    """
+    target = tmp_path / "config.toml"
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
+
+    window._settings_menu.set_output_language("Swahili")  # noqa: SLF001
+
+    action = window._settings_menu._output_language_actions["Swahili"]  # noqa: SLF001
+    assert action.isChecked()
+    menu_actions = window._settings_menu._output_language_menu.actions()  # noqa: SLF001
+    assert action in menu_actions
+    assert menu_actions.index(action) < len(menu_actions) - 1  # above the Other... row
+    assert 'output_language = "Swahili"' in target.read_text(encoding="utf-8")
+
+
+def test_each_field_of_the_window_has_a_name_for_a_screen_reader(window: gui.MainWindow) -> None:
+    """Existing and New read alike, as edit fields with no name."""
+    fields = [
+        *window.findChildren(QLineEdit),
+        *window.findChildren(QPlainTextEdit),
+        *window.findChildren(QTextEdit),
+        *window.findChildren(QTreeWidget),
+        *window.findChildren(QListWidget),
+    ]
+    names = [
+        QAccessible.queryAccessibleInterface(field).text(QAccessible.Text.Name)
+        for field in fields
+        # A dialog of its own, and the text field of an editable box: the box takes its focus.
+        if field.window() is window and not isinstance(field.parent(), QComboBox)
+    ]
+    assert all(names)
+    assert len(set(names)) == len(names)
+    assert {"Existing title", "New title"} <= set(names)
+
+    # Qt gives a box its value as its name on macOS and Linux, and its label beside it.
+    labelled = {label.buddy() for label in window.findChildren(QLabel)}
+    boxes = [box for box in window.findChildren(QComboBox) if box.window() is window]
+    assert boxes
+    assert labelled.issuperset(boxes)
+
+
+@pytest.mark.parametrize(
+    ("label", "dialog"),
+    [
+        ("Keyword Rules...", "_keyword_rules_dialog"),
+        ("Copyright...", "_copyright_dialog"),
+        ("Pacing...", "_pacing_dialog"),
+    ],
+)
+def test_settings_menu_entries_open_their_dialogs(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    dialog: str,
+) -> None:
+    """Each Settings entry reaches the window's own dialog, the one that holds the setting."""
+    opened: list[str] = []
+    monkeypatch.setattr(getattr(window, dialog), "exec", lambda: opened.append(dialog))
+    actions = window._settings_menu.actions()  # noqa: SLF001
+
+    next(action for action in actions if action.text() == label).trigger()
+
+    assert opened == [dialog]
