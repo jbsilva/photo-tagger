@@ -929,7 +929,7 @@ class LibraryPanel(QWidget):
             detached_event="gui_live_photo_check_stop_timed_out",
         )
         if not self._host.closing:
-            # A Generate that waited on a cleared list has nothing left to run: let it go.
+            # A Generate that waited on a cleared list finds no photo left in it: let it go.
             self.live_check_idle.emit()
 
     def in_live_photo_check(self) -> frozenset[str]:
@@ -1073,9 +1073,10 @@ class LibraryPanel(QWidget):
             return
         self._host.folder_grid.clear()
         self.scan.reset()
+        # Before the check stops, which lets a Generate that waited for it run on what is listed.
+        self._host.items.clear()
         # A late result would remove a clip the user adds by hand after the clear.
         self.stop_live_check()
-        self._host.items.clear()
         self._host.detail.forget_all()
         # Closed before the rebuild, which would otherwise look for the open photo's row.
         self._host.show_empty()

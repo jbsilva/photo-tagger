@@ -306,6 +306,24 @@ def test_a_second_generate_during_the_check_joins_the_first(
     assert still.status == READY
 
 
+def test_clear_drops_a_generate_that_waits_for_the_check(
+    window: gui.MainWindow,
+    live_card: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The clear started the run it should drop: a model call for each photo just removed."""
+    gate = _hold_live_check(window, live_card, monkeypatch)
+    window.runs.run_generation(list(window._items.values()))  # noqa: SLF001
+    gate.set()
+
+    window.library.clear()
+    started = window.runs.busy()
+    _drain_generation(window, timeout=30.0)
+
+    assert not started
+    assert _names(window) == []
+
+
 def test_a_check_that_crashes_still_lets_a_waiting_generate_run(
     window: gui.MainWindow,
     live_card: Path,

@@ -182,6 +182,8 @@ This file lists all notable changes to this project. The format follows the
   question was open; those proposals were dropped without a word.
 - GUI: a **Generate** that waited for the Live Photo check starts when an undo that ran meanwhile
   ends, not after some later run. The Live Photo clips leave the list then too.
+- GUI: **Clear List** drops a **Generate** that waits for the Live Photo check; it started the run,
+  with a model call for each photo just removed.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

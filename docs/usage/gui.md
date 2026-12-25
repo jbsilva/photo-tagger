@@ -60,7 +60,8 @@ The third entry, **Include videos**, works like `--videos`: a folder scan also t
 the window previews, generates, and saves to a sidecar such as `clip.mp4.xmp`. It is on by default.
 Without the video extra, the entry is gray and off. As on the CLI, a scan leaves out the clips of
 iPhone Live Photos. See [Videos](videos.md). The window reads the clips after it lists them, and a
-**Generate** that includes one starts when that read ends. Text that you type meanwhile stays.
+**Generate** that includes one starts when that read ends. Text that you type meanwhile stays, and
+**Clear List** drops the waiting **Generate**.
 
 Photos appear in a nested tree on the left. The tree groups subfolders under their parent folder, so
 a shoot with many folder levels stays organized instead of flat.
