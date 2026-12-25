@@ -649,7 +649,8 @@ def test_the_app_says_which_settings_of_the_config_file_it_cannot_use(
     config = tmp_path / "config.toml"
     monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
     config.write_text(
-        '[output]\nsidecar_mode = "none"\nsidecar_overrides = ["dng=embed", "tif=both"]\n',
+        '[output]\nsidecar_mode = "none"\nsidecar_overrides = ["dng=embed", "tif=both"]\n'
+        '[copyright]\ncopyright_notice = "(c) {shot_at} Ana"\n',
         encoding="utf-8",
     )
 
@@ -657,6 +658,14 @@ def test_the_app_says_which_settings_of_the_config_file_it_cannot_use(
 
     assert "dng=embed" in problems
     assert "tif=both" not in problems
+    assert "{shot_at}" in problems
+
+    # Without Write Copyright no save needs the notice, so its error stops nothing.
+    config.write_text(
+        '[output]\nwrite_copyright = false\n[copyright]\ncopyright_notice = "(c) {shot_at} Ana"\n',
+        encoding="utf-8",
+    )
+    assert _launch(monkeypatch) == []
 
 
 def test_settings_are_saved_into_the_file_the_environment_names(

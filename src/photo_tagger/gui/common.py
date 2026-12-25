@@ -66,6 +66,13 @@ CONFIG_WRITE_ERRORS = (OSError, UnicodeDecodeError, ConfigFileError)
 # Shown when a save is asked for while the save options would write nothing at all.
 PICK_A_FIELD = gettext_noop("Pick at least one field to write (Title, Description, or Keywords).")
 
+# Shown when a save is asked for while the copyright cannot be read: the photos would be written
+# without the credit the user set. Unchecking is the way out for a set_tags no dialog can edit.
+FIX_THE_COPYRIGHT = gettext_noop(
+    "No photo is saved while Settings > Copyright has an error. Fix it there, or uncheck Save "
+    "Options > Write Copyright.",
+)
+
 # Button labels every dialog uses. Named once so the catalogs hold one entry each and the dialogs
 # cannot drift apart; the use sites translate them with _() like the other module-level strings.
 CHOOSE_LABEL = gettext_noop("Choose...")

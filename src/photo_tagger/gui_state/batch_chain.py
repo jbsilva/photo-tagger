@@ -136,15 +136,16 @@ class BatchChainState:
         items_by_key: Mapping[str, PhotoItem],
         *,
         wants_save: bool,
-        write_fields_chosen: bool,
+        can_save: bool,
     ) -> list[PhotoItem]:
         """
         Return the photos a finished generation writes without being asked a second time.
 
         Only the batch that just ended: Save After Generating covers that run, so a proposal left
         over from an earlier one is still yours to review. A watch batch is a run of its own too.
+        *can_save* is off while the save options refuse a save.
         """
-        if not wants_save or not write_fields_chosen:
+        if not wants_save or not can_save:
             return []
         return photos_to_write(self.batch_items(items_by_key))
 

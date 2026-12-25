@@ -151,6 +151,8 @@ This file lists all notable changes to this project. The format follows the
   `"false"`, no longer stops the window from opening or switches the option on.
 - GUI: a mistake in `sidecar_overrides` is shown at start, and the good entries still hold. A save
   wrote into the photos they protect.
+- GUI: a mistake in the copyright settings stops a save with a message. The save left out the
+  credit.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

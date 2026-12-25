@@ -35,6 +35,7 @@ from photo_tagger import __version__, telemetry
 from photo_tagger.config_file import config_file_problem, fitting_value, load_config
 from photo_tagger.gui.common import (
     DEFAULT_CACHE_FILE,
+    FIX_THE_COPYRIGHT,
     PICK_A_FIELD,
     show_warning,
 )
@@ -640,8 +641,8 @@ class MainWindow(QMainWindow):
         """Follow the toggle: the buttons now promise a write, and must be able to make one."""
         self._count("autosave")
         self._refresh_save_tooltips()
-        if enabled and not self.write_fields_chosen():
-            self._status.setText(_(PICK_A_FIELD))
+        if enabled and (refusal := self.save_refusal()):
+            self._status.setText(refusal)
 
     def save_options(self) -> SaveOptions:
         """Snapshot the save toggles, so a background write never has to read a widget."""
@@ -650,9 +651,17 @@ class MainWindow(QMainWindow):
             vocabulary=self._keyword_rules_dialog.vocabulary,
         )
 
-    def write_fields_chosen(self) -> bool:
-        """Report whether a save would write anything: a picked field, or the copyright block."""
-        return self.save_options().writes_anything
+    def _copyright_blocks_saves(self) -> bool:
+        """Report whether a save would leave out a copyright that has an error."""
+        return self._save_options_menu.write_copyright.isChecked() and bool(
+            self._copyright_dialog.error,
+        )
+
+    def save_refusal(self) -> str:
+        """Return why no save can go ahead: a broken copyright, or nothing picked to write."""
+        if self._copyright_blocks_saves():
+            return _(FIX_THE_COPYRIGHT)
+        return "" if self.save_options().writes_anything else _(PICK_A_FIELD)
 
     def _build_keyword_rules_dialog(self) -> KeywordRulesDialog:
         """Build the Keyword Rules dialog and put the configured vocabulary file in force."""
@@ -681,7 +690,10 @@ class MainWindow(QMainWindow):
 
     def _on_copyright_changed(self) -> None:
         """Follow an edit in the Copyright dialog: the toggle, the Save tooltips, the open photo."""
-        self._save_options_menu.set_copyright_usable(usable=self._copyright_dialog.usable)
+        self._save_options_menu.set_copyright_usable(
+            usable=self._copyright_dialog.usable,
+            broken=bool(self._copyright_dialog.error),
+        )
         self._refresh_save_tooltips()
         self._review.read_template_tags(self._copyright_dialog.fields)
 
@@ -838,6 +850,8 @@ class MainWindow(QMainWindow):
                     "alone. Fix it, then start Photo Tagger again.",
                 )
                 parts += [self._overrides_error, advice]
+            if self._copyright_blocks_saves():
+                parts += [self._copyright_dialog.error, _(FIX_THE_COPYRIGHT)]
         if parts:
             show_warning(self, _("Problem with the configuration file"), "\n\n".join(parts))
 

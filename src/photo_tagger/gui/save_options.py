@@ -10,6 +10,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QWidget
 
 from photo_tagger.config import DEFAULT_SIDECAR_MODE, SidecarMode, SidecarOverrides
+from photo_tagger.gui.common import FIX_THE_COPYRIGHT
 from photo_tagger.gui_state.destination import writes_into_photos
 from photo_tagger.gui_state.saving import SaveOptions, sidecar_overrides_summary
 from photo_tagger.gui_state.text import tooltip
@@ -247,23 +248,27 @@ class SaveOptionsMenu(QMenu):
         ):
             self.overwrite_actions[field_name].setEnabled(action.isChecked())
 
-    def set_copyright_usable(self, *, usable: bool) -> None:
+    def set_copyright_usable(self, *, usable: bool, broken: bool) -> None:
         """
         Gray out Write Copyright while there is no copyright to write.
+
+        A *broken* one leaves the toggle on: unchecking it is how to save without a copyright.
 
         The same rule the Overwrite entries follow: a toggle for something that cannot happen yet
         should say so rather than look like a choice. It stays checked while disabled, so filling in
         the Copyright dialog switches it straight on.
         """
-        self.write_copyright.setEnabled(usable)
-        self.write_copyright.setToolTip(
-            tooltip(
+        self.write_copyright.setEnabled(usable or broken)
+        if broken:
+            text = tooltip(FIX_THE_COPYRIGHT)
+        elif usable:
+            text = tooltip(
                 "Write the credit and copyright notice from Settings > Copyright. Uncheck to skip "
                 "them for now without clearing what you typed there.",
             )
-            if usable
-            else tooltip("Nothing to write yet. Fill in Settings > Copyright first."),
-        )
+        else:
+            text = tooltip("Nothing to write yet. Fill in Settings > Copyright first.")
+        self.write_copyright.setToolTip(text)
 
     def overwrites(self, field_name: str) -> bool:
         """Report whether a save replaces *field_name* on a photo that already carries one."""

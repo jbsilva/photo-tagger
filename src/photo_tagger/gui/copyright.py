@@ -109,19 +109,6 @@ class CopyrightDialog(QDialog):
         super().__init__(parent)
         self._preview_year = preview_year
         self._tags: list[str] = list(output.set_tags or [])
-        self._fields, error = build_copyright_fields(
-            artist=output.artist or "",
-            notice=output.copyright_notice or "",
-            rights=output.rights or "",
-            marked=output.marked,
-            assignments=self._tags,
-            preserve=output.preserve_copyright,
-            preserve_from_photo=output.preserve_copyright_from_photo,
-        )
-        if error:
-            # A config the CLI would refuse must not take the window down with it. The dialog
-            # shows the same message the moment it opens.
-            logger.warning("gui_copyright_config_unusable", error=error)
         self.setWindowTitle(_("Copyright"))
         self.setMinimumWidth(620)
         box = QVBoxLayout(self)
@@ -147,11 +134,20 @@ class CopyrightDialog(QDialog):
         box.addWidget(hint_label(_(SESSION_NOTE)))
         box.addLayout(close_row(self))
         self.refresh()
+        if self._error:
+            # A config the CLI would refuse must not take the window down with it. The window
+            # shows the same message once it is up.
+            logger.warning("gui_copyright_config_unusable", error=self._error)
 
     @property
     def fields(self) -> ExtraFields | None:
         """Return what a save writes, or None while the dialog holds something it cannot use."""
         return self._fields
+
+    @property
+    def error(self) -> str:
+        """Return why :attr:`fields` is None, or an empty string."""
+        return self._error
 
     @property
     def usable(self) -> bool:
@@ -272,7 +268,7 @@ class CopyrightDialog(QDialog):
 
     def refresh(self) -> None:
         """Re-read the dialog into the fields a save writes, and preview them on a real year."""
-        self._fields, error = build_copyright_fields(
+        self._fields, self._error = build_copyright_fields(
             artist=self._artist_field.text(),
             notice=self._notice_field.text(),
             rights=self._rights_field.text(),
@@ -282,7 +278,7 @@ class CopyrightDialog(QDialog):
             preserve_from_photo=self._preserve_from_photo_box.isChecked(),
         )
         year = self._preview_year()
-        self._preview.setPlainText(error or copyright_summary(self._fields, year))
+        self._preview.setPlainText(self._error or copyright_summary(self._fields, year))
         fit_text_height(self._preview, min_h=_PREVIEW_MIN_HEIGHT, max_h=_PREVIEW_MAX_HEIGHT)
-        self._warning.setText("" if error else ascii_warning(self._fields, year))
+        self._warning.setText("" if self._error else ascii_warning(self._fields, year))
         self.changed.emit()

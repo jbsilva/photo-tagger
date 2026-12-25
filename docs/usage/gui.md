@@ -556,6 +556,9 @@ notice. When a value needs more than ASCII, the dialog says so in amber, but wri
 accent in a name is not a mistake. Leave **XMP rights** empty to use the notice as it stands.
 **Rights flag** sets `XMP-xmpRights:Marked`, and *Leave as is* writes nothing at all.
 
+If a template has an error, the GUI does not save any photo and tells you why, because a save would
+leave out your credit. Fix the template, or uncheck **Write Copyright** to save without it.
+
 The save menu's **Write Copyright** turns the whole block off for a while, without clearing the
 fields. It is grayed out until there is something to write. When Title, Description, and Keywords
 are all unchecked, a save still writes the copyright. That is how you stamp photos that you do not

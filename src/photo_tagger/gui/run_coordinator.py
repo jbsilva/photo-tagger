@@ -24,7 +24,7 @@ from photo_tagger import telemetry
 from photo_tagger.config_file import read_prompt_file
 from photo_tagger.errors import PromptFileError
 from photo_tagger.failures import FAILURE_OTHER
-from photo_tagger.gui.common import PICK_A_FIELD, show_warning
+from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.workers import GenerateWorker, HarmonizeWorker, SaveWorker
 from photo_tagger.gui_state.batch_chain import BatchChainState
@@ -230,8 +230,8 @@ class RunHost(Protocol):
         """Return how a save writes, from the Save Options menu."""
         ...
 
-    def write_fields_chosen(self) -> bool:
-        """Report whether a save has any field to write."""
+    def save_refusal(self) -> str:
+        """Return why no save can go ahead with the save options, or an empty string."""
         ...
 
     def start_run(
@@ -389,8 +389,8 @@ class RunCoordinator(QObject):
         self.used.emit("save_one")
         if self._host.current is None or self.busy():
             return
-        if not self._host.write_fields_chosen():
-            self.status.emit(_(PICK_A_FIELD))
+        if refusal := self._host.save_refusal():
+            self.status.emit(refusal)
             return
         if self._host.current.metadata_unreadable:
             self.status.emit(
@@ -484,8 +484,8 @@ class RunCoordinator(QObject):
     def save_selected(self) -> None:
         """Write every checked photo that has something to save: the batch Save."""
         self.used.emit("save")
-        if not self._host.write_fields_chosen():
-            self.status.emit(_(PICK_A_FIELD))
+        if refusal := self._host.save_refusal():
+            self.status.emit(refusal)
             return
         self._host.commit_current()
         options = self._host.save_options()
@@ -1113,7 +1113,7 @@ class RunCoordinator(QObject):
         return self._chain.chained_save_targets(
             self._host.items,
             wants_save=self.wants_chained_save(),
-            write_fields_chosen=self._host.write_fields_chosen(),
+            can_save=not self._host.save_refusal(),
         )
 
     def _continue_after_run(self) -> None:
@@ -1128,12 +1128,12 @@ class RunCoordinator(QObject):
             self._generated_keys = []
             self._run_save(targets)
             return
-        chosen = self._host.write_fields_chosen()
-        if self.wants_chained_save() and self._generated_keys and not chosen:
+        refusal = self._host.save_refusal()
+        if self.wants_chained_save() and self._generated_keys and refusal:
             # Silence here would mean coming back to an unattended run that wrote nothing. Not
             # after the chained save itself, though: that line is the save's tally, and the fields
             # unchecked meanwhile say nothing about it.
-            self.status.emit(_(PICK_A_FIELD))
+            self.status.emit(refusal)
         # Nothing more is chained, so whatever the run was, it is over, and the batch with it.
         if self._alert_owed:
             self._alert_owed = False

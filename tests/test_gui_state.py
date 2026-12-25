@@ -834,8 +834,8 @@ def test_batch_chain_state_runs_passes_once_and_scopes_save_targets() -> None:
     assert chain.next_pass(items, wants_save=True) is None
 
     # Chained save targets stay strictly scoped to the batch (excludes c).
-    assert chain.chained_save_targets(items, wants_save=True, write_fields_chosen=True) == [b]
-    assert chain.chained_save_targets(items, wants_save=True, write_fields_chosen=False) == []
+    assert chain.chained_save_targets(items, wants_save=True, can_save=True) == [b]
+    assert chain.chained_save_targets(items, wants_save=True, can_save=False) == []
 
     # Vocabulary and summary reporting reflect batch state.
     chain.record_vocabulary(mapped=2, dropped=["Tractor"])
@@ -3750,7 +3750,7 @@ def test_a_finished_chain_leaves_nothing_for_a_later_save_to_write() -> None:
     chain = BatchChainState()
     chain.begin(items.values(), use_cache=True, autosave=False)
     chain.finish()
-    targets = chain.chained_save_targets(items, wants_save=True, write_fields_chosen=True)
+    targets = chain.chained_save_targets(items, wants_save=True, can_save=True)
     assert targets == []
 
 

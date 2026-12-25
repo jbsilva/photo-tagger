@@ -2621,17 +2621,49 @@ def test_write_copyright_is_grayed_out_until_there_is_one(window: gui.MainWindow
     assert window._save_options_menu.write_copyright.isChecked()  # noqa: SLF001
 
 
+def test_a_save_waits_while_the_copyright_has_an_error(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typo in the notice left the credit out of every photo, and nothing said so."""
+    a, _b = _ready_pair_for_autosave(window, tmp_path, monkeypatch)
+    captured = _capture_write(monkeypatch)
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    status, toggle = window._status, window._save_options_menu.write_copyright  # noqa: SLF001
+    _fill_copyright(window, notice="(c) {shot_at} Ana")
+
+    for save in (
+        lambda: _save_one(window),
+        window.runs.save_selected,
+        window.runs._continue_after_run,  # noqa: SLF001 - the save a finished run chains
+        lambda: window._on_autosave_toggled(enabled=True),  # noqa: SLF001
+    ):
+        status.setText("")
+        save()
+        assert "Settings > Copyright has an error" in status.text()
+    assert captured == {}
+    assert "has an error" in _unwrapped(toggle.toolTip())
+
+    # Unchecking the toggle is the way out for an error in set_tags, which no dialog edits.
+    assert toggle.isEnabled()
+    toggle.setChecked(False)
+    _save_one(window)
+    assert captured["path"] == a
+    assert captured["extra"] == {}
+
+
 def test_a_copyright_alone_needs_its_toggle_on(window: gui.MainWindow) -> None:
     """With every field off and the copyright skipped, a save would write nothing and says so."""
     _fill_copyright(window)
     options = window._save_options_menu  # noqa: SLF001
     for action in (options.write_title, options.write_description, options.write_keywords):
         action.setChecked(False)
-    assert window.write_fields_chosen()
+    assert window.save_refusal() == ""
 
     window._save_options_menu.write_copyright.setChecked(False)  # noqa: SLF001
 
-    assert not window.write_fields_chosen()
+    assert "Pick at least one field" in window.save_refusal()
 
 
 def test_a_batch_save_counts_what_was_changed_by_hand(
