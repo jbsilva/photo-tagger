@@ -704,10 +704,11 @@ template with an error, the GUI refuses to save and tells you to fix the templat
 CLI would refuse that template at every later run. The save **merges**: it keeps comments, ordering,
 and anything in the configuration that the GUI does not manage, and it never writes the API key.
 There is one exception. If the file holds an API key and you save another provider, the save removes
-that key and the status line says so. Otherwise, the key would go to the new provider's server. For
-everything that the GUI does not surface, for example the prompt file, sampling, and a hint for all
-photos, use **Settings > Edit Config File...**. This opens the file in your editor. The GUI ignores
-`workers` and the `[filter]` table: they are for the CLI only. See
+that key and the status line says so. Otherwise, the key would go to the new provider's server. A
+`telemetry = false` at the top level becomes `enabled = false` under `[telemetry]`. For everything
+that the GUI does not surface, for example the prompt file, sampling, and a hint for all photos, use
+**Settings > Edit Config File...**. This opens the file in your editor. The GUI ignores `workers`
+and the `[filter]` table: they are for the CLI only. See
 [Configuration](../getting-started/configuration.md) for the format.
 
 Generated results are cached in the same SQLite format as the CLI's

@@ -164,6 +164,8 @@ This file lists all notable changes to this project. The format follows the
   above 240 minutes became 240, and a window below 0.1 minutes became 0.1.
 - GUI: copyright fields cleared in the dialog stay cleared after **Save Settings as Defaults** when
   the config file held them under `[output]`. The next run wrote the old name again.
+- GUI: **Save Settings as Defaults** works with a config file that has `telemetry = false` at the
+  top level. It refused to save anything. The opt-out stays.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the
   report over the new file. The keywords that a build dropped were gone from the export.
 - `watch` refuses an `--interval` or a `--settle` above a day. `--interval inf` ended in a

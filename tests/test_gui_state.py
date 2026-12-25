@@ -1430,6 +1430,17 @@ def test_config_writers_refuse_a_key_that_is_not_a_table(
         writer(existing)
 
 
+def test_merged_config_text_saves_into_a_file_with_a_top_level_telemetry_opt_out() -> None:
+    """A run honors ``telemetry = false`` as it does the table, so it must not block a save."""
+    existing = "telemetry = false\nworkers = 3\n\n[output]\nwrite_title = false\n"
+
+    parsed = tomllib.loads(merged_config_text(existing, _config_values(telemetry_enabled=False)))
+
+    assert parsed["telemetry"] == {"enabled": False}
+    assert parsed["workers"] == 3  # noqa: PLR2004 - the value in the file above
+    assert parsed["output"]["write_title"] is True
+
+
 def test_apply_proposal_carries_the_cache_flag() -> None:
     """A cached proposal marks the item so the tree can label it 'ready (cached)'."""
     item = PhotoItem(path=Path("/a.jpg"))

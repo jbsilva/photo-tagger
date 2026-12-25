@@ -293,6 +293,10 @@ def merged_config_text(
 
     _config_table(document, "video")["videos"] = values.videos
 
+    if not isinstance(document.get("telemetry"), MutableMapping):
+        # A run takes a top-level ``telemetry = false`` as the opt-out, and *values* carries it, so
+        # the table can replace it with no loss.
+        document.pop("telemetry", None)
     telemetry = _config_table(document, "telemetry")
     telemetry["enabled"] = values.telemetry_enabled
     return tomlkit.dumps(document)
