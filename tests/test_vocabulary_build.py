@@ -5,6 +5,11 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from hypothesis import (
+    example,
+    given,
+    strategies as st,
+)
 
 from photo_tagger.errors import DiscoveryError, ProviderError
 from photo_tagger.models import KeywordSet
@@ -155,6 +160,20 @@ def test_census_from_export_counts_tree_occurrences() -> None:
     assert census.synonyms == {"Osprey": ["Sea Hawk"]}
 
 
+@pytest.mark.parametrize(
+    ("lines", "bird"),
+    [
+        (["magpies", "Magpies|Bird", "Magpie*|Osprey"], "magpies|Bird"),
+        (["Magpie", "magpies", "Magpies|Bird", "Magpy*|Osprey"], "Magpie|Bird"),
+    ],
+)
+def test_a_parent_in_another_case_than_its_line_stays(lines: list[str], bird: str) -> None:
+    """Beside a parent that is no keyword ("Magpie*"), Bird lost the parent that is one."""
+    census = census_from_export("\n".join(lines))
+
+    assert bird in render_vocabulary(trim(census, TrimRules(min_uses=1))).splitlines()
+
+
 def test_an_export_synonym_is_written_on_the_term_that_won_the_trim() -> None:
     """The built file keeps {Sea Hawk} on Osprey, even when Ospreys was the spelling kept."""
     census = census_from_export("Ospreys\nAnimal\n\tOspreys\nOsprey {Sea Hawk}\n")
@@ -227,6 +246,73 @@ def test_trim_variant_losers_still_match_through_the_vocabulary() -> None:
     result = trim(_census(Animal=20, Animals=5))
     vocab = Vocabulary.from_entries(result.kept)
     assert vocab.match("Animals") == "Animal"
+
+
+# Words whose plural the rules read in more than one way, and what people and tools write for them.
+# cspell:ignore Magp Magpy Magpys Canva
+_STEMS = ("Wom", "M", "Magp", "Ax", "Canva", "Ten", "Quiz", "Iris", "Hoo", "Leaf", "Glass", "Bus")
+_ENDINGS = ("", "s", "es", "ses", "ie", "ies", "y", "ys", "e", "an", "en", "ens", "ans", "f", "ves")
+
+
+@given(
+    st.lists(
+        st.tuples(st.sampled_from(_STEMS), st.sampled_from(_ENDINGS)).map("".join),
+        min_size=2,
+        max_size=12,
+        unique=True,
+    ),
+)
+@example(["Woman", "Women", "Womens"])
+@example(["Womens", "Women", "Woman"])
+@example(["Magpie", "Magpies", "Magpys"])
+@example(["Canvases", "Canvas", "Canva"])
+def test_every_spelling_the_trim_folds_away_still_matches(words: list[str]) -> None:
+    """The file kept "Woman" for a library's "Womens", and a match then found nothing for it."""
+    census = KeywordCensus()
+    for rank, word in enumerate(words):
+        census.add([word], weight=len(words) - rank)
+    result = trim(census, TrimRules(min_uses=1))
+
+    loaded = Vocabulary.from_entries(parse_keyword_lines(render_vocabulary(result)))
+
+    folded = {entry.term: entry.detail.removeprefix("kept ") for entry in result.dropped}
+    assert {word: loaded.match(word) for word in folded} == folded
+
+
+def test_a_folded_spelling_is_a_synonym_only_where_a_match_misses_it() -> None:
+    """The file is for a person to read, and most spellings match on their own."""
+    # "Magpys" as a synonym finds "magpys" too.
+    census = _census(Magpie=9, Magpies=5, Magpys=2, magpys=1, Bird=4, Birds=2)
+    result = trim(census, TrimRules(min_uses=1))
+
+    assert render_vocabulary(result).splitlines() == ["Bird", "Magpie {Magpys}"]
+
+
+def test_a_spelling_of_a_keyword_beyond_the_cap_is_no_synonym_of_another() -> None:
+    """The report said that Magpys was one with Magpy, and the file gave it to Magpie."""
+    census = _census(Magpie=10, Magpy=5, Magpies=2, Magpys=1)
+    result = trim(census, TrimRules(min_uses=1, max_terms=1))
+
+    assert "Magpys,1,variant,kept Magpy" in render_drop_report(result)
+    assert render_vocabulary(result) == "Magpie\n"
+
+
+def test_a_spelling_of_a_rare_keyword_is_no_place_of_another() -> None:
+    """The trim says that the one use of Magpies was a Magpy, so Magpie is no Animal through it."""
+    census = _census(Magpie=10, Magpy=1, Animal=9)
+    census.add(["Animal", "Magpies"], credit_ancestors=False)
+
+    assert render_vocabulary(trim(census, TrimRules(min_uses=3))) == "Animal\nMagpie\n"
+
+
+def test_a_parent_that_is_no_keyword_takes_no_spelling_from_one() -> None:
+    """The trim never compares Magpy*, but the file did, and it left Magpys out as a synonym."""
+    census = _census(Magpie=10, Magpies=2, Magpys=1)
+    census.add(["Magpy*", "Bird"], weight=2)
+    result = trim(census, TrimRules(min_uses=1))
+
+    assert "Magpys,1,variant,kept Magpie" in render_drop_report(result)
+    assert render_vocabulary(result).splitlines() == ["Bird", "Magpie {Magpys}"]
 
 
 def test_trim_caps_the_list_at_max_terms_by_usage() -> None:

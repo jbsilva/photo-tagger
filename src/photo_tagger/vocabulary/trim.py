@@ -14,7 +14,7 @@ lazy from collections.abc import Iterable, Sequence
 
 from loguru import logger
 
-from photo_tagger.vocabulary.keys import loose_key
+from photo_tagger.vocabulary.keys import concept_keys
 from photo_tagger.vocabulary.keyword_file import COMMENT_RE
 
 
@@ -207,19 +207,23 @@ def _rank(census: KeywordCensus) -> list[tuple[str, int]]:
     return sorted(census.uses.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
 
 
-def _concept_key(term: str, rules: TrimRules) -> str:
+def _concepts(ranked: list[tuple[str, int]], rules: TrimRules) -> dict[str, str]:
     """
-    Name the concept *term* spells, as the matcher compares terms.
+    Name the concept each keyword-shaped term spells, as the matcher compares terms.
 
-    A term of symbols alone has no loose key at all, so it goes by its own spelling: otherwise every
-    emoji would be one concept.
+    A term of symbols alone has no key at all, so it goes by its own spelling: otherwise every emoji
+    would be one concept. With the collapse off, every term is a concept of its own.
     """
-    return loose_key(term, fold_plurals=rules.fold_plurals) or term.casefold()
+    terms = [term for term, _ in ranked if _shape_reason(term, rules) is None]
+    if not rules.collapse_variants:
+        return {term: term for term in terms}
+    keys = concept_keys(terms, fold_plurals=rules.fold_plurals)
+    return {term: key or term.casefold() for term, key in keys.items()}
 
 
 def _collapse_variants(
     ranked: list[tuple[str, int]],
-    rules: TrimRules,
+    concepts: dict[str, str],
 ) -> tuple[list[tuple[str, int]], list[Dropped]]:
     """
     Keep one spelling per concept: "Animals" and "Animal" are the same keyword twice.
@@ -228,13 +232,11 @@ def _collapse_variants(
     only unlisted: vocabulary matching folds case, punctuation, and plurals, so a photo tagged
     "Animals" still snaps onto "Animal".
     """
-    if not rules.collapse_variants:
-        return ranked, []
     winners: dict[str, str] = {}
     kept: list[tuple[str, int]] = []
     dropped: list[Dropped] = []
     for term, uses in ranked:
-        key = _concept_key(term, rules)
+        key = concepts[term]
         if (winner := winners.get(key)) is not None:
             dropped.append(Dropped(term, uses, DROP_VARIANT, f"kept {winner}"))
             continue
@@ -256,32 +258,31 @@ def trim(census: KeywordCensus, rules: TrimRules | None = None) -> TrimResult:
 
     # Rarity is the concept's, not one spelling's: "Osprey" once and "Ospreys" once are one keyword
     # used twice, and judged apart, both fell below a minimum of two before they were joined.
+    # Only a spelling that can be a keyword counts: "Bird!" used nine times says nothing about how
+    # often "Bird" is used.
+    concepts = _concepts(ranked, rules)
     concept_uses: Counter[str] = Counter()
-    if rules.collapse_variants:
-        for term, uses in ranked:
-            # Only a spelling that can be a keyword counts: "Bird!" used nine times says nothing
-            # about how often "Bird" is used.
-            if _shape_reason(term, rules) is None:
-                concept_uses[_concept_key(term, rules)] += uses
+    for term, uses in ranked:
+        if term in concepts:
+            concept_uses[concepts[term]] += uses
+    min_uses = DEFAULT_MIN_USES if rules.min_uses is None else rules.min_uses
     survivors: list[tuple[str, int]] = []
     dropped: list[Dropped] = []
     for term, uses in ranked:
-        total = concept_uses[_concept_key(term, rules)] if rules.collapse_variants else uses
         if (reason := _shape_reason(term, rules)) is not None:
             dropped.append(Dropped(term, uses, reason))
-        elif total < (DEFAULT_MIN_USES if rules.min_uses is None else rules.min_uses):
+        elif concept_uses[concepts[term]] < min_uses:
             dropped.append(Dropped(term, uses, DROP_RARE, f"used {uses}x"))
         else:
             survivors.append((term, uses))
 
-    survivors, variant_drops = _collapse_variants(survivors, rules)
+    survivors, variant_drops = _collapse_variants(survivors, concepts)
     dropped.extend(variant_drops)
 
     if rules.max_terms is not None and len(survivors) > rules.max_terms:
         # The cap goes by what the concept is used in all, as the minimum does: a keyword whose
         # uses are spread over two spellings must not lose to one with fewer uses in total.
-        if rules.collapse_variants:
-            survivors.sort(key=lambda item: -concept_uses[_concept_key(item[0], rules)])
+        survivors.sort(key=lambda item: -concept_uses[concepts[item[0]]])
         cut = survivors[rules.max_terms :]
         survivors = survivors[: rules.max_terms]
         dropped.extend(

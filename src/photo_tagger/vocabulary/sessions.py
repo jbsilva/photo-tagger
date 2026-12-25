@@ -28,7 +28,7 @@ from photo_tagger.keywords import parse_hierarchical_keyword
 from photo_tagger.metadata import read_capture_times
 from photo_tagger.metadata.write_plan import pairs_by_name
 from photo_tagger.vocabulary import Vocabulary, folds_plurals, fuzzy_key_match, loose_key
-from photo_tagger.vocabulary.keys import is_inflection
+from photo_tagger.vocabulary.keys import concept_keys, is_inflection
 from photo_tagger.vocabulary.keyword_file import KeywordEntry
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
@@ -210,6 +210,23 @@ def _distinct_terms(word: str, other: str, vocabulary: Vocabulary | None) -> boo
     return mine is not None and theirs is not None and mine != theirs
 
 
+def _plural_map(
+    spellings: dict[str, Counter[str]],
+    vocabulary: Vocabulary | None,
+) -> dict[str, str]:
+    """Map each English concept onto its singular's, where the loose key keeps the two apart."""
+    keys = concept_keys(*counter for counter in spellings.values())
+    canonical: dict[str, str] = {}
+    for concept, counter in spellings.items():
+        singular = keys[next(iter(counter))]
+        apart = singular != concept and _distinct_terms(concept, singular, vocabulary)
+        canonical[concept] = concept if apart else singular
+    for concept, singular in canonical.items():
+        if singular != concept:
+            spellings[singular].update(spellings[concept])
+    return canonical
+
+
 def _variant_map(
     spellings: dict[str, Counter[str]],
     *,
@@ -231,12 +248,12 @@ def _variant_map(
 
     Closeness alone merged different words of one shoot: "Bride" into "Bridge", "Lighting" into
     "Lightning". So a variant must also extend the word it folds into (an ending added, as both
-    examples above do), and English takes no part: its plurals are folded by the loose key already,
-    and what is left close in spelling is another word. Two words the user's *vocabulary* lists as
-    terms of their own are never one.
+    examples above do), and English takes no part: there, only the plurals that the loose key misses
+    are folded, and what is left close in spelling is another word. Two words the user's
+    *vocabulary* lists as terms of their own are never one.
     """
     if fold_plurals:
-        return {concept: concept for concept in spellings}
+        return _plural_map(spellings, vocabulary)
     mentions = Counter({concept: counter.total() for concept, counter in spellings.items()})
     canonical: dict[str, str] = {}
     # Accepted concepts by first character. fuzzy_key_match only ever accepts a stem that starts

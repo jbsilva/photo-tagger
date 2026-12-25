@@ -52,7 +52,7 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, ProviderName, one_line
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import redact_urls_in, sent_api_key
 from photo_tagger.vocabulary import loose_key
-from photo_tagger.vocabulary.keys import is_word_mark
+from photo_tagger.vocabulary.keys import concept_keys, is_word_mark
 from photo_tagger.vocabulary.trim import (
     DROP_SYNONYM,
     Dropped,
@@ -174,22 +174,18 @@ def _chunks(terms: Sequence[str], size: int = _CHUNK_SIZE) -> list[list[str]]:
 
 @dataclass(frozen=True, slots=True)
 class _Keywords:
-    """The keywords a reply may name, indexed by exact casefold first and loose key second."""
+    """The keywords a reply may name, by exact casefold first and by concept second."""
 
     by_exact: dict[str, str]
-    by_key: dict[str, str]
     fold_plurals: bool = True
 
     @classmethod
     def of(cls, terms: Iterable[str], *, fold_plurals: bool) -> _Keywords:
-        """Index *terms* by exact casefolded spelling and by loose key."""
+        """Index *terms* by exact casefolded spelling."""
         by_exact: dict[str, str] = {}
-        by_key: dict[str, str] = {}
         for term in terms:
             by_exact.setdefault(term.casefold(), term)
-            if key := loose_key(term, fold_plurals=fold_plurals):
-                by_key.setdefault(key, term)
-        return cls(by_exact, by_key, fold_plurals)
+        return cls(by_exact, fold_plurals)
 
     def resolve(self, candidate: str) -> str | None:
         """
@@ -204,9 +200,10 @@ class _Keywords:
             return None
         if (exact := self.by_exact.get(stripped.casefold())) is not None:
             return exact
-        if key := loose_key(stripped, fold_plurals=self.fold_plurals):
-            return self.by_key.get(key)
-        return None
+        keys = concept_keys([stripped, *self.by_exact.values()], fold_plurals=self.fold_plurals)
+        if not (key := keys[stripped]):
+            return None
+        return next((term for term in self.by_exact.values() if keys[term] == key), None)
 
 
 def _request[T: BaseModel](

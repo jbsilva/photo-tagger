@@ -29,7 +29,7 @@ the user to review and edit.
 import csv
 import io
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Callable, Iterable, Mapping
 lazy from pathlib import Path
 
 from loguru import logger
@@ -38,17 +38,22 @@ from photo_tagger import atomic
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, ProviderName, is_video
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, ProviderError
-from photo_tagger.keywords import parse_hierarchical_keyword
+from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
 from photo_tagger.metadata import managed_helper, read_keyword_sets
 from photo_tagger.metadata.exiftool_io import ExifToolLike, ExifToolTooOldError
-from photo_tagger.vocabulary.keys import loose_key
+from photo_tagger.vocabulary.keys import concept_keys
 from photo_tagger.vocabulary.keyword_file import (
+    KeywordEntry,
     extract_lightroom_csv_keywords,
     parse_keyword_lines,
     read_vocabulary_text,
 )
+from photo_tagger.vocabulary.matcher import Vocabulary
 from photo_tagger.vocabulary.trim import (
     DEFAULT_MIN_USES,
+    DROP_OVER_LIMIT,
+    DROP_RARE,
+    DROP_VARIANT,
     KeywordCensus,
     TrimResult,
     TrimRules,
@@ -172,22 +177,28 @@ def census_from_export(text: str) -> KeywordCensus:
     return census
 
 
+def _spread(keys: dict[str, str], targets: dict[str, str]) -> dict[str, str]:
+    """Give each spelling in *keys* the target that a spelling of its concept has in *targets*."""
+    by_key: dict[str, str] = {}
+    for spelling, target in targets.items():
+        if key := keys[spelling]:
+            by_key.setdefault(key, target)
+    return {spelling: by_key[key] for spelling, key in keys.items() if key in by_key}
+
+
 def _resolve_chain(
     term: str,
     result: TrimResult,
     kept: set[str],
     organized: set[str],
-    winner_by_key: dict[str, str],
+    winners: dict[str, str],
 ) -> list[str]:
     """Filter *term*'s hierarchy chain down to surviving kept or organized terms."""
     chain: list[str] = []
     segments = result.chain_for(term)
     for index, segment in enumerate(segments):
-        if segment in kept or segment in organized:
-            resolved = segment
-        else:
-            key = loose_key(segment, fold_plurals=result.fold_plurals)
-            resolved = winner_by_key.get(key, "") if key else ""
+        own = segment in kept or segment in organized
+        resolved = segment if own else winners.get(segment)
         if not resolved:
             continue
         # Case-insensitively, so a parent spelled two ways is still one level.
@@ -205,28 +216,20 @@ def _resolve_chain(
 def _aliases_by_term(
     result: TrimResult,
     kept: set[str],
-    winner_by_key: dict[str, str],
+    winners: dict[str, str],
+    folded: dict[str, str],
 ) -> dict[str, list[str]]:
     """
     Gather each kept term's synonyms: the organize pass's, then the export's.
 
-    An export's synonym follows its term onto the spelling that won the trim, or onto the keyword
-    that the organize pass folded the term into. One that is a kept keyword itself is left out
-    (whatever its case): a word cannot be both a term and another term's synonym.
+    An export's synonym follows its term onto the spelling that won the trim (*winners*), or onto
+    the keyword that the organize pass folded the term into (*folded*). One that is a kept keyword
+    itself is left out (whatever its case): a word cannot be both a term and another term's synonym.
     """
     aliases: dict[str, list[str]] = {term: list(found) for term, found in result.synonyms.items()}
-    # By key, not by spelling: the synonym may sit on "Raptors" when the organizer saw "Raptor".
-    folded_into = {
-        loose_key(alias, fold_plurals=result.fold_plurals): term
-        for term, found in result.synonyms.items()
-        for alias in found
-    }
-    folded_into.pop("", None)
     kept_folded = {term.casefold() for term in kept}
     for term, found in result.census.synonyms.items():
-        key = loose_key(term, fold_plurals=result.fold_plurals)
-        winner = winner_by_key.get(key, "") if key else ""
-        target = term if term in kept else folded_into.get(key) or winner
+        target = term if term in kept else folded.get(term) or winners.get(term)
         if not target:
             continue
         known = aliases.setdefault(target, [])
@@ -236,6 +239,41 @@ def _aliases_by_term(
                 taken.add(alias.casefold())
                 known.append(alias)
     return aliases
+
+
+def _name_missed_variants(
+    result: TrimResult,
+    entries: list[KeywordEntry],
+    targets: Mapping[str, str],
+) -> None:
+    """
+    Add to *entries* the collapsed spellings that a match would not find, as synonyms.
+
+    A match knows most of them by their key. It compares two spellings, though, while the trim joins
+    a whole family: "Magpie" and "Magpys" are one keyword only through "Magpies", which is in no
+    file.
+    """
+    missed = {
+        entry.term: targets[entry.term]
+        for entry in result.dropped
+        if entry.reason == DROP_VARIANT and entry.term in targets
+    }
+    while missed:
+        vocabulary = Vocabulary.from_entries(entries, fold_plurals=result.fold_plurals)
+        missed = {
+            variant: target
+            for variant, target in missed.items()
+            if vocabulary.match(variant) != vocabulary.match(target)
+        }
+        # One for each keyword at a time, as it may find the others too ("womens" by "Womens").
+        added: dict[str, str] = {}
+        for variant, target in missed.items():
+            added.setdefault(target, variant)
+        for entry in entries:
+            if (name := added.get(entry.chain[-1])) is not None:
+                entry.synonyms.append(name)
+        for variant in added.values():
+            del missed[variant]
 
 
 def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = False) -> str:
@@ -257,23 +295,46 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     "Sand", and a vocabulary imposes its hierarchy on every photo it matches.
     """
     kept = set(result.kept)
-    # Map loose keys of kept terms so a parent collapsed as a variant ("Animals" -> "Animal")
-    # resolves to the surviving spelling instead of being stripped from its children's chains.
-    winner_by_key: dict[str, str] = {}
-    for term in result.kept:
-        if key := loose_key(term, fold_plurals=result.fold_plurals):
-            winner_by_key.setdefault(key, term)
+    # By concept, not by spelling: a parent collapsed as a variant ("Animals" -> "Animal") resolves
+    # to the surviving spelling instead of being stripped from its children's chains, and a synonym
+    # may sit on "Raptors" when the organizer saw "Raptor". The dropped spellings that the trim
+    # compared are part of it: only with "Magpies" among them are "Magpie" and "Magpys" one concept,
+    # and only without a "Pixy" are "Pixie" and "Pixies".
+    folds = {alias: term for term, found in result.synonyms.items() for alias in found}
+    parents = [*chain for chains in result.census.chains.values() for chain in chains]
+    compared = [
+        entry.term
+        for entry in result.dropped
+        if entry.reason in {DROP_VARIANT, DROP_RARE, DROP_OVER_LIMIT}
+    ]
+    keys = concept_keys(
+        [*result.kept, *folds, *parents, *result.census.synonyms, *compared],
+        fold_plurals=result.fold_plurals,
+    )
+    # The compared ones by themselves again: a parent that is no keyword ("Pixy*") must not part
+    # what the trim joined. By term, as the census may know one of them ("magpies") in another case
+    # ("Magpies|Bird") only as a parent.
+    trimmed = concept_keys([*result.kept, *folds, *compared], fold_plurals=result.fold_plurals)
+    by_term = {fold_key(spelling): key for spelling, key in trimmed.items()}
+    keys = {spelling: by_term.get(fold_key(spelling), key) for spelling, key in keys.items()}
+    winners = _spread(keys, {term: term for term in result.kept})
     # A category invented by the organize pass is a legitimate parent even though it is not itself
     # a kept keyword; a parent from the census is only allowed if it (or its variant winner)
     # survived the trim.
     organized = {*chain for chain in result.chains.values()}
-    aliases_of = _aliases_by_term(result, kept, winner_by_key)
-    lines = []
-    for term in kept:
-        chain = [] if flat else _resolve_chain(term, result, kept, organized, winner_by_key)
-        line = "|".join(chain) if len(chain) > 1 else term
-        line += "".join(f" {{{alias}}}" for alias in aliases_of.get(term, ()))
-        lines.append(line)
+    folded = _spread(keys, folds)
+    aliases_of = _aliases_by_term(result, kept, winners, folded)
+    entries = []
+    for term in result.kept:
+        chain = [] if flat else _resolve_chain(term, result, kept, organized, winners)
+        entries.append(
+            KeywordEntry(chain if len(chain) > 1 else [term], [*aliases_of.get(term, ())]),
+        )
+    _name_missed_variants(result, entries, winners | folded)
+    lines = [
+        "|".join(entry.chain) + "".join(f" {{{alias}}}" for alias in entry.synonyms)
+        for entry in entries
+    ]
     # Sorted by the rendered line, not by the term, so a path files under its root and the tree
     # reads top-down.
     body = "\n".join(dict.fromkeys(sorted(lines, key=lambda line: (line.casefold(), line))))

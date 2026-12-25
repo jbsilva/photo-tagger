@@ -179,14 +179,14 @@ Landscape
 ```
 
 Every generated keyword is matched against the file. Matching ignores case, punctuation, and
-spacing, and folds English plurals. A missing accent matches too (`Sao Paulo` matches `São Paulo`),
-unless the file holds both spellings (`Ano` and `Año`). In another `--output-language`, a keyword
-that only adds an ending to a long term matches it (`Landschaften` matches `Landschaft`). It never
-guesses at a typo: no rule tells `Ospray` (a typo of `Osprey`) from `Bride` (not a typo of
-`Bridge`), so a near miss is not a match. A match is rewritten to the file's own spelling and
-hierarchy, so `ospreys`, `Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`.
-The file's spelling is used exactly as written, so a catalog that keeps its keywords in lower case
-stays that way.
+spacing, and folds English plurals, whichever of the two forms the file holds (`Magpie` matches a
+file's `Magpies`). A missing accent matches too (`Sao Paulo` matches `São Paulo`), unless the file
+holds both spellings (`Ano` and `Año`). In another `--output-language`, a keyword that only adds an
+ending to a long term matches it (`Landschaften` matches `Landschaft`). It never guesses at a typo:
+no rule tells `Ospray` (a typo of `Osprey`) from `Bride` (not a typo of `Bridge`), so a near miss is
+not a match. A match is rewritten to the file's own spelling and hierarchy, so `ospreys`,
+`Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as `Animal|Bird|Osprey`. The file's spelling is
+used exactly as written, so a catalog that keeps its keywords in lower case stays that way.
 
 Keywords the file does not cover pass through untouched, unless `--vocabulary-strict` is set. Then
 they are dropped and reported. A generated chain whose leaf the file lacks keeps its nearest parent
@@ -709,7 +709,8 @@ Applied in this order, each one reported in `--report`:
     the work: most keywords are used exactly once.
 3. Variants. One concept keeps one spelling, the most-used one. Nothing is lost by this, since
     vocabulary matching folds case, punctuation, and (for English) plurals anyway: a photo tagged
-    `Animals` still snaps onto `Animal`.
+    `Animals` still snaps onto `Animal`. The few spellings that a match would miss are written as
+    synonyms: `Woman {Womens}`.
 4. The cap. `--max-terms` runs last, on the terms the other rules kept, and removes the least-used
     of them.
 

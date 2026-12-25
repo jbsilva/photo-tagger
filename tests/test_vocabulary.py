@@ -19,12 +19,15 @@ from photo_tagger.vocabulary import (
     parse_keyword_lines,
     record_dropped_terms,
 )
+from photo_tagger.vocabulary.build import render_vocabulary
 from photo_tagger.vocabulary.keys import _singularize
 from photo_tagger.vocabulary.keyword_file import (
     _explicit_chain,
     _flag_prefix_len,
     extract_lightroom_csv_keywords,
 )
+from photo_tagger.vocabulary.sessions import build_session_vocabulary
+from photo_tagger.vocabulary.trim import KeywordCensus, TrimRules, trim
 
 
 LIGHTROOM_EXPORT = """\
@@ -1137,6 +1140,11 @@ def test_a_plural_finds_its_term_whichever_way_the_ending_folds(entry: str, plur
         ("Len", "lenses"),
         ("Brown", "brownies"),
         ("Qui", "quizzes"),
+        ("US", "uses"),
+        ("CA", "cases"),
+        ("Corps", "corpses"),
+        ("Tens", "tenses"),
+        ("Brows", "browses"),
     ],
 )
 def test_the_other_singulars_never_match_a_different_word(entry: str, keyword: str) -> None:
@@ -1147,3 +1155,94 @@ def test_the_other_singulars_never_match_a_different_word(entry: str, keyword: s
 def test_the_other_singulars_stay_off_for_other_languages() -> None:
     """German plurals are not folded, so nothing is tried for them either."""
     assert Vocabulary.from_entries(["Axe"], fold_plurals=False).match("axes") is None
+    assert Vocabulary.from_entries(["Axes"], fold_plurals=False).match("axe") is None
+
+
+# Plurals whose first singular by the rules is no word ("magpy", "octopuse", "hoove").
+_HARD_PLURALS = [
+    ("Magpie", "Magpies"),
+    ("Brownie", "Brownies"),
+    ("Avalanche", "Avalanches"),
+    ("Axe", "Axes"),
+    ("Octopus", "Octopuses"),
+    ("Walrus", "Walruses"),
+    ("Virus", "Viruses"),
+    ("Canvas", "Canvases"),
+    ("Iris", "Irises"),
+    ("Rhinoceros", "Rhinoceroses"),
+    ("Quiz", "Quizzes"),
+    ("Mosquito", "Mosquitoes"),
+    ("Tornado", "Tornadoes"),
+    ("Buffalo", "Buffaloes"),
+    ("Flamingo", "Flamingoes"),
+    ("Hoof", "Hooves"),
+    ("Thief", "Thieves"),
+    ("Sea Magpie", "Sea Magpies"),
+]
+
+
+@pytest.mark.parametrize(("singular", "plural"), _HARD_PLURALS)
+def test_a_plural_and_its_singular_are_one_concept_both_ways(singular: str, plural: str) -> None:
+    """Whichever form the file, the shoot, or the library uses most, the other one follows it."""
+    for kept, other in ((singular, plural), (plural, singular)):
+        assert Vocabulary.from_entries([kept]).match(other) == kept
+        assert Vocabulary.from_entries([f"Osprey {{{kept}}}"]).match(other) == "Osprey"
+
+        shoot = build_session_vocabulary([[kept], [kept], [other]])
+        assert shoot.terms == (kept,)
+        assert shoot.match(other) == kept
+
+        # The parent is spelled the losing way under one photo's keyword, and must not vanish.
+        census = KeywordCensus()
+        census.add([kept], weight=3)
+        census.add([other, "Nest"], weight=2)
+        result = trim(census)
+        assert sorted(result.kept) == sorted([kept, "Nest"])
+        rendered = render_vocabulary(result)
+        assert rendered == "".join(f"{line}\n" for line in sorted([kept, f"{kept}|Nest"]))
+        assert Vocabulary.from_entries(parse_keyword_lines(rendered)).match(other) == kept
+
+
+@pytest.mark.parametrize(
+    ("entry", "keyword"),
+    [
+        ("Cases", "CA"),
+        ("Uses", "US"),
+        ("Corpses", "Corps"),
+        ("Tenses", "Tens"),
+        ("Curses", "Curs"),
+        ("Toes", "To"),
+        ("Caves", "Cafe"),
+        ("Glasses", "Glass"),
+        ("Brownies", "Brown"),
+    ],
+)
+def test_a_plural_term_is_not_found_by_a_different_word(entry: str, keyword: str) -> None:
+    """The reverse lookup takes real singulars only, and the shoot and the trim agree with it."""
+    assert Vocabulary.from_entries([entry]).match(keyword) is None
+    assert len(build_session_vocabulary([[entry, keyword]]).terms) == 2  # noqa: PLR2004 - both stay
+    census = KeywordCensus()
+    census.add_photo([[entry], [keyword]])
+    assert len(trim(census, TrimRules(min_uses=1)).kept) == 2  # noqa: PLR2004 - both stay
+
+
+def test_a_plural_stays_with_the_singular_the_rules_pick_first() -> None:
+    """
+    "Axes" goes with "Ax" where both are there, so "Axe" stays a keyword of its own.
+
+    One concept of all three would drop a spelling that the written file no longer matches.
+    """
+    census = KeywordCensus()
+    for term, uses in {"Axe": 5, "Ax": 4, "Axes": 3}.items():
+        census.add([term], weight=uses)
+
+    assert trim(census).kept == ["Axe", "Ax"]
+
+
+def test_a_shoot_keeps_two_forms_that_the_user_vocabulary_lists_apart() -> None:
+    """A catalog with both "Magpie" and "Magpies" means two keywords."""
+    catalog = Vocabulary.from_entries(["Magpie", "Magpies"])
+
+    shoot = build_session_vocabulary([["Magpie"], ["Magpies"]], user_vocabulary=catalog)
+
+    assert set(shoot.terms) == {"Magpie", "Magpies"}

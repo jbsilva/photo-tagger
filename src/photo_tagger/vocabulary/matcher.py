@@ -186,6 +186,19 @@ def _derived_indexes(
     return compact, unaccented
 
 
+def _plural_index(exact: Mapping[str, str]) -> dict[str, str]:
+    """
+    Map each other singular of a plural term or synonym to its term ("magpie" to "Magpies").
+
+    An index of its own, asked last: among the loose keys it could hide a match that works today.
+    """
+    index: dict[str, str] = {}
+    for spelling, term in exact.items():
+        for singular in singular_alternatives(loose_key(spelling, fold_plurals=False)):
+            index.setdefault(singular, term)
+    return index
+
+
 @dataclass(slots=True, frozen=True)
 class Vocabulary:
     """
@@ -215,6 +228,8 @@ class Vocabulary:
     # The loose key without its accents, so "Sao Paulo" finds "São Paulo". None where two terms
     # share it: "ano" and "año" are different words, and neither may stand for the other.
     unaccented: dict[str, str | None] = field(default_factory=dict)
+    # The singulars of the plural terms that the loose key misses (see _plural_index).
+    plurals: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_entries(
@@ -275,6 +290,7 @@ class Vocabulary:
             fold_plurals=fold_plurals,
             compact=compact,
             unaccented=unaccented,
+            plurals=_plural_index(exact) if fold_plurals else {},
             homonyms={
                 key: [chains[key], *(chain for chain in found if chain != chains[key])]
                 for key, found in placements.items()
@@ -315,11 +331,11 @@ class Vocabulary:
             or self.compact.get(key.replace(" ", ""))
             or self.unaccented.get(strip_accents(key))
             or self._inflected(key)
-            or self._other_singular(stripped)
+            or self._other_number(stripped)
         )
 
-    def _other_singular(self, term: str) -> str | None:
-        """Find *term* under a singular that the plural rules do not pick first (English only)."""
+    def _other_number(self, term: str) -> str | None:
+        """Find the singular or the plural of *term* that the loose key misses (English only)."""
         if not self.fold_plurals:
             return None
         plain = loose_key(term, fold_plurals=False)
@@ -327,7 +343,9 @@ class Vocabulary:
             # Through the key again, as the terms went in: "Canvas" is indexed without its "s".
             if (hit := self.loose.get(loose_key(option))) is not None:
                 return hit
-        return None
+        # As written first: the key of "Canvas" has lost its "s". By key, "Mosquitos" finds the
+        # "Mosquitoes" of the file.
+        return self.plurals.get(plain) or self.plurals.get(loose_key(term))
 
     def _inflected(self, key: str) -> str | None:
         """

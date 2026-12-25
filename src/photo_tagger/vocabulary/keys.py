@@ -274,6 +274,35 @@ def _singularize(text: str) -> str:
     return text
 
 
+# Plurals whose real singular the rules never reach, listed because no ending tells them apart:
+# "toes" is no "to" and "caves" no "cafe". They are not in _SINGULARS, which loose_key reads: a new
+# loose key would change the fingerprint of a vocabulary, and so empty a user's cache.
+_OTHER_SINGULARS: frozendict[str, str] = frozendict(
+    {
+        "avocadoes": "avocado",
+        "buffaloes": "buffalo",
+        "cargoes": "cargo",
+        "dominoes": "domino",
+        "flamingoes": "flamingo",
+        "mosquitoes": "mosquito",
+        "tornadoes": "tornado",
+        "torpedoes": "torpedo",
+        "dwarves": "dwarf",
+        "hooves": "hoof",
+        "thieves": "thief",
+        "wharves": "wharf",
+    },
+)
+
+# Shortest singular in a lone "s" that a plural in "ses" is given. The short ones are listed above
+# ("bus", "gas"); a rule for the rest read "uses" as more than one "US".
+_MIN_S_SINGULAR_CHARS = 4
+
+# How such a singular ends ("canvas", "iris", "rhinoceros", "octopus"). After a consonant the "s"
+# is a plural's own: "corpses" is no "corps", and "tenses" no "tens".
+_S_SINGULAR_ENDINGS = ("as", "is", "os", "us")
+
+
 def singular_alternatives(text: str) -> list[str]:
     """
     Return the other singulars that the plural *text* may have, which :func:`_singularize` misses.
@@ -288,12 +317,17 @@ def singular_alternatives(text: str) -> list[str]:
         ['brownie']
         >>> singular_alternatives("axes")
         ['axe', 'ax']
+        >>> singular_alternatives("hooves")
+        ['hoof']
         >>> singular_alternatives("bird")
         []
         >>> singular_alternatives("glasses")
         []
     """
     head, _, last_word = text.rpartition(" ")
+    prefix = f"{head} " if head else ""
+    if (singular := _OTHER_SINGULARS.get(last_word)) is not None:
+        return [prefix + singular]
     if (
         len(last_word) <= _MIN_PLURAL_CHARS
         or not last_word.endswith("es")
@@ -304,9 +338,40 @@ def singular_alternatives(text: str) -> list[str]:
     # "axes" is "axe" (drop the s), "irises" is "iris", "quizzes" is "quiz" (drop "es" and a
     # doubled z). "brownies" is "brownie" by the first of these.
     options = [last_word[:-1]]
-    if stem.endswith(("s", "x", "z", "ch", "sh")):
+    if stem.endswith(("ss", "x", "z", "ch", "sh")) or (
+        stem.endswith(_S_SINGULAR_ENDINGS) and len(stem) >= _MIN_S_SINGULAR_CHARS
+    ):
         options.append(stem)
     if stem.endswith("zz"):
         options.append(stem[:-1])
-    prefix = f"{head} " if head else ""
     return [prefix + option for option in options]
+
+
+def concept_keys(spellings: Iterable[str], *, fold_plurals: bool = True) -> dict[str, str]:
+    """
+    Map each of *spellings* to the key of its concept, one key for a plural and its singular.
+
+    The loose key gives "Magpies" and "Magpie" two keys, as it makes the plural end in "y". Here
+    the plural takes the key of a singular that is among *spellings* (see
+    :func:`singular_alternatives`), unless the singular that the rules pick first is there too: the
+    matcher asks in that order, so both agree on what is one.
+
+    Examples:
+        >>> concept_keys(["Magpies", "Magpie", "Birds"])
+        {'Magpies': 'magpie', 'Magpie': 'magpie', 'Birds': 'bird'}
+    """
+    plain = {spelling: loose_key(spelling, fold_plurals=False) for spelling in spellings}
+    if not fold_plurals:
+        return plain
+    key_of = {form: _singularize(form) for form in plain.values()}
+    # A singular is known by its key as well: "Mosquitos" stands for the "mosquito" of "Mosquitoes".
+    known = {key: key for key in key_of.values()} | key_of
+    joined: dict[str, str] = {}
+    for form, key in key_of.items():
+        if key != form and key in key_of:
+            continue
+        for option in singular_alternatives(form):
+            if (target := known.get(option, key)) != key:
+                joined[key] = target
+                break
+    return {spelling: joined.get(key_of[form], key_of[form]) for spelling, form in plain.items()}

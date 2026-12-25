@@ -104,6 +104,17 @@ def test_apply_groups_folds_plurals_only_where_the_trim_did() -> None:
     assert applied.chains == {"Alle": ("Lighting", "Alle")}
 
 
+def test_apply_groups_knows_a_keyword_by_its_other_number() -> None:
+    """The list holds one form of a word, so a reply that retypes the other one still means it."""
+    applied = _apply_groups(
+        [KeywordGroup(preferred="Magpie", category="Animal")],
+        ["Magpies", "Nest"],
+        ["Animal"],
+    )
+    assert applied.chains == {"Magpies": ("Animal", "Magpies")}
+    assert applied.invented == 0
+
+
 def test_trim_hands_its_plural_rule_to_the_organize_pass() -> None:
     """Organize() reads the rule off the result, so neither frontend has to pass it twice."""
     census = KeywordCensus(uses=Counter({"Alle": 3, "Alles": 3}))

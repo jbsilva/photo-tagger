@@ -391,6 +391,9 @@ datas = "datas"
 # German words used as examples of what the English plural rules must not do to other languages.
 Alle = "Alle"
 alle = "alle"
+# Spellings that the trim of a vocabulary folds into "Woman" and "Canvas". cspell:ignore Canva
+Womens = "Womens"
+Canva = "Canva"
 # German for photographer, kept apart from Fotografie by the shoot harmonization (sessions.py).
 Fotograf = "Fotograf"
 # The thumbnail file (.THM) that some cameras save beside a video clip.
