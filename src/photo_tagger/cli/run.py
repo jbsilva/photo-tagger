@@ -655,12 +655,19 @@ def filter_batch(
     *,
     newer_than: datetime | None,
     older_than: datetime | None,
+    skip_list_seen: bool = False,
 ) -> list[Path]:
-    """Apply the skip list, the date window, and --skip-tagged to a resolved batch."""
+    """
+    Apply the skip list, the date window, and --skip-tagged to a resolved batch.
+
+    A missing skip list is an empty one, or an error when an earlier batch has seen it
+    (*skip_list_seen*).
+    """
     image_files = apply_skip_file(
         image_files,
         run.artifacts.skip_from,
         appended_to=run.artifacts.append_to_skip_file,
+        must_exist=skip_list_seen,
     )
     image_files = apply_date_filter(image_files, newer_than=newer_than, older_than=older_than)
     return apply_skip_tagged(image_files, skip_tagged=run.filter_.skip_tagged)

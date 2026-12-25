@@ -137,6 +137,12 @@ def test_load_skip_list_warns_when_empty(tmp_path: Path) -> None:
     assert load_skip_list(skip_file) == set()
 
 
+def test_a_missing_skip_list_that_must_exist_is_an_error(tmp_path: Path) -> None:
+    """The read itself says so: a check before it could still see the list go away in between."""
+    with pytest.raises(DiscoveryError, match="is gone"):
+        load_skip_list(tmp_path / "skip.txt", must_exist=True)
+
+
 def test_load_skip_list_exits_on_io_error(tmp_path: Path) -> None:
     """A skip file that exists but cannot be read is a hard error: filtering is never skipped."""
     unreadable = tmp_path / "a-folder.txt"

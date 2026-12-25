@@ -166,13 +166,21 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)
+    skip_list_seen = _exists(run.artifacts.skip_from)
     if run.artifacts.skip_from is not None:
         # Each batch reads the list again, and one it cannot read is tried later. Here that is a
         # mistake to report now, before the setup replaces the CSV report of the last run.
         load_skip_list(run.artifacts.skip_from, appended_to=run.artifacts.append_to_skip_file)
     with cli_run.build_run_setup(run, beacons, open_initial_journal=False) as setup:
         setup.share_answers_across_batches()
-        _watch_batches(run, watch_config, setup, newer_than=newer_than, older_than=older_than)
+        _watch_batches(
+            run,
+            watch_config,
+            setup,
+            newer_than=newer_than,
+            older_than=older_than,
+            skip_list_seen=skip_list_seen,
+        )
     # Reached only when the watch ended the normal way (Ctrl-C). A fatal error goes up to
     # tag_watch, whose crash or stop beacon stands for the session instead.
     beacons.emit(beacons.session())
@@ -248,15 +256,27 @@ def _tag_watch_batch(
     return len(image_files)
 
 
-def _watch_batches(
+def _exists(skip_from: Path | None) -> bool:
+    """Say whether there is a skip list right now."""
+    return skip_from is not None and skip_from.exists()
+
+
+def _watch_batches(  # noqa: PLR0913 - the parts of one watch passed on from the caller.
     run: RunOptions,
     watch_config: WatchConfig,
     setup: RunSetup,
     *,
     newer_than: datetime | None,
     older_than: datetime | None,
+    skip_list_seen: bool,
 ) -> None:
-    """Tag each settled batch the watcher yields, until Ctrl-C."""
+    """
+    Tag each settled batch the watcher yields, until Ctrl-C.
+
+    A skip list that is not there yet is an empty one: the first batch of the resume recipe makes
+    it. One that goes away once it was seen (*skip_list_seen*) is a share that dropped or an editor
+    in the middle of a save, and a batch without it would write to the photos it names.
+    """
     cli_run.log_startup(setup)
     inputs = run.inputs or []
     logger.info(
@@ -269,6 +289,7 @@ def _watch_batches(
     )
     batches = 0
     tagged = 0
+    skip_from = run.artifacts.skip_from
     try:
         watcher = watch_batches(
             inputs,
@@ -286,16 +307,20 @@ def _watch_batches(
                     if run.video.video_live_photos
                     else skip_live_photos(batch, keep=named)
                 )
+                skip_list_seen = skip_list_seen or _exists(skip_from)
                 image_files = cli_run.filter_batch(
                     settled,
                     run,
                     newer_than=newer_than,
                     older_than=older_than,
+                    skip_list_seen=skip_list_seen,
                 )
                 if not image_files:
                     continue
                 batches += 1
                 tagged += _tag_watch_batch(image_files, setup, watcher, live_photos_skipped=skipped)
+                # Again, for the list that this batch made: it can be gone before the next one.
+                skip_list_seen = skip_list_seen or _exists(skip_from)
             except ExifToolTooOldError:
                 raise  # no later batch can do better: the watch would offer these photos for ever
             except PhotoTaggerError as exc:

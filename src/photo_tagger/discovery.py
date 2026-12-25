@@ -359,20 +359,29 @@ def resolve_image_batch(
     ).files
 
 
-def load_skip_list(skip_file: Path, *, appended_to: Path | None = None) -> set[str]:
+def load_skip_list(
+    skip_file: Path,
+    *,
+    appended_to: Path | None = None,
+    must_exist: bool = False,
+) -> set[str]:
     """
     Read a newline-delimited list of names or paths to skip.
 
     A missing file is an empty list: the resume recipe passes the same path to ``--skip-from`` and
     ``--append-to-skip-file`` (*appended_to*) from the very first run, before the run has created
     it. Any other missing file is most likely a typo, which would tag the whole library again, so
-    it gets a warning.
+    it gets a warning. With *must_exist*, for a list that was there before, a missing file raises
+    :class:`DiscoveryError`, as one that cannot be read does.
     """
     try:
         # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
         content = skip_file.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         # Not a check with exists() first: that is False for a read error of the share as well.
+        if must_exist:
+            msg = f"The skip list {skip_file} is gone"
+            raise DiscoveryError(msg) from None
         if appended_to is not None and skip_file.absolute() == appended_to.absolute():
             logger.info("skip_file_missing_treated_as_empty", file=str(skip_file))
         else:
@@ -453,12 +462,13 @@ def apply_skip_file(
     skip_file: Path | None,
     *,
     appended_to: Path | None = None,
+    must_exist: bool = False,
 ) -> list[Path]:
     """Apply a skip-list file to a batch of resolved image paths (see :func:`load_skip_list`)."""
     if not skip_file:
         return image_files
 
-    skip_entries = load_skip_list(skip_file, appended_to=appended_to)
+    skip_entries = load_skip_list(skip_file, appended_to=appended_to, must_exist=must_exist)
     filtered, skipped = filter_skipped_files(image_files, skip_entries)
     if skipped:
         logger.info(

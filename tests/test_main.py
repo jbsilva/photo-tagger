@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
-lazy from collections.abc import Generator, Iterable, Iterator
+lazy from collections.abc import Callable, Generator, Iterable, Iterator
 
 import cyclopts
 import pytest
@@ -2661,19 +2661,44 @@ def test_watch_offers_the_photos_of_a_batch_that_could_not_run_again(tmp_path: P
     assert calls == [[first], [first]]
 
 
-def test_watch_outlives_a_skip_list_it_cannot_read_for_a_moment(tmp_path: Path) -> None:
-    """An editor that saved the list in UTF-16 as a photo landed ended the watch overnight."""
+@pytest.mark.parametrize("listed_at_start", [True, False])
+@pytest.mark.parametrize(
+    "break_list",
+    [
+        pytest.param(
+            lambda path: path.write_bytes("skipped.cr3\n".encode("utf-16")),
+            id="unreadable",
+        ),
+        pytest.param(Path.unlink, id="gone"),
+    ],
+)
+def test_watch_outlives_a_skip_list_it_cannot_read_for_a_moment(
+    tmp_path: Path,
+    break_list: Callable[[Path], object],
+    *,
+    listed_at_start: bool,
+) -> None:
+    """
+    A list that breaks as a photo lands holds the photo back, and does not end the watch.
+
+    An editor saved it in UTF-16, or its share dropped. A list that is gone counted as an empty one,
+    as it does before the first run made it, and the photos on it were tagged.
+    """
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     first = _settled_photo(inbox / "a.cr3")
     skip_file = tmp_path / "skip.txt"
-    skip_file.write_text("skipped.cr3\n", encoding="utf-8")
+    if listed_at_start:
+        skip_file.write_text("skipped.cr3\n", encoding="utf-8")
     calls: list[list[Path]] = []
 
-    def break_list_after_first(image_files: list[Path], *_args: object, **_kwargs: object) -> None:
+    def break_list_later(image_files: list[Path], *_args: object, **_kwargs: object) -> None:
         calls.append(list(image_files))
-        if len(calls) == 1:
-            skip_file.write_bytes("skipped.cr3\n".encode("utf-16"))
+        if len(calls) == 1 and not listed_at_start:
+            skip_file.write_text("skipped.cr3\n", encoding="utf-8")
+            _settled_photo(inbox / "between.cr3")
+        elif skip_file.exists() and not (inbox / "b.cr3").exists():
+            break_list(skip_file)
             _settled_photo(inbox / "b.cr3")
             _settled_photo(inbox / "skipped.cr3")
 
@@ -2690,12 +2715,67 @@ def test_watch_outlives_a_skip_list_it_cannot_read_for_a_moment(tmp_path: Path) 
     with (
         patch.object(cli_run, "setup_logging"),
         patch.object(cli_run, "create_agent", return_value=object()),
-        patch.object(cli_run, "process_batch", side_effect=break_list_after_first),
+        patch.object(cli_run, "process_batch", side_effect=break_list_later),
         patch.object(cli_watch, "watch_batches", side_effect=bounded),
     ):
         _run_app(["watch", "--input", str(inbox), "--skip-from", str(skip_file)])
 
-    assert calls == [[first], [inbox / "b.cr3"]]
+    before = [[first]] if listed_at_start else [[first], [inbox / "between.cr3"]]
+    assert calls == [*before, [inbox / "b.cr3"]]
+
+
+@pytest.mark.parametrize("made_by_the_watch", [True, False])
+def test_watch_misses_a_skip_list_that_goes_before_its_next_batch(
+    tmp_path: Path,
+    *,
+    made_by_the_watch: bool,
+) -> None:
+    """
+    The resume recipe makes the list in the first batch, and the watch did not take note of it.
+
+    Nor did it of a list read at the start that went away while the model server answered.
+    """
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    skip_file = tmp_path / "skip.txt"
+    calls: list[list[Path]] = []
+
+    def list_a_photo() -> None:
+        skip_file.write_text("skipped.cr3\n", encoding="utf-8")
+        _settled_photo(inbox / "skipped.cr3")
+
+    if made_by_the_watch:
+        _settled_photo(inbox / "a.cr3")
+    else:
+        list_a_photo()
+
+    def connect(*_args: object, **_kwargs: object) -> object:
+        skip_file.unlink(missing_ok=True)
+        return object()
+
+    def tag(image_files: list[Path], *_args: object, **_kwargs: object) -> None:
+        calls.append(list(image_files))
+        list_a_photo()
+
+    class GoneBetweenBatches(watch_batches):
+        def __next__(self) -> list[Path]:
+            skip_file.unlink(missing_ok=True)
+            return super().__next__()
+
+    def bounded(*args: Any, **kwargs: Any) -> watch_batches:  # noqa: ANN401 - passthrough shim
+        kwargs["interval_seconds"] = 0
+        kwargs["settle_seconds"] = 0
+        return GoneBetweenBatches(*args, max_polls=4, **kwargs)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", side_effect=connect),
+        patch.object(cli_run, "process_batch", side_effect=tag),
+        patch.object(cli_watch, "watch_batches", side_effect=bounded),
+    ):
+        _run_app(["watch", "--input", str(inbox), "--skip-from", str(skip_file)])
+
+    assert calls == ([[inbox / "a.cr3"]] if made_by_the_watch else [])
 
 
 def test_watch_refuses_an_unreadable_skip_list_at_the_start(tmp_path: Path) -> None:

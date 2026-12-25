@@ -40,6 +40,8 @@ This file lists all notable changes to this project. The format follows the
   away; they ignored it for as long as they ran.
 - `watch` keeps running when it cannot read the `--skip-from` list for a moment. It tries the photos
   again later. A list that it cannot read at the start stops it, before `--csv-file` is replaced.
+- `watch` tags nothing while a `--skip-from` list that it has seen is gone (its share dropped, an
+  editor replaces it). It took the list for an empty one and tagged the photos on it.
 - A `--skip-from` list behind a read error of its folder or share stops the run; it counted as
   missing, and the photos on it were tagged again.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
