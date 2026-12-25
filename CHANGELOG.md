@@ -15,6 +15,8 @@ This file lists all notable changes to this project. The format follows the
 
 - A recursive scan no longer enters the library of another app (Apple Photos, iPhoto, Lightroom
   previews, Capture One) or a QNAP trash folder. To tag the photos in a library, name it in `-i`.
+- `tag` and `watch` warn when different photos of one name (`IMG_7.png` and `IMG_7.jpg`) are about
+  to share a sidecar, where the second title replaces the first.
 - An install takes about 95 MB less: it no longer brings the SDKs of Anthropic and Google, logfire,
   and other packages that nothing here uses. `--otel` now fails without the `[otel]` extra.
 - `--vocabulary` files a keyword that the file lacks under its nearest parent that the file has. It

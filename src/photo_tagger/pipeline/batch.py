@@ -1,8 +1,9 @@
 """Run a batch: the passes, serial or on a thread pool, the retry pass, shoots, and the writes."""
 
 import time
+from collections import defaultdict
 from dataclasses import dataclass
-lazy from collections.abc import Callable, Sequence
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from pathlib import Path
 
 from loguru import logger
@@ -12,7 +13,7 @@ from photo_tagger.cache import InferenceCache, open_memory_cache
 from photo_tagger.config import DEFAULT_USER_PROMPT, is_video
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
-from photo_tagger.metadata.write_plan import raws_by_jpeg
+from photo_tagger.metadata.write_plan import plan_writes, raws_by_jpeg
 from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.context import (
     BatchContext,
@@ -312,6 +313,68 @@ def _stand_ins(
     return raw_jpeg_pairs(image_files, earlier=earlier)
 
 
+def _same_stem(photo: Path, other: Path) -> bool:
+    """
+    Say whether the disk takes the stems of two photos in one folder, equal but for case, for one.
+
+    The disk is asked, by the first photo under the stem of the second: "straße" is "STRASSE" on
+    macOS and not on Windows, and Linux tells all of them apart.
+    """
+    if photo.stem == other.stem:
+        return True
+    try:
+        return photo.with_name(other.stem + photo.suffix).samefile(photo)
+    except OSError:
+        return False
+
+
+def _warn_shared_sidecars(
+    image_files: Iterable[Path],
+    options: ProcessingOptions,
+    paired: Mapping[Path, Path],
+) -> None:
+    """
+    Warn once when different photos of one name are about to write one sidecar.
+
+    ``IMG_7.png`` and ``IMG_7.jpg`` both write ``IMG_7.xmp``, so the second title replaces the first
+    and the keywords of both add up. *paired* maps a file to another one of the same shot, which may
+    share its sidecar.
+    """
+
+    def shot(path: Path) -> Path:
+        # In a watch, a RAW leads to its JPEG, and that one to the RAW of an earlier batch.
+        while path in paired:
+            path = paired[path]
+        return path
+
+    by_name: defaultdict[tuple[Path, str], list[Path]] = defaultdict(list)
+    for path in image_files:
+        if not is_video(path):  # a video's sidecar has a name of its own
+            by_name[path.parent, path.stem.casefold()].append(path)
+    by_sidecar: defaultdict[Path, list[Path]] = defaultdict(list)
+    # Only these names cost a look at the disk: a folder can hold thousands of pairs.
+    for group in (group for group in by_name.values() if len(set(map(shot, group))) > 1):
+        for path in group:
+            stem = next(other.stem for other in group if _same_stem(path, other))
+            for target in plan_writes(path, options.sidecar_mode, options.sidecar_overrides):
+                if target.use_sidecar:
+                    name = target.path.name.replace(path.stem, stem, 1)
+                    by_sidecar[target.path.with_name(name)].append(path)
+    shared = [
+        [path.name for path in paths]
+        for paths in by_sidecar.values()
+        if len(set(map(shot, paths))) > 1
+    ]
+    if shared:
+        logger.warning(
+            "photos_share_a_sidecar",
+            photos=sum(map(len, shared)),
+            example=shared[0],
+            hint="the last one written keeps its title there; to keep them apart, rename the "
+            "files, or write into them with --sidecar-mode raw or none",
+        )
+
+
 def _rest_marks(pacer: Pacer | None) -> tuple[float, int]:
     """Return the seconds rested and rests taken so far, to measure one batch against."""
     if pacer is None:
@@ -407,6 +470,10 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     successful_files: list[Path] = []
     run_cache = None
     stand_ins = _stand_ins(image_files, options, earlier)
+    # With pairing off, the name alone has to do: each pair of the folder would warn. One RAW for
+    # each JPEG: a second RAW of the name may be another shot.
+    paired = stand_ins if options.pair_raw_jpeg else raws_by_jpeg(image_files)
+    _warn_shared_sidecars(image_files, options, paired)
     # A pair shares its answer through the cache, as copies do.
     if cache is None and (stand_ins or _may_hold_copies(image_files)):
         # Only then: keying a photo by its pixels costs an ExifTool hash of the whole image.

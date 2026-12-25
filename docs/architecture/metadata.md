@@ -280,6 +280,14 @@ answers. `--write-sidecar` and `--embed-in-photo` are shorthand for the first tw
     metadata of a DNG, JPEG, or TIFF inside the file. See
     [Tag DNG files for Lightroom Classic](../usage/recipes.md#tag-dng-files-for-lightroom-classic).
 
+Photos of one name in one folder share one sidecar: `IMG_7.png` and `IMG_7.jpg` both write
+`IMG_7.xmp`, and so do a camera's `IMG_1234.CR3` and a phone's `IMG_1234.JPG`. For a RAW+JPEG pair
+that is right, because the two are one shot with one answer. Two different photos overwrite each
+other there: the last title written stays, and the keywords of both add up. `tag` and `watch` warn
+before such a batch (`photos_share_a_sidecar`). Rename the files, or write into them with
+`--sidecar-mode raw` or `none`. With `--no-pair-raw-jpeg`, photo-tagger does not compare capture
+times, so it does not warn about a RAW and a JPEG of one name.
+
 `--sidecar-mode raw` is for the folder that holds both, the RAW+JPEG pairs a camera set to that mode
 produces: the RAWs keep their bytes, and each JPEG carries its own metadata so it travels intact.
 RAW is decided by extension, by exclusion: a known photo suffix (`.jpg`, `.png`, `.tif`, `.heic`,

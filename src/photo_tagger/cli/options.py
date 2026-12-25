@@ -542,7 +542,8 @@ class OutputConfig(OutputSettings, CopyrightConfig):
                 "for RAW files, embedded for everything else), and 'both' writes each photo and a "
                 "sidecar beside it. 'raw' is the answer for a folder of RAW+JPEG pairs, where the "
                 "RAWs should keep their bytes untouched but the JPEGs should carry their own "
-                "metadata"
+                "metadata. Photos of one name in a folder (IMG_7.jpg and IMG_7.png) share one "
+                "sidecar, IMG_7.xmp"
             ),
         ),
     ] = None

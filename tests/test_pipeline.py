@@ -9,7 +9,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
-lazy from collections.abc import Generator, Iterator
+lazy from collections.abc import Generator, Iterator, Sequence
 lazy from pathlib import Path
 
 import pytest
@@ -3679,6 +3679,149 @@ def test_run_batch_tells_the_writer_which_raw_a_jpeg_shares_its_sidecar_with(
         call.args[0]: call.kwargs["seed_from"] for call in patched_pipeline["write"].call_args_list
     }
     assert seeds == {jpeg: raw, raw: None}
+
+
+def _shared_sidecar_warnings(
+    photos: list[Path],
+    options: ProcessingOptions,
+    *,
+    taken: dict[Path, Any] | None = None,
+    earlier: Sequence[Path] = (),
+) -> list[dict[str, Any]]:
+    """Run a batch, and return what each warning about a shared sidecar says."""
+    warnings: list[dict[str, Any]] = []
+    handler = logger.add(
+        lambda message: warnings.append(message.record["extra"]),
+        filter=lambda record: record["message"] == "photos_share_a_sidecar",
+        level="WARNING",
+    )
+    try:
+        with (
+            patch("photo_tagger.pipeline.pairs._camera_times", return_value=taken or {}),
+            patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+            contextlib.suppress(BatchError),  # a made-up clip does not decode
+        ):
+            run_batch(photos, agent=_FAKE_AGENT, options=options, earlier=earlier)
+    finally:
+        logger.remove(handler)
+    return warnings
+
+
+@pytest.mark.usefixtures("patched_pipeline")
+def test_a_batch_warns_once_about_photos_of_one_name_that_share_a_sidecar(tmp_path: Path) -> None:
+    """A receipt read "A dog on a beach": the second photo's title replaced it in IMG_7.xmp."""
+    names = ("IMG_7.jpg", "IMG_7.png", "IMG_8.jpg", "IMG_8.tif", "IMG_9.jpg", "IMG_9.mov")
+    photos = [tmp_path / name for name in names]
+    for size, photo in enumerate(photos, start=1):
+        photo.write_bytes(b"x" * size)
+
+    [warning] = _shared_sidecar_warnings(photos, ProcessingOptions())
+
+    assert warning["photos"] == len(["IMG_7.jpg", "IMG_7.png", "IMG_8.jpg", "IMG_8.tif"])
+    assert warning["example"] == ["IMG_7.jpg", "IMG_7.png"]
+    assert "--sidecar-mode raw" in warning["hint"]
+    # Embedded, each photo holds its own title.
+    assert _shared_sidecar_warnings(photos, ProcessingOptions(sidecar_mode="raw")) == []
+
+
+@pytest.mark.usefixtures("patched_pipeline")
+def test_a_raw_jpeg_pair_may_share_its_sidecar(tmp_path: Path) -> None:
+    """One shot has one answer; with pairing off, every pair of a folder would get the warning."""
+    raw, jpeg = _pair(tmp_path)
+
+    paired = _shared_sidecar_warnings([raw, jpeg], ProcessingOptions(), taken={raw: 1, jpeg: 1})
+    assert paired == []
+    unpaired = ProcessingOptions(pair_raw_jpeg=False)
+    assert _shared_sidecar_warnings([raw, jpeg], unpaired) == []
+    # A camera's RAW and a phone's JPEG of one name, by their capture times.
+    [warning] = _shared_sidecar_warnings(
+        [raw, jpeg],
+        ProcessingOptions(),
+        taken={raw: 1, jpeg: 2},
+    )
+    assert warning["example"] == ["IMG_1.NEF", "IMG_1.JPG"]
+
+
+@pytest.mark.usefixtures("patched_pipeline")
+@pytest.mark.parametrize(
+    ("options", "together"),
+    [
+        # The JPEG embeds, so the two RAWs are the ones that meet.
+        (ProcessingOptions(sidecar_mode="raw"), ["IMG_1.NEF", "IMG_1.DNG"]),
+        (ProcessingOptions(), ["IMG_1.NEF", "IMG_1.JPG", "IMG_1.DNG"]),
+        (ProcessingOptions(pair_raw_jpeg=False), ["IMG_1.NEF", "IMG_1.JPG", "IMG_1.DNG"]),
+    ],
+    ids=["raw mode", "one sidecar for all", "pairing off"],
+)
+def test_a_pair_does_not_hide_another_photo_of_its_name(
+    tmp_path: Path,
+    options: ProcessingOptions,
+    together: list[str],
+) -> None:
+    """The pair was left out of the count, and with it the photo that the other one meets."""
+    raw, jpeg = _pair(tmp_path)
+    other = tmp_path / "IMG_1.DNG"
+    other.write_text("another shot")
+
+    [warning] = _shared_sidecar_warnings(
+        [raw, jpeg, other],
+        options,
+        taken={raw: 1, jpeg: 1, other: 2},
+    )
+
+    assert (warning["photos"], warning["example"]) == (len(together), together)
+
+
+@pytest.mark.usefixtures("patched_pipeline")
+def test_a_partner_from_an_earlier_batch_does_not_hide_a_shared_sidecar(tmp_path: Path) -> None:
+    """A watch pairs the JPEG with the RAW it tagged before; the PNG beside it is no part of it."""
+    raw, jpeg = _pair(tmp_path)
+    receipt, converted = tmp_path / "IMG_1.png", tmp_path / "IMG_1.DNG"
+    receipt.write_text("a receipt")
+    converted.write_text("the RAW as a DNG")
+    taken = {raw: 1, jpeg: 1, converted: 1}
+
+    [warning] = _shared_sidecar_warnings(
+        [jpeg, receipt],
+        ProcessingOptions(),
+        taken=taken,
+        earlier=[raw],
+    )
+    assert warning["example"] == ["IMG_1.JPG", "IMG_1.png"]
+    # Three files of one shot, which get one answer.
+    one_shot = [converted, jpeg]
+    assert _shared_sidecar_warnings(one_shot, ProcessingOptions(), taken=taken, earlier=[raw]) == []
+
+
+@pytest.mark.usefixtures("patched_pipeline")
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["img_7.png", "IMG_7.jpg"],
+        # In capitals its name is STRASSE: the same one on a Mac's disk, another on Windows.
+        ["straße.png", "Straße.jpg"],
+        ["straße.png", "STRASSE.jpg"],
+        # No letter in the suffix to try in another case.
+        ["img_7.001", "IMG_7.002"],
+    ],
+    ids=["ASCII", "sharp s", "sharp s in capitals", "digits as the suffix"],
+)
+def test_names_that_differ_in_case_share_a_sidecar_where_the_disk_takes_them_for_one(
+    tmp_path: Path,
+    names: list[str],
+) -> None:
+    """On macOS, img_7.xmp and IMG_7.xmp are one file; on a Linux disk they are two."""
+    photos = [tmp_path / name for name in names]
+    for size, photo in enumerate(photos, start=1):
+        photo.write_bytes(b"x" * size)
+    first, second = (photo.with_suffix(".xmp") for photo in photos)
+    first.touch()
+    one_sidecar = second.exists()
+    first.unlink()
+
+    warnings = _shared_sidecar_warnings(photos, ProcessingOptions())
+
+    assert [warning["example"] for warning in warnings] == ([names] if one_sidecar else [])
 
 
 def test_a_raw_in_a_later_batch_replays_the_answer_its_jpeg_got(
