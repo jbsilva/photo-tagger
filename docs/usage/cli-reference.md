@@ -702,8 +702,9 @@ and environment defaults as a tagging run:
 
 Prefer the photos. An export has no usage data at all, so `--from-export` counts *occurrences in the
 keyword tree* instead: a term filed under forty parents scores forty, however many photos carry it.
-It is a usable proxy for a catalog that is not on this machine, not the same measure. Pass both and
-the counts are added together.
+In a list of one-line paths, a parent that has no line of its own scores one for each of its places.
+Such a count is a usable proxy for a catalog that is not on this machine, not the same measure. Pass
+both and the counts are added together.
 
 ### What the rules do
 

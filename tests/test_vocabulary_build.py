@@ -152,6 +152,26 @@ def test_census_from_export_counts_tree_occurrences() -> None:
     assert census.synonyms == {"Osprey": ["Sea Hawk"]}
 
 
+def test_census_from_export_counts_a_parent_that_has_no_line_of_its_own() -> None:
+    """A list of one-line paths lost every parent, without a word in the drop report."""
+    lines = ["Animal|Bird|Crane", "Animal|Bird|Osprey", "Sports|Bird|Shuttlecock", "animal"]
+
+    census = census_from_export("\n".join(lines))
+
+    # As in an indented export: Bird is in two places, and a parent with a line counts by its line.
+    names = {"animal": 1, "Sports": 1, "Bird": 2, "Crane": 1, "Osprey": 1, "Shuttlecock": 1}
+    assert dict(census.uses) == names
+    assert render_vocabulary(trim(census, TrimRules(min_uses=1)), max_places=5).splitlines() == [
+        "animal",
+        "animal|Bird",
+        "animal|Bird|Crane",
+        "animal|Bird|Osprey",
+        "Sports",
+        "Sports|Bird",
+        "Sports|Bird|Shuttlecock",
+    ]
+
+
 @pytest.mark.parametrize(
     ("lines", "bird"),
     [

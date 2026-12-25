@@ -176,10 +176,21 @@ def census_from_export(text: str) -> KeywordCensus:
     if (keyword_column := extract_lightroom_csv_keywords(text)) is not None:
         text = keyword_column
     census = KeywordCensus()
-    for entry in parse_keyword_lines(text):
+    entries = parse_keyword_lines(text)
+    for entry in entries:
         census.add(entry.chain, credit_ancestors=False)
         if entry.synonyms and entry.chain:
             census.add_synonyms(entry.chain[-1], entry.synonyms)
+    # A list of one-line paths may name a parent only inside its children's paths. add() has noted
+    # its places already, but no use, and the trim keeps only a term that has one.
+    listed = {fold_key(term) for term in census.uses}
+    unlisted = {
+        tuple(entry.chain[:depth])
+        for entry in entries
+        for depth in range(1, len(entry.chain))
+        if fold_key(entry.chain[depth - 1]) not in listed
+    }
+    census.uses.update(path[-1] for path in unlisted)
     logger.info("keyword_census_done", source="export", terms=len(census.uses))
     return census
 

@@ -60,6 +60,8 @@ This file lists all notable changes to this project. The format follows the
   save added its term too, under parents that neither the photo nor the file had.
 - `vocabulary --from-export` keeps each tree (up to 5) that the export files a keyword under; it
   kept one. The drop report lists the places left out, also for a build from photos.
+- `vocabulary --from-export` keeps the parents of a list of one-line paths (`Animal|Bird|Crane`). It
+  wrote a bare `Crane` where `Animal` and `Bird` had no line of their own.
 - The vocabulary's hierarchy, and one typed in the GUI, is written also when the photo already has
   the keyword under other parents. Only its parents were added, as stray flat keywords.
 - GUI: an edited keyword list saved with **Overwrite Existing > Keywords** keeps the photo's own
