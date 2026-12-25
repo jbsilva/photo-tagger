@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Changed
 
+- A recursive scan no longer enters the library of another app (Apple Photos, iPhoto, Lightroom
+  previews, Capture One) or a QNAP trash folder. To tag the photos in a library, name it in `-i`.
 - An install takes about 95 MB less: it no longer brings the SDKs of Anthropic and Google, logfire,
   and other packages that nothing here uses. `--otel` now fails without the `[otel]` extra.
 

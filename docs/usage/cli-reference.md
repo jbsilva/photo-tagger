@@ -66,6 +66,12 @@ All checks passed.
 | `--skip-from` PATH           | none       | `-`     | Skip the photos listed in PATH, one per line: a bare filename or a full path, matched without case. A line that starts with `#` is a comment. |
 | `--append-to-skip-file` PATH | none       | `-`     | Append the full path of each successfully tagged photo to PATH as the run continues. If PATH does not exist, photo-tagger creates it.         |
 
+A `--recursive` scan leaves out hidden folders, the thumbnail and trash folders of a NAS, folders
+behind a symlink, and the libraries that other apps manage: Apple Photos, iPhoto, and Aperture
+libraries, Lightroom previews (`.lrdata`) and cloud libraries, Capture One catalogs, and iMovie, TV,
+and Final Cut libraries. The log names each library and each symlink that it leaves out. To scan a
+library anyway, pass it to `--input`.
+
 ## Provider
 
 The provider group selects the backend and how to reach it. Prefer the API-key environment variables

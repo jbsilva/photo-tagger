@@ -68,7 +68,35 @@ def _log_scan_error(exc: OSError) -> None:
 # tagged each photo six times over and wrote sidecars into the thumbnail folders.
 _SYSTEM_FOLDERS = frozenset(
     name.casefold()
-    for name in ("@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information")
+    for name in (
+        "@eaDir",
+        "#recycle",
+        "#snapshot",
+        "@Recycle",
+        "@Recently-Snapshot",
+        "$RECYCLE.BIN",
+        "System Volume Information",
+    )
+)
+
+# Folders that another app manages as one document: the libraries of Apple Photos, iPhoto, and
+# Aperture, Lightroom's previews and cloud library, Capture One catalogs, and video projects. Beside
+# the originals they hold smaller copies of each photo, so a scan of ~/Pictures paid for a photo up
+# to three times, and wrote where only that app should.
+_LIBRARY_SUFFIXES = frozenset(
+    {
+        ".photoslibrary",
+        ".photolibrary",
+        ".migratedphotolibrary",
+        ".aplibrary",
+        ".migratedaplibrary",
+        ".lrdata",
+        ".lrlibrary",
+        ".cocatalog",
+        ".imovielibrary",
+        ".tvlibrary",
+        ".fcpbundle",
+    },
 )
 
 
@@ -92,7 +120,8 @@ def _directory_entries(directory: Path, *, recursive: bool) -> Iterator[Path]:
     :func:`_is_hidden_or_system`); a file the user names on the command line is not.
 
     The walk does not follow a symlinked folder, which could lead out of the library or back into
-    it. Each one it passes is logged once, so a photo that is missing from a run can be traced.
+    it, and does not enter the library of another app (:data:`_LIBRARY_SUFFIXES`) unless *directory*
+    is one. Each one it passes is logged once, so a photo that is missing from a run can be traced.
     """
     if recursive:
         yield from _walk(directory)
@@ -130,6 +159,8 @@ def _walk(directory: Path) -> Iterator[Path]:
                 yield path
             elif entry.is_symlink():
                 _log_left_out("directory_symlink_not_followed", path)
+            elif path.suffix.casefold() in _LIBRARY_SUFFIXES:
+                _log_left_out("photo_library_not_scanned", path)
             else:
                 subfolders.append(path)
         # Reversed onto the stack, so the first subfolder listed is the next one walked.

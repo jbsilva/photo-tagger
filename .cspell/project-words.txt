@@ -7,6 +7,7 @@ Alles
 annotationlib
 APFS
 apikey
+aplibrary
 aplicativo
 Architekt
 Architekt
@@ -37,6 +38,7 @@ chdir
 CHEVRONLIGHT
 Cim
 CIPA
+cocatalog
 cogvlm
 condaforge
 configfile
@@ -86,6 +88,7 @@ EXIFIFD
 Exiftool
 exiftool
 faulthandler
+fcpbundle
 filelock
 filterwarnings
 flatmap
@@ -139,6 +142,7 @@ iconutil
 idioma
 ifds
 Immich
+imovielibrary
 importlinter
 importorskip
 importorskips
@@ -185,6 +189,8 @@ lmstudio
 localdomain
 logfire
 loguru
+lrdata
+lrlibrary
 lspci
 lucide
 Lychee
@@ -198,6 +204,8 @@ memsize
 MemTotal
 Menlo
 micromamba
+migratedaplibrary
+migratedphotolibrary
 minicpm
 mkdocs
 mofile
@@ -235,7 +243,9 @@ palavras
 paplay
 parentless
 pdeathsig
+photolibrary
 PhotoPrism
+photoslibrary
 pinentry
 pipx
 Piwigo
@@ -280,6 +290,7 @@ pythonw
 pyupgrade
 Pássaro
 qapp
+QNAP
 qsvg
 qtbase
 qwen
@@ -350,6 +361,7 @@ tomlkit
 trackpad
 tristates
 trixie
+tvlibrary
 twemoji
 tzset
 título

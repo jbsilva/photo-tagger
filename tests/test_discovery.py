@@ -655,15 +655,52 @@ def test_a_folder_scan_skips_resource_forks_nas_thumbnails_and_trash(
     A card or NAS folder holds more than photos.
 
     macOS ``._`` files carry the photo's extension but no image, and Synology keeps about five
-    thumbnails per photo in ``@eaDir``: a recursive run tagged each photo six times.
+    thumbnails per photo in ``@eaDir``: a recursive run tagged each photo six times. QNAP keeps
+    deleted photos in ``@Recycle``.
     """
     photo = tmp_path / "IMG_0001.JPG"
     photo.write_bytes(b"x")
     (tmp_path / "._IMG_0001.JPG").write_bytes(b"x")
-    for folder in ("@eaDir/IMG_0001.JPG", ".Trashes/501", "#recycle"):
+    for folder in ("@eaDir/IMG_0001.JPG", ".Trashes/501", "#recycle", "@Recycle"):
         (tmp_path / folder).mkdir(parents=True)
         (tmp_path / folder / "thumb_xl.jpg").write_bytes(b"x")
     assert resolve_image_files([tmp_path], {".jpg"}, recursive=recursive) == [photo.resolve()]
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        "Photos Library.photoslibrary/originals/A",
+        "Photos Library.photoslibrary/resources/derivatives/A",
+        "iPhoto Library.PhotoLibrary/Thumbnails",
+        "Catalog Smart Previews.lrdata/0/00AB",
+        "Shoot.cocatalog/Cache/Proxies",
+    ],
+)
+def test_a_recursive_scan_stays_out_of_the_library_of_another_app(
+    tmp_path: Path,
+    inside: str,
+) -> None:
+    """
+    ``-i ~/Pictures -r`` went into the Photos library, and tagged its originals and its previews.
+
+    A library that the user names is scanned, and so is a photo that only shares the suffix.
+    """
+    managed = tmp_path / inside
+    managed.mkdir(parents=True)
+    original = managed / "A1B2.jpg"
+    photo = tmp_path / "IMG_1.jpg"
+    odd_name = tmp_path / "scan.lrdata"
+    for path in (original, photo, odd_name):
+        path.write_bytes(b"x")
+    library = tmp_path / Path(inside).parts[0]
+    extensions = {".jpg", ".lrdata"}
+
+    found = resolve_image_files([tmp_path], extensions, recursive=True)
+    named = resolve_image_files([library], extensions, recursive=True)
+
+    assert sorted(found) == sorted([photo.resolve(), odd_name.resolve()])
+    assert named == [original.resolve()]
 
 
 def test_a_hidden_file_named_on_the_command_line_is_still_used(tmp_path: Path) -> None:
