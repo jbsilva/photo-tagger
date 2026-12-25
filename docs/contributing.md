@@ -86,7 +86,7 @@ explain *why* the change is necessary, not only what changed.
 Three GitHub Actions workflows gate every pull request:
 
 - [`tests.yml`](https://github.com/jbsilva/photo-tagger/blob/main/.github/workflows/tests.yml): runs
-    the unit tests, the linters, and the SonarCloud analysis.
+    the unit tests, the linters, a build of the docs, and the SonarCloud analysis.
 - [`codeql.yml`](https://github.com/jbsilva/photo-tagger/blob/main/.github/workflows/codeql.yml):
     runs CodeQL security scanning.
 - [`zizmor.yml`](https://github.com/jbsilva/photo-tagger/blob/main/.github/workflows/zizmor.yml):

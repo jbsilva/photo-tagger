@@ -225,6 +225,10 @@ jobs:
       - name: Test telemetry Worker
         run: node --experimental-detect-module --test telemetry/worker.test.mjs
 
+      - name: Build the docs
+        # The build that docs.yml deploys from main, so a dead link fails the pull request.
+        run: uv run --only-group docs --locked --no-build zensical build --clean --strict
+
   sonarcloud:
     # Reuse the coverage report from unit-tests instead of running the suite twice.
     needs: unit-tests

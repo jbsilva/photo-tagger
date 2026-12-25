@@ -32,9 +32,9 @@ To produce the static HTML without serving it, run the build:
 uv run poe docs-build
 ```
 
-The build writes the output to `site/`, which is gitignored. The output is a build artifact, so the
-project never commits it. Only the Markdown sources under `docs/` and the `zensical.toml`
-configuration live in the repository.
+The build fails on a link to a page or a heading that does not exist. It writes the output to
+`site/`, which is gitignored. The output is a build artifact, so the project never commits it. Only
+the Markdown sources under `docs/` and the `zensical.toml` configuration live in the repository.
 
 ## Publishing
 
@@ -43,7 +43,7 @@ configuration live in the repository.
 Cloudflare:
 
 ```bash
-uv run --only-group docs --locked --no-build zensical build --clean
+uv run --only-group docs --locked --no-build zensical build --clean --strict
 ```
 
 Each flag has one job:
@@ -51,6 +51,11 @@ Each flag has one job:
 - If `uv.lock` is out of date, `--locked` makes the command fail.
 - `--no-build` skips the build of the project itself (the command needs only the `docs` group).
 - `--clean` wipes the output directory before the build writes to it.
+- `--strict` makes the build fail on a dead link, so the site never gets one.
+
+The lint job in
+[`tests.yml`](https://github.com/jbsilva/photo-tagger/blob/main/.github/workflows/tests.yml) runs
+the same build on every pull request, without the deploy.
 
 <https://docs.tagger.photo/> is the address of the published site. A Cloudflare Worker serves the
 files in `site/`, and `docs.wrangler.toml` configures it. To deploy by hand, set

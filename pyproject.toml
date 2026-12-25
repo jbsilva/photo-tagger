@@ -214,8 +214,8 @@ cmd = "zensical serve"
 executor = { group = "docs" }
 
 [tool.poe.tasks.docs-build]
-help = "Build the static docs site into site/"
-cmd = "zensical build --clean"
+help = "Build the static docs site into site/ (fails on a dead link)"
+cmd = "zensical build --clean --strict"
 executor = { group = "docs" }
 
 [tool.poe.tasks.docs-deploy]
