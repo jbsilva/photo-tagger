@@ -211,6 +211,7 @@ mutmut
 mypy
 München
 navbtn
+nclx
 newbyteorder
 nixpkgs
 noconfirm
@@ -257,6 +258,7 @@ proxieddb
 próprio
 psutil
 purelib
+putalpha
 putpixel
 pybabel
 pycache

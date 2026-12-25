@@ -143,7 +143,8 @@ configuration file keys under `[inference]`.
 The model never sees the original file. Before each call,
 [`image_io.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/image_io.py)
 loads the image (rawpy for RAW, Pillow otherwise) and applies EXIF orientation. It flattens
-transparency onto white, downscales the image, and JPEG-encodes the bytes that go to the model. A
+transparency onto white, downscales the image, converts its colors to sRGB, and JPEG-encodes the
+bytes that go to the model. A HEIF photo in HDR (PQ or HLG) is tone-mapped, as an HDR video is. A
 full-resolution RAW or JPEG inflates token counts and slows inference for no benefit, so two flags
 bound the payload:
 

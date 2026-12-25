@@ -400,6 +400,99 @@ def test_an_iphone_heic_photo_is_prepared_for_the_model(tmp_path: Path) -> None:
     assert red > strong > max(green, blue)
 
 
+def _heif_still(
+    path: Path,
+    pixel: tuple[float, ...],
+    *,
+    transfer: int,
+    primaries: int = 9,
+) -> Path:
+    """Write a 10-bit HEIF of one gray, RGB, or RGBA signal level, with no ICC profile."""
+    values = np.full((48, 64, len(pixel)), pixel) * 65535
+    mode = {1: "L;16", 3: "RGB;16", 4: "RGBA;16"}[len(pixel)]
+    heif = pillow_heif.from_bytes(mode, (64, 48), values.astype(np.uint16).tobytes())
+    heif.save(
+        path,
+        quality=-1,
+        color_primaries=primaries,
+        transfer_characteristics=transfer,
+        matrix_coefficients=9,
+        full_range_flag=1,
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("transfer", "signal", "shown"),
+    [
+        (16, 0.58, 242),  # PQ at its reference white, which is the white of a normal photo
+        (18, 0.75, 242),  # HLG at its own
+        (1, 0.58, 148),  # a normal curve: the value stays as it is
+    ],
+)
+def test_an_hdr_heif_still_is_tone_mapped(
+    tmp_path: Path,
+    transfer: int,
+    signal: float,
+    shown: int,
+) -> None:
+    """A Canon (PQ) or Sony (HLG) .HIF reached the model flat, with its whites a mid gray."""
+    path = _heif_still(tmp_path / "IMG_0001.HIF", (signal,) * 3, transfer=transfer)
+
+    pixel = _decoded_pixel(prepare_image_for_agent(path))
+
+    assert pixel == pytest.approx((shown,) * 3, abs=_JPEG_TOLERANCE)
+
+
+@pytest.mark.parametrize(
+    ("primaries", "shown"),
+    [
+        (9, (219, 0, 41)),  # BT.2020
+        (12, (190, 33, 41)),  # Display P3
+        (1, (173, 46, 46)),  # BT.709, the model's own
+    ],
+)
+def test_an_hdr_still_is_read_in_the_gamut_it_names(
+    tmp_path: Path,
+    primaries: int,
+    shown: tuple[int, int, int],
+) -> None:
+    """
+    The same values are a deeper red in a wider gamut.
+
+    Gray is the same in all of them.
+    """
+    path = _heif_still(
+        tmp_path / "IMG_0001.HIF",
+        (0.5, 0.3, 0.3),
+        transfer=16,
+        primaries=primaries,
+    )
+
+    pixel = _decoded_pixel(prepare_image_for_agent(path))
+
+    assert pixel == pytest.approx(shown, abs=_JPEG_TOLERANCE)
+
+
+def test_a_monochrome_hdr_still_is_tone_mapped(tmp_path: Path) -> None:
+    """One 16-bit channel is scaled to 8 bits first, and must not lose the name of its curve."""
+    path = _heif_still(tmp_path / "IMG_0001.HIF", (0.58,), transfer=16)
+
+    pixel = _decoded_pixel(prepare_image_for_agent(path))
+
+    assert pixel == pytest.approx((242,) * 3, abs=_JPEG_TOLERANCE)
+
+
+@pytest.mark.parametrize(("alpha", "shown"), [(1.0, 125), (0.0, 255)])
+def test_an_hdr_still_keeps_its_transparency(tmp_path: Path, alpha: float, shown: int) -> None:
+    """The tone map takes three channels; the clear areas still go onto white."""
+    path = _heif_still(tmp_path / "cut-out.heic", (0.435, 0.435, 0.435, alpha), transfer=16)
+
+    pixel = _decoded_pixel(prepare_image_for_agent(path))
+
+    assert pixel == pytest.approx((shown,) * 3, abs=_JPEG_TOLERANCE)
+
+
 def test_a_lab_image_is_converted_as_color_not_as_alpha() -> None:
     """Lab's bands are L, A, and B: read as alpha, a mid-gray Lab image came out in false colors."""
     img = Image.new("LAB", (4, 4), (128, 128, 128))  # mid-gray: a and b at their neutral 128
@@ -491,6 +584,18 @@ def test_a_linear_16_bit_gray_scan_gets_its_profile_applied(mode: str) -> None:
     # Half the light is 128 as written, and about 188 in sRGB's curve.
     assert red == green == blue
     assert red > 180  # noqa: PLR2004 - sRGB's value for half the light, less rounding
+
+
+def test_an_icc_profile_wins_over_the_hdr_curve_a_still_also_names() -> None:
+    """The profile says exactly what the values mean, so the tone map must not run as well."""
+    still = Image.new("L", (8, 8), 148)
+    still.info["icc_profile"] = _gray_profile(gamma=0x0100)
+    still.info["nclx_profile"] = {"color_primaries": 9, "transfer_characteristics": 16}
+
+    shown = _shrink_then_convert(still, 640).getpixel((0, 0))
+
+    # 148 is 58% of the light, and 200 in sRGB's curve. Read as PQ, it would be 242.
+    assert shown == pytest.approx((200,) * 3, abs=2)
 
 
 @pytest.mark.parametrize(("mode", "pixel"), [("LA", (128, 255)), ("RGBa", (200, 40, 40, 255))])

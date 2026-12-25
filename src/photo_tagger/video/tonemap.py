@@ -5,7 +5,8 @@ A 10-bit HDR frame converted straight to 8-bit RGB looks flat and pale: its valu
 in a wider gamut, under a different curve. This module undoes that curve, puts the HDR reference
 white where SDR white is (ITU-R BT.2408), rolls off the brighter highlights, converts the BT.2020
 primaries to BT.709, and applies the BT.709 curve. It is plain numpy on tile-sized arrays, so it
-needs no FFmpeg filter (zscale) that a PyAV wheel may lack.
+needs no FFmpeg filter (zscale) that a PyAV wheel may lack. The image loader maps HDR HEIF stills
+with it too: they name their curve and primaries by the same numbers.
 """
 
 from typing import Literal

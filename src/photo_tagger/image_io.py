@@ -19,6 +19,7 @@ from photo_tagger.config import (
 )
 from photo_tagger.deflate_dng import MAX_PIXELS, open_deflate_dng
 from photo_tagger.errors import DngDecodeError, ImageDecodeError
+from photo_tagger.video.tonemap import hdr_transfer, source_gamut, tone_map
 
 
 def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.Image:
@@ -287,9 +288,29 @@ _PROFILE_MODES: frozendict[str, str] = frozendict(
 )
 
 
+def _hdr_to_sdr(img: Image.Image) -> Image.Image:
+    """
+    Tone-map an HDR HEIF still (PQ or HLG) as a video frame is, and leave any other image alone.
+
+    Canon and Sony cameras name the curve in the file's nclx color box, with no ICC profile. Read as
+    sRGB, the whites of such a photo are a mid gray and its colors pale.
+    """
+    nclx = img.info.get("nclx_profile") or {}
+    transfer = hdr_transfer(nclx.get("transfer_characteristics"))
+    if transfer is None:
+        return img
+    logger.info("tone_mapping_hdr_still", transfer=transfer)
+    # 257 takes 8 bits to 16, which the tone map reads: 255 becomes 65535.
+    rgb48 = np.asarray(img.convert("RGB")).astype(np.uint16) * 257
+    sdr = Image.fromarray(tone_map(rgb48, transfer, source_gamut(nclx.get("color_primaries"))))
+    if img.mode == "RGBA":
+        sdr.putalpha(img.getchannel("A"))
+    return sdr
+
+
 def _to_srgb(img: Image.Image) -> Image.Image:
     """
-    Convert an image with an embedded color profile to sRGB, which is what the model assumes.
+    Convert an image with an embedded color profile, or an HDR one, to sRGB, as the model assumes.
 
     The JPEG for the model has no profile, so a Display P3 phone photo or an Adobe RGB or ProPhoto
     export reached it with its numbers read as sRGB: washed out, and reds and greens shifted. A
@@ -297,8 +318,10 @@ def _to_srgb(img: Image.Image) -> Image.Image:
     """
     icc = img.info.get("icc_profile")
     mode = _PROFILE_MODES.get(img.mode)
-    if not icc or mode is None:
+    if mode is None:
         return img
+    if not icc:
+        return _hdr_to_sdr(img)
     try:
         source = ImageCms.ImageCmsProfile(BytesIO(icc))
         target = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
@@ -313,9 +336,9 @@ def _to_8bit_keeping_profile(img: Image.Image) -> Image.Image:
     """
     Bring a wide or float grayscale image to 8-bit L, and a gray one with alpha onto white.
 
-    Each keeps its embedded profile, which :func:`_to_srgb` reads next: its modes take only 8-bit L,
-    RGB, RGBA, and CMYK, so a linear-gamma 16-bit scan with a profile reached the model unconverted,
-    far too dark.
+    Each keeps its color profile (ICC, or the nclx values of a HEIF), which :func:`_to_srgb` reads
+    next: its modes take only 8-bit L, RGB, RGBA, and CMYK, so a linear-gamma 16-bit scan with a
+    profile reached the model unconverted, far too dark.
     """
     match img.mode:
         case mode if mode in _WIDE_GRAY_MODES:
@@ -331,8 +354,9 @@ def _to_8bit_keeping_profile(img: Image.Image) -> Image.Image:
             flat.paste(gray.getchannel("L"), mask=gray.getchannel("A"))
         case _:
             return img
-    if icc := img.info.get("icc_profile"):
-        flat.info["icc_profile"] = icc
+    for profile in ("icc_profile", "nclx_profile"):
+        if profile in img.info:
+            flat.info[profile] = img.info[profile]
     return flat
 
 

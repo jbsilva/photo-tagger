@@ -17,6 +17,8 @@ This file lists all notable changes to this project. The format follows the
   names no length, so it failed as cut short.
 - A video with a damaged stretch (a card error, a repaired recording) is tagged from the frames that
   still decode. One bad packet in an MP4 or a MOV failed the whole clip.
+- A HEIF photo in HDR (PQ from a Canon, HLG from a Sony) reaches the model in normal colors, as an
+  HDR video does. It came out flat and pale, its whites a mid gray.
 - A 12-bit grayscale TIFF reaches the model at its real brightness, and a 16-bit one that stores
   white as 0 as a positive. The first came out almost black, the second as a negative.
 - A video whose header mirrors the picture (a flip saved without a re-encode, some front cameras) is
