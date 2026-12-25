@@ -41,7 +41,8 @@ from gui_helpers import (
     _unwrapped,
     _viewer,
 )
-from PySide6.QtCore import QItemSelectionModel, QPoint, Qt
+from PySide6.QtCore import QItemSelectionModel, QPoint, QPointF, Qt
+from PySide6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -79,7 +80,7 @@ from photo_tagger.gui_state.selection import (
     SELECT_CHECK,
     SELECT_UNCHECK,
 )
-from photo_tagger.gui_state.viewer import MAX_ZOOM
+from photo_tagger.gui_state.viewer import MAX_ZOOM, ZOOM_STEP
 from photo_tagger.metadata import (
     FIELD_DESCRIPTION,
     FIELD_KEYWORDS,
@@ -2486,6 +2487,107 @@ def test_viewer_zoom_stops_at_the_ceiling(qapp: QApplication) -> None:
         for _ in range(30):
             dialog._zoom_by(1)  # noqa: SLF001
         assert dialog._zoom == MAX_ZOOM  # noqa: SLF001
+    finally:
+        dialog.close()
+
+
+def _wheel(dialog: viewer.ImageViewerDialog, dx: int, dy: int) -> None:
+    """Scroll by *dx* and *dy* over the photo with Ctrl held; 120 is one notch of a mouse wheel."""
+    event = QWheelEvent(
+        QPointF(5, 5),
+        QPointF(5, 5),
+        QPoint(),
+        QPoint(dx, dy),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.ScrollPhase.ScrollUpdate,
+        False,  # noqa: FBT003 - Qt's own "inverted" flag
+    )
+    QApplication.sendEvent(dialog._scroll.viewport(), event)  # noqa: SLF001
+
+
+def _pinch(dialog: viewer.ImageViewerDialog, value: float) -> QNativeGestureEvent:
+    """Send one step of a trackpad pinch over the photo: *value* is the change of its scale."""
+    event = QNativeGestureEvent(
+        Qt.NativeGestureType.ZoomNativeGesture,
+        QPointingDevice.primaryPointingDevice(),
+        2,
+        QPointF(5, 5),
+        QPointF(5, 5),
+        QPointF(5, 5),
+        value,
+        QPointF(),
+    )
+    QApplication.sendEvent(dialog._scroll.viewport(), event)  # noqa: SLF001
+    return event
+
+
+def test_viewer_zooms_by_how_far_the_scroll_went(qapp: QApplication) -> None:
+    """Each event of a trackpad was a whole notch, and one that moved nothing zoomed out."""
+    dialog = _viewer(qapp)
+    try:
+        fitted = dialog._zoom  # noqa: SLF001
+        _wheel(dialog, 0, 0)  # the empty first and last event of a gesture
+        _wheel(dialog, 40, 0)  # sideways
+        QApplication.processEvents()
+        assert dialog._zoom == fitted  # noqa: SLF001
+        assert dialog._fit_to_window  # noqa: SLF001
+
+        dialog._set_zoom(1.0)  # noqa: SLF001
+        for _ in range(60):
+            _wheel(dialog, 0, 2)
+        QApplication.processEvents()
+        assert dialog._zoom == pytest.approx(ZOOM_STEP)  # noqa: SLF001 - 120 units, one notch
+
+        _wheel(dialog, 0, -120)
+        QApplication.processEvents()
+        assert dialog._zoom == pytest.approx(1.0)  # noqa: SLF001
+    finally:
+        dialog.close()
+
+
+def test_viewer_follows_a_trackpad_pinch(qapp: QApplication) -> None:
+    """The guide promises the pinch, and it did nothing."""
+    dialog = _viewer(qapp)
+    try:
+        dialog._set_zoom(1.0)  # noqa: SLF001
+        assert _pinch(dialog, 0.5).isAccepted()
+        _pinch(dialog, 0.2)
+        QApplication.processEvents()
+        assert dialog._zoom == pytest.approx(1.5 * 1.2)  # noqa: SLF001
+        assert dialog._canvas.pixmap().width() == 720  # noqa: SLF001, PLR2004 - 400 x 1.8
+    finally:
+        dialog.close()
+
+
+def test_viewer_draws_a_burst_of_zoom_events_once(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scaling a large photo again for each small event made the zoom lag behind the fingers."""
+    dialog = _viewer(qapp)
+    try:
+        dialog._set_zoom(1.0)  # noqa: SLF001
+        drawn: list[float] = []
+        monkeypatch.setattr(dialog, "_apply_zoom", drawn.append)
+        for _ in range(20):
+            _pinch(dialog, 0.01)
+        QApplication.processEvents()
+        assert drawn == [pytest.approx(1.01**20)]
+    finally:
+        dialog.close()
+
+
+def test_viewer_button_wins_over_a_zoom_not_drawn_yet(qapp: QApplication) -> None:
+    """The last thing the user did decides what is shown."""
+    dialog = _viewer(qapp)
+    try:
+        _pinch(dialog, 0.5)
+        dialog._fit()  # noqa: SLF001
+        fitted = dialog._zoom  # noqa: SLF001
+        QApplication.processEvents()
+        assert dialog._zoom == fitted  # noqa: SLF001
+        assert dialog._fit_to_window  # noqa: SLF001
     finally:
         dialog.close()
 

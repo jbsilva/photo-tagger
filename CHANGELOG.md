@@ -260,6 +260,8 @@ This file lists all notable changes to this project. The format follows the
   the next arrow key started from the top.
 - GUI: a folder that you collapse in the list stays collapsed. **Check All**, a search, and each
   photo that a folder watch added opened it again.
+- GUI: the photo viewer zooms with the trackpad pinch, which did nothing, and Ctrl+scroll zooms by
+  how far you scroll. Each small move was a whole step, and a sideways one zoomed out.
 - GUI: a grid whose photos are all removed stops decoding their thumbnails. It kept a CPU busy until
   another folder opened.
 - Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow

@@ -14,6 +14,10 @@ MAX_ZOOM = 8.0
 ZOOM_STEP = 1.25
 
 
+# What Qt reports for one notch of a mouse wheel, in eighths of a degree. A trackpad sends less.
+WHEEL_NOTCH = 120
+
+
 def clamp_zoom(zoom: float) -> float:
     """Hold a zoom factor inside the viewer's usable range."""
     return min(MAX_ZOOM, max(MIN_ZOOM, zoom))
@@ -34,8 +38,12 @@ def fit_zoom(image: tuple[int, int], viewport: tuple[int, int]) -> float:
     return clamp_zoom(min(1.0, view_width / width, view_height / height))
 
 
-def step_zoom(zoom: float, notches: int) -> float:
-    """Move *zoom* by *notches* steps in or out (negative zooms out), clamped to the range."""
+def step_zoom(zoom: float, notches: float) -> float:
+    """
+    Move *zoom* by *notches* steps in or out (negative zooms out), clamped to the range.
+
+    A trackpad scrolls by a part of a notch at a time; the parts add up to the same zoom.
+    """
     return clamp_zoom(zoom * ZOOM_STEP**notches)
 
 

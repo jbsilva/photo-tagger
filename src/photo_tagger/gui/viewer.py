@@ -4,14 +4,16 @@
 
 lazy from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 
 # QKeyEvent only annotates the keyPressEvent override below, but it is imported at runtime on
-# purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
+# purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override. The
+# event types that _handle_viewport matches come from the same kind of call.
 from PySide6.QtGui import (
     QKeyEvent,
     QKeySequence,
     QMouseEvent,
+    QNativeGestureEvent,
     QPixmap,
     QResizeEvent,
     QShortcut,
@@ -31,6 +33,7 @@ from PySide6.QtWidgets import (
 from photo_tagger.gui.common import CLOSE_LABEL
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.viewer import (
+    WHEEL_NOTCH,
     anchored_scroll,
     clamp_zoom,
     fit_zoom,
@@ -59,6 +62,14 @@ class ImageViewerDialog(QDialog):
         self.setWindowTitle(path.name)
         self._source = pixmap
         self._zoom = 1.0
+        # The zoom asked for, which a gesture moves ahead of the one drawn. A gesture sends many
+        # small events, and scaling a large photo for each of them would lag behind the fingers:
+        # the timer draws once, after the events at hand.
+        self._aim = 1.0
+        self._draw_timer = QTimer(self)
+        self._draw_timer.setSingleShot(True)
+        self._draw_timer.setInterval(0)
+        self._draw_timer.timeout.connect(lambda: self._set_zoom(self._aim))
         # While true, a window resize refits the photo. Any explicit zoom turns it off, so the
         # user's chosen magnification survives resizing (and entering full screen).
         self._fit_to_window = True
@@ -173,14 +184,22 @@ class ImageViewerDialog(QDialog):
 
     def _zoom_by(self, notches: int) -> None:
         """Zoom one or more notches in (positive) or out (negative) about the viewport center."""
-        self._set_zoom(step_zoom(self._zoom, notches))
+        self._set_zoom(step_zoom(self._aim, notches))
+
+    def _aim_zoom(self, zoom: float) -> None:
+        """Ask for *zoom* from a gesture, drawn once its events at hand are handled."""
+        zoom = clamp_zoom(zoom)
+        if zoom != self._aim:  # a sideways or an empty move leaves fit-to-window on
+            self._aim = zoom
+            self._draw_timer.start()
 
     def _apply_zoom(self, zoom: float) -> None:
         """Rescale the original pixmap to *zoom* and keep the viewport centered where it was."""
+        self._draw_timer.stop()
         if self._source.isNull():
             return
         factor = zoom / self._zoom if self._zoom else 1.0
-        self._zoom = zoom
+        self._zoom = self._aim = zoom
         scaled = self._source.scaled(
             max(1, round(self._source.width() * zoom)),
             max(1, round(self._source.height() * zoom)),
@@ -201,6 +220,8 @@ class ImageViewerDialog(QDialog):
         """Let the viewport's own handler run only for what the viewer does not claim."""
         if watched is not self._scroll.viewport() or not self._handle_viewport(event):
             return super().eventFilter(watched, event)
+        # Qt offers a gesture or a wheel event that nobody accepted to the parent widgets as well.
+        event.accept()
         return True
 
     def _handle_viewport(self, event: QEvent) -> bool:
@@ -213,7 +234,12 @@ class ImageViewerDialog(QDialog):
         kind = event.type()
         match event:
             case QWheelEvent() if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                self._zoom_by(1 if event.angleDelta().y() > 0 else -1)
+                # By how far it went: a trackpad sends many small moves, and empty ones around them.
+                self._aim_zoom(step_zoom(self._aim, event.angleDelta().y() / WHEEL_NOTCH))
+            case QNativeGestureEvent() if (
+                event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture
+            ):
+                self._aim_zoom(self._aim * (1 + event.value()))
             case QMouseEvent() if kind == QEvent.Type.MouseButtonDblClick:
                 self._toggle_fit()
             case QMouseEvent() if (

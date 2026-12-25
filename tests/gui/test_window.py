@@ -129,6 +129,7 @@ def test_a_rebuild_replaces_every_indexed_row(window: gui.MainWindow, tmp_path: 
         (main_window, "QDragEnterEvent"),
         (main_window, "QDropEvent"),
         (viewer, "QKeyEvent"),
+        (viewer, "QNativeGestureEvent"),
         (widgets, "QMouseEvent"),
     ],
 )

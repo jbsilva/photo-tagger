@@ -2974,6 +2974,8 @@ def test_step_zoom_moves_one_notch_each_way() -> None:
     assert step_zoom(1.0, 1) == ZOOM_STEP
     assert step_zoom(1.0, -1) == pytest.approx(1 / ZOOM_STEP)
     assert step_zoom(step_zoom(1.0, 1), -1) == pytest.approx(1.0)
+    assert step_zoom(step_zoom(1.0, 0.5), 0.5) == pytest.approx(ZOOM_STEP)
+    assert step_zoom(1.0, 0) == 1.0
 
 
 def test_step_zoom_stops_at_the_limits() -> None:
