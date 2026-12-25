@@ -2762,6 +2762,17 @@ def test_read_keyword_sets_with_no_paths_reads_nothing(tmp_path: Path) -> None:
         assert read_keyword_sets([tmp_path / "gone.cr3"]) == {tmp_path / "gone.cr3": KeywordSet()}
 
 
+def test_show_reads_the_same_tags_in_the_same_order_as_a_run() -> None:
+    """Show answers which value a run keeps, so its first tag must be the run's first tag too."""
+    shown = {spec.label: spec.tags for spec in SHOWN_FIELDS}
+    read = {spec.name: spec.read_tags for spec in (*CAPTION_FIELDS, *KEYWORD_VIEWS)}
+
+    assert shown["Title"] == read["title"]
+    assert shown["Description"] == read["description"]
+    assert shown["Keywords"] == read["subject"]
+    assert shown["Hierarchy"] == read["hierarchical"]
+
+
 def test_read_fields_says_why_when_exiftool_cannot_run(tmp_path: Path) -> None:
     """A broken ExifTool is a reason to print, rather than an error raised into the command."""
     image = tmp_path / "img.jpg"
