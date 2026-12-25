@@ -116,9 +116,12 @@ parsed and written.
 If the model returns something that fails schema validation (a malformed payload, an over-long
 field), pydantic-ai retries the call. `--retries` (env var `PHOTO_TAGGER_RETRIES`, default `5`) sets
 the number of retries, so a photo gets up to `--retries` + 1 attempts. `--timeout-seconds` applies
-to each model request, not to the whole photo. When a request times out, the retry logic steps in.
-`analyze_image_with_ai()` runs the agent and returns an `InferenceResult` carrying the validated
-metadata plus token usage and wall-clock seconds.
+to each model request, not to the whole photo. `--retries` does not cover a timeout: the OpenAI SDK
+sends a request that timed out once more, and then the photo fails this pass and waits for the
+[retry pass](pipeline.md#retry-pass), which does the same. A server that never answers thus costs
+about four times the timeout per photo. For a slow model, raise `--timeout-seconds`, not
+`--retries`. `analyze_image_with_ai()` runs the agent and returns an `InferenceResult` carrying the
+validated metadata plus token usage and wall-clock seconds.
 
 !!! warning "Keyword cap is silent, length caps trigger retries"
 
@@ -131,12 +134,12 @@ metadata plus token usage and wall-clock seconds.
 These flags shape how the model generates each response. All have env-var equivalents and
 configuration file keys under `[inference]`.
 
-| Flag                  | Env var                          | Default | Effect                                            |
-| --------------------- | -------------------------------- | ------- | ------------------------------------------------- |
-| `--temperature`       | `PHOTO_TAGGER_TEMPERATURE`       | `0.2`   | Sampling temperature (lower is more focused).     |
-| `--max-tokens`        | `PHOTO_TAGGER_MAX_TOKENS`        | `1200`  | Maximum tokens to generate per image.             |
-| `--frequency-penalty` | `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`   | Penalizes repeated tokens to avoid loops.         |
-| `--timeout-seconds`   | `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`  | Timeout of one model request (feeds the retries). |
+| Flag                  | Env var                          | Default | Effect                                             |
+| --------------------- | -------------------------------- | ------- | -------------------------------------------------- |
+| `--temperature`       | `PHOTO_TAGGER_TEMPERATURE`       | `0.2`   | Sampling temperature (lower is more focused).      |
+| `--max-tokens`        | `PHOTO_TAGGER_MAX_TOKENS`        | `1200`  | Maximum tokens to generate per image.              |
+| `--frequency-penalty` | `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`   | Penalizes repeated tokens to avoid loops.          |
+| `--timeout-seconds`   | `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`  | Timeout of one model request (not in `--retries`). |
 
 ## Keeping token use low
 
