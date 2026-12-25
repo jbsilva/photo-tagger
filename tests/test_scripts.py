@@ -256,3 +256,72 @@ def test_dev_setup_warns_about_an_exiftool_photo_tagger_refuses(
         check=True,
     )
     assert (f"needs ExifTool {MINIMUM_EXIFTOOL_VERSION} or later" in result.stdout) == warned
+
+
+def _check_installed_package(tmp_path: Path, module: str) -> subprocess.CompletedProcess[str]:
+    """Run check_wheel on a stand-in for the installed package, which holds *module*."""
+    package = tmp_path / "photo_tagger"
+    package.mkdir(exist_ok=True)
+    (package / "__init__.py").touch()
+    (package / "reader.py").write_text(module, encoding="utf-8")
+    return subprocess.run(  # noqa: S603 - fixed command, no untrusted input.
+        [sys.executable, str(_SCRIPTS / "check_wheel.py")],
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("statement", ["import", "lazy import"])
+def test_check_wheel_names_a_package_that_the_install_does_not_bring(
+    tmp_path: Path,
+    statement: str,
+) -> None:
+    """A lazy import of a dev-only package loads fine, and crashed only the user's first call."""
+    result = _check_installed_package(tmp_path, f"{statement} only_in_the_dev_group\n")
+
+    assert result.returncode == 1
+    assert "photo_tagger.reader: " in result.stderr
+    assert "only_in_the_dev_group" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "lazy from email.moved_away import Message",
+        "lazy import email.moved_away",
+        "lazy from email import moved_away",
+    ],
+)
+def test_check_wheel_names_what_a_package_no_longer_has(tmp_path: Path, statement: str) -> None:
+    """The install takes the newest dependencies, and one can have moved a module or a class."""
+    result = _check_installed_package(tmp_path, f"{statement}\n")
+
+    assert result.returncode == 1
+    assert "photo_tagger.reader: " in result.stderr
+    assert "email.moved_away" in result.stderr
+
+
+def test_check_wheel_passes_a_complete_package_without_the_extras(tmp_path: Path) -> None:
+    """The window needs PySide6, which a plain install lacks, so its modules are not imported."""
+    for name in ("gui/window.py", "resources/icon.svg", "locale/pt_BR/LC_MESSAGES/photo_tagger.mo"):
+        file = tmp_path / "photo_tagger" / name
+        file.parent.mkdir(parents=True)
+        file.write_text("import not_in_a_plain_install\n", encoding="utf-8")
+
+    result = _check_installed_package(tmp_path, "lazy import av\nlazy import email.message\n")
+
+    assert (result.returncode, result.stderr) == (0, "")
+    assert "is complete" in result.stdout
+
+
+def test_check_wheel_names_the_data_files_that_the_build_left_out(tmp_path: Path) -> None:
+    """Without them the window has no icons and no Portuguese, and nothing else says so."""
+    result = _check_installed_package(tmp_path, "lazy import av\n")
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        "missing file: resources/icon.svg",
+        "missing file: locale/pt_BR/LC_MESSAGES/photo_tagger.mo",
+    ]
