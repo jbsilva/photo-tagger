@@ -145,6 +145,15 @@ def test_load_skip_list_exits_on_io_error(tmp_path: Path) -> None:
         load_skip_list(unreadable)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_skip_list_that_cannot_be_reached_is_not_a_missing_one(tmp_path: Path) -> None:
+    """``Path.exists`` is False for any error, so the photos on the list were tagged again."""
+    skip_file = tmp_path / "skip.txt"
+    skip_file.symlink_to(skip_file)  # a loop: there, but every access fails, as on a sick share
+    with pytest.raises(DiscoveryError):
+        load_skip_list(skip_file)
+
+
 def test_filter_skipped_files_supports_name_and_path(tmp_path: Path) -> None:
     """Both bare filenames and full paths in the skip list match."""
     a = tmp_path / "a.cr3"

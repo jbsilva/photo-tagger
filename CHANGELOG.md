@@ -38,6 +38,10 @@ This file lists all notable changes to this project. The format follows the
 - `watch -r` logs a symlinked folder that it does not follow once, not at every poll.
 - `watch` and the window's **Watch Folder** tag a new photo that reuses the name of one you moved
   away; they ignored it for as long as they ran.
+- `watch` keeps running when it cannot read the `--skip-from` list for a moment. It tries the photos
+  again later. A list that it cannot read at the start stops it, before `--csv-file` is replaced.
+- A `--skip-from` list behind a read error of its folder or share stops the run; it counted as
+  missing, and the photos on it were tagged again.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

@@ -53,7 +53,7 @@ from photo_tagger.cli.telemetry import (
     show_notice_if_due,
 )
 from photo_tagger.config import VIDEO_EXTENSIONS, is_video
-from photo_tagger.discovery import parse_extensions, skip_live_photos
+from photo_tagger.discovery import load_skip_list, parse_extensions, skip_live_photos
 from photo_tagger.errors import (
     BatchError,
     PhotoTaggerError,
@@ -166,6 +166,10 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
     newer_than = cli_run.parse_filter_date(run.filter_.newer_than, flag="--newer-than")
     older_than = cli_run.parse_filter_date(run.filter_.older_than, flag="--older-than")
     cli_run.validate_date_window(newer_than, older_than)
+    if run.artifacts.skip_from is not None:
+        # Each batch reads the list again, and one it cannot read is tried later. Here that is a
+        # mistake to report now, before the setup replaces the CSV report of the last run.
+        load_skip_list(run.artifacts.skip_from, appended_to=run.artifacts.append_to_skip_file)
     with cli_run.build_run_setup(run, beacons, open_initial_journal=False) as setup:
         setup.share_answers_across_batches()
         _watch_batches(run, watch_config, setup, newer_than=newer_than, older_than=older_than)
@@ -224,7 +228,7 @@ def _tag_watch_batch(
     *,
     live_photos_skipped: int = 0,
 ) -> int:
-    """Tag one settled batch; return how many photos it tagged, and survive a failed batch."""
+    """Tag one settled batch; return how many photos it tagged, and survive those that failed."""
     # Each batch is its own run to undo: a watch left running all week must not fold a
     # month of imports into one journal.
     setup.start_journal()
@@ -241,15 +245,6 @@ def _tag_watch_batch(
             return 0
         _offer_failed_photos_again(image_files, exc.totals, watcher)
         return exc.totals.success
-    except ExifToolTooOldError:
-        raise  # no later batch can do better: the watch would offer these photos for ever
-    except PhotoTaggerError as exc:
-        # A batch that could not run at all (a provider gone for a while, a folder that
-        # could not be read) is the same: the watch waits for the next photo. Its photos
-        # come back in a later batch, or they would wait for the next start of the watch.
-        logger.error("watch_batch_failed", error=str(exc), retry_photos=len(image_files))
-        watcher.retry_later(image_files)
-        return 0
     return len(image_files)
 
 
@@ -285,18 +280,29 @@ def _watch_batches(
         )
         named = cli_run.named_files(inputs)
         for batch in watcher:
-            settled, skipped = (
-                (batch, 0) if run.video.video_live_photos else skip_live_photos(batch, keep=named)
-            )
-            image_files = cli_run.filter_batch(
-                settled,
-                run,
-                newer_than=newer_than,
-                older_than=older_than,
-            )
-            if not image_files:
-                continue
-            batches += 1
-            tagged += _tag_watch_batch(image_files, setup, watcher, live_photos_skipped=skipped)
+            try:
+                settled, skipped = (
+                    (batch, 0)
+                    if run.video.video_live_photos
+                    else skip_live_photos(batch, keep=named)
+                )
+                image_files = cli_run.filter_batch(
+                    settled,
+                    run,
+                    newer_than=newer_than,
+                    older_than=older_than,
+                )
+                if not image_files:
+                    continue
+                batches += 1
+                tagged += _tag_watch_batch(image_files, setup, watcher, live_photos_skipped=skipped)
+            except ExifToolTooOldError:
+                raise  # no later batch can do better: the watch would offer these photos for ever
+            except PhotoTaggerError as exc:
+                # A batch that could not run at all (a provider gone for a while, a skip list that
+                # could not be read) must not end the watch either. Its photos come back in a later
+                # batch, or they would wait for the next start of the watch.
+                logger.error("watch_batch_failed", error=str(exc), retry_photos=len(batch))
+                watcher.retry_later(batch)
     except KeyboardInterrupt:
         logger.info("watch_stopped_by_user", batches=batches, photos=tagged)

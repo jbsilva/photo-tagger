@@ -368,15 +368,16 @@ def load_skip_list(skip_file: Path, *, appended_to: Path | None = None) -> set[s
     it. Any other missing file is most likely a typo, which would tag the whole library again, so
     it gets a warning.
     """
-    if not skip_file.exists():
+    try:
+        # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
+        content = skip_file.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        # Not a check with exists() first: that is False for a read error of the share as well.
         if appended_to is not None and skip_file.absolute() == appended_to.absolute():
             logger.info("skip_file_missing_treated_as_empty", file=str(skip_file))
         else:
             logger.warning("skip_file_missing_nothing_skipped", file=str(skip_file))
         return set()
-    try:
-        # utf-8-sig: a BOM would be read as part of the first name, which would then match no photo.
-        content = skip_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         logger.error("skip_file_read_failed", file=str(skip_file), error=str(exc))
         raise DiscoveryError(str(exc)) from exc

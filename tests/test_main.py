@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
-lazy from collections.abc import Generator, Iterator
+lazy from collections.abc import Generator, Iterable, Iterator
 
 import cyclopts
 import pytest
@@ -67,6 +67,7 @@ from photo_tagger.vocabulary.trim import (
     KeywordCensus,
     TrimResult,
 )
+from photo_tagger.watch import watch_batches
 
 
 @pytest.fixture(autouse=True)
@@ -2658,6 +2659,66 @@ def test_watch_offers_the_photos_of_a_batch_that_could_not_run_again(tmp_path: P
         _run_app(["watch", "--input", str(inbox)])
 
     assert calls == [[first], [first]]
+
+
+def test_watch_outlives_a_skip_list_it_cannot_read_for_a_moment(tmp_path: Path) -> None:
+    """An editor that saved the list in UTF-16 as a photo landed ended the watch overnight."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    first = _settled_photo(inbox / "a.cr3")
+    skip_file = tmp_path / "skip.txt"
+    skip_file.write_text("skipped.cr3\n", encoding="utf-8")
+    calls: list[list[Path]] = []
+
+    def break_list_after_first(image_files: list[Path], *_args: object, **_kwargs: object) -> None:
+        calls.append(list(image_files))
+        if len(calls) == 1:
+            skip_file.write_bytes("skipped.cr3\n".encode("utf-16"))
+            _settled_photo(inbox / "b.cr3")
+            _settled_photo(inbox / "skipped.cr3")
+
+    class RepairedBeforeRetry(watch_batches):
+        def retry_later(self, paths: Iterable[Path]) -> None:
+            skip_file.write_text("skipped.cr3\n", encoding="utf-8")
+            super().retry_later(paths)
+
+    def bounded(*args: Any, **kwargs: Any) -> watch_batches:  # noqa: ANN401 - passthrough shim
+        kwargs["interval_seconds"] = 0
+        kwargs["settle_seconds"] = 0
+        return RepairedBeforeRetry(*args, max_polls=8, retry_delay_seconds=0, **kwargs)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch", side_effect=break_list_after_first),
+        patch.object(cli_watch, "watch_batches", side_effect=bounded),
+    ):
+        _run_app(["watch", "--input", str(inbox), "--skip-from", str(skip_file)])
+
+    assert calls == [[first], [inbox / "b.cr3"]]
+
+
+def test_watch_refuses_an_unreadable_skip_list_at_the_start(tmp_path: Path) -> None:
+    """It stops before the report of the last run is replaced, not when the first photo lands."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    skip_file = tmp_path / "skip.txt"
+    skip_file.write_bytes("a.cr3\n".encode("utf-16"))
+    report = tmp_path / "report.csv"
+    report.write_text("the last run", encoding="utf-8")
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.app(
+            ["watch", "-i", str(inbox), "--skip-from", str(skip_file), "--csv-file", str(report)],
+        )
+
+    assert stopped.value.code == 1
+    assert report.read_text(encoding="utf-8") == "the last run"
 
 
 def test_watch_stops_after_an_interrupted_batch(tmp_path: Path) -> None:

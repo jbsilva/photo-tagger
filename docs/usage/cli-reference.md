@@ -859,8 +859,10 @@ Four behaviors worth knowing:
     turn. The watch tries a failed photo again after 5 minutes, and the wait doubles after each
     failure, up to one hour. After 8 more tries, the log names the photo and the watch leaves it
     alone. A photo that can never succeed, such as a file that is not an image, is not tried again.
-    Scanning is a plain directory listing rather than a filesystem-event API, so it behaves the same
-    on every platform and over network shares.
+    The watch reads the `--skip-from` list again for each batch. If it cannot read the list, it tags
+    nothing from that batch and tries its photos again after 5 minutes. Scanning is a plain
+    directory listing rather than a filesystem-event API, so it behaves the same on every platform
+    and over network shares.
 
 ## Undoing a run
 
