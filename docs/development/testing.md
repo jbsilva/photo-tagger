@@ -170,8 +170,9 @@ uv run poe record-exiftool-fixtures
 The project tests the optional desktop GUI in two layers. As a result, the suite stays green whether
 or not you installed the `gui` extra:
 
-- `tests/test_gui_state.py` covers the Qt-free logic in the `gui_state` package. It imports no
-    PySide6, so it always runs and counts toward coverage like any other module.
+- `tests/test_gui_state_*.py` cover the Qt-free logic in the `gui_state` package, one file per
+    module. They import no PySide6, so they always run and count toward coverage like the tests of
+    any other module.
 - `tests/gui/` exercises the real window and workers, one file per area. Each file calls
     `pytest.importorskip("PySide6")`. If the extra is absent, pytest skips the folder. The tests use
     Qt's `offscreen` platform to build widgets without a display server. The main CI test job does
