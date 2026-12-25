@@ -320,16 +320,16 @@ class FolderGrid(QWidget):
                 del self._thumbs[key]
 
     def close_folder(self) -> None:
-        """Forget the folder shown, once nothing of it is left in the list."""
+        """Empty the grid and stop its thumbnails, once nothing of the folder is in the list."""
+        self.stop_thumbs()
+        self._list.clear()
+        self._cells = {}
         self._folder = None
 
     def clear(self) -> None:
         """Empty the grid and every thumbnail with it, for a list that was cleared."""
-        self.stop_thumbs()
+        self.close_folder()
         self._thumbs.clear()
-        self._list.clear()
-        self._cells = {}
-        self._folder = None
 
     def forget(self, key: str) -> None:
         """Drop the thumbnail of a photo that left the list."""

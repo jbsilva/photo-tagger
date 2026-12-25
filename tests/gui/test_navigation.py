@@ -1423,6 +1423,44 @@ def test_stopping_thumbnails_does_not_block_on_a_slow_decode(
         detached.wait(5000)
 
 
+@pytest.mark.parametrize("left", [[], ["z.jpg"]], ids=["all removed", "one left"])
+def test_removing_the_photos_of_the_open_grid_stops_their_thumbnails(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    left: list[str],
+) -> None:
+    """A folder of RAW files went on decoding until another folder opened."""
+    decoding, release = threading.Event(), threading.Event()
+    decoded: list[str] = []
+
+    def slow_decode(path: Path, **_kwargs: object) -> SimpleNamespace:
+        decoded.append(path.name)
+        decoding.set()
+        release.wait(10.0)
+        return SimpleNamespace(data=b"")
+
+    _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
+    names = ["a.jpg", "b.jpg", *left]
+    files = {name: _jpeg(tmp_path / name) for name in names}
+    _add_dir(window, files)
+    grid = window._folder_grid  # noqa: SLF001
+    for name in left:  # its thumbnail is there, so nothing is left to decode after the removal
+        grid._on_thumb_ready(str(files[name]), files[name].read_bytes())  # noqa: SLF001
+    _select(window, window._tree.topLevelItem(0))  # noqa: SLF001 - opens the grid, starts the job
+    thread = grid._thumbs_job.thread  # noqa: SLF001
+    try:
+        assert decoding.wait(5.0), "the worker never reached the decode"
+        window.library.remove_items([str(files["a.jpg"]), str(files["b.jpg"])])
+        assert grid._thumbs_job.thread is None  # noqa: SLF001
+    finally:
+        release.set()
+        thread.wait(5000)
+
+    assert decoded == ["a.jpg"]
+    assert _grid_order(window) == left
+
+
 def test_grid_sorts_by_name_by_default(
     window: gui.MainWindow,
     tmp_path: Path,
