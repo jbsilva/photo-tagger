@@ -131,6 +131,8 @@ This file lists all notable changes to this project. The format follows the
   also when the RAW is saved first. The JPEG's went into the shared sidecar, which hid it.
 - GUI: a long save keeps a copyright notice that another app gave a later photo in the meantime. It
   read the notices of all photos at its start, and wrote yours over the new one.
+- GUI: a save of a photo that you generated but never opened writes its title and description when
+  only a sidecar that the save leaves alone holds them. It skipped both, unlike `tag`.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
   with each try.
 - A JPEG keeps the creator and the copyright notice of its RAW in the sidecar the two share, also

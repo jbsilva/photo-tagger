@@ -448,6 +448,7 @@ class GenerateWorker(QObject):
             location_tags=dict(context.location_tags),
             gps_position=context.gps_position,
             existing_copyright=context.existing_copyright,
+            existing_captions=dict(context.captions) or None,
             from_cache=analysis.from_cache,
             replayed=analysis.replayed,
             input_tokens=inference.input_tokens,

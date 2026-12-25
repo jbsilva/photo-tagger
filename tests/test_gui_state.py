@@ -2309,6 +2309,35 @@ def test_build_save_job_ignores_a_caption_only_in_a_sidecar_it_does_not_write() 
     assert build_save_job(item, replace(options, sidecar_mode="all")).title is None
 
 
+@pytest.mark.parametrize(
+    ("captions", "saved"),
+    [
+        ({FIELD_TITLE: [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)]}, "New Title"),
+        (None, None),  # which file holds the title is not known, so it is kept
+    ],
+)
+def test_a_proposal_says_which_file_holds_the_caption_of_a_photo_never_opened(
+    captions: dict[str, list[CaptionValue]] | None,
+    saved: str | None,
+) -> None:
+    """The JPEG of a pair got no title unless the photo had been opened before the save."""
+    item = PhotoItem(path=Path("/photos/a.jpg"))
+    proposal = Proposal(
+        path=item.path,
+        existing_title="RAW Title",
+        existing_description=None,
+        existing_keywords=KeywordSet(),
+        title="New Title",
+        description="New caption.",
+        keywords=[],
+        existing_captions=captions,
+    )
+    apply_proposal(item, proposal)
+
+    options = SaveOptions(overwrite_title=False, sidecar_mode="raw")
+    assert build_save_job(item, options).title == saved
+
+
 def test_build_save_job_trusts_the_disk_value_after_a_save_changed_it() -> None:
     """The per-file read is from before the save, so the value the save left wins."""
     item = _proposed_item()
@@ -3111,6 +3140,33 @@ def test_a_save_that_keeps_no_caption_does_not_look_for_sidecars(
     job = build_save_job(item, options)
 
     assert job.title == ("Heron" if options.write_title else None)
+
+
+def test_a_generated_photo_without_captions_is_not_looked_at_before_its_save(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With Overwrite off, every photo of a big run is asked, and most of them hold no caption."""
+
+    def look(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("the save looked at the disk")
+
+    monkeypatch.setattr("photo_tagger.gui_state.saving.plan_writes", look)
+    item = PhotoItem(path=Path("/share/a.cr3"))
+    proposal = Proposal(
+        path=item.path,
+        existing_title=None,
+        existing_description=None,
+        existing_keywords=KeywordSet(),
+        title="Heron",
+        description="A heron.",
+        keywords=[],
+        existing_captions={FIELD_TITLE: [], FIELD_DESCRIPTION: []},
+    )
+    apply_proposal(item, proposal)
+
+    job = build_save_job(item, SaveOptions(overwrite_title=False, overwrite_description=False))
+
+    assert (job.title, job.description) == ("Heron", "A heron.")
 
 
 def test_save_selected_finishes_a_clear_that_reached_only_the_sidecar() -> None:

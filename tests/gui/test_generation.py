@@ -86,6 +86,8 @@ from photo_tagger.gui_state.usage import (
 from photo_tagger.gui_state.vocabulary import HarmonizeResult
 from photo_tagger.metadata import (
     FIELD_TITLE,
+    SOURCE_SIDECAR,
+    CaptionValue,
     ImageContext,
 )
 from photo_tagger.models import InferenceResult, KeywordSet
@@ -646,6 +648,28 @@ def test_worker_reports_a_single_file_failure(
     worker.run()
 
     assert failed == ["/a.jpg"]
+
+
+@pytest.mark.parametrize(
+    "captions",
+    [{FIELD_TITLE: [CaptionValue(value="RAW Title", source=SOURCE_SIDECAR)]}, None],
+)
+def test_a_proposal_carries_which_file_holds_each_caption(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    captions: dict[str, list[CaptionValue]] | None,
+) -> None:
+    """A context with no captions by file is "not read", not "no file holds one"."""
+    services = _stub_generation(monkeypatch)
+    context = ImageContext(existing_title="RAW Title", captions=captions or {})
+    _patch_gui(monkeypatch, "read_image_context", lambda _p, **_kwargs: context)
+    proposals: list[Proposal] = []
+    worker = workers.GenerateWorker("lmstudio", "m", None, [Path("/a.jpg")], services=services)
+    worker.file_done.connect(proposals.append)
+
+    worker.run()
+
+    assert [proposal.existing_captions for proposal in proposals] == [captions]
 
 
 def test_generate_current_targets_only_the_open_photo(

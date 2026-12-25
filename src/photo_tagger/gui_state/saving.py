@@ -270,11 +270,18 @@ def _files_decide_captions(item: PhotoItem, options: SaveOptions) -> bool:
     thousands of photos froze it.
     """
     return item.caption_sources_read and any(
-        write and (not overwrite or (not text and name in item.fields_to_save))
-        for name, text, write, overwrite in (
-            (FIELD_TITLE, item.title, options.write_title, options.overwrite_title),
+        on_disk and write and (not overwrite or (not text and name in item.fields_to_save))
+        for name, on_disk, text, write, overwrite in (
+            (
+                FIELD_TITLE,
+                item.disk.title,
+                item.title,
+                options.write_title,
+                options.overwrite_title,
+            ),
             (
                 FIELD_DESCRIPTION,
+                item.disk.description,
                 item.description,
                 options.write_description,
                 options.overwrite_description,

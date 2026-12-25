@@ -246,6 +246,9 @@ class Proposal:
     location_tags: dict[str, str] = field(default_factory=dict)
     gps_position: str | None = None
     existing_copyright: str | None = None
+    # Which file holds each title and description, or None when that was not read. An empty dict
+    # would say that no file holds one, and a save would then write over a caption it must keep.
+    existing_captions: dict[str, list[CaptionValue]] | None = None
     from_cache: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
@@ -310,6 +313,9 @@ def apply_proposal(
         copyright=proposal.existing_copyright,
     )
     item.loaded = True
+    if proposal.existing_captions is not None:
+        item.existing_caption_sources = proposal.existing_captions
+        item.caption_sources_read = True
     # Generation reads the photo strictly, so a proposal proves the metadata is readable now. A
     # failed read when the photo was first opened (a NAS that dropped for a moment) left Save off
     # for good, and a chained save skipped the photo without a word.
