@@ -368,8 +368,8 @@ $ photo-tagger set -i ~/Pictures/2025 -r --embed-in-photo \
 Wrote 412 of 412 photo(s).
 ```
 
-It takes `-i/--input`, `--ext`, `-r/--recursive`, and the six flags above. It also takes these
-flags, with the meanings they have everywhere else:
+It takes `-i/--input`, `--ext`, `-r/--recursive`, and the flags in the table above. It also takes
+these flags, with the meanings they have everywhere else:
 
 - `--sidecar-mode`
 - `--sidecar-override`

@@ -2,6 +2,7 @@
 
 import dataclasses
 import inspect
+import re
 import typing
 from typing import Any
 
@@ -12,6 +13,7 @@ from photo_tagger.cli import (
     config_source,
     options as cli_options,
 )
+from photo_tagger.cli.app import CONFIG_FLAG, app
 
 
 def _settings_pairs() -> list[tuple[type, type]]:
@@ -154,3 +156,28 @@ def test_flag_types_match_the_settings_types(
     flag_hints = typing.get_type_hints(config_cls)
     for name, settings_type in typing.get_type_hints(settings_cls).items():
         assert flag_hints[name] == settings_type, name
+
+
+def _flags_in(*texts: str | None) -> set[str]:
+    """Return each long flag that *texts* name."""
+    return {*re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*", text or "") for text in texts}
+
+
+def test_every_flag_a_help_text_names_exists() -> None:
+    """A user who copies a flag out of --help must not get a usage error."""
+    # main() takes --config out before cyclopts parses, so no command declares it.
+    everywhere = {CONFIG_FLAG, "--help", "--version"}
+    known, named = set(everywhere), set()
+    for command in (app, *(app[name] for name in app if not name.startswith("-"))):
+        arguments = command.assemble_argument_collection()
+        own = everywhere.union(*(argument.names for argument in arguments))
+        in_options = _flags_in(*(argument.parameter.help for argument in arguments))
+        # The help of an option is read under its own command, so it names only flags of that one.
+        assert in_options - own == set(), command.name
+        known |= own
+        # The text above the options may send the reader to a flag of another command.
+        named |= in_options | _flags_in(command.help, command.help_epilogue)
+
+    assert "--from-export" in known
+    assert "--duty" in named
+    assert named - known == set()

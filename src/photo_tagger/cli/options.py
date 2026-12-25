@@ -10,12 +10,13 @@ Splitting this out of ``main`` keeps the CLI *schema* (what flags exist, their h
 separate from the orchestration logic that consumes it.
 
 A TOML config file, if found, supplies values for flags the user does not pass on the command line.
-It is fed through cyclopts' own config layer (:class:`ConfigFileSource`) rather than baked into the
-default instances, because cyclopts builds a *fresh* group instance whenever any flag from that
-group appears on the command line; baked-in defaults would silently drop the config values of every
-sibling field in that group. The hook gives true per-field precedence: CLI flag > config file >
-built-in default. It also means config values pass through the same conversion and validation as
-flags, so a mistyped value fails with a clean CLI error instead of a traceback later.
+It is fed through cyclopts' own config layer (``cli.config_source.ConfigFileSource``) rather than
+baked into the default instances, because cyclopts builds a *fresh* group instance whenever any flag
+from that group appears on the command line; baked-in defaults would silently drop the config values
+of every sibling field in that group. The hook gives true per-field precedence: CLI flag >
+environment variable > config file > built-in default. It also means config values pass through the
+same conversion and validation as flags, so a mistyped value fails with a clean CLI error instead of
+a traceback later.
 
 ``load_defaults`` still resolves the config into concrete instances for callers that never parse a
 command line (the GUI).
@@ -1008,7 +1009,7 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
                 "Keep a keyword only when the library uses it at least this many times. The "
                 "single most useful knob: in a catalog an AI has been writing to, most keywords "
                 "are used once and are one-offs, not vocabulary. Default: 2, or 1 for a build "
-                "from --export alone, which names each keyword once"
+                "that reads only --from-export, which names each keyword once"
             ),
         ),
     ] = None

@@ -147,6 +147,7 @@ This file lists all notable changes to this project. The format follows the
   make the icon. It built an app with the icon of PyInstaller.
 - `--notify-sound` rings the terminal bell again on a machine that has no sound player. The progress
   bar swallowed it.
+- `vocabulary --help` names the `--from-export` flag. It named `--export`, which does not exist.
 
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 

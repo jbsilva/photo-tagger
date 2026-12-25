@@ -2,8 +2,8 @@
 TOML-based configuration file loader.
 
 Searches for a config file in standard locations and returns its contents as a nested dict. The CLI
-feeds it through cyclopts' config layer (``cli.options.ConfigFileSource``) so flags the user does
-not pass pick up config values, while the GUI folds it into concrete defaults via
+feeds it through cyclopts' config layer (``cli.config_source.ConfigFileSource``) so flags the
+user does not pass pick up config values, while the GUI folds it into concrete defaults via
 ``settings.load_defaults``.
 
 Search order (first match wins):
