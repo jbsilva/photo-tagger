@@ -412,3 +412,51 @@ def test_redact_urls_in_hides_a_key_inside_an_error_message() -> None:
     assert providers.redact_urls_in(echoed, api_key="sk-echoed") == (
         "401: Authorization: Bearer [REDACTED]"
     )
+
+
+def _gateway_error(page: str) -> RuntimeError:
+    """Build an SDK error with *page* in its text, around a transport error that has it too."""
+    error = RuntimeError(f"status_code: 502, body: {page}")
+    error.__cause__ = ValueError(page)
+    return error
+
+
+def test_a_gateway_s_error_page_is_cut_short_in_the_text_and_the_traceback() -> None:
+    """A page of 200 KB went whole into the console, the log, the CSV, and the JSON."""
+    page = "<p>Bad gateway</p>\n" * 5000
+
+    error = _gateway_error(page)
+
+    text = providers.error_text(error)
+    assert text.startswith("status_code: 502, body: <p>Bad gateway</p>")
+    assert "more chars]" in text
+    trace = providers.scrubbed_traceback(error)
+    assert "ValueError: <p>Bad gateway</p>" in trace
+    assert "RuntimeError: status_code: 502" in trace
+    assert len(text) < 1000 < len(page) > len(trace)  # noqa: PLR2004 - 1 KB fits a CSV cell
+    assert len(trace) < 5000  # noqa: PLR2004 - a few KB fit a log entry
+
+
+@pytest.mark.parametrize("before", [465, 485])
+def test_a_key_at_the_cut_leaves_no_part_of_itself(before: int) -> None:
+    """
+    Cut first, half a key would no longer look like the key to hide.
+
+    The cut falls into the key of the error's own text, and then into the one of its cause.
+    """
+    key = "sk-0123456789abcdef"
+    error = _gateway_error("." * before + key + "." * 2000)
+
+    for text in (
+        providers.error_text(error, api_key=key),
+        providers.scrubbed_traceback(error, api_key=key),
+    ):
+        assert "sk-0" not in text
+
+
+def test_a_short_error_keeps_its_whole_text() -> None:
+    """Only a long one is cut."""
+    error = _gateway_error("model not found")
+
+    assert providers.error_text(error) == "status_code: 502, body: model not found"
+    assert "ValueError: model not found\n" in providers.scrubbed_traceback(error)

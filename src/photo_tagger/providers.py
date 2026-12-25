@@ -45,6 +45,7 @@ __all__ = [
     "ChatProvider",
     "ProviderBackend",
     "ProviderName",
+    "error_text",
     "get_backend",
     "redact_url",
     "redact_urls_in",
@@ -115,14 +116,39 @@ def redact_urls_in(text: str, *, api_key: str | None = None) -> str:
     return _redact_secret(_URL_IN_TEXT.sub(lambda match: redact_url(match.group()), text), api_key)
 
 
+def error_text(exc: BaseException, *, api_key: str | None = None) -> str:
+    """
+    Return the text of *exc* for a log or a report: URL secrets and the key hidden, then cut short.
+
+    A gateway can answer with a whole HTML page, and an SDK error quotes all of it. The cut comes
+    last: half a key would no longer match the key to hide.
+    """
+    return _truncate_for_log(redact_urls_in(str(exc), api_key=api_key))
+
+
+def _with_causes(exc: BaseException) -> list[BaseException]:
+    """Return *exc* and every exception its traceback shows as a cause or as the context."""
+    found: list[BaseException] = []
+    waiting: list[BaseException | None] = [exc]
+    while waiting:
+        error = waiting.pop()
+        if error is not None and error not in found:
+            found.append(error)
+            waiting += [error.__cause__, error.__context__]
+    return found
+
+
 def scrubbed_traceback(exc: BaseException, *, api_key: str | None = None) -> str:
     """
-    Return *exc*'s full traceback, its causes included, with URL secrets and the key hidden.
+    Return *exc*'s traceback, causes included, with the text of each cut by :func:`error_text`.
 
     An SDK error often wraps the transport's, and the wrapped one quotes the request URL: a
     traceback logged as it is would carry a key that the top message never shows.
     """
     text = "".join(traceback.format_exception(exc))
+    # The longest first: an error often quotes its cause, and would no longer be found in one piece.
+    for error in sorted(_with_causes(exc), key=lambda error: len(str(error)), reverse=True):
+        text = text.replace(str(error), error_text(error, api_key=api_key))
     return redact_urls_in(text, api_key=api_key)
 
 

@@ -66,7 +66,7 @@ from photo_tagger.metadata.undo import UndoJournal, WriteRecord, settle_journal,
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
-from photo_tagger.providers import get_backend, redact_urls_in, scrubbed_traceback
+from photo_tagger.providers import error_text, get_backend, scrubbed_traceback
 from photo_tagger.vocabulary import Vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.build import (
     BuildCallbacks,
@@ -244,7 +244,7 @@ class GenerateWorker(QObject):
         The key the request carried, which is the provider's environment variable when the field is
         blank: a proxy can echo either back.
         """
-        return redact_urls_in(str(exc), api_key=resolved_key(self._provider, self._api_key))
+        return error_text(exc, api_key=resolved_key(self._provider, self._api_key))
 
     def _scrubbed_traceback(self, exc: BaseException) -> str:
         """
@@ -901,7 +901,7 @@ class VocabularyBuildWorker(QObject):
 
     def _scrubbed(self, exc: BaseException) -> str:
         """Return the text of *exc* with every URL secret and the organizer's API key hidden."""
-        return redact_urls_in(str(exc), api_key=self._key())
+        return error_text(exc, api_key=self._key())
 
     def run(self) -> None:
         """Count, trim, optionally organize, and atomically write the vocabulary."""

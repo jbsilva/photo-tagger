@@ -50,7 +50,7 @@ from photo_tagger.ai import (
 )
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, ProviderName, one_line
 from photo_tagger.errors import ProviderError
-from photo_tagger.providers import redact_urls_in, sent_api_key
+from photo_tagger.providers import error_text, sent_api_key
 from photo_tagger.vocabulary import loose_key
 from photo_tagger.vocabulary.keys import concept_keys, is_word_mark
 from photo_tagger.vocabulary.trim import (
@@ -264,7 +264,7 @@ def _request[T: BaseModel](
         key = sent_api_key(client_of_model(chat_model))
         logger.warning(
             "vocabulary_organize_request_failed",
-            error=redact_urls_in(str(exc), api_key=key),
+            error=error_text(exc, api_key=key),
         )
         return None
     return result.output

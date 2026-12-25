@@ -12,7 +12,7 @@ from loguru import logger
 from photo_tagger.metadata import managed_helper
 from photo_tagger.pipeline.context import BatchContext, notify_success
 from photo_tagger.pipeline.photo import execute_process
-from photo_tagger.providers import redact_urls_in, scrubbed_traceback
+from photo_tagger.providers import error_text, scrubbed_traceback
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
@@ -195,7 +195,7 @@ def _run_pass_concurrent(
                 logger.error(
                     "concurrent_worker_exception",
                     file=image_file.name,
-                    error=redact_urls_in(str(exc), api_key=key),
+                    error=error_text(exc, api_key=key),
                     traceback=scrubbed_traceback(exc, api_key=key),
                 )
                 ok = False
@@ -281,7 +281,7 @@ def _drain_after_stop(
             logger.error(
                 "concurrent_worker_exception",
                 file=image_file.name,
-                error=redact_urls_in(str(error), api_key=ctx.analyzer.api_key()),
+                error=error_text(error, api_key=ctx.analyzer.api_key()),
             )
         ok = future.result() if error is None else False
         if ok:

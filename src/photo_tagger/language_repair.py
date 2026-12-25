@@ -14,7 +14,7 @@ from loguru import logger
 
 from photo_tagger.config import MediaKind, build_repair_prompt
 from photo_tagger.models import InferenceResult
-from photo_tagger.providers import redact_urls_in
+from photo_tagger.providers import error_text
 from photo_tagger.script_guard import find_in_result, scripts_in
 
 
@@ -88,7 +88,7 @@ def repair_mixed_script(  # noqa: PLR0913 - the answer and the call and four ind
         logger.warning(
             "foreign_script_repair_failed",
             file=file_name,
-            error=redact_urls_in(str(exc), api_key=api_key),
+            error=error_text(exc, api_key=api_key),
         )
         return inference, RepairStatus.FAILED
     rejected = _rejects(as_written(repaired), output_language)

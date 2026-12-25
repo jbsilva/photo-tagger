@@ -33,7 +33,7 @@ from photo_tagger.pipeline.context import (
     report_failure,
 )
 from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
-from photo_tagger.providers import redact_urls_in, scrubbed_traceback
+from photo_tagger.providers import error_text, scrubbed_traceback
 from photo_tagger.vocabulary.sessions import join_shoot
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
@@ -386,7 +386,7 @@ def _record_processing_exception(
     # The log and the reports print this text, and an SDK error can quote the URL with its key, or
     # the key itself when a proxy echoes the request headers.
     key = ctx.analyzer.api_key()
-    error = redact_urls_in(str(exc), api_key=key)
+    error = error_text(exc, api_key=key)
     # Not logger.exception: the traceback carries the causes too, and an SDK error's cause quotes
     # the request URL. The scrubbed traceback goes in as text instead.
     logger.error(event, error=error, traceback=scrubbed_traceback(exc, api_key=key))

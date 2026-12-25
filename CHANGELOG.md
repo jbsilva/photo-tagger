@@ -114,6 +114,8 @@ This file lists all notable changes to this project. The format follows the
   ended in a traceback and a crash beacon, after they emptied the report.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
   with each try.
+- The log, `--csv-file`, `--json`, and the window show the first 500 characters of a provider's
+  error. They held the whole HTML page that a gateway answered with, for each photo.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran

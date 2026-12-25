@@ -4564,6 +4564,16 @@ def test_a_failure_text_hides_the_key_the_agent_sends(tmp_path: Path) -> None:
     assert record.error == "401 from proxy: Authorization: Bearer [REDACTED]"
 
 
+def test_a_gateway_s_error_page_does_not_fill_the_report(tmp_path: Path) -> None:
+    """The CSV and the JSON held the whole page, for each photo."""
+    error = ModelHTTPError(status_code=400, model_name="test-model", body="<p>no</p>" * 20_000)
+
+    [outcome] = _outcomes_of_a_batch([tmp_path / "a.cr3"], [error, error], retry_delay=0)
+
+    assert "status_code: 400" in outcome.error
+    assert len(outcome.error) < 1000  # noqa: PLR2004 - under 1 KB
+
+
 def test_processing_options_build_the_analysis_config_they_ask_for() -> None:
     """Every analysis knob comes from the options, and the prompt from the caller."""
     options = ProcessingOptions(temperature=0.3, jpeg_quality=70, retries=4, repair_language=True)
