@@ -474,7 +474,7 @@ class RunCoordinator(QObject):
         self._teardown_single_save()
         self.set_running(running=False)
         # A watch batch found while the photo was written waited for it.
-        self._after_run()
+        self.after_run()
 
     def _teardown_single_save(self) -> None:
         """Wait for the save of one photo to end, and free its thread and worker."""
@@ -606,7 +606,7 @@ class RunCoordinator(QObject):
             # meanwhile goes ahead, as after a Cancel between the steps of a chain.
             self._chain.finish()
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self._after_run()
+            self.after_run()
             return
         # Same as a finished generation: the alert is for the run nobody was watching. The save's
         # tally is the one to raise, for the generation that chained it too.
@@ -852,7 +852,7 @@ class RunCoordinator(QObject):
         self._chain.finish()
         self.set_running(running=False)
         self._host.finish_run()
-        self._after_run()
+        self.after_run()
 
     def _configured_user_prompt(self, trigger: str = TRIGGER_BATCH) -> str | None:
         """
@@ -1039,7 +1039,7 @@ class RunCoordinator(QObject):
             # more work on the batch the user just stopped. What the watch queued meanwhile is not.
             self._chain.finish()
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self._after_run()
+            self.after_run()
             return
         self._after_generation()
 
@@ -1099,7 +1099,7 @@ class RunCoordinator(QObject):
         self.set_running(running=False)
         self.status.emit(_("Cancelled. Nothing else was generated or saved."))
         self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-        self._after_run()
+        self.after_run()
 
     def _next_pass(self) -> str | None:
         """Name the next extra pass this batch owes, in order, or None when it owes none."""
@@ -1192,7 +1192,7 @@ class RunCoordinator(QObject):
         self._chain.finish()
         self.set_running(running=False)
         self._host.finish_run()
-        self._after_run()
+        self.after_run()
 
     def _reset_working(self) -> int:
         """
@@ -1250,7 +1250,7 @@ class RunCoordinator(QObject):
             edits=edits,
         )
 
-    def _after_run(self) -> None:
+    def after_run(self) -> None:
         """Hand the idle window on: held Live Photo clips go, then a waiting Generate or watch."""
         self._host.library.take_held_clips()
         self.resume_after_live_check()
@@ -1416,7 +1416,7 @@ class RunCoordinator(QObject):
                 self.status.emit(_("Cancelled. No keywords were changed."))
             self._chain_cancelled = False
             self.set_running(running=False)
-            self._after_run()
+            self.after_run()
             return
         if self._chain_cancelled:
             self._end_chain()

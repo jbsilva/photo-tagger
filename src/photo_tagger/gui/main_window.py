@@ -740,13 +740,14 @@ class MainWindow(QMainWindow):
             self._review.show_item(current)
 
     def _on_undo_idle(self) -> None:
-        """Give back what an undo held: the photo's buttons, Retry, and a queued watch batch."""
+        """Give back what an undo held: the photo's buttons, Retry, and what waited to run."""
         if self._closing or self._runs.busy():
             return
         self._detail.refresh_buttons()
-        # Not the whole status line: it holds the undo's own report.
+        # Not the whole status line: it holds the undo's own report, which only something that
+        # waited for the undo may replace. The undo dialog still shows it in full.
         self._run_bar.retry_button.setEnabled(self._runs.has_failures())
-        self._watch.take_queued()
+        self._runs.after_run()
 
     # --- saving -----------------------------------------------------------------------------------
 

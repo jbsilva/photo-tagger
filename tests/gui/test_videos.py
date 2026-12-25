@@ -359,9 +359,35 @@ def test_clips_found_during_a_run_leave_the_list_when_it_ends(
     assert _names(window) == ["IMG_0001.JPG", "IMG_0001.MOV"]
 
     monkeypatch.setattr(window.runs, "busy", lambda: False)
-    window.runs._after_run()  # noqa: SLF001
+    window.runs.after_run()
 
     assert _names(window) == ["IMG_0001.JPG"]
+
+
+def test_what_waited_for_an_undo_goes_ahead_when_the_undo_ends(
+    window: gui.MainWindow,
+    live_card: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check ended under the undo: its clip and the Generate stayed until some later run."""
+    gate = _hold_live_check(window, live_card, monkeypatch)
+    still, clip = (
+        window._items[str((live_card / name).resolve())]  # noqa: SLF001
+        for name in ("IMG_0001.JPG", "IMG_0001.MOV")
+    )
+    window.runs.run_generation([still, clip])
+    undo = window._undo_dialog  # noqa: SLF001
+    monkeypatch.setattr(undo, "writing", lambda: True)
+    gate.set()
+    _drain_live_check(window)
+    assert _names(window) == ["IMG_0001.JPG", "IMG_0001.MOV"]
+
+    monkeypatch.setattr(undo, "writing", lambda: False)
+    undo.idle.emit()
+    _drain_generation(window, timeout=30.0)
+
+    assert _names(window) == ["IMG_0001.JPG"]
+    assert still.status == READY
 
 
 def test_the_config_can_keep_the_clips(qapp: object, live_card: Path) -> None:
