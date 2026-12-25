@@ -50,7 +50,7 @@ class ImageViewerDialog(QDialog):
 
     The detail pane's preview shares its panel with the metadata fields, so it is necessarily small:
     too small to check whether a generated keyword is really in the frame. Clicking it opens this
-    window, which starts at fit-to-window and zooms up to 8:1.
+    window, which starts at fit-to-window and zooms up to 8:1, or less for a large photo.
 
     Zoom is kept as screen pixels per pixel of the decoded image, and every zoom rescales the
     original pixmap rather than the last scaled one, so repeated zooming in and out does not
@@ -62,6 +62,7 @@ class ImageViewerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(path.name)
         self._source = pixmap
+        self._source_size = (pixmap.width(), pixmap.height())
         self._zoom = 1.0
         # The size drawn, in points per image pixel: on a Retina screen, half the zoom.
         self._scale = 1.0
@@ -183,7 +184,7 @@ class ImageViewerDialog(QDialog):
         """
         viewport = self._scroll.maximumViewportSize() * self.devicePixelRatioF()
         zoom = fit_zoom(
-            (self._source.width(), self._source.height()),
+            self._source_size,
             (viewport.width(), viewport.height()),
         )
         self._apply_zoom(zoom)
@@ -192,7 +193,7 @@ class ImageViewerDialog(QDialog):
     def _set_zoom(self, zoom: float) -> None:
         """Jump to an exact zoom factor, leaving fit-to-window behind."""
         self._fit_to_window = False
-        self._apply_zoom(clamp_zoom(zoom))
+        self._apply_zoom(clamp_zoom(zoom, self._source_size))
 
     def _zoom_by(self, notches: int) -> None:
         """Zoom one or more notches in (positive) or out (negative) about the viewport center."""
@@ -200,7 +201,7 @@ class ImageViewerDialog(QDialog):
 
     def _aim_zoom(self, zoom: float) -> None:
         """Ask for *zoom* from a gesture, drawn once its events at hand are handled."""
-        zoom = clamp_zoom(zoom)
+        zoom = clamp_zoom(zoom, self._source_size)
         if zoom != self._aim:  # a sideways or an empty move leaves fit-to-window on
             self._aim = zoom
             self._draw_timer.start()

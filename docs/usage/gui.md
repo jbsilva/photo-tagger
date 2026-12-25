@@ -320,7 +320,7 @@ Click a photo to open it on the right. The detail pane shows two columns side by
     window, large enough to judge what the model saw. Inside that window:
     - It starts fitted to the window.
     - **Zoom in** and **Zoom out** (or `+` / `-`, or Ctrl+scroll and the trackpad pinch) magnify up to
-        8:1.
+        8:1. A large photo stops earlier, at about 4:1, to save memory.
     - **Fit** (Ctrl+0) and **100%** (Ctrl+1) jump between the two scales. At 100%, each pixel of the
         picture takes one pixel of the screen. A double-click toggles between them.
     - Drag the photo to pan it.

@@ -275,6 +275,8 @@ This file lists all notable changes to this project. The format follows the
 - `vocabulary --help` names the `--from-export` flag. It named `--export`, which does not exist.
 - GUI: the preview, the photo viewer, and the thumbnails are sharp on a Retina or a scaled Windows
   screen. They were drawn at half its resolution, and **100%** in the viewer showed 200%.
+- GUI: the photo viewer stops the zoom of a large photo at about 4:1, to save memory. At 8:1 its
+  picture took 1.6 GB.
 - GUI: the status line no longer counts the last photo after you remove it.
 - GUI: photos added from a slow network share show in the list at once. The window looked for the
   sidecar of each one first, and froze meanwhile.

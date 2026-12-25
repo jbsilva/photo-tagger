@@ -214,6 +214,7 @@ from photo_tagger.gui_state.undo_view import (
 )
 from photo_tagger.gui_state.viewer import (
     MAX_ZOOM,
+    MAX_ZOOMED_PIXELS,
     MIN_ZOOM,
     ZOOM_STEP,
     anchored_scroll,
@@ -2978,17 +2979,19 @@ def test_step_zoom_moves_one_notch_each_way() -> None:
     assert step_zoom(1.0, 0) == 1.0
 
 
-def test_step_zoom_stops_at_the_limits() -> None:
-    """Holding the zoom keys cannot push past the range the viewer can actually draw."""
-    assert step_zoom(MAX_ZOOM, 5) == MAX_ZOOM
-    assert step_zoom(MIN_ZOOM, -5) == MIN_ZOOM
-
-
 def test_clamp_zoom_holds_the_range() -> None:
-    """Any caller-supplied factor lands inside the limits."""
-    assert clamp_zoom(0.0) == MIN_ZOOM
-    assert clamp_zoom(1000.0) == MAX_ZOOM
-    assert clamp_zoom(1.0) == 1.0
+    """Any factor asked for lands inside the limits, however long a zoom key is held."""
+    assert clamp_zoom(0.0, (400, 300)) == MIN_ZOOM
+    assert clamp_zoom(1000.0, (400, 300)) == MAX_ZOOM
+    assert clamp_zoom(1.0, (400, 300)) == 1.0
+
+
+def test_clamp_zoom_caps_the_pixels_of_a_large_picture() -> None:
+    """At 8:1 the picture of a 3200 px decode took 1.6 GB of memory."""
+    width, height = 3200, 2400
+    zoom = clamp_zoom(MAX_ZOOM, (width, height))
+    assert 1.0 < zoom < MAX_ZOOM
+    assert width * zoom * height * zoom == pytest.approx(MAX_ZOOMED_PIXELS)
 
 
 def test_zoom_label_reads_as_a_percentage() -> None:
