@@ -129,6 +129,8 @@ This file lists all notable changes to this project. The format follows the
   `"true"` and a date count. `config` and `doctor` name a value that no run accepts.
 - A table or a nested array where a configuration key takes a plain value stops a run, as `doctor`
   says. The run ignored it, or took `log_folder = []` as the current folder.
+- A number or a date as a path in the configuration file (`skip_from = 2024`) counts from the folder
+  of that file, as a path in quotes does. It counted from the current folder.
 - `undo`, `set`, `show`, `doctor`, `vocabulary`, and a usage error print a long path on one line.
   They broke it at 80 columns when the output went to a pipe or a file.
 - The log, `--csv-file`, `--json`, and the window show the first 500 characters of a provider's

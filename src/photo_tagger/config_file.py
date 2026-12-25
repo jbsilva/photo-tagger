@@ -182,8 +182,9 @@ def resolve_config_paths(data: dict[str, Any], base: Path) -> dict[str, Any]:
         if not isinstance(entries, dict):
             continue
         for key in keys:
-            if key in entries and isinstance(entries[key], str):
-                resolved = anchor_config_path(entries[key], base)
+            # A number or a date is the name of a file that lost its quotes (see _converted).
+            if key in entries and not isinstance(entries[key], list | dict):
+                resolved = anchor_config_path(str(entries[key]), base)
                 if resolved is None:
                     logger.warning("config_path_blank_ignored", table=table, key=key)
                     del entries[key]

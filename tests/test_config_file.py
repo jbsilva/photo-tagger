@@ -370,6 +370,17 @@ def test_config_paths_expand_the_home_folder_and_anchor_to_the_config_folder(
     assert "prompt_file" not in data["artifacts"]  # blank meant the current folder
 
 
+def test_a_number_or_a_date_as_a_path_counts_from_the_config_folder(tmp_path: Path) -> None:
+    """A file named 2024 lost its quotes, and was then looked for in the current folder."""
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("[artifacts]\nskip_from = 2024\ncsv_file = 2024-01-31\n", encoding="utf-8")
+
+    artifacts = load_defaults(load_config(cfg)).artifacts
+
+    assert artifacts.skip_from == tmp_path / "2024"
+    assert artifacts.csv_file == tmp_path / "2024-01-31"
+
+
 def test_a_bare_exiftool_name_stays_a_program_name(tmp_path: Path) -> None:
     """``exiftool`` is looked up on PATH; ``bin/exiftool`` names a file next to the config."""
     from photo_tagger.config_file import resolve_config_paths  # noqa: PLC0415
