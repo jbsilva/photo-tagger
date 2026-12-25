@@ -96,8 +96,17 @@ jobs:
   gui-tests:
     # The offscreen Qt suite: without this job the [gui] extra never gets installed in CI, so
     # tests/gui importorskips PySide6 and the whole desktop app ships untested.
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # The Windows leg is new and nobody has seen it pass yet. Drop this line once it does, so that a
+    # failure there fails the run.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows has its own paths, file locks, and Explorer, and conda-forge ships the window
+        # there. No macOS leg: its runners are scarce, and the window is developed on macOS.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,12 +123,14 @@ jobs:
 
       - name: Install Qt runtime libraries
         # Qt's offscreen platform still links EGL/xkbcommon.
+        if: ${{ matrix.os == 'ubuntu-latest' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libxkbcommon0
 
       - name: Install ExifTool
         # Some GUI tests read real metadata. Ubuntu's package is older than the supported minimum.
+        shell: bash
         run: python scripts/install_exiftool.py "$RUNNER_TEMP/exiftool"
 
       - name: Install dependencies (with the gui extra)
@@ -145,8 +156,8 @@ jobs:
           --cov-config=tests/coverage-gui.toml --cov-report=xml:reports/coverage-gui.xml
 
       - name: Upload GUI coverage to Codecov
-        # Its own flag, so the GUI's coverage shows apart from the core's.
-        if: ${{ !cancelled() }}
+        # Its own flag, so the GUI's coverage shows apart from the core's. One OS is enough.
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
