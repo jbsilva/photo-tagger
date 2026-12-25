@@ -82,7 +82,7 @@ configuration keys and environment variables that you set.
 | `os`                 | `Darwin`       | The operating system.                                                                                              |
 | `os_release`         | `25.5.0`       | The OS release string.                                                                                             |
 | `python_version`     | `3.15.3`       | The Python version.                                                                                                |
-| `cpu`, `gpu`         | `Apple M3 Pro` | The CPU and GPU model names.                                                                                       |
+| `cpu`, `gpu`         | `Apple M3 Pro` | The CPU and GPU model names, with `+` between GPUs.                                                                |
 | `cpu_count`          | `12`           | The number of logical CPU cores.                                                                                   |
 | `memory_gb`          | `36`           | The RAM size in whole gigabytes.                                                                                   |
 | `install_method`     | `uv-tool`      | `app`, `editable`, `git`, `conda`, `uv-tool`, `pipx`, `venv`, `system`, or `source`.                               |

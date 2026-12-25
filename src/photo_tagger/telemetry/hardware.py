@@ -16,6 +16,7 @@ No third-party dependency (psutil etc.) is used; each OS is asked directly.
 
 import contextlib
 import contextvars
+import importlib
 import json
 import os
 import platform
@@ -33,7 +34,7 @@ from photo_tagger.programs import NO_CONSOLE_WINDOW, find_program
 
 
 # Bumped when probes improve, so stale cached values get re-probed after an upgrade.
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 
 # Generous per-command budget and total wall-clock cap for all probes combined, so multiple slow
 # tools (e.g. a broken nvidia-smi followed by system_profiler) never stack indefinitely.
@@ -138,7 +139,32 @@ def _cpu_model(system: str) -> str:
     if system == "Linux":
         return _parse_cpuinfo(_read_text("/proc/cpuinfo"))
     if system == "Windows":
-        return os.environ.get("PROCESSOR_IDENTIFIER", "") or platform.processor()
+        return (
+            _windows_cpu_name()
+            or os.environ.get("PROCESSOR_IDENTIFIER", "")
+            or platform.processor()
+        )
+    return ""
+
+
+def _windows_cpu_name() -> str:
+    """
+    Read the CPU's model name from the registry; "" off Windows or on failure.
+
+    The environment and ``platform`` know only its family and stepping, which chips of very
+    different speed share.
+    """
+    try:
+        # By name: only Windows has this module, and the checkers import what they check.
+        winreg = importlib.import_module("winreg")
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        ) as key:
+            name, _kind = winreg.QueryValueEx(key, "ProcessorNameString")
+        return str(name).strip()
+    except Exception as exc:  # noqa: BLE001 - a hardware probe must never raise.
+        logger.debug("hardware_cpu_probe_failed", error=str(exc))
     return ""
 
 
@@ -192,11 +218,28 @@ def _first_line(text: str) -> str:
 
 
 def _gpu_from_lspci(text: str) -> str:
-    """Extract the display controller model from ``lspci`` output."""
-    for line in text.splitlines():
-        if "VGA compatible controller" in line or "3D controller" in line:
-            return line.rsplit(": ", 1)[-1].strip()
-    return ""
+    """Name every display controller in ``lspci`` output: the first is often the integrated one."""
+    classes = ("VGA compatible controller", "3D controller", "Display controller")
+    return " + ".join(
+        line.rsplit(": ", 1)[-1].strip()
+        for line in text.splitlines()
+        if any(name in line for name in classes)
+    )
+
+
+def _gpu_from_windows(text: str) -> str:
+    """
+    Name every video card in *text*, one ``<device id>|<name>`` line per controller of Windows.
+
+    Remote desktop, streaming, and fallback drivers are controllers too. No hardware bus lists them,
+    so their ids start with ROOT or SWD (a software device).
+    """
+    controllers = (line.partition("|") for line in text.splitlines())
+    return " + ".join(
+        name.strip()
+        for device, _, name in controllers
+        if name.strip() and not device.upper().startswith(("ROOT\\", "SWD\\"))
+    )
 
 
 def _gpu_darwin(cpu: str) -> str:
@@ -227,16 +270,11 @@ def _gpu_model(system: str, cpu: str) -> str:
     if system == "Linux":
         return _gpu_from_lspci(_run(["lspci"]))
     if system == "Windows":
-        return _first_line(
-            _run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    "(Get-CimInstance Win32_VideoController).Name",
-                ],
-            ),
+        query = (
+            "Get-CimInstance Win32_VideoController |"
+            " ForEach-Object { $_.PNPDeviceID + '|' + $_.Name }"
         )
+        return _gpu_from_windows(_run(["powershell", "-NoProfile", "-Command", query]))
     return ""
 
 

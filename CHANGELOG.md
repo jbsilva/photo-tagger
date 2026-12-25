@@ -164,6 +164,8 @@ This file lists all notable changes to this project. The format follows the
   coarse length ranges). It is shorter and links to the full list.
 - Telemetry: a `watch` that an error or a closed `--json` reader ends after its first batch reports
   its session, as one that you stop does.
+- Telemetry names the CPU model on Windows, not its family number. On Windows and Linux without an
+  NVIDIA card, it names every GPU, not only the first, which is often the integrated one.
 - Ctrl-C while the CLI waits for a telemetry beacon no longer reports a finished run twice, and no
   longer changes the exit code of a finished run or command to 130, or hides a crash.
 - GUI: the telemetry beacon of a batch save names its failed writes `metadata-write`, as the CLI

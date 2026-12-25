@@ -1,14 +1,20 @@
 """Tests for the best-effort hardware probes behind telemetry."""
 
+import contextlib
 import json
 import os
+import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 lazy from pathlib import Path
+
+lazy import pytest
 
 from photo_tagger.telemetry import hardware
 from photo_tagger.telemetry.hardware import (
     HardwareInfo,
+    _cpu_model,
     _gpu_from_lspci,
     _gpu_model,
     _parse_cpuinfo,
@@ -67,6 +73,63 @@ def test_gpu_from_lspci_picks_display_controller() -> None:
     )
     assert _gpu_from_lspci(text) == "NVIDIA Corporation AD104 [GeForce RTX 4070]"
     assert _gpu_from_lspci("00:1f.3 Audio device: Foo\n") == ""
+
+
+# cspell:disable - the names of graphics cards and device ids.
+def test_gpu_from_lspci_names_every_card() -> None:
+    """The integrated GPU comes first, and alone it hid the card that runs the model."""
+    text = (
+        "00:02.0 VGA compatible controller: Intel Corporation UHD Graphics 770\n"
+        "03:00.0 Display controller: AMD Navi 31 [Radeon RX 7900 XTX]\n"
+    )
+    assert _gpu_from_lspci(text) == (
+        "Intel Corporation UHD Graphics 770 + AMD Navi 31 [Radeon RX 7900 XTX]"
+    )
+
+
+def test_gpu_model_on_windows_names_every_card_and_no_virtual_display() -> None:
+    """A remote-desktop or streaming display driver is no GPU, and it would hide the real one."""
+    listed = (
+        "ROOT\\BASICDISPLAY\\0000|Microsoft Basic Display Adapter\n"
+        "SWD\\REMOTEDISPLAYENUM\\RDPIDD|Microsoft Remote Display Adapter\n"
+        "PCI\\VEN_8086&DEV_4680|Intel(R) UHD Graphics 770\n"
+        "PCI\\VEN_1002&DEV_744C|AMD Radeon RX 7900 XTX\n"
+        "ROOT\\DISPLAY\\0000|Parsec Virtual Display Adapter\n"
+    )
+    with patch(
+        "photo_tagger.telemetry.hardware._run",
+        side_effect=lambda args: listed if args[0] == "powershell" else "",
+    ):
+        assert _gpu_model("Windows", cpu="whatever") == (
+            "Intel(R) UHD Graphics 770 + AMD Radeon RX 7900 XTX"
+        )
+
+
+# cspell:enable - back to checking.
+
+
+def _windows_registry(values: dict[str, str]) -> SimpleNamespace:
+    """Stand in for winreg, which only Windows has, with *values* under the first processor."""
+    key = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+    keys = {("machine", key): values}
+    return SimpleNamespace(
+        HKEY_LOCAL_MACHINE="machine",
+        OpenKey=lambda root, path: contextlib.nullcontext(keys[root, path]),
+        QueryValueEx=lambda opened, name: (opened[name], 1),
+    )
+
+
+def test_cpu_model_on_windows_is_the_name_of_the_processor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The registry holds the name; the environment holds only a family and stepping number."""
+    monkeypatch.setenv("PROCESSOR_IDENTIFIER", "Intel64 Family 6 Model 183 Stepping 1")
+    padded = {"ProcessorNameString": "      Intel(R) Core(TM) i7-13700K  "}
+    monkeypatch.setitem(sys.modules, "winreg", _windows_registry(padded))
+    assert _cpu_model("Windows") == "Intel(R) Core(TM) i7-13700K"
+
+    monkeypatch.setitem(sys.modules, "winreg", _windows_registry({}))
+    assert _cpu_model("Windows") == "Intel64 Family 6 Model 183 Stepping 1"
 
 
 def test_gpu_model_prefers_nvidia_smi() -> None:
@@ -176,7 +239,9 @@ def test_hardware_info_reprobes_on_corrupt_or_stale_cache(tmp_path: Path) -> Non
     with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed):
         assert hardware_info(cache) == probed
 
-    cache.write_text(json.dumps({"version": -1, "cpu": "old"}), encoding="utf-8")
+    # Version 1 named the integrated GPU alone, and a Windows CPU by its family.
+    old = {"version": 1, "cpu": "old", "gpu": "", "cpu_count": 4, "memory_gb": 8}
+    cache.write_text(json.dumps(old), encoding="utf-8")
     with patch("photo_tagger.telemetry.hardware.probe_hardware", return_value=probed):
         assert hardware_info(cache) == probed
 
