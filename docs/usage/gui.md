@@ -89,6 +89,7 @@ the cache), and **Remove From List**. This menu works in the thumbnail grid too.
 
 To take items off the list entirely (instead of only unchecking them), select them first. Then click
 **Remove**, press ++delete++ / ++backspace++, or use **Remove From List** in the right-click menu.
+In the thumbnail grid, **Remove** and the keys take the selected thumbnails, not the whole folder.
 The arrow on **Remove** offers **Remove Checked** and **Remove Unchecked**. These two entries act on
 the checkboxes, not on the selection. **File > Clear List** empties the whole list.
 

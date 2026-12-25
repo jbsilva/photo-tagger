@@ -16,7 +16,7 @@ from typing import Any, Protocol
 lazy from collections.abc import Callable, Generator, Iterable
 
 from loguru import logger
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -230,6 +230,7 @@ class LibraryPanel(QWidget):
         self._live_batch: list[Path] = []
         # Clips the check named while a run held the window: they leave the list when it ends.
         self._live_held: list[str] = []
+        self._last_list: QObject | None = None  # the tree or the grid, for Remove
         self._build()
 
     def _build(self) -> None:
@@ -241,10 +242,7 @@ class LibraryPanel(QWidget):
         self.tree = PhotoTree(self, self._host.items)
         self.tree.customContextMenuRequested.connect(self._on_tree_context_menu)
         self.tree.itemChanged.connect(self._on_item_changed)
-        for key in (QKeySequence.StandardKey.Delete, QKeySequence(Qt.Key.Key_Backspace)):
-            shortcut = QShortcut(key, self.tree)
-            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            shortcut.activated.connect(self._remove_selected)
+        self.bind_remove_keys(self.tree)
         box.addWidget(self.tree, stretch=1)
         self.scan: ScanController = ScanController(
             self,
@@ -260,6 +258,24 @@ class LibraryPanel(QWidget):
             _("Drag photos or folders here. Select one and press Delete to remove it."),
         )
         box.addWidget(hint)
+
+    def bind_remove_keys(self, view: QWidget) -> None:
+        """
+        Have Delete and Backspace remove what is selected in *view*, the tree or the grid.
+
+        Its focus is followed too, so the Remove button knows which of the two was used last.
+        """
+        view.installEventFilter(self)
+        for key in (QKeySequence.StandardKey.Delete, QKeySequence(Qt.Key.Key_Backspace)):
+            shortcut = QShortcut(key, view)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(self._remove_selected)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override.
+        """Note which list took the focus last, the tree or the grid; let every event through."""
+        if event.type() == QEvent.Type.FocusIn:
+            self._last_list = watched
+        return super().eventFilter(watched, event)
 
     def _build_tree_controls(self) -> QHBoxLayout:
         """Build the row above the search: Add Photos, Select, and Remove."""
@@ -296,8 +312,8 @@ class LibraryPanel(QWidget):
         remove.setText(_("Remove"))
         remove.setToolTip(
             tooltip(
-                "Remove the selected folder or photo from the list (or press Delete). Open the "
-                "arrow to remove every checked or every unchecked photo instead.",
+                "Remove the selected folder, photos, or thumbnails from the list (or press "
+                "Delete). Open the arrow to remove every checked or every unchecked photo instead.",
             ),
         )
         remove.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
@@ -942,7 +958,18 @@ class LibraryPanel(QWidget):
         return [item.path for item in self._host.items.values()]
 
     def _remove_selected(self) -> None:
-        """Remove every selected row (files, and folders with their contents) from the list."""
+        """
+        Remove what is selected in the list used last: thumbnails, or rows of the tree.
+
+        An open grid leaves its folder's row selected in the tree, so once the grid was used the
+        rows never count, not even when no thumbnail is selected: a second Delete would otherwise
+        take the rest of the folder. The list used last, not the one with the focus: a click in the
+        search field, or Tab to the Remove button, takes the focus off both.
+        """
+        grid = self._host.folder_grid
+        if self._last_list is grid.view and grid.view.isVisible():
+            self._remove_rows((key, False) for key in grid.selected_keys())
+            return
         self._remove_rows(
             (path, bool(tree_item.data(0, IS_DIR_ROLE)))
             for tree_item in self.tree.selectedItems()

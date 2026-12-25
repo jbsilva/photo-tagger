@@ -200,6 +200,10 @@ class FolderGrid(QWidget):
         """Return the thumbnail list itself, for the window's input tracking."""
         return self._list
 
+    def selected_keys(self) -> list[str]:
+        """Return the key of each photo whose thumbnail is selected."""
+        return [cell.data(PATH_ROLE) for cell in self._list.selectedItems()]
+
     def _on_filter_changed(self) -> None:
         """Re-filter the grid when the Show choice changes."""
         self.used.emit("grid_filter")
@@ -402,11 +406,10 @@ class FolderGrid(QWidget):
         cell = self._list.itemAt(pos)
         if cell is None:
             return
-        selected = [chosen.data(PATH_ROLE) for chosen in self._list.selectedItems()]
         self.context_menu_requested.emit(
             self._list.viewport().mapToGlobal(pos),
             cell.data(PATH_ROLE),
-            selected,
+            self.selected_keys(),
         )
 
     def _on_thumb_ready(self, path: str, data: bytes) -> None:

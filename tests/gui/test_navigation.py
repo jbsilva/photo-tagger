@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+lazy from collections.abc import Callable
 
 import pytest
 
@@ -45,6 +46,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QInputDialog,
+    QToolButton,
 )
 
 from photo_tagger import gui, image_io
@@ -1944,6 +1946,78 @@ def test_remove_selected_drops_every_selected_row(
     window.library._remove_selected()  # noqa: SLF001
 
     assert sorted(window._items) == [str(b)]  # noqa: SLF001
+
+
+def _show_active(window: gui.MainWindow) -> None:
+    """Put the window on screen as the active one, without which no widget has the focus."""
+    window.show()
+    window.activateWindow()
+    assert QTest.qWaitForWindowActive(window)
+
+
+def _press_remove(window: gui.MainWindow) -> None:
+    """Click the Remove button with the mouse, which leaves the focus on the list in use."""
+    button = next(b for b in window.library.findChildren(QToolButton) if b.text() == "Remove")
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=QPoint(5, button.height() // 2))
+
+
+def _press_remove_after_a_search_click(window: gui.MainWindow) -> None:
+    """Click in the search field, which takes the focus off the list in use, and then Remove."""
+    QTest.mouseClick(window.library.search, Qt.MouseButton.LeftButton)
+    _press_remove(window)
+
+
+def _press_delete(window: gui.MainWindow) -> None:
+    """Press Delete in the widget that has the focus."""
+    QTest.keyClick(window.focusWidget(), Qt.Key.Key_Delete)
+
+
+@pytest.mark.parametrize(
+    "remove",
+    [_press_remove, _press_remove_after_a_search_click, _press_delete],
+)
+def test_remove_takes_the_thumbnails_selected_in_the_grid(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    remove: Callable[[gui.MainWindow], None],
+) -> None:
+    """The folder's row stays selected behind its grid, so Remove took the whole folder."""
+    files = _open_grid(window, tmp_path, monkeypatch, ("a.jpg", "b.jpg", "c.jpg"))
+    _show_active(window)
+    grid = window._folder_grid  # noqa: SLF001
+    grid.view.setFocus()
+    for name in ("a.jpg", "b.jpg"):
+        grid._cells[str(files[name])].setSelected(True)  # noqa: SLF001
+
+    remove(window)
+    assert list(window._items) == [str(files["c.jpg"])]  # noqa: SLF001
+    assert _grid_order(window) == ["c.jpg"]
+    assert window._usage.features["remove"] == 1  # noqa: SLF001
+
+    remove(window)  # nothing is selected in the grid any more: the folder must not go instead
+    assert list(window._items) == [str(files["c.jpg"])]  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "remove",
+    [_press_remove, _press_remove_after_a_search_click, _press_delete],
+)
+def test_remove_takes_the_folder_once_the_tree_has_the_focus_again(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    remove: Callable[[gui.MainWindow], None],
+) -> None:
+    """A selection left behind in the grid does not win over the row the user went back to."""
+    files = _open_grid(window, tmp_path, monkeypatch)
+    _show_active(window)
+    window._folder_grid._cells[str(files["a.jpg"])].setSelected(True)  # noqa: SLF001
+    window._tree.setFocus()  # noqa: SLF001
+
+    remove(window)
+
+    assert window._items == {}  # noqa: SLF001
 
 
 def test_reopening_the_builder_during_a_build_keeps_its_working_line(

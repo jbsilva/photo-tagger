@@ -221,6 +221,8 @@ This file lists all notable changes to this project. The format follows the
   and a save keeps the space.
 - GUI: photos dropped on a text field, such as Keywords or Description, join the list; the field
   typed their `file://` addresses before.
+- GUI: **Remove** and the Delete key take the thumbnails selected in the grid off the list; Remove
+  took their whole folder, and Delete did nothing.
 - GUI: runs and **Save Settings as Defaults** keep the `[pacing]` values of the config file. A rest
   above 240 minutes became 240, and a window below 0.1 minutes became 0.1.
 - GUI: copyright fields cleared in the dialog stay cleared after **Save Settings as Defaults** when

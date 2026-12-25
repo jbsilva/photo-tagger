@@ -262,6 +262,7 @@ class ReviewController(QWidget):
         grid.check_toggled.connect(self._host.library.mirror_grid_check)
         grid.photo_activated.connect(self._on_grid_photo_activated)
         grid.context_menu_requested.connect(self._host.library.show_grid_context_menu)
+        self._host.library.bind_remove_keys(grid.view)
         grid.view_changed.connect(self._resort_grid)
         grid.used.connect(self.used)
         self._grid_refilter_timer = QTimer(self)
