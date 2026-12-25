@@ -103,7 +103,7 @@ def launch(argv: list[str] | None = None) -> int:
         crashes.live_choice = window.telemetry_choice
         window.show()
         startup_seconds = time.monotonic() - started
-        window.maybe_show_telemetry_notice()
+        window.show_launch_notices()
         window.report_launch(startup_seconds)
         code = app.exec()
     except Exception as exc:

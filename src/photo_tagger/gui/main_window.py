@@ -32,10 +32,11 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import __version__, telemetry
-from photo_tagger.config_file import fitting_value, load_config
+from photo_tagger.config_file import config_file_problem, fitting_value, load_config
 from photo_tagger.gui.common import (
     DEFAULT_CACHE_FILE,
     PICK_A_FIELD,
+    show_warning,
 )
 from photo_tagger.gui.config_saver import ConfigSaver
 from photo_tagger.gui.connection import ConnectionBar
@@ -802,19 +803,40 @@ class MainWindow(QMainWindow):
         self._report_close(unsaved=unsaved)
         super().closeEvent(event)
 
-    # --- telemetry --------------------------------------------------------------------------------
+    # --- the notices of a launch, and telemetry ---------------------------------------------------
+
+    def show_launch_notices(self) -> None:
+        """
+        Show what a launch has to say, one dialog after the other.
+
+        Called from :func:`launch` after the window is shown, not from ``__init__``, so the headless
+        test suite (which builds the window directly) never blocks on a modal dialog.
+        """
+        self._show_config_problem()
+        self.maybe_show_telemetry_notice()
+
+    def _show_config_problem(self) -> None:
+        """
+        Say that the configuration file cannot be used, when it cannot.
+
+        The CLI stops on such a file. The window opens on the built-in settings, which can save into
+        the photos of a user who chose sidecars.
+        """
+        if (problem := config_file_problem()) is None:
+            return
+        advice = _(
+            "The window uses the built-in settings instead. Fix this, then start Photo Tagger "
+            "again.",
+        )
+        title = _("Problem with the configuration file")
+        show_warning(self, title, f"{problem}\n\n{advice}")
 
     def telemetry_choice(self) -> tuple[bool, bool]:
         """Return the live ``(enabled, opted_in)`` toggle, for the crash hook outside the window."""
         return self._settings_menu.telemetry_choice()
 
     def maybe_show_telemetry_notice(self) -> None:
-        """
-        Show the one-time telemetry disclosure on the first run telemetry is active.
-
-        Called from :func:`launch` after the window is shown, not from ``__init__``, so the headless
-        test suite (which builds the window directly) never blocks on a modal dialog.
-        """
+        """Show the one-time telemetry disclosure on the first run telemetry is active."""
         self._telemetry.maybe_show_notice()
 
     def _count(self, feature: str) -> None:

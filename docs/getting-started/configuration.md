@@ -97,10 +97,13 @@ project-specific file, pass it explicitly with `--config /path/to/config.toml`.
 
 To see the value each setting has and where it came from, run `photo-tagger config`.
 
-If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, the CLI stops with exit status 2. It
-does not fall back to the user configuration file. `photo-tagger doctor` still runs and reports the
-problem. If neither file exists, photo-tagger runs with the environment variables and the built-in
-defaults only.
+If `$PHOTO_TAGGER_CONFIG` names a file that does not exist, or if the file is not valid TOML, the
+CLI stops with exit status 2. It does not fall back to the user configuration file.
+`photo-tagger doctor` still runs and reports the problem. The desktop app also opens, with the
+built-in settings, and shows a warning that names the problem.
+
+If neither file exists, photo-tagger runs with the environment variables and the built-in defaults
+only.
 
 ## Paths in the configuration file
 

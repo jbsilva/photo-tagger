@@ -595,6 +595,51 @@ def test_the_app_returns_normally_once_every_thread_stopped(
     assert exits == []
 
 
+def _launch(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Run the launch sequence with an event loop that ends at once; return the warnings shown."""
+    warned: list[str] = []
+
+    def end_loop(*_args: object) -> int:
+        for widget in QApplication.topLevelWidgets():
+            if widget.isVisible():
+                widget.close()
+        return 0
+
+    monkeypatch.setenv("PATH", os.environ["PATH"])  # launch extends it; put back after the test
+    monkeypatch.setenv("PHOTO_TAGGER_LANG", "en")
+    monkeypatch.setattr(gui_app, "login_shell_path", lambda: "")
+    monkeypatch.setattr(gui_app, "setup_logging", lambda **_k: None)
+    monkeypatch.setattr(gui_app.telemetry, "set_locale_hint", lambda _name: None)
+    monkeypatch.setattr(gui.MainWindow, "maybe_show_telemetry_notice", lambda _self: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(str(args[-1])))
+    monkeypatch.setattr(QApplication, "exec", end_loop)
+    # A thread that an earlier test left running would make launch end the whole pytest process.
+    monkeypatch.setattr(gui_app, "drain_detached_threads", lambda: 0)
+    assert gui.launch([]) == 0
+    return warned
+
+
+def test_the_app_says_when_the_config_file_cannot_be_used(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Started from Finder, the window ran on the built-in settings and only the log said so."""
+    config = tmp_path / "config.toml"
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    config.write_text('[output\nsidecar_mode = "none"\n', encoding="utf-8")
+    [broken] = _launch(monkeypatch)
+    assert "config.toml is not valid TOML" in broken
+
+    config.unlink()
+    [missing] = _launch(monkeypatch)
+    assert "config.toml, which is not a file" in missing
+
+    config.write_text('[output]\nsidecar_mode = "none"\n', encoding="utf-8")
+    assert _launch(monkeypatch) == []
+
+
 def test_settings_are_saved_into_the_file_the_environment_names(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

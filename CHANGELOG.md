@@ -145,6 +145,8 @@ This file lists all notable changes to this project. The format follows the
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not
   exist yet. They went into your own configuration file.
+- GUI: a warning says when the configuration file cannot be used. The app started on the built-in
+  settings without a word.
 - GUI: a value of the wrong type in the config file, such as `extensions = ["jpg"]` or a quoted
   `"false"`, no longer stops the window from opening or switches the option on.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
