@@ -6,7 +6,8 @@ from typing import Literal
 from rich.console import Console
 
 from photo_tagger import telemetry
-from photo_tagger.cli.telemetry import telemetry_enabled_for
+from photo_tagger.cli.config_source import Invocation
+from photo_tagger.cli.telemetry import invocation_setup, telemetry_enabled_for
 from photo_tagger.config import state_dir
 
 
@@ -79,11 +80,13 @@ def consent_reason(reason: str) -> str:
 
 
 def _preview(reason: str) -> dict[str, object]:
-    """Build the beacon of a ``show`` that ended well, from the cached hardware facts only."""
+    """Build the beacon of a ``show -i photo`` that ended well, as this machine would send it."""
     event = telemetry.CommandInfo(
         command="show",
         outcome=telemetry.OUTCOME_OK,
         exit_code=0,
         duration_seconds=0.4,
+        setup=invocation_setup(Invocation(command="show", cli_flags=("--input",))),
+        details={"photos": 1},
     )
-    return telemetry.build_payload(event, consent=reason, probe_hardware=False, preview=True)
+    return telemetry.build_payload(event, consent=reason, preview=True)

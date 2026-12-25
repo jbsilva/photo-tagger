@@ -293,7 +293,10 @@ def _envelope(  # noqa: PLR0913 - the event and each choice of how much to look 
 ) -> dict[str, object]:
     """Collect the facts every beacon carries: identity, version, platform, and environment."""
     cache_path = _state_dir() / _HARDWARE_CACHE_FILE
-    if probe_hardware:
+    if preview:
+        # A preview stores nothing, so what it has to look up stays out of the cache.
+        hardware = read_cached_hardware(cache_path) or hardware_info(None)
+    elif probe_hardware:
         hardware = hardware_info(cache_path)
     else:
         hardware = read_cached_hardware(cache_path) or HardwareInfo()

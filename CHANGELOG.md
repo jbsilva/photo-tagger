@@ -150,6 +150,8 @@ This file lists all notable changes to this project. The format follows the
   in flight their lines in the skip list.
 - An `api_key`, `api_base_url`, or `otel_endpoint` of the wrong type in the configuration file, such
   as an array, no longer appears in the warning or the usage error about it.
+- `photo-tagger telemetry preview` shows the whole beacon. It left out the hardware on a new install
+  and the names of your config keys, flags, and environment variables.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

@@ -10,8 +10,19 @@ import pytest
 from photo_tagger import telemetry
 from photo_tagger.cli import (
     app as main_module,
+    fields as cli_fields,
     telemetry_command,
 )
+from photo_tagger.telemetry import hardware
+
+
+@pytest.fixture
+def probed_hardware(monkeypatch: pytest.MonkeyPatch) -> hardware.HardwareInfo:
+    """Look the hardware up for real, cache file included, but with a stand-in for the OS tools."""
+    info = hardware.HardwareInfo(cpu="Test CPU", gpu="Test GPU", cpu_count=8, memory_gb=16)
+    monkeypatch.setattr(hardware, "probe_hardware", lambda: info)
+    monkeypatch.setattr(telemetry, "hardware_info", hardware.hardware_info)
+    return info
 
 
 def _run(capsys: pytest.CaptureFixture[str], *args: str) -> str:
@@ -91,20 +102,54 @@ def test_preview_prints_the_beacon_and_says_when_it_is_not_sent(
     assert "does not send this" in out
 
 
-def test_preview_leaves_no_install_id_behind(
+def test_preview_shows_all_that_the_beacon_of_a_show_sends(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    probed_hardware: hardware.HardwareInfo,
+) -> None:
+    """It hid the setup group and the hardware, which is what a user who may opt out looks for."""
+    image = tmp_path / "a.jpg"
+    image.touch()
+    monkeypatch.setenv("PHOTO_TAGGER_MODEL", "llava")
+    sent: list[dict[str, object]] = []
+    monkeypatch.setattr(telemetry, "_safe_post", sent.append)
+
+    main_module.app(["telemetry", "preview"], result_action="return_value")
+    preview = json.loads(capsys.readouterr().out)
+    with (
+        patch.object(cli_fields, "managed_helper"),
+        patch.object(cli_fields, "read_fields", return_value=([], None)),
+        contextlib.suppress(SystemExit),
+    ):
+        main_module.main(["show", "--input", str(image)])
+
+    # Only these differ from one beacon to the next: ids that were not stored yet, and the clock.
+    varying = {"install_id", "uptime_seconds", "duration_seconds", "local_hour", "local_weekday"}
+    [beacon] = sent
+    assert preview.keys() == beacon.keys()
+    assert {name: value for name, value in preview.items() if name not in varying} == {
+        name: value for name, value in beacon.items() if name not in varying
+    }
+    assert preview["cpu"] == probed_hardware.cpu
+    assert "PHOTO_TAGGER_MODEL" in preview["setup"]["env_vars"]
+
+
+@pytest.mark.usefixtures("probed_hardware")
+def test_preview_leaves_nothing_behind(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """The id is made by the first beacon sent; a look at one, telemetry off, must not make it."""
+    """The first beacon sent makes the id and the hardware cache; a look at one makes neither."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("PHOTO_TAGGER_TELEMETRY", "0")
 
     payload = json.loads(_run(capsys, "preview").split(" Telemetry is off")[0])
 
     assert payload["install_id"]
-    assert not (tmp_path / "photo-tagger" / "install-id").exists()
-    assert list(tmp_path.rglob("install*")) == []
+    assert payload["cpu"] == "Test CPU"
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
 
 
 def test_the_command_sends_no_beacon_of_its_own(capsys: pytest.CaptureFixture[str]) -> None:

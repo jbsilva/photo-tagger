@@ -62,7 +62,8 @@ build the payload from them (`build_payload` and its helpers), are the closed li
 the machine.
 
 To see a beacon as your machine would send it, run `photo-tagger telemetry preview`. It prints the
-beacon of a `show` command and sends nothing.
+beacon of a `show -i` command and sends nothing. That includes your hardware, and the names of the
+configuration keys and environment variables that you set.
 
 ### Every beacon
 
