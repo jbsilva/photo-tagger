@@ -162,6 +162,8 @@ This file lists all notable changes to this project. The format follows the
   of that file, as a path in quotes does. It counted from the current folder.
 - `undo` of a run that still writes, such as a `watch`, keeps the photos that the run tags in the
   meantime for the next `undo`. They were dropped from its journal.
+- When `undo` can put nothing back, it names the command for the run before. A sidecar deleted by
+  hand kept its run the newest one, so a plain `undo` never got past it.
 - `undo`, `set`, `show`, `doctor`, `vocabulary`, and a usage error print a long path on one line.
   They broke it at 80 columns when the output went to a pipe or a file.
 - The log, `--csv-file`, `--json`, and the window show the first 500 characters of a provider's

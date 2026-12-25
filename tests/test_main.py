@@ -66,7 +66,7 @@ from photo_tagger.metadata.exiftool_io import (
     ExifToolTooOldError,
     check_exiftool_version,
 )
-from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal
+from photo_tagger.metadata.undo import UndoError, UndoJournal, read_journal, runs_dir
 from photo_tagger.metadata.write_plan import WriteTarget
 from photo_tagger.pacing import SECONDS_PER_MINUTE
 from photo_tagger.pipeline import BatchTotals, ImageOutcome
@@ -2201,6 +2201,82 @@ def test_undo_exits_1_when_an_entry_is_left_alone(tmp_path: Path) -> None:
     assert exit_info.value.code == 1
     assert sidecar.exists()
     assert journal.exists()
+
+
+@pytest.fixture
+def two_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """Record two runs, and delete by hand the sidecar that the newer one wrote."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    folder = runs_dir()
+    folder.mkdir(parents=True)
+    journals = []
+    for name, day in (("old", "01"), ("new", "02")):
+        sidecar = tmp_path / f"{name}.xmp"
+        sidecar.write_text("generated", encoding="utf-8")
+        journal = _journal_with(tmp_path, sidecar, created=True)
+        journals.append(journal.rename(folder / f"202605{day}090000-1.jsonl"))
+    (tmp_path / "new.xmp").unlink()
+    return journals[0], journals[1]
+
+
+def _undo_output(capsys: pytest.CaptureFixture[str], *flags: str) -> str:
+    """Run an undo that leaves something alone, and return what it printed."""
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.app(["undo", *flags])
+    assert exit_info.value.code == 1
+    return capsys.readouterr().out
+
+
+def test_undo_that_puts_nothing_back_names_the_run_before_it(
+    two_runs: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sidecar deleted by hand kept its run the newest one, so a plain undo never got past it."""
+    older, newer = two_runs
+
+    assert f"undo --run {older}" in _undo_output(capsys).replace("'", "").replace('"', "")
+    assert newer.exists()
+    # Copied after a preview, the command must still be one.
+    assert "--dry-run" in _undo_output(capsys, "--dry-run")
+
+    # The same run named by a relative path.
+    monkeypatch.chdir(newer.parent)
+    assert older.name in _undo_output(capsys, "--run", newer.name)
+
+    # The oldest run has none before it.
+    (tmp_path / "old.xmp").unlink()
+    assert "--run" not in _undo_output(capsys, "--run", str(older))
+
+
+@pytest.mark.parametrize("content", [b"", b"{cut sho", b"\xff\xfe"])
+def test_undo_names_the_run_before_a_damaged_journal(
+    two_runs: tuple[Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    content: bytes,
+) -> None:
+    """A journal with nothing to read stays the newest one, and must not end the way back."""
+    older, newer = two_runs
+    newer.write_bytes(content)
+
+    assert older.name in _undo_output(capsys)
+
+
+def test_undo_that_puts_a_part_back_does_not_point_to_an_older_run(
+    two_runs: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The rest of this run is what to look at next, not the run before it."""
+    _, newer = two_runs
+    written = tmp_path / "written.xmp"
+    written.write_text("generated", encoding="utf-8")
+    entry = _journal_with(tmp_path / "scratch", written, created=True).read_text(encoding="utf-8")
+    newer.write_text(newer.read_text(encoding="utf-8") + entry, encoding="utf-8")
+
+    assert "--run" not in _undo_output(capsys)
+    assert not written.exists()
 
 
 def test_undo_force_finishes_a_run_that_a_first_undo_left_half_done(tmp_path: Path) -> None:

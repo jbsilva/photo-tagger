@@ -960,6 +960,9 @@ Three things are deliberately left alone:
     records no journal. With the setting on (the default), its journals go into the same folder, and
     `photo-tagger undo` reads them too.
 
+An entry left alone stays in its journal, because a missing file can be on a drive that is not
+connected. If undo can put nothing back, it prints the `undo --run` command for the run before.
+
 If there is nothing to undo, or if any entry was left alone, `photo-tagger undo` exits with code 1.
 If every recorded write was put back, it exits with code 0. Dry runs are not written to a journal
 (they change nothing), and `--no-undo-log` turns recording off for a run.

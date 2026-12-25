@@ -1,5 +1,9 @@
 """The ``undo`` command: put back what a run wrote, from its journal."""
 
+import os
+import shlex
+lazy from pathlib import Path
+
 from rich.console import Console
 from rich.markup import escape as escape_markup
 
@@ -67,6 +71,29 @@ def _render_undo_results(results: list[UndoResult], console: Console, *, dry_run
     return not skipped
 
 
+def _render_older_run(journal_path: Path, console: Console, *, dry_run: bool) -> None:
+    """
+    Name the command for the run before *journal_path*, after an undo that put nothing back.
+
+    An entry that cannot be undone stays in its journal, since the file may be on a drive that is
+    not connected, and a damaged journal stays too. Without this line, each plain ``undo`` would
+    pick the same run and stop there.
+    """
+    journals = list_journals()
+    # Resolved: --run can name the journal by a relative path, or through a symlink.
+    names = [path.resolve() for path in journals]
+    here = journal_path.resolve()
+    if here not in names:
+        return
+    older = journals[names.index(here) + 1 :]
+    if older:
+        path = str(older[0])
+        # cmd.exe takes the single quotes of a POSIX shell as part of the path.
+        quoted = f'"{path}"' if os.name == "nt" else shlex.quote(path)
+        command = f"photo-tagger undo --run {quoted}{' --dry-run' if dry_run else ''}"
+        console.print(f"To undo the run before this one: {escape_markup(command)}")
+
+
 def undo(
     *,
     run: UndoRunFlag = None,
@@ -104,9 +131,11 @@ def undo(
         records = read_journal(journal_path)
     except UndoError as exc:
         console.print(f"[red]{escape_markup(str(exc))}[/red]")
+        _render_older_run(journal_path, console, dry_run=dry_run)
         raise SystemExit(1) from exc
     if not records:
         console.print(f"{escape_markup(str(journal_path))} records no writes.")
+        _render_older_run(journal_path, console, dry_run=dry_run)
         raise SystemExit(1)
 
     verb = "Would undo" if dry_run else "Undoing"
@@ -122,4 +151,6 @@ def undo(
     put_back = sum(result.action in _UNDO_OK_ACTIONS for result in results)
     telemetry.note(entries=len(results), put_back=put_back, left_alone=len(results) - put_back)
     if not _render_undo_results(results, console, dry_run=dry_run):
+        if not put_back:
+            _render_older_run(journal_path, console, dry_run=dry_run)
         raise SystemExit(1)
