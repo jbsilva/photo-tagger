@@ -119,21 +119,23 @@ def _run_retry_phase(
     return retry_successes, still_failing_from_retry + permanent, interrupted
 
 
-def _log_totals(totals: BatchTotals, *, workers: int) -> None:
+def _log_totals(totals: BatchTotals, *, failed: list[str], workers: int) -> None:
     """
     Report one finished batch: the tally always, then whatever else the run has to say.
 
     The conditional lines exist because a summary file is optional and a console is not: a strict
     vocabulary that discarded half the keywords, a photo whose text needs a second look, and a photo
-    that never got written are all things a user has to learn without opening a report.
+    that never got written are all things a user has to learn without opening a report. *failed* are
+    the photos that failed, without the ones a stopped batch never reached.
     """
     logger.info(
         "processing_summary",
         total_files=totals.total_files,
         videos=totals.videos,
         successful=totals.success,
-        failed=len(totals.failed_files),
-        initial_failures=totals.initial_failures,
+        failed=len(failed),
+        not_reached=totals.not_reached,
+        initial_failures=totals.initial_failures - totals.not_reached,
         retry_successes=totals.retry_successes,
         input_tokens=totals.input_tokens,
         output_tokens=totals.output_tokens,
@@ -178,8 +180,10 @@ def _log_totals(totals: BatchTotals, *, workers: int) -> None:
             photos_not_done=len(totals.failed_files),
             hint="the program that reads the --json output went away",
         )
-    if totals.failed_files:
-        logger.error("files_failed_after_retry", files=totals.failed_files)
+    elif totals.not_reached:
+        logger.warning("photos_not_reached", count=totals.not_reached)
+    if failed:
+        logger.error("files_failed_after_retry", files=failed)
 
 
 @dataclass(slots=True)
@@ -458,6 +462,11 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         # A stopped run never gave these their second try, so the first failure is their result.
         if (record := ctx.held_failures.get(path)) is not None:
             emit_outcome(ctx, path, record, success=False, retry=False)
+    interrupted = passes.interrupted or ctx.output_closed
+    # A stopped batch also lists the photos it never reached, for a resume. They did not fail.
+    failed = passes.unrecoverable + [
+        path for path in passes.still_failing if not interrupted or path in ctx.failed
+    ]
     totals = BatchTotals(
         total_files=len(image_files),
         videos=sum(1 for path in image_files if is_video(path)),
@@ -465,6 +474,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         initial_failures=len(passes.pending) + len(passes.unrecoverable),
         retry_successes=passes.retry_successes,
         failed_files=[str(path) for path in still_failing],
+        not_reached=len(still_failing) - len(failed),
         permanently_failed_files=[
             str(path)
             for path in still_failing
@@ -492,12 +502,12 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         language_repairs=usage.language_repairs,
         rested_seconds=rested_seconds,
         rests_taken=rests_taken,
-        interrupted=passes.interrupted or ctx.output_closed,
+        interrupted=interrupted,
         # A Ctrl-C reaches the reader too, so the run may find the pipe closed on its way out.
         output_closed=ctx.output_closed and not passes.interrupted,
     )
 
-    _log_totals(totals, workers=workers)
+    _log_totals(totals, failed=[str(path) for path in failed], workers=workers)
 
     _notify_complete(on_complete, totals)
 

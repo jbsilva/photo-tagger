@@ -658,7 +658,8 @@ def _(
     _gui = runs[runs["interface"] == "gui"]
     _gui_sessions = sessions[sessions["interface"] == "gui"]
     _inferred = runs[runs["photo_seconds_median"] > 0]
-    _real = runs[runs["dry_run"].fillna(0) == 0]
+    # Up to 0.12.0, a run stopped by Ctrl-C sent the photos it never reached as failures.
+    _real = runs[(runs["dry_run"].fillna(0) == 0) & (runs["outcome"] != "interrupted")]
     _ok = total(_real, "success_count")
     _failed = total(_real, "failure_count")
     _r = telemetry_transforms.ratio
@@ -722,7 +723,7 @@ def _(
                     mo.stat(
                         fmt_pct(_r(_ok, _ok + _failed)),
                         label="Photo success rate",
-                        caption="non-dry-run photos with no final failure",
+                        caption="photos with no final failure, without dry and stopped runs",
                         bordered=True,
                     ),
                     mo.stat(

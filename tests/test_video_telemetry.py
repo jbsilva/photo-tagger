@@ -70,6 +70,7 @@ def test_a_run_with_videos_counts_them_and_buckets_their_length() -> None:
     stats = PhotoStats()
     stats(_outcome("CLIP.mp4", media="video"))
     stats(_outcome("IMG.jpg", media="photo"))
+    stats(_outcome("BAD.mov", media="video", success=False))
     totals = BatchTotals(
         total_files=3,
         videos=2,
@@ -89,6 +90,30 @@ def test_a_run_with_videos_counts_them_and_buckets_their_length() -> None:
         duration="10s-1m",
         decode="1-5s",
     )
+
+
+def test_a_stopped_run_reports_only_the_files_it_tried_as_failed() -> None:
+    """One Ctrl-C after 2 of 1000 photos read as 998 failures."""
+    stats = PhotoStats()
+    stats(_outcome("CLIP.mp4", media="video"))
+    stats(_outcome("BAD.mov", media="video", success=False))
+    totals = BatchTotals(
+        total_files=4,
+        videos=3,
+        success=1,
+        initial_failures=3,
+        successful_files=["CLIP.mp4"],
+        failed_files=["BAD.mov", "LATER.mov", "LATER.jpg"],
+        not_reached=2,
+        interrupted=True,
+    )
+
+    run = _run(totals, stats)
+
+    assert (run.outcome, run.success_count) == ("interrupted", 1)
+    assert (run.failure_count, run.initial_failures) == (1, 1)
+    assert run.video is not None
+    assert (run.video.videos, run.video.tagged, run.video.failed) == (3, 1, 1)
 
 
 def test_a_run_of_photos_sends_no_video_group() -> None:

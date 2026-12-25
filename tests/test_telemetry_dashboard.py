@@ -297,6 +297,19 @@ def test_rich_metric_summaries_and_demo_events(
     assert qual["description_chars_mean"] > 0
 
 
+def test_a_run_stopped_by_ctrl_c_stays_out_of_the_retry_figures(transforms: ModuleType) -> None:
+    """Older versions sent the photos it never reached as failures, and it had no retry pass."""
+    runs = [
+        {"outcome": "partial", "initial_failures": 4, "retry_successes": 3, "failure_count": 1},
+        {"outcome": "interrupted", "initial_failures": 990, "failure_count": 990},
+    ]
+
+    summary = transforms.retry_and_recovery_summary(runs)
+
+    assert (summary["initial_failures"], summary["final_failures"]) == (4, 1)
+    assert summary["recovery_rate"] == pytest.approx(0.75)
+
+
 def test_a_setting_turned_off_or_zero_still_counts_its_install(transforms: ModuleType) -> None:
     """Every value at or below zero was dropped, so False and a UTC offset of 0 counted nobody."""
     events = [

@@ -176,6 +176,9 @@ class BatchContext:
     pending_lock: threading.Lock = field(default_factory=threading.Lock)
     # Answers whose write failed, kept so the retry pass writes them again without a model call.
     unwritten: dict[Path, PendingWrite] = field(default_factory=dict)
+    # The photos that were tried and failed, for a batch that is stopped: it lists the photos it
+    # never reached as failed too.
+    failed: set[Path] = field(default_factory=set)
     # What a photo that waits for the retry pass learned in the first one. Its report waits too, so
     # that each photo has one: the retry's, or this one if the run stops before it.
     held_failures: dict[Path, PhotoRecord] = field(default_factory=dict)
@@ -314,6 +317,7 @@ def report_failure(
     retry: bool,
 ) -> None:
     """Report a failed photo, or hold its report while the retry pass may still save the photo."""
+    ctx.failed.add(image_file)
     if retry or image_file in ctx.permanently_failed:
         emit_outcome(ctx, image_file, record, success=False, retry=retry)
     else:

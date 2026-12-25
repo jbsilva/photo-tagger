@@ -392,6 +392,9 @@ def token_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
 
 def retry_and_recovery_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     """Summarize initial failures, automatic retry recoveries, and mixed-script pass fixes."""
+    # A run stopped by Ctrl-C had no full retry pass, and up to 0.12.0 it sent the photos it never
+    # reached as failures.
+    runs = [run for run in runs if run.get("outcome") != "interrupted"]
     initial_failures = weighted_sum(runs, "initial_failures")
     retry_successes = weighted_sum(runs, "retry_successes")
     final_failures = weighted_sum(runs, "failure_count")

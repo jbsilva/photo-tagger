@@ -146,7 +146,8 @@ ORDER BY memory_gb;
 
 
 -- 12. Success and cache-hit rates (schema v2, real writes only: dry runs excluded). Divide
--- client-side: ok / (ok + failed), and cache_hits / photos.
+-- client-side: ok / (ok + failed), and cache_hits / photos. Runs stopped by Ctrl-C are excluded
+-- too: up to 0.12.0 they counted the photos they never reached as failed.
 SELECT
   SUM(double4 * _sample_interval) AS ok,
   SUM(double5 * _sample_interval) AS failed,
@@ -155,7 +156,8 @@ SELECT
 FROM photo_tagger_telemetry
 WHERE timestamp > NOW() - INTERVAL '30' DAY
   AND blob12 IN ('run', '')
-  AND position('"job":"save"' IN blob19) = 0 AND double1 >= 2 AND double13 = 0;
+  AND position('"job":"save"' IN blob19) = 0 AND double1 >= 2 AND double13 = 0
+  AND position('"outcome":"interrupted"' IN blob19) = 0;
 
 
 -- 13. Token appetite: median tokens per run, and total (schema v2).

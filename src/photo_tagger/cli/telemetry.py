@@ -244,10 +244,13 @@ class PhotoStats:
         """Start empty; workers may call concurrently, hence the lock."""
         self._lock = threading.Lock()
         self._figures = telemetry.PhotoFigures()
+        self.failed_videos = 0
 
     def __call__(self, outcome: ImageOutcome) -> None:
         """Keep one finished photo's model time and text sizes, never the text."""
         if not outcome.success:
+            with self._lock:
+                self.failed_videos += outcome.media == "video"
             return
         with self._lock:
             if outcome.media == "video":
@@ -285,8 +288,9 @@ def run_from_totals(  # noqa: PLR0913 - the batch and its beacons and what the r
             interrupted=totals.interrupted,
         ),
         success_count=totals.success,
-        failure_count=len(totals.failed_files),
-        initial_failures=totals.initial_failures,
+        # The photos a stopped run never reached did not fail.
+        failure_count=len(totals.failed_files) - totals.not_reached,
+        initial_failures=totals.initial_failures - totals.not_reached,
         cache_hits=totals.cache_hits,
         retry_successes=totals.retry_successes,
         workers=totals.workers,
@@ -305,16 +309,15 @@ def run_from_totals(  # noqa: PLR0913 - the batch and its beacons and what the r
         rested_seconds=totals.rested_seconds,
         rests_taken=totals.rests_taken,
         shoots=len(plan.sessions) if plan is not None else 0,
-        video=_video_stats(totals),
+        video=_video_stats(totals, failed=stats.failed_videos),
     )
     return stats.apply(run)
 
 
-def _video_stats(totals: BatchTotals) -> telemetry.VideoStats | None:
+def _video_stats(totals: BatchTotals, *, failed: int) -> telemetry.VideoStats | None:
     """Count the videos of a batch, or None for a batch of photos (the group stays out)."""
     if not totals.videos and not totals.live_photos_skipped and not totals.videos_without_extra:
         return None
-    failed = sum(1 for name in totals.failed_files if is_video(Path(name)))
     return telemetry.VideoStats(
         videos=totals.videos,
         tagged=sum(1 for name in totals.successful_files if is_video(Path(name))),

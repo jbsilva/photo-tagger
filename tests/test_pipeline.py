@@ -13,6 +13,7 @@ lazy from collections.abc import Generator, Iterator
 lazy from pathlib import Path
 
 import pytest
+from loguru import logger
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
 
@@ -1583,6 +1584,135 @@ def test_run_batch_concurrent_handles_keyboard_interrupt(tmp_path: Path) -> None
     # depends on scheduling, but we must see at least one failure and on_complete
     # must have fired so the summary file is written.
     assert len(totals.failed_files) >= 1
+
+
+def _stopped_batch(images: list[Path], process: Any, **kwargs: Any) -> BatchTotals:  # noqa: ANN401
+    """Run a batch that a Ctrl-C stops, and return its totals."""
+    for size, image in enumerate(images, start=1):
+        image.write_text("x" * size)
+    options = ProcessingOptions()
+    with (
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=process),
+        pytest.raises(BatchError) as stopped,
+    ):
+        run_batch(images, agent=_FAKE_AGENT, options=options, retry_delay=0, **kwargs)
+    totals = stopped.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert totals.interrupted
+    return totals
+
+
+def test_a_ctrl_c_tells_the_photos_not_reached_from_the_ones_that_failed(tmp_path: Path) -> None:
+    """
+    All of them are in failed_files, for a resume.
+
+    Only one was tried and failed.
+    """
+    images = [tmp_path / f"{i}.cr3" for i in range(5)]
+    records: list[Any] = []
+    handler = logger.add(lambda message: records.append(message.record), level="INFO")
+    try:
+        totals = _stopped_batch(images, [True, RuntimeError("no answer"), KeyboardInterrupt])
+    finally:
+        logger.remove(handler)
+
+    not_reached = [str(path) for path in images[2:]]
+    assert totals.failed_files == [str(images[1]), *not_reached]
+    assert totals.not_reached == len(not_reached)
+    [summary] = [r["extra"] for r in records if r["message"] == "processing_summary"]
+    assert (summary["successful"], summary["failed"], summary["not_reached"]) == (1, 1, 3)
+    assert summary["initial_failures"] == 1
+    [failures] = [r["extra"] for r in records if r["message"] == "files_failed_after_retry"]
+    assert failures["files"] == [str(images[1])]
+
+
+def test_a_ctrl_c_before_any_failure_lists_no_failed_file(tmp_path: Path) -> None:
+    """The end of the log was an error with the path of every photo the run had not started."""
+    messages: list[str] = []
+    handler = logger.add(lambda message: messages.append(message.record["message"]), level="INFO")
+    try:
+        _stopped_batch([tmp_path / f"{i}.cr3" for i in range(3)], [True, KeyboardInterrupt])
+    finally:
+        logger.remove(handler)
+
+    assert "files_failed_after_retry" not in messages
+    assert "photos_not_reached" in messages
+
+
+def test_photos_queued_for_a_worker_at_a_ctrl_c_are_not_reached(tmp_path: Path) -> None:
+    """A pool cancels what no worker took, and never gets the rest."""
+    images = [tmp_path / f"{i}.cr3" for i in range(4)]
+    failing = threading.Event()
+
+    class InterruptingPool(ThreadPoolExecutor):
+        def submit(self, fn: Any, image: Path, index: str) -> Any:  # type: ignore[override, ty:incompatible-method-override]  # noqa: ANN401
+            if image == images[2]:
+                failing.wait(timeout=30)
+                raise KeyboardInterrupt
+            return super().submit(fn, image, index)
+
+    def process(path: Path, *_a: Any, **_kw: Any) -> bool:  # noqa: ANN401
+        if path == images[0]:
+            failing.set()
+            return False
+        return True
+
+    with patch("photo_tagger.pipeline.passes.ThreadPoolExecutor", InterruptingPool):
+        totals = _stopped_batch(images, process, workers=2)
+
+    # The second photo was done or cancelled, as the threads had it. Only the first one failed.
+    assert totals.success + totals.not_reached == len(images) - 1
+    assert len(totals.failed_files) - totals.not_reached == 1
+
+
+def test_a_photo_whose_rest_a_ctrl_c_cancelled_is_not_reached(tmp_path: Path) -> None:
+    """Its worker comes back with a False that is no failure."""
+    pacer = Pacer(PacingPlan(duty_percent=50))
+    pacer.cancel()
+    images = [tmp_path / f"{i}.cr3" for i in range(3)]
+
+    class InterruptingPool(ThreadPoolExecutor):
+        def submit(self, fn: Any, image: Path, index: str) -> Any:  # type: ignore[override, ty:incompatible-method-override]  # noqa: ANN401
+            if image == images[-1]:
+                raise KeyboardInterrupt
+            return super().submit(fn, image, index)
+
+    with patch("photo_tagger.pipeline.passes.ThreadPoolExecutor", InterruptingPool):
+        totals = _stopped_batch(images, [], workers=2, pacer=pacer)
+
+    assert totals.not_reached == len(totals.failed_files) == len(images)
+
+
+def test_a_session_photo_that_was_analyzed_but_not_written_is_not_reached(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """Its write was refused no more than the shoot after it was tried."""
+    refused, _unwritten, later = images = [tmp_path / f"{i}.cr3" for i in range(3)]
+    patched_pipeline["write"].side_effect = [False, KeyboardInterrupt]
+    plan = SessionPlan(
+        sessions=[images[:2], [later]],
+        index_of={**dict.fromkeys(images[:2], 0), later: 1},
+    )
+
+    totals = _stopped_batch(images, _real_process_photo, session_plan=plan)
+
+    assert str(refused) in totals.failed_files
+    assert len(totals.failed_files) == len(images)
+    assert totals.not_reached == len(images) - 1
+
+
+def test_photos_waiting_for_the_retry_at_a_ctrl_c_did_fail(tmp_path: Path) -> None:
+    """The first pass reached them all."""
+    error = RuntimeError("no answer")
+
+    totals = _stopped_batch(
+        [tmp_path / f"{i}.cr3" for i in range(2)],
+        [error, error, KeyboardInterrupt],
+    )
+
+    assert totals.initial_failures == len(totals.failed_files) == 2  # noqa: PLR2004 - both photos
+    assert totals.not_reached == 0
 
 
 def test_run_batch_concurrent_interrupt_during_submission(tmp_path: Path) -> None:

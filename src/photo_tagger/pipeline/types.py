@@ -291,6 +291,9 @@ class BatchTotals:
     initial_failures: int = 0
     retry_successes: int = 0
     failed_files: list[str] = field(default_factory=list)
+    # How many of the failed_files a stopped batch left undone without a failure. initial_failures
+    # counts them too.
+    not_reached: int = 0
     # The failed_files that fail again however often they are tried (a file that is no image, a
     # rejected key): a watch does not offer these again.
     permanently_failed_files: list[str] = field(default_factory=list)
