@@ -141,7 +141,7 @@ def _write_session(
             if not ok:
                 pending.record.error = "metadata write failed"
             emit_outcome(
-                ctx.on_image_result,
+                ctx,
                 image_file,
                 pending.record,
                 success=ok,
@@ -192,8 +192,9 @@ def run_session_passes(
     Analyze, harmonize, and write the batch one session at a time.
 
     Sessions run in sequence so a shoot is complete (and can agree with itself) before the next one
-    starts; the photos inside a session still run across the thread pool. A Ctrl-C stops after the
-    session in flight has been written, so no analyzed photo is lost.
+    starts; the photos inside a session still run across the thread pool. A Ctrl-C, or a reader of
+    --json that went away, stops after the session in flight has been written, so no analyzed photo
+    is lost.
     """
     plan = ctx.session_plan
     if plan is None:  # pragma: no cover - callers check before getting here
@@ -224,7 +225,7 @@ def run_session_passes(
         # is done; only what never reached disk is worth another model call.
         settled = set(written) | set(write_failures)
         retryable.extend(path for path in failed if path not in settled)
-        if interrupted:
+        if interrupted or ctx.output_closed:
             # The flush stopped part way: photos it analyzed but never wrote are unfinished too.
             unfinished = set(failed)
             retryable.extend(
@@ -232,7 +233,7 @@ def run_session_passes(
             )
             done = {*session_files for session_files in plan.sessions[: index + 1]}
             retryable.extend(path for path in image_files if path not in done)
-            return _SessionOutcome(successes, retryable, final_failures, interrupted=True)
+            return _SessionOutcome(successes, retryable, final_failures, interrupted=interrupted)
     return _SessionOutcome(successes, retryable, final_failures)
 
 
@@ -251,7 +252,7 @@ def _fail_session_writes(
             continue
         pending.record.error = error
         emit_outcome(
-            ctx.on_image_result,
+            ctx,
             image_file,
             pending.record,
             success=False,

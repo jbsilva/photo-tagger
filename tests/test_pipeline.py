@@ -50,7 +50,7 @@ from photo_tagger.pipeline.context import (
     emit_outcome,
     notify_success,
 )
-from photo_tagger.pipeline.passes import _drain_after_interrupt, _WorkerHelperPool
+from photo_tagger.pipeline.passes import _drain_after_stop, _WorkerHelperPool
 from photo_tagger.pipeline.photo import _process_photo, execute_process
 from photo_tagger.vocabulary import Vocabulary
 from photo_tagger.vocabulary.sessions import SessionPlan
@@ -1773,7 +1773,9 @@ def test_emit_outcome_emits_zeros_when_inference_is_absent(tmp_path: Path) -> No
     image = tmp_path / "img.cr3"
     image.write_text("x")
 
-    emit_outcome(received.append, image, PhotoRecord(), success=False, retry=False)
+    ctx = _ctx()
+    ctx.on_image_result = received.append
+    emit_outcome(ctx, image, PhotoRecord(), success=False, retry=False)
 
     assert len(received) == 1
     outcome = received[0]
@@ -1817,7 +1819,9 @@ def test_emit_outcome_includes_context_and_merged_keywords(tmp_path: Path) -> No
         merged_keywords=KeywordSet(subject=["Old", "Beach"], hierarchical=["Nature|Beach"]),
     )
 
-    emit_outcome(received.append, image, scratch, success=True, retry=False)
+    ctx = _ctx()
+    ctx.on_image_result = received.append
+    emit_outcome(ctx, image, scratch, success=True, retry=False)
 
     outcome = received[0]
     assert outcome.written_keywords == ["Old", "Beach"]
@@ -1863,14 +1867,16 @@ def test_emit_outcome_swallows_callback_errors(tmp_path: Path) -> None:
         raise RuntimeError(msg)
 
     # Should not raise.
-    emit_outcome(boom, image, PhotoRecord(), success=True, retry=False)
+    ctx = _ctx()
+    ctx.on_image_result = boom
+    emit_outcome(ctx, image, PhotoRecord(), success=True, retry=False)
 
 
 def test_emit_outcome_noop_when_callback_is_none(tmp_path: Path) -> None:
     """Passing None as the callback is the normal no-op path."""
     image = tmp_path / "img.cr3"
     image.write_text("x")
-    emit_outcome(None, image, PhotoRecord(), success=True, retry=False)
+    emit_outcome(_ctx(), image, PhotoRecord(), success=True, retry=False)
 
 
 # ---------------------------------------------------------------------------
@@ -1948,7 +1954,7 @@ def test_notify_success_stays_silent_while_a_session_is_pending(tmp_path: Path) 
     assert notified == [tmp_path / "img.cr3"]
 
 
-def test_drain_after_interrupt_counts_completed_work(tmp_path: Path) -> None:
+def test_drain_after_stop_counts_completed_work(tmp_path: Path) -> None:
     """Photos finished during the interrupt drain are successes; cancelled ones stay pending."""
     done_ok: Future[bool] = Future()
     done_ok.set_result(True)
@@ -1962,7 +1968,7 @@ def test_drain_after_interrupt_counts_completed_work(tmp_path: Path) -> None:
     notified: list[Path] = []
     ctx = _ctx()
     ctx.on_success = notified.append
-    successes, failures, cancelled = _drain_after_interrupt(
+    successes, failures, cancelled = _drain_after_stop(
         {
             done_ok: tmp_path / "ok.cr3",
             done_bad: tmp_path / "bad.cr3",
@@ -3683,30 +3689,155 @@ def test_concurrent_exiftool_start_failure_emits_outcome_and_failure_bucket(
     assert exc_info.value.totals.failure_kinds
 
 
-def test_broken_pipe_in_on_image_result_stops_batch_immediately(tmp_path: Path) -> None:
-    """A BrokenPipeError from --json | head aborts tagging instead of continuing the folder."""
-    images = [tmp_path / f"img_{i}.jpg" for i in range(4)]
-    for img in images:
-        img.write_text("x")
-    seen: list[Path] = []
+@pytest.mark.parametrize("by_session", [False, True])
+@pytest.mark.parametrize("workers", [1, 3])
+def test_a_reader_of_the_json_that_goes_away_stops_the_batch_with_its_books_done(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    *,
+    workers: int,
+    by_session: bool,
+) -> None:
+    """
+    A closed pipe left run_batch at once: no totals, and written photos missing from the skip list.
 
-    def _pipe_breaks(outcome: ImageOutcome) -> None:
-        seen.append(outcome.file)
-        raise BrokenPipeError
+    Tagging still stops, but every photo written by then counts as done.
+    """
+    images = [tmp_path / f"img_{i:02}.jpg" for i in range(20)]
+    for size, image in enumerate(images, start=1):
+        image.write_text("x" * size)
+    patched_pipeline["write"].return_value = True
+    reported: list[Path] = []
+    recorded: list[Path] = []
+    completed: list[BatchTotals] = []
 
+    def _reader_leaves_after_one(outcome: ImageOutcome) -> None:
+        reported.append(outcome.file)
+        if len(reported) > 1:
+            raise BrokenPipeError
+
+    options = ProcessingOptions()
+    first, second = images[:4], images[4:]
+    plan = SessionPlan(
+        sessions=[first, second],
+        index_of=dict.fromkeys(first, 0) | dict.fromkeys(second, 1),
+    )
+    with pytest.raises(BatchError):
+        run_batch(
+            images,
+            agent=_FAKE_AGENT,
+            options=options,
+            workers=workers,
+            session_plan=plan if by_session else None,
+            on_image_result=_reader_leaves_after_one,
+            on_success=recorded.append,
+            on_complete=completed.append,
+        )
+
+    written = [call.args[0] for call in patched_pipeline["write"].call_args_list]
+    assert sorted(recorded) == sorted(reported) == sorted(written)
+    assert 1 < len(written) < len(images)
+    if by_session:
+        # The model has answered for the whole shoot, so all of it is written.
+        assert sorted(written) == first
+    totals = completed[0]
+    assert len(completed) == 1
+    assert totals.success == len(written)
+    assert sorted(totals.failed_files) == [str(path) for path in images if path not in written]
+    assert totals.output_closed
+    assert totals.interrupted
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_a_json_reader_that_leaves_in_the_retry_pass_ends_the_batch_there(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    workers: int,
+) -> None:
+    """
+    The retry of the shoots that failed whole started all the same, on threads that had stopped.
+
+    Two workers or more crashed the run with no totals, and one worker reported a photo it never
+    tried as failed again.
+    """
+    steady, *flaky = first = [tmp_path / name for name in ("a.cr3", "b.cr3", "c.cr3")]
+    second = [tmp_path / "d.cr3", tmp_path / "e.cr3"]
+    images = [*first, *second]
+    for size, image in enumerate(images, start=1):
+        image.write_text("x" * size)
+    patched_pipeline["write"].return_value = True
+    failed_once: set[Path] = set()
+
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+        if path != steady and path not in failed_once:
+            failed_once.add(path)
+            msg = "model still loading"
+            raise RuntimeError(msg)
+        return _real_process_photo(path, ctx, **kwargs)
+
+    def _reader_leaves_in_the_retry(outcome: ImageOutcome) -> None:
+        if outcome.retry:
+            raise BrokenPipeError
+
+    ticks: list[Path] = []
+    completed: list[BatchTotals] = []
+    options = ProcessingOptions()
+    plan = SessionPlan(
+        sessions=[first, second],
+        index_of=dict.fromkeys(first, 0) | dict.fromkeys(second, 1),
+    )
     with (
-        patch("photo_tagger.pipeline.photo._process_photo", return_value=True),
-        pytest.raises(BrokenPipeError),
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=process),
+        pytest.raises(BatchError),
     ):
         run_batch(
             images,
             agent=_FAKE_AGENT,
-            options=ProcessingOptions(),
-            workers=1,
-            on_image_result=_pipe_breaks,
+            options=options,
+            workers=workers,
+            session_plan=plan,
+            on_image_result=_reader_leaves_in_the_retry,
+            progress=lambda path, _ok: ticks.append(path),
+            on_complete=completed.append,
         )
 
-    assert len(seen) == 1
+    [totals] = completed
+    assert totals.output_closed
+    written = {call.args[0] for call in patched_pipeline["write"].call_args_list}
+    assert steady in written
+    assert written & set(flaky)
+    assert sorted(totals.failed_files) == [str(path) for path in images if path not in written]
+    assert not set(second) & {*written, *ticks}
+
+
+def test_a_ctrl_c_counts_as_one_though_the_json_reader_left_with_it(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """Ctrl-C reaches every program of the shell's pipeline, so the reader is often gone too."""
+    first, second = tmp_path / "a.cr3", tmp_path / "b.cr3"
+    for size, path in enumerate((first, second), start=1):
+        path.write_text("x" * size)
+    answer = patched_pipeline["analyze"].return_value
+    patched_pipeline["analyze"].side_effect = [answer, KeyboardInterrupt]
+    patched_pipeline["write"].return_value = True
+    options = ProcessingOptions()
+    plan = _session_plan([first, second])
+
+    with pytest.raises(BatchError) as stopped:
+        run_batch(
+            [first, second],
+            agent=_FAKE_AGENT,
+            options=options,
+            session_plan=plan,
+            on_image_result=MagicMock(side_effect=BrokenPipeError),
+        )
+
+    totals = stopped.value.totals
+    assert isinstance(totals, BatchTotals)
+    assert totals.success == 1
+    assert totals.interrupted
+    assert not totals.output_closed
 
 
 def test_worker_helper_pool_gives_each_thread_one_helper_and_closes_them_all() -> None:

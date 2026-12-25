@@ -325,8 +325,10 @@ class BatchTotals:
     # rests that took. Both stay zero unless the run was paced.
     rested_seconds: float = 0.0
     rests_taken: int = 0
-    # Ctrl-C stopped the batch before every photo had its turn.
+    # Ctrl-C, or a reader of --json that went away, stopped the batch before every photo had its
+    # turn. output_closed says it was the reader.
     interrupted: bool = False
+    output_closed: bool = False
     # Clips of iPhone Live Photos that the folder scan left out (see --video-live-photos).
     live_photos_skipped: int = 0
     # Videos the folder scan found while the video extra was missing, so the run left them out.

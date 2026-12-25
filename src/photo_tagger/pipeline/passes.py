@@ -59,7 +59,8 @@ def _run_pass_serial(
 
     A ``KeyboardInterrupt`` raised between photos stops the pass and returns ``(successes, still-
     pending, interrupted=True)`` so the caller can still emit a BatchTotals + summary file. Photos
-    that were not yet attempted land in the failed list so they show up in the summary too.
+    that were not yet attempted land in the failed list so they show up in the summary too. They do
+    as well when the reader of --json has gone (``ctx.output_closed``).
     """
     total = len(image_files)
     tally = _PassTally()
@@ -78,6 +79,9 @@ def _run_pass_serial(
             tally.failed.extend(image_files[idx - 1 :])
             return tally.successes, tally.failed, True
         tally.settle(ctx, image_file, ok=ok, retry=retry)
+        if ctx.output_closed:
+            tally.failed.extend(image_files[idx:])
+            break
     return tally.successes, tally.failed, False
 
 
@@ -157,6 +161,7 @@ def _run_pass_concurrent(
     A ``KeyboardInterrupt`` during the as_completed loop cancels pending futures and returns
     ``(successes, still-pending, interrupted=True)``. Already in-flight workers cannot be
     interrupted from the outside, so this is a best-effort quick stop rather than an instant abort.
+    The pass stops the same way when the reader of --json has gone (``ctx.output_closed``).
     """
     total = len(image_files)
     tally = _PassTally()
@@ -186,12 +191,6 @@ def _run_pass_concurrent(
             image_file = future_to_image[future]
             try:
                 ok = future.result()
-            except BrokenPipeError:
-                # Wake workers asleep in a pacing rest too: the shutdown below waits for them.
-                if ctx.pacer is not None:
-                    ctx.pacer.cancel()
-                pool.shutdown(wait=False, cancel_futures=True)
-                raise
             except Exception as exc:  # noqa: BLE001 - per-file failure stays per-file.
                 key = ctx.analyzer.api_key()
                 logger.error(
@@ -202,35 +201,39 @@ def _run_pass_concurrent(
                 )
                 ok = False
             tally.settle(ctx, image_file, ok=ok, retry=retry)
+            if ctx.output_closed:
+                break
     except KeyboardInterrupt:
         interrupted = True
+    if interrupted or ctx.output_closed:
         # Workers asleep in a pacing rest would otherwise hold the drain below for minutes.
         if ctx.pacer is not None:
             ctx.pacer.cancel()
         pool.shutdown(wait=False, cancel_futures=True)
         remaining = {f: img for f, img in future_to_image.items() if f not in consumed}
-        drained_ok, drained_failed, cancelled = _drain_after_interrupt(remaining, ctx)
+        drained_ok, drained_failed, cancelled = _drain_after_stop(remaining, ctx)
         # Images the interrupt caught before submission are pending too.
         submitted = set(future_to_image.values())
         never_submitted = [img for _, img in indexed if img not in submitted]
         tally.successes += drained_ok
         tally.failed.extend([*drained_failed, *cancelled, *never_submitted])
-        logger.warning(
-            "batch_interrupted_by_user",
-            pending=len(cancelled) + len(never_submitted),
-            drained=drained_ok + len(drained_failed),
-        )
+        if interrupted:
+            logger.warning(
+                "batch_interrupted_by_user",
+                pending=len(cancelled) + len(never_submitted),
+                drained=drained_ok + len(drained_failed),
+            )
     # The pool, its helpers, and its agents outlive the pass: the next session or the retry pass
     # reuses them, and _run_all_passes closes them once the batch is over.
     return tally.successes, tally.failed, interrupted
 
 
-def _drain_after_interrupt(
+def _drain_after_stop(
     remaining: dict[Future[bool], Path],
     ctx: BatchContext,
 ) -> tuple[int, list[Path], list[Path]]:
     """
-    Settle the futures a KeyboardInterrupt left behind; return (successes, failures, cancelled).
+    Settle the futures a stopped pass left behind; return (successes, failures, cancelled).
 
     Queued futures were cancelled and stay pending, but a task already in flight cannot be
     interrupted and runs to completion anyway. A photo whose metadata was written during that drain

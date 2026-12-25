@@ -4525,6 +4525,31 @@ def test_main_handles_broken_pipe_without_crash_beacon(beacons: list[object]) ->
     assert command.exit_code == main_module.CLOSED_PIPE_EXIT
 
 
+@pytest.mark.parametrize("command", [[], ["watch"]])
+def test_a_run_whose_json_reader_left_ends_as_any_closed_stdout_does(
+    tmp_path: Path,
+    command: list[str],
+) -> None:
+    """The batch keeps its books, and then the run ends quietly with exit 0, a watch too."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    _settled_photo(inbox / "a.jpg")
+    totals = BatchTotals(total_files=2, interrupted=True, output_closed=True)
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch", side_effect=BatchError(totals)) as process,
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+        patch.object(main_module, "_stdout_is_closed", return_value=True),
+        # The real one would point this test process's own fd 1 at devnull.
+        patch.object(os, "dup2") as dup2,
+    ):
+        main_module.main([*command, "--input", str(inbox), "--json"])
+
+    process.assert_called_once()
+    dup2.assert_called_once()
+
+
 def test_main_reports_a_broken_pipe_that_is_not_stdout() -> None:
     """A pipe to another program (ExifTool, say) breaking is a real crash, not a quiet exit."""
     crashes: list[object] = []

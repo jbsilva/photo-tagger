@@ -669,3 +669,13 @@ def filter_batch(
 def was_interrupted(error: BatchError) -> bool:
     """Say whether *error* reports a batch that a Ctrl-C cut short."""
     return isinstance(error.totals, BatchTotals) and error.totals.interrupted
+
+
+def raise_if_output_closed(error: BatchError) -> None:
+    """
+    Raise BrokenPipeError when the batch of *error* stopped because the ``--json`` reader left.
+
+    Any other write to a closed stdout raises it too, and main() ends the run for all of them.
+    """
+    if isinstance(error.totals, BatchTotals) and error.totals.output_closed:
+        raise BrokenPipeError from error

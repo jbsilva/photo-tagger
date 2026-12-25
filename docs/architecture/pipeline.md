@@ -225,6 +225,11 @@ lands cleanly between photos. In concurrent mode it cancels queued futures and s
 work. Workers already in flight cannot be interrupted from outside, so this is a best-effort quick
 stop rather than an instant abort.
 
+A reader of `--json` that goes away ends the run the same way, with `output_closed` set in the
+totals. `emit_outcome()` meets the closed pipe, notes it on the `BatchContext`, and the pass stops
+before the next photo. The photos in flight are finished and counted, and so is the shoot in flight
+with `--session-gap`. The CLI then exits with status 0, as `show --json | head` does.
+
 ## Concurrency
 
 `-w/--workers` controls how many photos run at once, and it changes how ExifTool is driven.

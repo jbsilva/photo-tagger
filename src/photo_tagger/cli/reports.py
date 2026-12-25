@@ -170,11 +170,13 @@ def combine_image_result_callbacks(
         return active[0]
 
     def _fan_out(outcome: ImageOutcome) -> None:
+        closed_pipe: BrokenPipeError | None = None
         for callback in active:
             try:
                 callback(outcome)
-            except BrokenPipeError:
-                raise
+            except BrokenPipeError as exc:
+                # It stops the batch, but the other sinks still get this photo.
+                closed_pipe = exc
             except Exception as exc:  # noqa: BLE001 - isolate failing sinks from siblings.
                 logger.exception(
                     "image_result_callback_failed",
@@ -182,6 +184,8 @@ def combine_image_result_callbacks(
                     file=outcome.file.name,
                     error=str(exc),
                 )
+        if closed_pipe is not None:
+            raise closed_pipe
 
     return _fan_out
 

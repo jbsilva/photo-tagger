@@ -176,6 +176,7 @@ def tag(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI flag 
             try:
                 _tag_inside_lock(run, beacons)
             except BatchError as exc:
+                cli_run.raise_if_output_closed(exc)
                 # The batch summary already said what failed; a Ctrl-C exits like one, with 130.
                 code = INTERRUPTED_EXIT if cli_run.was_interrupted(exc) else 1
                 raise SystemExit(code) from exc

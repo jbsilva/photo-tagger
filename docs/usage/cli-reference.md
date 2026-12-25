@@ -583,7 +583,10 @@ answer of the first photo. If no two files have the same size, the run does not 
 ### CSV report
 
 `--summary-file` writes one JSON object for the whole run. If no photo is left to tag, it writes
-zeros, so the file never shows the numbers of an earlier run. `--json` streams NDJSON to stdout.
+zeros, so the file never shows the numbers of an earlier run. `--json` streams NDJSON to stdout. If
+the program that reads it goes away, the run stops with exit status 0 and warns how many photos are
+not done. The summary, the CSV report, and the skip list still hold every photo it wrote.
+
 `--csv-file` writes a spreadsheet-friendly table with one row per photo: the single file that
 gathers everything extracted and computed for each image:
 

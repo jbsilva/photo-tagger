@@ -184,6 +184,21 @@ def test_combine_image_result_callbacks_isolates_failing_sink(tmp_path: Path) ->
     assert seen == [outcome]
 
 
+def test_a_closed_pipe_still_reaches_the_other_sinks(tmp_path: Path) -> None:
+    """--json comes first, so the CSV report missed the photo whose line met the closed pipe."""
+    seen: list[ImageOutcome] = []
+
+    def reader_left(_outcome: ImageOutcome) -> None:
+        raise BrokenPipeError
+
+    combined = cli_reports.combine_image_result_callbacks(reader_left, seen.append)
+    assert combined is not None
+    outcome = _rich_outcome(tmp_path / "img.cr3")
+    with pytest.raises(BrokenPipeError):  # it still tells the batch to stop
+        combined(outcome)
+    assert seen == [outcome]
+
+
 def test_open_csv_report_returns_none_for_none_path() -> None:
     """No --csv-file means no writer, so nothing to open or close."""
     assert cli_reports.open_csv_report(None) is None

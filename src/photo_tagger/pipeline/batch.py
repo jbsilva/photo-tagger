@@ -59,8 +59,9 @@ def _retry_photos(
     waiting = set(unsettled)
     settled = [path for path in image_files if path not in waiting]
     successes, still_failing, interrupted = run_pass(settled, ctx, retry=True, et=et, crew=crew)
-    if interrupted:
-        return successes, still_failing + unsettled, True
+    if interrupted or ctx.output_closed:
+        # A stopped pass has shut the worker threads down, so no other pass can follow it.
+        return successes, still_failing + unsettled, interrupted
     if unsettled:
         outcome = run_session_passes(unsettled, ctx, retry=True, et=et, crew=crew)
         successes += outcome.successes
@@ -170,6 +171,12 @@ def _log_totals(totals: BatchTotals, *, workers: int) -> None:
             count=len(totals.flagged_files),
             files=totals.flagged_files,
         )
+    if totals.output_closed:
+        logger.warning(
+            "batch_stopped_output_closed",
+            photos_not_done=len(totals.failed_files),
+            hint="the program that reads the --json output went away",
+        )
     if totals.failed_files:
         logger.error("files_failed_after_retry", files=totals.failed_files)
 
@@ -185,6 +192,7 @@ class _PassResults:
     still_failing: list[Path]
     # Session-mode write failures, which never enter the retry pass.
     unrecoverable: list[Path]
+    # By a Ctrl-C. A reader of --json that went away is ctx.output_closed.
     interrupted: bool
 
 
@@ -234,10 +242,10 @@ def _run_passes_with(
             et=et,
             crew=crew,
         )
-    if interrupted:
-        # Don't retry after the user asked us to stop. Mark everything that was still pending
+    if interrupted or ctx.output_closed:
+        # Don't retry once the run was told to stop. Mark everything that was still pending
         # as failed so the summary file reflects reality.
-        return _PassResults(success, pending, 0, pending, unrecoverable, interrupted=True)
+        return _PassResults(success, pending, 0, pending, unrecoverable, interrupted=interrupted)
     retry_successes, still_failing, interrupted = _run_retry_phase(
         pending,
         ctx,
@@ -382,8 +390,9 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     its analysis.
 
     Raises:
-        BatchError: when any photo failed, or Ctrl-C interrupted the batch. It carries the totals,
-            which *on_complete* has already received.
+        BatchError: when any photo failed, or the batch was cut short (by Ctrl-C, or by a closed
+            pipe that *on_image_result* met). It carries the totals, which *on_complete* has already
+            received.
     """
     usage = UsageAccumulator()
     successful_files: list[Path] = []
@@ -474,7 +483,9 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         language_repairs=usage.language_repairs,
         rested_seconds=rested_seconds,
         rests_taken=rests_taken,
-        interrupted=passes.interrupted,
+        interrupted=passes.interrupted or ctx.output_closed,
+        # A Ctrl-C reaches the reader too, so the run may find the pipe closed on its way out.
+        output_closed=ctx.output_closed and not passes.interrupted,
     )
 
     _log_totals(totals, workers=workers)

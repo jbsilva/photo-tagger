@@ -350,7 +350,7 @@ def _rest_before_photo(ctx: BatchContext, image_file: Path) -> bool:
     Every worker thread calls this, and they all rest together: the pacer lets one of them do the
     sleeping while the rest queue behind it.
     """
-    if ctx.pacer is None or ctx.pacer.wait_before_next():
+    if not ctx.output_closed and (ctx.pacer is None or ctx.pacer.wait_before_next()):
         return True
     logger.info("photo_not_started", file=image_file.name)
     return False
@@ -387,7 +387,7 @@ def _record_processing_exception(
             ctx.permanently_failed[image_file] = kind
             if is_out_of_reach(exc):
                 ctx.out_of_reach.add(image_file)
-    emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
+    emit_outcome(ctx, image_file, record, success=False, retry=retry)
 
 
 def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hooks.
@@ -435,7 +435,7 @@ def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hook
             if ctx.pending is None:
                 # In session mode the photo is only analyzed at this point; the flush emits its
                 # outcome once the write has actually happened and can be reported truthfully.
-                emit_outcome(ctx.on_image_result, image_file, record, success=True, retry=retry)
+                emit_outcome(ctx, image_file, record, success=True, retry=retry)
             return True
 
         record.error = "metadata write failed"
@@ -449,5 +449,5 @@ def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hook
             logger.error("processing_failed", index=index, queued_for_retry=False)
         else:
             logger.error("processing_failed", index=index, queued_for_retry=True)
-        emit_outcome(ctx.on_image_result, image_file, record, success=False, retry=retry)
+        emit_outcome(ctx, image_file, record, success=False, retry=retry)
         return False

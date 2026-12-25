@@ -231,6 +231,7 @@ def _tag_watch_batch(
     try:
         cli_run.process_batch(image_files, setup, live_photos_skipped=live_photos_skipped)
     except BatchError as exc:
+        cli_run.raise_if_output_closed(exc)
         # run_batch turns a Ctrl-C into an interrupted batch, and that must end the watch.
         if cli_run.was_interrupted(exc):
             raise KeyboardInterrupt from exc

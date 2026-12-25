@@ -187,6 +187,9 @@ class BatchContext:
     # Each JPEG of the batch to the RAW of the same name: a sidecar the JPEG makes starts from the
     # RAW's XMP (see WritePolicy).
     seed_raws: dict[Path, Path] = field(default_factory=dict)
+    # Set once on_image_result meets a closed pipe: the reader of --json has gone, so the batch
+    # starts no further photo and ends as it does on a Ctrl-C.
+    output_closed: bool = False
 
 
 @dataclass(slots=True)
@@ -275,21 +278,26 @@ class PhotoRecord:
 
 
 def emit_outcome(
-    on_image_result: OnImageResult | None,
+    ctx: BatchContext,
     image_file: Path,
     record: PhotoRecord,
     *,
     success: bool,
     retry: bool,
 ) -> None:
-    """Report the outcome of *image_file* to *on_image_result*, which may not break the batch."""
-    if on_image_result is None:
+    """
+    Report the outcome of *image_file* to ``ctx.on_image_result``, which may not break the batch.
+
+    A closed pipe stops the batch, but between photos: raised here, it lost the photo just written
+    from the totals and the skip list.
+    """
+    if ctx.on_image_result is None:
         return
     outcome = record.outcome(image_file, success=success, retry=retry)
     try:
-        on_image_result(outcome)
+        ctx.on_image_result(outcome)
     except BrokenPipeError:
-        raise
+        ctx.output_closed = True
     except Exception as exc:  # noqa: BLE001 - callback errors must not break the batch.
         logger.exception("on_image_result_callback_failed", file=image_file.name, error=str(exc))
 
