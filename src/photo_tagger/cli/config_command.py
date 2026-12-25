@@ -1,12 +1,12 @@
 """The ``config`` command: show the settings a run uses and where each came from, or the file."""
 
-import json
 import os
 from enum import Enum
-from pathlib import Path
 from typing import Literal
+lazy from pathlib import Path
 
 from rich.console import Console
+lazy import tomlkit
 
 from photo_tagger.cli.telemetry_command import consent_reason, current_consent
 from photo_tagger.config_file import find_config_file, load_config, user_config_path
@@ -35,7 +35,8 @@ def config_command(action: ConfigAction = "show", /) -> None:
     action
         What to do: ``show`` (the default) or ``path``.
     """
-    console = Console(highlight=False, soft_wrap=True)
+    # No emoji: Rich would turn ":camera:" in a value into a picture.
+    console = Console(highlight=False, soft_wrap=True, emoji=False)
     path = find_config_file()
     if action == "path":
         console.print(str(path or user_config_path()), markup=False)
@@ -104,18 +105,19 @@ def _shown_value(key: str, value: object) -> object:
 
 
 def _toml(value: object) -> str:
-    """Render one value as TOML: JSON's strings, numbers, and arrays are valid TOML as well."""
+    """Render one value as TOML."""
+    return tomlkit.item(_plain(value)).as_string()
+
+
+def _plain(value: object) -> object:
+    """Turn a setting into a value that TOML has: an enum, a path, or an object becomes text."""
     match value:
-        case bool():
-            return "true" if value else "false"
         case Enum():
-            return json.dumps(str(value.value))
-        case Path():
-            return json.dumps(str(value))
+            return str(value.value)
         case list() | tuple():
             # The case narrowed value to a list or a tuple: it is iterable.
-            return "[" + ", ".join(_toml(item) for item in value) + "]"  # NOSONAR
-        case int() | float() | str():
-            return json.dumps(value)
+            return [_plain(item) for item in value]  # NOSONAR
+        case bool() | int() | float() | str():
+            return value
         case _:
-            return json.dumps(str(value))
+            return str(value)

@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import tomllib
 from enum import StrEnum
 from pathlib import Path
 
@@ -254,3 +255,38 @@ def test_render_settings_writes_toml_values() -> None:
     assert 'set_tags = ["A=b", "C=d"]  # file' in lines
     assert "# max_keywords is not set (default)" in lines
     assert any(line.startswith('other = "<object object') for line in lines)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Zo\u00eb \U0001f4f7",
+        'a "quote" and a \\ backslash',
+        "delete \x7f, tab \t, line\nend",
+        "a :camera: is not an emoji code",
+        float("inf"),
+        1e-07,
+        1e300,
+        ["Artist=Zo\u00eb \U0001f4f7", "x\x7f"],
+    ],
+)
+def test_the_printed_settings_read_back_unchanged(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    value: object,
+) -> None:
+    """`photo-tagger config > config.toml` must give a file that the next command can read."""
+    monkeypatch.setattr(
+        "photo_tagger.cli.config_command.effective_settings",
+        lambda _config: [
+            EffectiveSetting("copyright", "artist", value, "file"),
+            EffectiveSetting("telemetry", "enabled", True, "default"),  # noqa: FBT003 - a value
+        ],
+    )
+    assert tomllib.loads(_main(capsys, "config"))["copyright"]["artist"] == value
+
+
+def test_an_accented_letter_is_printed_as_itself() -> None:
+    """A German or Portuguese notice full of escapes is unreadable."""
+    out = render_settings([EffectiveSetting("copyright", "artist", "Zo\u00eb", "file")])
+    assert 'artist = "Zo\u00eb"  # file' in out
