@@ -27,9 +27,9 @@ def is_raw_file(image_path: Path) -> bool:
     """
     Report whether *image_path* looks like a camera RAW file, by extension alone.
 
-    Decided by exclusion: a suffix Pillow reads natively is not RAW, nor is a video; anything else
-    is. An unknown extension counting as RAW is the cautious answer for the caller that matters
-    here, the "raw" sidecar mode, which then leaves the file's own bytes alone.
+    Decided by exclusion: a known photo suffix is not RAW, nor is a video; anything else is.
+    An unknown extension counting as RAW is the cautious answer for the caller that matters here,
+    the "raw" sidecar mode, which then leaves the file's own bytes alone.
 
     Examples:
         >>> [is_raw_file(Path(name)) for name in ("IMG_1.CR3", "IMG_1.jpg", "IMG_1.MOV")]

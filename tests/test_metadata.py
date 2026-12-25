@@ -1920,6 +1920,9 @@ def test_write_metadata_targets_the_sidecar_by_default(tmp_path: Path) -> None:
         ("shot.JPEG", False),
         ("shot.tif", False),
         ("shot.heic", False),
+        # The HEIF name of a Canon, Sony, Fujifilm, or Nikon camera.
+        ("IMG_0001.HIF", False),
+        ("shot.jfif", False),
         # A video is no RAW, but it keeps its bytes as one does: it is never written into.
         ("clip.MOV", True),
         ("clip.mp4", True),

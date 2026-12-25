@@ -21,9 +21,17 @@ CONFIG_PATH_HINT = (
     "`photo-tagger doctor` to see where each one points"
 )
 
-# Image formats Pillow reads natively. Everything else counts as camera RAW, for two callers: the
+# The names of a HEIF photo, AVIF included (the same container). Canon, Sony, Fujifilm, and Nikon
+# cameras write .HIF, and a name with an "s" holds a sequence, such as a burst.
+HEIF_EXTENSIONS = frozenset(
+    {".heic", ".heif", ".hif", ".heics", ".heifs", ".hifs", ".avif", ".avifs"},
+)
+
+# Photo formats that are not a camera RAW. Everything else counts as one, for two callers: the
 # image loader tries rawpy first, and the "raw" sidecar mode keeps those files untouched. An
 # extension nobody here knows is therefore treated as RAW, which is the cautious answer both times.
+# The "raw" mode embeds in the files listed here, so a new one must be a format ExifTool can write:
+# not .tga or .j2k, which Pillow reads as well (image_io.py knows about those by itself).
 NON_RAW_EXTENSIONS = frozenset(
     {
         ".jpg",
@@ -33,12 +41,13 @@ NON_RAW_EXTENSIONS = frozenset(
         ".bmp",
         ".gif",
         ".jpe",
+        ".jfif",
         ".jp2",
+        ".jpf",
+        ".jpx",
         ".tif",
         ".tiff",
-        ".heic",
-        ".heif",
-        ".avif",
+        *HEIF_EXTENSIONS,
         # Pillow cannot decode JPEG XL, so the model never sees one. It is listed for the "raw"
         # sidecar mode, where `set` and `show` treat it as the photo format it is, not a RAW.
         ".jxl",

@@ -8,6 +8,7 @@ lazy from collections.abc import Mapping
 
 from photo_tagger import __version__
 from photo_tagger.config import (
+    HEIF_EXTENSIONS,
     LANG_DEFAULT,
     TAG_EXIF_IMAGE_DESCRIPTION,
     TAG_IPTC_CAPTION,
@@ -212,9 +213,7 @@ UNWRITABLE_GROUPS: frozendict[str, frozenset[str]] = frozendict(
     {
         ".png": frozenset({"IPTC"}),
         ".webp": frozenset({"IPTC"}),
-        ".heic": frozenset({"IPTC"}),
-        ".heif": frozenset({"IPTC"}),
-        ".avif": frozenset({"IPTC"}),
+        **dict.fromkeys(HEIF_EXTENSIONS, frozenset({"IPTC"})),
         ".cr3": frozenset({"IPTC"}),
         ".jxl": frozenset({"IPTC"}),
         ".gif": frozenset({"IPTC", "EXIF"}),

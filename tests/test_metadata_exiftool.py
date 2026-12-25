@@ -18,6 +18,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
+import pillow_heif
 import pytest
 from exiftool import ExifToolHelper  # type: ignore[attr-defined]
 from loguru import logger
@@ -95,6 +96,40 @@ def _write_jpeg(path: Path) -> Path:
     Image.new("RGB", (4, 4), color="red").save(buf, format="JPEG")
     path.write_bytes(buf.getvalue())
     return path
+
+
+@pytest.mark.parametrize(
+    ("suffix", "image_format"),
+    [
+        (".avifs", "AVIF"),
+        (".heics", "HEIF"),
+        (".heifs", "HEIF"),
+        (".hif", "HEIF"),
+        (".hifs", "HEIF"),
+        (".jfif", "JPEG"),
+        (".jpf", "JPEG2000"),
+        (".jpx", "JPEG2000"),
+    ],
+)
+def test_raw_mode_embeds_in_a_photo_under_its_rarer_suffixes(
+    tmp_path: Path,
+    suffix: str,
+    image_format: str,
+) -> None:
+    """The same format as a .heic or a .jpg: a sidecar beside it was the answer for a RAW."""
+    pillow_heif.register_heif_opener()
+    photo = tmp_path / f"IMG_0001{suffix}"
+    Image.new("RGB", (64, 64), color="red").save(photo, format=image_format)
+
+    saved, targets = write_photo(
+        photo,
+        PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
+        WritePolicy(backup=False, sidecar_mode="raw"),
+    )
+
+    assert saved
+    assert [target.path for target in targets] == [photo]
+    assert read_image_context(photo).existing_keywords.subject == ["Heron"]
 
 
 def test_metadata_targets_lists_jpeg_and_sidecar(tmp_path: Path) -> None:

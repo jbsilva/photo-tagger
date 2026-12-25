@@ -271,8 +271,8 @@ answers. `--write-sidecar` and `--embed-in-photo` are shorthand for the first tw
 
 `--sidecar-mode raw` is for the folder that holds both, the RAW+JPEG pairs a camera set to that mode
 produces: the RAWs keep their bytes, and each JPEG carries its own metadata so it travels intact.
-RAW is decided by extension, by exclusion: a suffix Pillow reads natively (`.jpg`, `.png`, `.tif`,
-`.heic`, ...) is not RAW, a video suffix (`.mp4`, `.mov`, ...) is not RAW, and anything else is. So
+RAW is decided by extension, by exclusion: a known photo suffix (`.jpg`, `.png`, `.tif`, `.heic`,
+`.hif`, ...) is not RAW, a video suffix (`.mp4`, `.mov`, ...) is not RAW, and anything else is. So
 an unfamiliar extension gets the cautious answer and keeps its file untouched.
 
 `--sidecar-mode both` is the safest and most redundant choice: every photo is written twice, into
