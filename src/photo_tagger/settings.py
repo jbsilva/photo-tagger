@@ -11,7 +11,7 @@ import os
 import typing
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path  # noqa: TC003 - apply_overrides reads the annotations at runtime.
+from pathlib import Path
 from typing import Annotated, Any, Literal
 lazy from collections.abc import Callable, Mapping
 
@@ -184,6 +184,12 @@ class FilterSettings:
     skip_tagged: bool = False
     newer_than: str | None = None
     older_than: str | None = None
+
+    @property
+    def matches_no_date(self) -> bool:
+        """Whether the two dates are the wrong way round, so that no photo is between them."""
+        newer, older = parse_filter_date(self.newer_than), parse_filter_date(self.older_than)
+        return newer is not None and older is not None and newer >= older
 
 
 @dataclass(frozen=True)
@@ -639,15 +645,29 @@ _CHECKS: frozendict[str, Callable[[Any], object]] = frozendict(
         "sidecar_overrides": parse_sidecar_overrides,
     },
 )
-# Two numbers that fit one by one, and only make sense together.
-_BATTERY_BAND = frozenset({"battery_floor", "battery_resume"})
+# Two settings that fit one by one, and only make sense together. The second is the one named.
+_BATTERY_BAND = ("battery_floor", "battery_resume")
+_DATE_WINDOW = ("newer_than", "older_than")
+# The files that a run reads and cannot start without. A missing skip list is an empty one.
+_NEEDED_FILES = ("vocabulary", "prompt_file")
+_FILES = (
+    *_NEEDED_FILES,
+    "skip_from",
+    "append_to_skip_file",
+    "summary_file",
+    "csv_file",
+    "cache_file",
+    "lock_file",
+)
+_FOLDER = "log_folder"
 
 
 def unusable_settings(config: dict[str, Any]) -> dict[str, str]:
     """
-    Describe each setting of *config* whose value does not fit it, by the name of its field.
+    Describe each setting of *config* that no run of the CLI starts with, by the name of its field.
 
-    The CLI refuses such a value as a usage error, and the GUI goes on with the default.
+    The GUI goes on with the default for a value that does not fit. It keeps a path or a date that
+    is wrong only on this disk or next to another setting.
     Telemetry is not here: anything there that is not a clear yes counts as off (see
     telemetry_allowed).
     """
@@ -669,14 +689,28 @@ def unusable_settings(config: dict[str, Any]) -> dict[str, str]:
         for key, (_, annotation, value) in candidates.items()
         if not fits(annotation, value, _CHECKS.get(key))
     }
-    band = {key: candidates[key][2] for key in _BATTERY_BAND & candidates.keys()}
-    if not unusable & band.keys() and apply_overrides(PacingSettings(), band).rests_again_at_once:
-        unusable.add("battery_resume")
-    return {
+    fitting = {key: value for key, (_, _, value) in candidates.items() if key not in unusable}
+    band = {key: fitting[key] for key in _BATTERY_BAND if key in fitting}
+    if unusable.isdisjoint(_BATTERY_BAND) and (
+        apply_overrides(PacingSettings(), band).rests_again_at_once
+    ):
+        unusable.add(_BATTERY_BAND[1])
+    window = {key: fitting[key] for key in _DATE_WINDOW if key in fitting}
+    if apply_overrides(FilterSettings(), window).matches_no_date:
+        unusable.add(_DATE_WINDOW[1])
+    problems = {
         key: describe_misfit(name, value)
         for key, (name, _, value) in candidates.items()
         if key in unusable
     }
+    for key in sorted(fitting.keys() & {*_FILES, _FOLDER}):
+        path = Path(str(fitting[key]))
+        # A named pipe is fine, as for the flag.
+        of_wrong_kind = path.is_file() if key == _FOLDER else path.is_dir()
+        if of_wrong_kind or (key in _NEEDED_FILES and not path.exists()):
+            kind = "folder" if key == _FOLDER else "file"
+            problems[key] = f"{candidates[key][0]} = {path} is not a {kind}"
+    return problems
 
 
 type SettingSource = Literal["file", "environment", "default"]
@@ -690,7 +724,7 @@ class EffectiveSetting:
     key: str
     value: object
     source: SettingSource
-    # Why the value in the file is not the one shown, when it does not fit (see unusable_settings).
+    # Why no run starts with what the file or the environment holds (see unusable_settings).
     problem: str | None = None
 
 

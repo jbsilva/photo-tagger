@@ -78,6 +78,7 @@ from photo_tagger.vocabulary import load_vocabulary, prompt_with_vocabulary
 from photo_tagger.vocabulary.sessions import plan_sessions
 lazy from photo_tagger.csv_report import CsvReportWriter
 lazy from photo_tagger.models import GeneratedMetadata
+lazy from photo_tagger.settings import FilterSettings
 lazy from photo_tagger.video import video_support
 
 
@@ -117,13 +118,13 @@ def read_prompt_file(prompt_file: Path | None) -> str:
     return text
 
 
-def validate_date_window(newer_than: datetime | None, older_than: datetime | None) -> None:
+def validate_date_window(filter_: FilterSettings) -> None:
     """Reject an inverted ``--newer-than`` / ``--older-than`` window that could match nothing."""
-    if newer_than is not None and older_than is not None and newer_than >= older_than:
+    if filter_.matches_no_date:
         logger.error(
             "date_filter_window_inverted",
-            newer_than=newer_than.isoformat(),
-            older_than=older_than.isoformat(),
+            newer_than=filter_.newer_than,
+            older_than=filter_.older_than,
         )
         raise SystemExit(1)
 

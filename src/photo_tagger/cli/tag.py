@@ -199,7 +199,7 @@ def _tag_inside_lock(run: RunOptions, beacons: Beacons) -> None:
     show_notice_if_due(enabled=beacons.enabled)
     newer_than = parse_filter_date(run.filter_.newer_than)
     older_than = parse_filter_date(run.filter_.older_than)
-    cli_run.validate_date_window(newer_than, older_than)
+    cli_run.validate_date_window(run.filter_)
     # Discovery first: building the run truncates the CSV report, opens the cache and validates the
     # model against the server. A batch that turns out to be empty should cost none of that, and
     # least of all last run's report.

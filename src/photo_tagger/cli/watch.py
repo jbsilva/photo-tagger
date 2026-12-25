@@ -166,7 +166,7 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
         note_sidecar_mode_spares_videos(console, resolve_sidecar_mode(run.output))
     newer_than = parse_filter_date(run.filter_.newer_than)
     older_than = parse_filter_date(run.filter_.older_than)
-    cli_run.validate_date_window(newer_than, older_than)
+    cli_run.validate_date_window(run.filter_)
     skip_list_seen = _exists(run.artifacts.skip_from)
     if run.artifacts.skip_from is not None:
         # Each batch reads the list again, and one it cannot read is tried later. Here that is a

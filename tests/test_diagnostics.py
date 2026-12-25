@@ -315,6 +315,73 @@ def test_doctor_fails_on_a_battery_level_that_a_run_refuses(
     assert result.detail == (f"{config}; {problem}" if problem else str(config))
 
 
+@pytest.mark.parametrize("key", ["output.vocabulary", "artifacts.prompt_file"])
+def test_doctor_fails_on_a_file_that_a_run_needs_and_cannot_find(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    """A moved keyword list stopped every run, while doctor said that all is well."""
+    config = tmp_path / "config.toml"
+    config.write_text(f'{key} = "words.txt"\n', encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+    words = tmp_path / "words.txt"
+
+    result = diagnostics.check_config()
+    assert (result.ok, result.detail) == (False, f"{config}; {key} = {words} is not a file")
+
+    words.mkdir()
+    assert diagnostics.check_config().ok is False
+
+    words.rmdir()
+    words.write_text("Bird\n", encoding="utf-8")
+    assert diagnostics.check_config().ok is True
+
+
+def test_doctor_lets_the_files_that_a_run_creates_be_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first run of the resume recipe has no skip list yet."""
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[artifacts]\nskip_from = "done.txt"\ncache_file = "cache.sqlite"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    assert diagnostics.check_config().ok is True
+
+
+@pytest.mark.parametrize(
+    ("newer", "older", "ok"),
+    [
+        ("2025-06-01", "2025-01-01", False),
+        ("2025-01-01", "2025-01-01", False),
+        ("2025-01-01", "2025-06-01", True),
+    ],
+)
+def test_doctor_fails_on_a_date_window_that_no_photo_is_in(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    newer: str,
+    older: str,
+    ok: bool,  # noqa: FBT001 - a parametrized value and not a switch.
+) -> None:
+    """Each date fits on its own, but a run refuses the two together."""
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f"[filter]\nnewer_than = {newer}\nolder_than = {older}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    result = diagnostics.check_config()
+
+    assert result.ok is ok
+    assert ("filter.older_than = " in result.detail) is not ok
+
+
 def test_doctor_adds_nothing_when_no_old_variable_is_set() -> None:
     """The hint is only for an upgrade that left an export behind."""
     assert "no longer reads" not in diagnostics.check_config().detail

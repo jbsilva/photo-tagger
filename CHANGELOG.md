@@ -127,6 +127,9 @@ This file lists all notable changes to this project. The format follows the
   letters as themselves instead of as escapes.
 - `photo-tagger config` and the GUI read a configuration value as a run does: a quoted `"4"` or
   `"true"` and a date count. `config` and `doctor` name a value that no run accepts.
+- `config` and `doctor` name a `vocabulary` or `prompt_file` that does not exist, a folder where a
+  file goes, and a `newer_than` that is not before `older_than`. They said that all is well, and
+  then no run started.
 - A table or a nested array where a configuration key takes a plain value stops a run, as `doctor`
   says. The run ignored it, or took `log_folder = []` as the current folder.
 - A number or a date as a path in the configuration file (`skip_from = 2024`) counts from the folder
