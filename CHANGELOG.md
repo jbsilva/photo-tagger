@@ -118,6 +118,8 @@ This file lists all notable changes to this project. The format follows the
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran
   without a cache.
+- A second Ctrl-C, with `--workers` above 1, no longer costs a run its summary, or the photos then
+  in flight their lines in the skip list.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

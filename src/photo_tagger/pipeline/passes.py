@@ -4,7 +4,7 @@ import contextlib
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-lazy from collections.abc import Callable
+lazy from collections.abc import Callable, Iterable
 lazy from pathlib import Path
 
 from loguru import logger
@@ -187,7 +187,6 @@ def _run_pass_concurrent(
             future = pool.submit(_run_one, image_file, f"{idx}/{total}")
             future_to_image[future] = image_file
         for future in as_completed(future_to_image):
-            consumed.add(future)
             image_file = future_to_image[future]
             try:
                 ok = future.result()
@@ -200,6 +199,8 @@ def _run_pass_concurrent(
                     traceback=scrubbed_traceback(exc, api_key=key),
                 )
                 ok = False
+            # Only now: a Ctrl-C before this leaves the photo to the drain, which counts it.
+            consumed.add(future)
             tally.settle(ctx, image_file, ok=ok, retry=retry)
             if ctx.output_closed:
                 break
@@ -211,6 +212,8 @@ def _run_pass_concurrent(
             ctx.pacer.cancel()
         pool.shutdown(wait=False, cancel_futures=True)
         remaining = {f: img for f, img in future_to_image.items() if f not in consumed}
+        # A Ctrl-C here also counts when it was the reader of --json that stopped the pass.
+        interrupted = _wait_for_photos_in_flight(remaining) or interrupted
         drained_ok, drained_failed, cancelled = _drain_after_stop(remaining, ctx)
         # Images the interrupt caught before submission are pending too.
         submitted = set(future_to_image.values())
@@ -226,6 +229,29 @@ def _run_pass_concurrent(
     # The pool, its helpers, and its agents outlive the pass: the next session or the retry pass
     # reuses them, and _run_all_passes closes them once the batch is over.
     return tally.successes, tally.failed, interrupted
+
+
+def _wait_for_photos_in_flight(futures: Iterable[Future[bool]]) -> bool:
+    """
+    Wait for the tasks that a stopped pass cannot cancel; say whether a Ctrl-C came meanwhile.
+
+    People press it twice. Letting it end the wait saved no time, as closing the crew waits for the
+    same tasks, and it lost the summary and the photos they wrote. One more does end it, and the
+    next one ends the crew's wait too: the way out when a server never answers.
+    """
+    in_flight = [future for future in futures if not future.cancelled()]
+    try:
+        for future in in_flight:
+            future.exception()
+    except KeyboardInterrupt:
+        logger.warning(
+            "waiting_for_photos_in_flight",
+            hint="a model request cannot be stopped; the run ends when it has its answer",
+        )
+        for future in in_flight:
+            future.exception()
+        return True
+    return False
 
 
 def _drain_after_stop(
@@ -248,8 +274,8 @@ def _drain_after_stop(
         if future.cancelled():
             cancelled.append(image_file)
             continue
-        # exception() blocks until the in-flight task settles and hands the error back without
-        # re-raising, so a worker that also hit the KeyboardInterrupt cannot abort the drain.
+        # exception() hands the error back without re-raising, so a worker that also hit the
+        # KeyboardInterrupt cannot abort the drain.
         error = future.exception()
         if error is not None:
             logger.error(

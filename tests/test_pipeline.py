@@ -4025,6 +4025,79 @@ def test_a_ctrl_c_counts_as_one_though_the_json_reader_left_with_it(
     assert not totals.output_closed
 
 
+@pytest.mark.parametrize("stopped_by", [KeyboardInterrupt, BrokenPipeError])
+def test_a_ctrl_c_while_the_photos_in_flight_finish_keeps_the_summary(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stopped_by: type[BaseException],
+) -> None:
+    """
+    The run was already stopping, by a first Ctrl-C or because the --json reader had left.
+
+    The next Ctrl-C got out of the batch: no totals, and a written photo missing from the skip list.
+    """
+    first, in_flight, *_queued = images = [tmp_path / f"{i}.cr3" for i in range(4)]
+    for size, image in enumerate(images, start=1):
+        image.write_text("x" * size)
+    patched_pipeline["write"].return_value = True
+    started, stopping = threading.Event(), threading.Event()
+
+    class Pool(ThreadPoolExecutor):
+        def shutdown(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+            super().shutdown(*args, **kwargs)
+            stopping.set()
+
+    def process(path: Path, ctx: BatchContext, **kwargs: Any) -> bool:  # noqa: ANN401
+        if path == first:
+            started.wait(timeout=30)
+            if stopped_by is KeyboardInterrupt:
+                raise KeyboardInterrupt
+        else:
+            started.set()
+            stopping.wait(timeout=30)
+        return _real_process_photo(path, ctx, **kwargs)
+
+    # The batch asks for this only once it stops: the Ctrl-C lands in that wait.
+    settled = Future.exception
+    presses = iter([KeyboardInterrupt])
+
+    def pressed_while_waiting(future: Future[bool]) -> BaseException | None:
+        for press in presses:
+            raise press
+        return settled(future)
+
+    monkeypatch.setattr(Future, "exception", pressed_while_waiting)
+    monkeypatch.setattr("photo_tagger.pipeline.passes.ThreadPoolExecutor", Pool)
+    recorded: list[Path] = []
+    completed: list[BatchTotals] = []
+    options = ProcessingOptions()
+
+    with (
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=process),
+        # A KeyboardInterrupt that got out would stop pytest itself, so it is caught here as well.
+        pytest.raises((BatchError, KeyboardInterrupt)),
+    ):
+        run_batch(
+            images,
+            agent=_FAKE_AGENT,
+            options=options,
+            workers=2,
+            on_image_result=MagicMock(side_effect=BrokenPipeError),
+            on_success=recorded.append,
+            on_complete=completed.append,
+        )
+
+    written = sorted(call.args[0] for call in patched_pipeline["write"].call_args_list)
+    assert in_flight in written
+    assert sorted(recorded) == written
+    [totals] = completed
+    assert totals.success == len(written)
+    assert sorted(totals.failed_files) == [str(path) for path in images if path not in written]
+    assert totals.interrupted
+    assert not totals.output_closed
+
+
 def test_worker_helper_pool_gives_each_thread_one_helper_and_closes_them_all() -> None:
     """A thread reuses its helper across photos, and close() shuts down every one it opened."""
     opened: list[object] = []
