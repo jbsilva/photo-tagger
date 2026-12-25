@@ -974,6 +974,23 @@ class LibraryPanel(QWidget):
         # The question is modal: a watch batch or the pass timer may have started a run meanwhile.
         if self._busy_refused(busy_message):
             return
+        self._drop_rows(keys)
+
+    def drop_replaced(self, paths: list[Path]) -> list[Path]:
+        """
+        Drop the rows of *paths*, whose files are now other photos; return the ones that stay.
+
+        For the watch, which then adds the new photos. Nobody may be there to answer a question, so
+        a row with work that is not saved stays as it is. Call it only while no run is in flight.
+        """
+        self._host.commit_current()
+        items = [item for path in paths if (item := self._host.items.get(str(path))) is not None]
+        if keys := [str(item.path) for item in items if not item.needs_close_prompt]:
+            self._drop_rows(keys)
+        return [item.path for item in items if item.needs_close_prompt]
+
+    def _drop_rows(self, keys: list[str]) -> None:
+        """Take the photos behind *keys* out of the list, the scan, and the view."""
         # Before anything slower: a scan in flight is reading the list as it stood when it
         # started, and the point of removing a folder is to stop paying for it.
         self.scan.drop(keys)

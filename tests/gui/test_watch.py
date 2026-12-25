@@ -42,7 +42,9 @@ from photo_tagger.gui import (
 from photo_tagger.gui_state.items import (
     FAILED,
     READY,
+    SAVED,
     WORKING,
+    PhotoItem,
 )
 from photo_tagger.gui_state.runs import (
     RERUN_FAILED,
@@ -190,6 +192,103 @@ def test_watching_queues_photos_that_land_mid_run(
     monkeypatch.setattr(window.runs, "busy", lambda: False)
     window._watch.take_queued()  # noqa: SLF001
     assert generated == [[photo]]
+
+
+@pytest.mark.parametrize("mid_run", [False, True])
+def test_a_watch_takes_up_a_new_photo_under_the_name_of_an_old_one(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    mid_run: bool,
+) -> None:
+    """The row of the photo that was moved away kept the name, so the new photo was dropped."""
+    photo = _jpeg(tmp_path / "IMG_0001.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    generated: list[list[PhotoItem]] = []
+    monkeypatch.setattr(window.runs, "run_generation", lambda items, **_k: generated.append(items))
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+    window._watch._on_batch([photo])  # noqa: SLF001
+    old = window._items[str(photo)]  # noqa: SLF001
+    old.title, old.status = "The old photo", SAVED
+
+    monkeypatch.setattr(window.runs, "busy", lambda: mid_run)
+    window._watch._on_batch([photo])  # noqa: SLF001 - offered again: another file has the name
+    if mid_run:
+        assert window._items[str(photo)] is old  # noqa: SLF001 - the run may still hold it
+        monkeypatch.setattr(window.runs, "busy", lambda: False)
+        window._watch.take_queued()  # noqa: SLF001
+
+    new = window._items[str(photo)]  # noqa: SLF001
+    assert new is not old
+    assert new.title == ""
+    assert generated == [[old], [new]]
+
+
+def test_a_photo_replaced_before_its_turn_is_generated_once(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both photos of one name landed during a run, and only the second is still there."""
+    photo = _jpeg(tmp_path / "IMG_0001.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    generated: list[list[Path]] = []
+    monkeypatch.setattr(
+        window.runs,
+        "run_generation",
+        lambda items, **_k: generated.append([item.path for item in items]),
+    )
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+    monkeypatch.setattr(window.runs, "busy", lambda: True)
+    window._watch._on_batch([photo])  # noqa: SLF001
+    window._watch._on_batch([photo])  # noqa: SLF001
+
+    monkeypatch.setattr(window.runs, "busy", lambda: False)
+    window._watch.take_queued()  # noqa: SLF001
+
+    assert generated == [[photo]]
+
+
+def test_a_watch_keeps_the_unsaved_text_of_a_photo_that_was_moved_away(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nobody may be there to ask, so the text stays, and the window says what is in the way."""
+    photo = _jpeg(tmp_path / "IMG_0001.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    monkeypatch.setattr(window.runs, "run_generation", lambda _items, **_k: None)
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+    window._watch._on_batch([photo])  # noqa: SLF001
+    old = window._items[str(photo)]  # noqa: SLF001
+    old.title = "Typed by hand"
+    old.edited_fields.add("title")
+
+    window._watch._on_batch([photo])  # noqa: SLF001
+
+    assert window._items[str(photo)] is old  # noqa: SLF001
+    assert "IMG_0001.jpg" in window._status.text()  # noqa: SLF001
+
+
+def test_a_watch_leaves_a_photo_the_user_added_before_it_alone(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first batch names every photo of the folder, the ones already in the list included."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": photo})
+    old = window._items[str(photo)]  # noqa: SLF001
+    generated: list[object] = []
+    monkeypatch.setattr(window.runs, "run_generation", lambda items, **_k: generated.append(items))
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+
+    window._watch._on_batch([photo])  # noqa: SLF001
+
+    assert window._items[str(photo)] is old  # noqa: SLF001
+    assert generated == []
 
 
 def test_watching_can_save_without_reviewing(

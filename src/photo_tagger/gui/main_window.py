@@ -292,6 +292,7 @@ class MainWindow(QMainWindow):
             recursive=self._library.recursive.isChecked(),
             extensions=self._library.scan_extensions,
             add_photos=self._library.add_inputs,
+            drop_replaced=self._library.drop_replaced,
             photo=self._items.get,
             # Looked up on each call, so a test that patches _busy on the window reaches here too.
             busy=lambda: self._runs.busy(),  # noqa: PLW0108 - a bound method would pin the original.

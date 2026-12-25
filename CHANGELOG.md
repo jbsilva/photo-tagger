@@ -36,8 +36,8 @@ This file lists all notable changes to this project. The format follows the
 - A file named `.jpg` that holds PostScript fails as unreadable; it was run through Ghostscript,
   with no time limit. EPS and WMF files are no longer opened under any name.
 - `watch -r` logs a symlinked folder that it does not follow once, not at every poll.
-- `watch` tags a new photo that reuses the name of one it tagged and you moved away; it ignored the
-  new one for as long as it ran.
+- `watch` and the window's **Watch Folder** tag a new photo that reuses the name of one you moved
+  away; they ignored it for as long as they ran.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

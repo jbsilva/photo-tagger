@@ -133,6 +133,7 @@ from photo_tagger.gui_state.runs import (
     save_tally,
     search_summary,
     status_summary,
+    watch_kept_text,
     watch_status_text,
 )
 from photo_tagger.gui_state.saving import (
@@ -2459,6 +2460,16 @@ def test_undo_details_text_preview_leaves_out_the_reasons() -> None:
 # ---------------------------------------------------------------------------
 # Watching a folder
 # ---------------------------------------------------------------------------
+
+
+def test_watch_kept_text_names_the_photos_and_the_way_out() -> None:
+    """The new photo is not tagged until the user clears the old text out of its way."""
+    one = watch_kept_text([Path("/in/IMG_1.jpg")])
+    two = watch_kept_text([Path("/in/IMG_1.jpg"), Path("/in/IMG_2.jpg")])
+
+    assert one.startswith("IMG_1.jpg is now another photo")
+    assert "Remove it from the list, then add it again." in one
+    assert two.startswith("IMG_1.jpg, IMG_2.jpg are now other photos")
 
 
 def test_watch_status_text_names_the_folders(tmp_path: Path) -> None:

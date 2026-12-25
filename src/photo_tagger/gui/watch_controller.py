@@ -15,7 +15,12 @@ from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
 from photo_tagger.gui_state.items import PENDING, PhotoItem
-from photo_tagger.gui_state.runs import WatchMemory, WatchSettings, watch_status_text
+from photo_tagger.gui_state.runs import (
+    WatchMemory,
+    WatchSettings,
+    watch_kept_text,
+    watch_status_text,
+)
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_WATCH
 from photo_tagger.i18n import _
@@ -50,6 +55,7 @@ class WatchController(QObject):
         recursive: bool,
         extensions: Callable[[], str],
         add_photos: Callable[[list[Path], str], list[Path]],
+        drop_replaced: Callable[[list[Path]], list[Path]],
         photo: Callable[[str], PhotoItem | None],
         busy: Callable[[], bool],
         closing: Callable[[], bool],
@@ -61,13 +67,15 @@ class WatchController(QObject):
 
         *recursive* seeds the dialog's subfolder toggle. *extensions* reads the folder-scan file
         types, *add_photos* adds paths of the given types to the list and returns the new ones,
-        *photo* looks one up by key, *busy* says whether a run holds the window, *closing* whether
-        the window is going away, *pacing_plan* reads the plan a watch batch rests by, and
-        *live_photos* says whether the clips of Live Photos are taken too.
+        *drop_replaced* drops the rows of photos whose files were replaced and returns the ones it
+        had to keep, *photo* looks one up by key, *busy* says whether a run holds the window,
+        *closing* whether the window is going away, *pacing_plan* reads the plan a watch batch rests
+        by, and *live_photos* says whether the clips of Live Photos are taken too.
         """
         super().__init__(parent)
         self._extensions = extensions
         self._add_photos = add_photos
+        self._drop_replaced = drop_replaced
         self._photo = photo
         self._busy = busy
         self._closing = closing
@@ -84,6 +92,11 @@ class WatchController(QObject):
         self._added = 0
         # Photos the watch added while a run was already in flight, generated when it frees up.
         self._pending: list[str] = []
+        # Every path the running watch reported. It reports one again only for another photo that
+        # took the name of one moved away.
+        self._reported: set[Path] = set()
+        # Paths reported again while a run was in flight, which may hold the row of the old photo.
+        self._replaced: set[Path] = set()
         self.action = QAction(_("Watch Folder..."), self)
         self.action.setToolTip(
             tooltip(
@@ -121,6 +134,8 @@ class WatchController(QObject):
         self._settings = settings
         self._added = 0
         self._pending = []
+        self._reported = set()
+        self._replaced = set()
         self._memory = WatchMemory()
         worker = WatchWorker(settings)
         worker.batch.connect(self._on_batch)
@@ -176,12 +191,24 @@ class WatchController(QObject):
         if settings is None or self._closing():
             # A batch delivered while the window is going away has nothing left to be added to.
             return
+        replaced = self._reported.intersection(paths)
+        self._reported.update(paths)
+        if replaced and self._busy():
+            self._replaced |= replaced
+            paths = [path for path in paths if path not in replaced]
+            if not paths:
+                return
+            replaced = set()
+        kept = self._drop_replaced(sorted(replaced)) if replaced else []
         fresh = self._add_photos(list(paths), settings.extensions)
-        if not fresh:
-            return
-        self._added += len(fresh)
-        self.status.emit(watch_status_text(settings, added=self._added))
-        if not settings.generate:
+        if fresh:
+            self._added += len(fresh)
+            self.status.emit(watch_status_text(settings, added=self._added))
+        if kept:
+            # After the line above, so this one stays up.
+            logger.warning("gui_watch_photo_not_replaced", files=[str(path) for path in kept])
+            self.status.emit(watch_kept_text(kept))
+        if not fresh or not settings.generate:
             return
         self._pending += [str(path) for path in fresh]
         if not self._busy():
@@ -195,7 +222,7 @@ class WatchController(QObject):
         queued, self._pending = self._pending, []
         targets = [
             item
-            for key in queued
+            for key in dict.fromkeys(queued)
             if (item := self._photo(key)) is not None and item.status == PENDING
         ]
         if targets:
@@ -203,9 +230,13 @@ class WatchController(QObject):
 
     def take_queued(self) -> None:
         """Take whatever the watch picked up while the last run was busy."""
-        if self._settings is None or self._busy() or not self._pending:
+        if self._settings is None or self._busy():
             return
-        self._generate_queued()
+        replaced, self._replaced = self._replaced, set()
+        if replaced:
+            self._on_batch(sorted(replaced))
+        if self._pending:
+            self._generate_queued()
 
     def _on_finished(self) -> None:
         """Clean up after a watch that ended on its own (an error, or a stop already asked for)."""

@@ -308,6 +308,17 @@ def watch_status_text(settings: WatchSettings, *, added: int) -> str:
     ).format(folders=folders, n=added)
 
 
+def watch_kept_text(kept: list[Path]) -> str:
+    """Status line that names the new photos whose rows hold unsaved text for older ones."""
+    return ngettext(
+        "{names} is now another photo, but its row holds unsaved text for the old one. Remove it "
+        "from the list, then add it again.",
+        "{names} are now other photos, but their rows hold unsaved text for the old ones. Remove "
+        "them from the list, then add them again.",
+        len(kept),
+    ).format(names=", ".join(path.name for path in kept))
+
+
 # The extra passes a run that writes by itself makes before it saves, in the order it makes them.
 # Both are the window doing by itself what a person at the keyboard would do next: press Retry
 # Failed, and generate the odd photo whose text came back in two writing systems.
