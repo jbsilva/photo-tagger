@@ -310,7 +310,7 @@ class BatchTotals:
     # {"ModelHTTPError(404)": 3} says a model name is wrong, where "model-api" only says "the API".
     failure_types: dict[str, int] = field(default_factory=dict)
     # What --vocabulary did: how many keywords it rewrote to the catalog's spelling, and which
-    # terms strict mode rejected (with how often), so the summary file names the gaps to fill.
+    # terms strict mode rejected most (with how often), so the summary file names the gaps to fill.
     vocabulary_mapped: int = 0
     vocabulary_dropped: dict[str, int] = field(default_factory=dict)
     # Unmatched keywords that are close to a term ("Ospray" to "Osprey"): the synonyms to add.

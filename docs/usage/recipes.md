@@ -283,8 +283,8 @@ photo-tagger \
 
 `ospreys`, `Sea Hawk`, and `Osprey<Raptor<Wildlife` all land as your `Animal|Bird|Osprey`. Add
 `--vocabulary-strict` to drop anything the list does not cover. The summary file's
-`vocabulary_dropped` then names each rejected term and how often it came up. When you decide what to
-add to the catalog, this is the list to use.
+`vocabulary_dropped` then names the 200 terms rejected most and how often each came up. When you
+decide what to add to the catalog, this is the list to use.
 
 ## Make a shoot's keywords agree with themselves
 

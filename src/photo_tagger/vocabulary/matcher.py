@@ -685,10 +685,13 @@ class Vocabulary:
         )
 
 
-# How many distinct keywords a strict vocabulary run reports as dropped before it stops collecting
-# new ones. Generous for the intended use (spotting gaps in a catalog) and bounded for the one that
-# is not (pointing --vocabulary at an unrelated file).
-MAX_TRACKED_DROPPED_TERMS = 200
+# How many distinct keywords a run counts before it ignores new ones. Only a guard on memory, for a
+# run of many thousands of photos against an unrelated file: a term first rejected late in the run
+# must still be counted, as it may be the busiest one.
+MAX_TRACKED_DROPPED_TERMS = 20_000
+
+# How many of the counted keywords the end of a run looks at, the busiest first.
+MAX_REPORTED_DROPPED_TERMS = 200
 
 
 def record_dropped_terms(tally: dict[str, int], dropped: Iterable[str]) -> None:
@@ -696,14 +699,25 @@ def record_dropped_terms(tally: dict[str, int], dropped: Iterable[str]) -> None:
     Fold one photo's rejected keywords into the run's tally, counting how often each came up.
 
     New terms stop being recorded past :data:`MAX_TRACKED_DROPPED_TERMS`, the same bound for the CLI
-    and the window: a run against the wrong vocabulary rejects thousands of distinct keywords, and
-    the summary only ever names the busiest few of them anyway.
+    and the window.
     """
     for term in dropped:
         if term in tally:
             tally[term] += 1
         elif len(tally) < MAX_TRACKED_DROPPED_TERMS:
             tally[term] = 1
+
+
+def busiest_terms(tally: Mapping[str, int]) -> dict[str, int]:
+    """
+    Return the :data:`MAX_REPORTED_DROPPED_TERMS` most frequent terms of *tally*, busiest first.
+
+    Examples:
+        >>> busiest_terms({"Barn": 1, "Tractor": 3, "Alley": 1})
+        {'Tractor': 3, 'Alley': 1, 'Barn': 1}
+    """
+    ranked = sorted(tally.items(), key=lambda item: (-item[1], item[0]))
+    return dict(ranked[:MAX_REPORTED_DROPPED_TERMS])
 
 
 # How many near matches a run names: the busiest first, enough to act on in one edit of the file.
@@ -715,10 +729,11 @@ def near_matches(vocabulary: Vocabulary, unmatched: dict[str, int]) -> dict[str,
     Pair the run's most frequent unmatched keywords with the term each is close to.
 
     *unmatched* is the run's tally (keyword to how often it came up). One lookup per distinct
-    keyword, at the end of the run, so a large catalog costs nothing per photo.
+    keyword, at the end of the run, so a large catalog costs nothing per photo. A lookup reads the
+    whole catalog, so only the busiest keywords get one.
     """
     found: dict[str, str] = {}
-    for keyword, _count in sorted(unmatched.items(), key=lambda item: (-item[1], item[0])):
+    for keyword in busiest_terms(unmatched):
         if (term := vocabulary.near_match(keyword)) is not None:
             found[keyword] = term
             if len(found) == MAX_REPORTED_NEAR_MATCHES:

@@ -53,6 +53,7 @@ from photo_tagger.pipeline.context import (
 from photo_tagger.pipeline.passes import _drain_after_stop, _WorkerHelperPool
 from photo_tagger.pipeline.photo import _process_photo, execute_process
 from photo_tagger.vocabulary import Vocabulary
+from photo_tagger.vocabulary.matcher import MAX_REPORTED_DROPPED_TERMS
 from photo_tagger.vocabulary.sessions import SessionPlan
 
 
@@ -2507,6 +2508,34 @@ def test_run_batch_reports_what_the_vocabulary_changed(
 
     assert totals.vocabulary_mapped == 1
     assert totals.vocabulary_dropped == {"Golden Hour": 1}
+
+
+def test_run_batch_reports_the_busiest_rejections_not_the_first_ones(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """One-off terms filled the tally, and a term rejected on every later photo was not named."""
+    one_offs = [f"Odd {number}" for number in range(MAX_REPORTED_DROPPED_TERMS)]
+    images = [tmp_path / f"{number}.cr3" for number in range(4)]
+    for image in images:
+        image.write_text(image.name)
+    patched_pipeline["analyze"].side_effect = [
+        InferenceResult(title="T", description="D", keywords=keywords)
+        for keywords in (one_offs, *[["Ospray", "Tractor"]] * 3)
+    ]
+
+    totals = run_batch(
+        images,
+        agent=_FAKE_AGENT,
+        options=ProcessingOptions(
+            vocabulary=Vocabulary.from_entries(["Osprey"]),
+            vocabulary_strict=True,
+        ),
+    )
+
+    assert list(totals.vocabulary_dropped.items())[:2] == [("Ospray", 3), ("Tractor", 3)]
+    assert len(totals.vocabulary_dropped) == MAX_REPORTED_DROPPED_TERMS
+    assert totals.vocabulary_near == {"Ospray": "Osprey"}
 
 
 def test_run_batch_names_the_unmatched_keywords_close_to_a_term(

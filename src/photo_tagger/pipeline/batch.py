@@ -26,7 +26,7 @@ from photo_tagger.pipeline.pairs import raw_jpeg_pairs
 from photo_tagger.pipeline.passes import Crew, run_pass
 from photo_tagger.pipeline.sessions import run_session_passes
 from photo_tagger.pipeline.types import BatchTotals, ProcessingOptions
-from photo_tagger.vocabulary import near_matches
+from photo_tagger.vocabulary import busiest_terms, near_matches
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 lazy from photo_tagger.metadata.undo import UndoJournal
 lazy from photo_tagger.models import GeneratedMetadata
@@ -473,7 +473,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         failure_kinds=dict(usage.failure_kinds),
         failure_types=dict(usage.failure_types),
         vocabulary_mapped=usage.vocabulary_mapped,
-        vocabulary_dropped=dict(usage.vocabulary_dropped),
+        vocabulary_dropped=busiest_terms(usage.vocabulary_dropped),
         vocabulary_near=(
             near_matches(options.vocabulary, usage.vocabulary_unmatched)
             if options.vocabulary

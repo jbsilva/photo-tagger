@@ -62,6 +62,8 @@ This file lists all notable changes to this project. The format follows the
   through it (`Animal|Bird|Crane|White Crane`) took even `Crane<Machine` to the birds.
 - Vocabulary: `Bird|Crane` lands under `Animal` also when `Animal|Bird|Crane|White Crane` comes
   later in the file. A photo with both cranes got two trees.
+- The `vocabulary_dropped` list of a strict run holds the 200 terms rejected most, busiest first. It
+  stopped at the first 200 of the run, as did the search for near matches.
 - `vocabulary --organize` reads a `null` in the model's reply as empty. One of them failed the whole
   request, and up to 60 keywords stayed ungrouped.
 - `vocabulary --organize` spells a category as the keyword of the library that it is. The file had a

@@ -205,15 +205,15 @@ flat `White Crane` that the file has below both cranes goes with the `Crane` of 
 such keyword, `Crane` takes the tree where it sits deepest, or the first of the two in the file when
 they are equally deep. A longer path through `Crane`, such as `Animal|Bird|Crane|White Crane`, never
 outweighs a line of its own. If only longer paths name `Crane`, it takes the first of them in the
-file, whatever the depth. The run summary's `vocabulary_dropped` field names every rejected term and
-how often it came up: that is the list to check as you grow the vocabulary. `vocabulary_mapped`
-counts the rewrites, also those that change only the parents.
+file, whatever the depth. The run summary's `vocabulary_dropped` field names the 200 terms rejected
+most and how often each came up: that is the list to check as you grow the vocabulary.
+`vocabulary_mapped` counts the rewrites, also those that change only the parents.
 
 photo-tagger never snaps a keyword to a term only because the spellings are close: `Bride` is not
-`Bridge`. Instead, the end of the run names up to 20 unmatched keywords that are close to a term, in
-the log line `vocabulary_near_matches` and in the summary's `vocabulary_near` field (`Ospray` to
-`Osprey`). Where a pair names the same thing, add the keyword as a synonym of the term:
-`Osprey {Ospray}`.
+`Bridge`. Instead, the end of the run names up to 20 of the busiest unmatched keywords that are
+close to a term, in the log line `vocabulary_near_matches` and in the summary's `vocabulary_near`
+field (`Ospray` to `Osprey`). Where a pair names the same thing, add the keyword as a synonym of the
+term: `Osprey {Ospray}`.
 
 #### Languages other than English
 
