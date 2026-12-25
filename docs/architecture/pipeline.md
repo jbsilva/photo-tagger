@@ -258,12 +258,15 @@ with `--session-gap`. The CLI then exits with status 0, as `show --json | head` 
 
 === "workers>1"
 
-    The batch runs on a `ThreadPoolExecutor`. Each task opens its own short-lived `ExifToolHelper` for
-    the duration of one photo and closes it afterward.
+    The batch runs on one `ThreadPoolExecutor`, which serves every pass: the first pass, each session of
+    `--session-gap`, and the retry pass. Each thread has an `ExifToolHelper` of its own. The thread
+    opens it on first use and keeps it from photo to photo, and the batch closes them all when it ends.
+    When the calling thread writes a session or runs a pass of one photo, it takes a helper from the
+    same place.
 
 The reason for the split is that pyexiftool's `-stay_open` pipe is a single stdin/stdout channel per
-helper and is not safe to share across threads. Concurrent tasks therefore each get their own helper
-instead of sharing the long-lived one.
+helper and is not safe to share across threads. A batch therefore runs at most one ExifTool process
+per worker, plus one for the calling thread.
 
 !!! note
 

@@ -86,8 +86,9 @@ on `main`. Table cells cannot hard-wrap, so the link targets live in the referen
 
 !!! note
 
-    Serial runs (`--workers 1`) reuse one long-lived ExifTool process (`-stay_open`). Concurrent runs
-    give each worker its own short-lived helper because pyexiftool's pipe is not thread-safe.
+    Serial runs (`--workers 1`) reuse one long-lived ExifTool process (`-stay_open`). In a concurrent
+    run, each worker thread keeps one of its own for the whole batch, because pyexiftool's pipe is not
+    thread-safe.
 
 ## Frontends
 
