@@ -722,10 +722,9 @@ class MainWindow(QMainWindow):
         self._runs.forget_session_journal()
         # Typing in the open photo is kept: committed now, it survives the reload below.
         self.commit_current()
-        if not self._library.reread_undone(images):
-            return
+        read_again = self._library.reread_undone(images)
         current = self._review.current
-        if current is not None and str(current.path) in images:
+        if current is not None and str(current.path) in read_again:
             # Only a photo the undo changed needs its Existing column read again.
             self._review.show_item(current)
 

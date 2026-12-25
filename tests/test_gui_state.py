@@ -14,6 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from photo_tagger import telemetry
+from photo_tagger.config import SidecarMode
 from photo_tagger.diagnostics import CheckResult
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.fields import TAG_XMP_RIGHTS, ExtraFields
@@ -148,6 +149,7 @@ from photo_tagger.gui_state.saving import (
     clear_left_in_photo,
     fields_written,
     load_sidecar_overrides,
+    note_shared_sidecar,
     photo_item_to_report_row,
     photos_to_save,
     reports_status,
@@ -204,6 +206,7 @@ from photo_tagger.gui_state.text import (
 from photo_tagger.gui_state.undo_view import (
     journal_label,
     journal_time,
+    photos_beside,
     reverted_images,
     undo_action_label,
     undo_details_text,
@@ -243,7 +246,7 @@ from photo_tagger.metadata import (
     PhotoChanges,
 )
 from photo_tagger.metadata.undo import CHANGED, DELETED, RESTORED, UndoResult, WriteRecord
-from photo_tagger.metadata.write_plan import WriteTarget
+from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
 from photo_tagger.pacing import PacingPlan
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
@@ -2708,6 +2711,12 @@ def test_reverted_images_ignores_a_result_no_record_explains() -> None:
     assert reverted_images([], results) == []
 
 
+def test_an_undone_save_concerns_the_photos_of_the_same_name() -> None:
+    """The sidecar it deleted was the RAW's too, on macOS also when the names differ in case."""
+    photos = ["/p/IMG_1.CR3", "/p/img_1.jpg", "/p/img_1.x.jpg", "/p/img_10.jpg", "/q/img_1.jpg"]
+    assert photos_beside(photos, ["/p/img_1.jpg"]) == ["/p/IMG_1.CR3"]
+
+
 def test_undo_details_text_lists_what_happened_to_each_file() -> None:
     """After an undo, each file gets one line, with the reason when it was left alone."""
     results = [
@@ -3237,6 +3246,132 @@ def test_a_clear_reckons_with_a_sidecar_that_began_as_a_copy_of_the_raw(*, exist
 
     assert item.fields_to_save == (set() if existed else {FIELD_TITLE})
     assert item.disk.title == ("" if existed else "Camera title")
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_notice_in_the_shared_sidecar_counts_for_both_photos(tmp_path: Path, *, ok: bool) -> None:
+    """The JPEG's own save has nothing to add then, so it stayed in the No copyright filter."""
+    raw, jpeg, unscanned = (
+        PhotoItem(path=tmp_path / name, known_fields=known)
+        for name, known in (("IMG.cr3", set()), ("IMG.jpg", {FIELD_TITLE}), ("IMG.dng", None))
+    )
+    sidecar = WriteTarget(path=tmp_path / "IMG.xmp", use_sidecar=True, existed=False)
+    job = with_targets_written(_job(raw.path, copyright_notice=True), [sidecar])
+
+    note_shared_sidecar({str(i.path): i for i in (raw, jpeg, unscanned)}, job, ok=ok)
+
+    assert jpeg.known_fields == ({FIELD_TITLE, FIELD_COPYRIGHT} if ok else {FIELD_TITLE})
+    assert unscanned.known_fields is None  # the scan still has to read it
+
+
+def _finish(items: dict[str, PhotoItem], item: PhotoItem, mode: SidecarMode, sidecar: Path) -> None:
+    """Save *item*'s hand edits with *mode*, as the window folds the save into its photos."""
+    options = SaveOptions(sidecar_mode=mode)
+    job = build_save_job(item, save_options_for(item, options))
+    targets = plan_writes(item.path, mode)
+    if mode == "all":
+        sidecar.touch()
+    job = with_targets_written(job, targets)
+    apply_write_result(item, job, ok=True)
+    note_shared_sidecar(items, job, ok=True)
+
+
+def test_a_shared_sidecar_is_found_as_the_disk_compares_names(tmp_path: Path) -> None:
+    """On macOS and Windows, IMG_1.CR3 and img_1.jpg share a sidecar; on Linux they do not."""
+    raw, jpeg = PhotoItem(path=tmp_path / "IMG_1.CR3"), PhotoItem(path=tmp_path / "img_1.jpg")
+    sidecar = tmp_path / "img_1.xmp"
+    sidecar.touch()
+    ignores_case = (tmp_path / "IMG_1.xmp").exists()
+    target = WriteTarget(path=sidecar, use_sidecar=True, existed=False)
+    job = with_targets_written(_job(jpeg.path, title="Heron"), [target])
+
+    note_shared_sidecar({str(item.path): item for item in (raw, jpeg)}, job, ok=True)
+
+    assert raw.has_sidecar is ignores_case
+
+
+@pytest.mark.parametrize("existed", [False, True])
+@pytest.mark.parametrize("mode", ["all", "both"])
+def test_a_title_kept_out_of_the_shared_sidecar_is_not_looked_for_there(
+    tmp_path: Path,
+    mode: SidecarMode,
+    *,
+    existed: bool,
+) -> None:
+    """The RAW's IPTC title was cleared in its file, and the window said the sidecar has it yet."""
+    raw = replace(_titled_in_photo(), path=tmp_path / "IMG.dng", proposal=None, title="")
+    raw.edited_fields = {FIELD_TITLE}
+    jpeg = PhotoItem(path=tmp_path / "IMG.jpg", title="Heron", keywords=["Bird"])
+    jpeg.edited_fields = {FIELD_TITLE, FIELD_KEYWORDS}
+    options = SaveOptions(sidecar_mode=mode, overwrite_title=False)
+    job = build_save_job(jpeg, options)
+    in_photo = PhotoChanges(keywords=job.keywords, title="Heron") if mode == "both" else None
+    landed = with_changes_landed(job, PhotoChanges(keywords=job.keywords, in_photo=in_photo))
+    targets = [replace(target, existed=existed) for target in plan_writes(jpeg.path, mode)]
+    items = {str(item.path): item for item in (raw, jpeg)}
+
+    note_shared_sidecar(items, with_targets_written(landed, targets), ok=True)
+    _finish(items, raw, "none", tmp_path / "IMG.xmp")
+
+    assert (raw.fields_to_save, raw.disk.title) == (set(), "")
+
+
+@pytest.mark.parametrize("in_raw", [False, True])
+def test_a_clear_in_the_shared_sidecar_counts_for_both_photos(
+    tmp_path: Path,
+    *,
+    in_raw: bool,
+) -> None:
+    """Tagged went on showing the T of the RAW, though no file held a title any more."""
+    held = [CaptionValue("Dawn", SOURCE_SIDECAR)]
+    raw, jpeg = (
+        PhotoItem(
+            path=tmp_path / name,
+            title="Dawn",
+            disk=MetadataSnapshot(title="Dawn"),
+            existing_caption_sources={FIELD_TITLE: list(held)},
+            caption_sources_read=True,
+            known_fields={FIELD_TITLE},
+        )
+        for name in ("IMG.cr3", "IMG.jpg")
+    )
+    if in_raw:
+        raw.existing_caption_sources[FIELD_TITLE].append(CaptionValue("Dawn", SOURCE_IMAGE))
+    jpeg.title, jpeg.edited_fields = "", {FIELD_TITLE}
+
+    _finish({str(item.path): item for item in (raw, jpeg)}, jpeg, "all", tmp_path / "IMG.xmp")
+
+    assert jpeg.known_fields == set()
+    assert raw.known_fields == ({FIELD_TITLE} if in_raw else set())
+
+
+def test_a_save_of_the_jpeg_tells_the_raw_about_the_sidecar_it_made(tmp_path: Path) -> None:
+    """
+    The new sidecar got the RAW's title, and only the JPEG was read again.
+
+    The title cleared in the RAW alone then counted as gone, though the sidecar still showed it.
+    """
+    raw = replace(
+        _titled_in_photo(),
+        path=tmp_path / "IMG.dng",
+        proposal=None,
+        title="Camera title",
+    )
+    jpeg = PhotoItem(path=tmp_path / "IMG.jpg", title="Heron", edited_fields={FIELD_TITLE})
+    other = replace(raw, path=tmp_path / "IMG_2.dng")
+    items = {str(item.path): item for item in (raw, jpeg, other)}
+    sidecar = tmp_path / "IMG.xmp"
+
+    _finish(items, jpeg, "all", sidecar)
+    assert (raw.has_sidecar, other.has_sidecar) == (True, False)
+    assert not raw.caption_sources_read  # so the next opening reads it again
+    raw.description, raw.edited_fields = "A beach.", {FIELD_DESCRIPTION}
+    _finish(items, raw, "all", sidecar)
+    raw.title, raw.edited_fields = "", {FIELD_TITLE}
+    _finish(items, raw, "none", sidecar)
+
+    assert raw.fields_to_save == {FIELD_TITLE}
+    assert raw.disk.title == "Camera title"
 
 
 def test_a_clear_after_an_undo_waits_for_the_read_again() -> None:

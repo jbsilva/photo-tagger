@@ -52,6 +52,7 @@ from photo_tagger.metadata.write_plan import (
     existing_sidecar,
     parse_sidecar_overrides,
     plan_writes,
+    write_target,
 )
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import select_camera_fields, select_location
@@ -448,6 +449,52 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         _note_what_the_file_holds(item, job)
 
 
+def note_shared_sidecar(
+    items: Mapping[str, PhotoItem],
+    job: SaveJob,
+    *,
+    ok: bool,
+) -> list[PhotoItem]:
+    """
+    Tell the other photos of *items* whose sidecar *job* wrote about it, and return them.
+
+    A RAW and its JPEG share one sidecar. Known to the saved photo alone, a sidecar that the JPEG
+    made kept the RAW's title in use, while a clear in the RAW itself counted as finished. And the
+    JPEG of a RAW that got a notice stayed in the No copyright filter: its own save adds none.
+    """
+    sidecars = tuple(target for target in job.written if target.use_sidecar)
+    if not sidecars:
+        return []
+    # By name first: a look at the disk for each photo of a big list would freeze the window. In any
+    # case, as pairs_by_name does it: macOS and Windows give IMG_1.CR3 and img_1.jpg one sidecar.
+    stem = f"{job.path.with_suffix('')}.".casefold()
+    partners = [
+        item
+        for key, item in items.items()
+        if key.casefold().startswith(stem)
+        and item.path != job.path
+        and _is_same_file(write_target(item.path, use_sidecar=True), sidecars[0].path)
+    ]
+    in_sidecar = replace(job, written=sidecars)
+    for partner in partners:
+        holders = _holders_after(partner, in_sidecar)
+        mark_for_reread(partner)
+        partner.holders_after_save = holders
+        partner.has_sidecar = True
+        if ok and partner.known_fields is not None:
+            gone = {name for name in job.fields_cleared if not holders[name]}
+            partner.known_fields = (partner.known_fields | job.fields) - gone
+    return partners
+
+
+def _is_same_file(path: Path, written: Path) -> bool:
+    """Say whether *path* names the file *written*; the disk knows whether it goes by the case."""
+    try:
+        return path == written or path.samefile(written)
+    except OSError:
+        return False
+
+
 def _unfinished_edits(item: PhotoItem, job: SaveJob) -> set[str]:
     """
     Name the fields *job* wrote whose edit is still not what the photo reads back as.
@@ -544,6 +591,9 @@ def _holders_after(item: PhotoItem, job: SaveJob) -> dict[str, set[str]]:
     for name, held in holders.items():
         if name in job.fields_cleared:
             held.difference_update(job.sources_written)
+        elif name in job.only_in_photo | job.not_taken:
+            # The sidecar did not take it, and a new one did not get it from the RAW either.
+            held.update(job.sources_written - {SOURCE_SIDECAR})
         elif name in job.edits_written:
             held.update(job.sources_written)
         elif made_sidecar:

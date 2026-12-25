@@ -56,6 +56,7 @@ from photo_tagger.gui_state.saving import (
     apply_write_result,
     build_save_job,
     clear_left_in_photo,
+    note_shared_sidecar,
     photos_to_save,
     reports_status,
     save_options_for,
@@ -370,6 +371,8 @@ class RunCoordinator(QObject):
         """Fold one finished write into its item: the status word, Type, Tagged, and open pane."""
         apply_write_result(item, job, ok=ok)
         self._host.refresh_status_cell(item)
+        for partner in note_shared_sidecar(self._host.items, job, ok=ok):
+            self._host.refresh_status_cell(partner)
         if self._host.current is not item:
             return
         if ok:

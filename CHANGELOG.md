@@ -135,6 +135,8 @@ This file lists all notable changes to this project. The format follows the
   `set` counts that JPEG as one that kept its credit.
 - GUI: after a save that kept the title in the sidecar or the notice of the RAW, **Existing** no
   longer shows yours in its place, and a title that you typed goes on with the next save.
+- GUI: a save of a JPEG that makes the sidecar it shares with its RAW shows in the RAW's **Type**
+  too, and a title cleared in the RAW alone no longer counts as gone while the sidecar has it.
 - GUI: a long save keeps a copyright notice that another app gave a later photo in the meantime. It
   read the notices of all photos at its start, and wrote yours over the new one.
 - GUI: a save of a photo that you generated but never opened writes its title and description when

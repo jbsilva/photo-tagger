@@ -78,6 +78,7 @@ from photo_tagger.gui_state.selection import (
     matches_name_pattern,
 )
 from photo_tagger.gui_state.text import tooltip, wrap_tooltip
+from photo_tagger.gui_state.undo_view import photos_beside
 from photo_tagger.i18n import _, gettext_noop, ngettext
 from photo_tagger.video.support import install_hint, videos_available
 lazy from photo_tagger.gui.detail_pane import DetailPane
@@ -1313,15 +1314,16 @@ class LibraryPanel(QWidget):
             self.tree.sync_folders()
         self._host.update_status()
 
-    def reread_undone(self, images: list[str]) -> bool:
+    def reread_undone(self, images: list[str]) -> list[str]:
         """
         Put the photos an undo reverted back to their state before the save, and read them again.
 
-        Return whether any of *images* is in the list. What is on the file changed under the window,
-        so everything read from it is stale: the proposal is still worth keeping, the file's own
-        metadata is not.
+        Return the photos of the list that are read again. What is on the file changed under the
+        window, so everything read from it is stale: the proposal is still worth keeping, the file's
+        own metadata is not. The other photo of a pair is read again too, since the sidecar may have
+        been its own as well, but nothing it was saved with is undone.
         """
-        touched = False
+        read_again: list[str] = []
         for key in images:
             item = self._host.items.get(key)
             if item is None:
@@ -1333,13 +1335,16 @@ class LibraryPanel(QWidget):
                 hold_edits_after_undo(item)
             item.save_failed = False
             item.error = ""
+            read_again.append(key)
+        read_again.extend(photos_beside(self._host.items, images))
+        for key in read_again:
+            item = self._host.items[key]
             item.known_fields = None
             item.has_sidecar = False
             self.scan.reread(key)  # the file changed, so read it again
             mark_for_reread(item)
             item.metadata_unreadable = False
             self._host.refresh_status_cell(item)
-            touched = True
-        if touched:
+        if read_again:
             self.scan.start()
-        return touched
+        return read_again

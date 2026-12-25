@@ -1,5 +1,6 @@
 """The Undo Writes dialog's texts: journal names, actions, and the summary of a run."""
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 lazy from collections.abc import Iterable
@@ -98,6 +99,22 @@ def reverted_images(records: Iterable[WriteRecord], results: Iterable[UndoResult
         *images.get(result.target, ()) for result in results if result.action in UNDO_OK_ACTIONS
     )
     return list(dict.fromkeys(reverted))
+
+
+def photos_beside(photos: Iterable[str], images: Iterable[str]) -> list[str]:
+    """
+    Name those of *photos* that may share a sidecar with one of *images*, and are none of them.
+
+    By name alone, whatever the case: an undo may have deleted the sidecar, so the disk can no
+    longer tell. To read a photo again without need costs less than to show what is gone.
+    """
+    named = set(images)
+    stems = {_without_suffix(image) for image in named}
+    return [key for key in photos if key not in named and _without_suffix(key) in stems]
+
+
+def _without_suffix(photo: str) -> str:
+    return os.path.splitext(photo)[0].casefold()  # noqa: PTH122 - one Path per photo of a big list
 
 
 def undo_details_text(results: Iterable[UndoResult], *, dry_run: bool) -> str:

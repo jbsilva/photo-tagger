@@ -701,6 +701,50 @@ def test_save_marks_failed_when_write_fails(
     assert window._items[str(img)].status == FAILED  # noqa: SLF001
 
 
+def test_a_save_that_makes_a_shared_sidecar_marks_the_raw_too(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The RAW went on as if it had no sidecar until it was removed and added again."""
+    raw, jpeg = _jpeg(tmp_path / "IMG.dng"), _jpeg(tmp_path / "IMG.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", lambda *_a, **_k: True)
+    window.library.extensions.setText("jpg,dng")
+    window.library.add_inputs([tmp_path])
+    _select(window, window._tree.leaf_for(raw))  # noqa: SLF001
+    _select(window, window._tree.leaf_for(jpeg))  # noqa: SLF001
+    window._detail._title.setText("Heron")  # noqa: SLF001
+
+    _save_one(window)
+
+    item = window._items[str(raw)]  # noqa: SLF001
+    assert (item.has_sidecar, item.loaded) == (True, False)
+    assert window._tree.leaf_for(raw).text(COL_TYPE) == "dng+xmp"  # noqa: SLF001
+
+
+def test_an_undone_save_takes_the_shared_sidecar_off_the_raw_too(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The undo named only the JPEG, so the RAW kept the mark of a sidecar that was gone."""
+    raw, jpeg = _jpeg(tmp_path / "IMG.dng"), _jpeg(tmp_path / "IMG.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    window.library.extensions.setText("jpg,dng")
+    window.library.add_inputs([tmp_path])
+    _select(window, window._tree.leaf_for(raw))  # noqa: SLF001
+    item = window._items[str(raw)]  # noqa: SLF001
+    item.has_sidecar, item.known_fields, item.status = True, {FIELD_TITLE}, SAVED
+    window.refresh_status_cell(item)
+
+    window._on_undone([str(jpeg)])  # noqa: SLF001
+
+    assert (item.has_sidecar, item.known_fields) == (False, None)
+    assert window._tree.leaf_for(raw).text(COL_TYPE) == "dng"  # noqa: SLF001
+    assert item.status == SAVED  # its own save was not undone
+
+
 def test_save_marks_failed_when_write_raises(
     window: gui.MainWindow,
     tmp_path: Path,
