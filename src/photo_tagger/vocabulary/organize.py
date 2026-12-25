@@ -300,7 +300,8 @@ def choose_categories(
     Ask once for the library's top-level categories, and sanity-check the answer.
 
     One call for the whole run: every chunk then assigns against the same fixed list, which is what
-    stops chunk one saying "Animal" and chunk two "Animals".
+    stops chunk one saying "Animal" and chunk two "Animals". For the same reason, a category that is
+    one of *terms* (all the kept keywords, most used first) takes the spelling it has there.
     """
     sample = [one_line(term) for term in terms[:_CATEGORY_SAMPLE]]
     prompt = (
@@ -313,11 +314,13 @@ def choose_categories(
     if output is None:
         return []
 
+    known = _Keywords.of(terms, fold_plurals=fold_plurals)
     seen: dict[str, str] = {}
     for raw in output.categories:
         # \s keeps a line break, and a category is written as a line of the vocabulary file:
         # one with a newline in it would add lines of its own. Every run of whitespace is a space.
         name = " ".join(_clean_category(raw).split())
+        name = known.resolve(name) or name
         key = loose_key(name, fold_plurals=fold_plurals)
         # A name that is all punctuation ("---") has no key, and is no category.
         if name and key and key not in seen:
@@ -386,11 +389,11 @@ def _claim_synonyms(
     group: KeywordGroup,
     preferred: str,
     known: _Keywords,
-    claimed: set[str],
+    taken: set[str],
     applied: _Applied,
 ) -> None:
     """
-    Record *group*'s synonyms of *preferred*, skipping invented and already-claimed keywords.
+    Record *group*'s synonyms of *preferred*, skipping invented keywords and those *taken*.
 
     A group claiming more than :data:`_MAX_SYNONYMS` is refused whole rather than trimmed: the
     keywords are not a long synonym set that happens to run over, they are a category being poured
@@ -406,13 +409,12 @@ def _claim_synonyms(
         applied.refused_groups += 1
         return
 
-    aliases = []
+    aliases: list[str] = []
     for raw in group.synonyms:
         synonym = known.resolve(raw)
         if synonym is None:
             applied.invented += 1
-        elif synonym != preferred and synonym not in claimed:
-            claimed.add(synonym)
+        elif synonym != preferred and synonym not in taken and synonym not in aliases:
             aliases.append(synonym)
             applied.aliased[synonym] = preferred
     if aliases:
@@ -486,7 +488,11 @@ def _apply_groups(
         if preferred in claimed:
             continue
         claimed.add(preferred)
-        _claim_synonyms(group, preferred, known, claimed, applied)
+        # A category is a root of the file, for every chunk: it is no synonym and has no parent.
+        _claim_synonyms(group, preferred, known, claimed.union(categories), applied)
+        claimed.update(applied.synonyms.get(preferred, ()))
+        if preferred in categories:
+            continue
 
         if (parent := known.resolve(group.parent)) is not None and parent != preferred:
             parent_of[preferred] = parent
@@ -604,6 +610,8 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
         raise ProviderError(msg)
 
     kept = [term for term in result.kept if term not in aliased]
+    # With no chain here, a keyword gets the parents that the library gives it. A category must not.
+    chains.update({category: (category,) for category in categories if category in kept})
     dropped = [
         *result.dropped,
         *(

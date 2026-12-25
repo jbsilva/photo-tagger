@@ -758,7 +758,9 @@ photo-tagger vocabulary -i ~/Pictures -r -o vocabulary.txt --organize --organize
     `synonym`.
 - A hierarchy. The categories are chosen once, from the most-used keywords, and every chunk of the
     list is then filed against that one fixed set. Letting each chunk invent its own gives `Animal`
-    in one chunk and `Animals` in the next: exactly the sprawl this command exists to end.
+    in one chunk and `Animals` in the next: exactly the sprawl this command exists to end. A
+    category that is one of your keywords takes its spelling, and is a top-level keyword of the
+    file.
 
 Five properties keep the pass from making the file worse:
 

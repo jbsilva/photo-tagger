@@ -247,6 +247,50 @@ def test_organize_folds_synonyms_into_the_written_file() -> None:
     assert reloaded.chain_for("Golden Hour") == ["Lighting", "Golden Hour"]
 
 
+@pytest.mark.parametrize(
+    "animals",
+    [
+        [],
+        [KeywordGroup(preferred="Animals", parent="Mountains", category="Landscape")],
+        [KeywordGroup(preferred="Wildlife", synonyms=["Animals"], category="Landscape")],
+    ],
+)
+def test_a_category_that_is_a_keyword_is_one_root(animals: list[KeywordGroup]) -> None:
+    """The library says "Animals" and the model "Animal", so the file had a tree for each."""
+    groups = [
+        *animals,
+        KeywordGroup(preferred="Osprey", category="Animal"),
+        KeywordGroup(preferred="Dog", parent="Animals"),
+        KeywordGroup(preferred="Mountains", category="Landscape"),
+    ]
+    trimmed = _result("Animals", "Osprey", "Dog", "Mountains", "Wildlife")
+    trimmed.census.add(["Wildlife", "Animals"])
+    with _no_provider(), _fake_replies(["Animal", "Landscape"], groups):
+        result, stats = organize(
+            trimmed,
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+        )
+
+    loaded = Vocabulary.from_entries(parse_keyword_lines(render_vocabulary(result)))
+    assert loaded.snap(["Animals", "Osprey", "Dog", "Mountain"]).keywords == [
+        "Animals",
+        "Osprey<Animals",
+        "Dog<Animals",
+        "Mountains<Landscape",
+    ]
+    assert stats.categories == ["Animals", "Landscape"]
+
+
+def test_a_category_takes_another_number_only_where_plurals_fold() -> None:
+    """In German, "Alle" and "Alles" are two words."""
+    reply = CategoryList(categories=["Alle"])
+    with patch("photo_tagger.vocabulary.organize._request", return_value=reply):
+        assert choose_categories(_stub_model(), ["Alles"], fold_plurals=False) == ["Alle"]
+
+
 def test_organize_reports_each_fold_in_the_drop_report() -> None:
     """A folded keyword is accounted for, not quietly missing from the file."""
     groups = [KeywordGroup(preferred="Golden Hour", synonyms=["Golden Light"])]
