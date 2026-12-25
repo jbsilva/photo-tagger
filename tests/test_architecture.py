@@ -1,6 +1,5 @@
-"""Keep the import-linter contracts in step with the modules they guard."""
+"""Check the layering that the import-linter contracts cannot see, and the page that maps it."""
 
-import ast
 import os
 import re
 import subprocess
@@ -11,9 +10,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "photo_tagger"
-# The frontends: the core may not import them, so they are left out of its contract on purpose.
-# `main` is the old CLI entry point, a shim over `cli`.
-FRONTENDS = {"cli", "gui", "main"}
 
 
 def _contracts() -> dict[str, dict[str, object]]:
@@ -29,73 +25,12 @@ def _modules() -> set[str]:
     return names | {path.name for path in PACKAGE.iterdir() if (path / "__init__.py").exists()}
 
 
-def _listed(contract: dict[str, object]) -> set[str]:
-    sources = contract["source_modules"]
-    assert isinstance(sources, list)
-    return {str(name).removeprefix("photo_tagger.") for name in sources}
-
-
-def test_the_core_contract_covers_every_core_module() -> None:
-    """A new module joins the core's list, or the contract silently stops covering it."""
-    contract = _contracts()["The core knows neither frontend"]
-
-    assert _listed(contract) == _modules() - FRONTENDS
-
-
-def test_the_qt_contract_covers_every_module_but_the_gui_package() -> None:
-    """Only the gui package may import Qt, so every other module has to be listed."""
-    contract = _contracts()["Only the gui package imports Qt"]
-
-    assert _listed(contract) == _modules() - {"gui"}
-
-
-def test_the_gui_state_contract_covers_every_module_but_the_gui() -> None:
-    """A new module joins the list, or it could import gui_state and the contract not see it."""
-    contract = _contracts()["Only the GUI uses gui_state"]
-
-    assert _listed(contract) == _modules() - {"gui", "gui_state"}
-
-
-def test_the_pyav_contract_covers_every_module_but_the_video_package() -> None:
-    """PyAV is an optional extra that only the video package may import, so list every other."""
-    contract = _contracts()["Only the video package imports PyAV"]
-    assert _listed(contract) == _modules() - {"video"}
-
-
 def test_the_architecture_page_lists_every_module() -> None:
     """The module table is the map a contributor reads first, so a new module needs a row."""
     page = (ROOT / "docs" / "architecture" / "index.md").read_text(encoding="utf-8")
     rows = set(re.findall(r"^\| \[`(\w+)(?:\.py|/)`\]", page, re.MULTILINE))
 
     assert rows == _modules()
-
-
-def test_the_frontend_contracts_cover_every_cli_module() -> None:
-    """The CLI and the GUI stay apart only if every CLI module is on both lists."""
-    cli = FRONTENDS - {"gui"}
-    to_gui = _contracts()["The CLI does not import the GUI"]
-    from_gui = _contracts()["The GUI does not import the CLI"]
-
-    assert _listed(to_gui) == cli
-    forbidden = from_gui["forbidden_modules"]
-    assert isinstance(forbidden, list)
-    assert {str(name).removeprefix("photo_tagger.") for name in forbidden} == cli
-
-
-def test_settings_module_does_not_import_cyclopts() -> None:
-    """Shared settings.py stays cyclopts-free so the GUI never pulls in CLI parsing."""
-    tree = ast.parse((PACKAGE / "settings.py").read_text(encoding="utf-8"))
-    imported = {
-        alias.name.split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    } | {
-        (node.module or "").split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-    }
-    assert "cyclopts" not in imported
 
 
 def test_pure_modules_do_not_import_io_at_runtime() -> None:

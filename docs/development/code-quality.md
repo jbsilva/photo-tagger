@@ -89,19 +89,20 @@ uv run pycroscope --config-file pyproject.toml
 [`import-linter`](https://import-linter.readthedocs.io) checks the layering that the architecture
 pages describe. Its contracts live under `[tool.importlinter]` in `pyproject.toml`:
 
-- Only the `gui` package imports Qt.
-- The core modules import neither frontend (the `cli` package, the `main` shim over it, or the `gui`
-    package).
-- The CLI and the GUI do not import each other. `cli/app.py` loads the `gui` command by name.
-- The pure modules (`fields`, `keywords`, `metadata.codec`, `models`, `prompt_context`,
-    `script_guard`, `telemetry.events`, and `templates`) do no I/O.
+- Only the `gui` package imports Qt and `gui_state`.
+- Nothing imports the `gui` package. `cli/app.py` loads it by name, which no contract sees.
+- Only `main`, the shim for the old entry point, imports the `cli` package.
+- Only the `cli` package imports cyclopts.
+- Only the `video` package imports PyAV.
+- The pure modules (such as `keywords`, `metadata.codec`, and `vocabulary.trim`) do no I/O.
+- The layered modules of `vocabulary/` and `pipeline/` import only the layers below them.
 
 ```bash
 uv run poe imports
 ```
 
-A new module must join the lists in those contracts. `tests/test_architecture.py` fails until it
-does.
+A new module needs no change to the contracts that say who may import a package. Add a new pure
+module, or a new layer, to the list in its contract.
 
 ### bandit
 
