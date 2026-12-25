@@ -112,6 +112,8 @@ This file lists all notable changes to this project. The format follows the
   and stops the run when it cannot read the tags. It took both for "no photo is tagged".
 - `tag` and `watch` stop with a message when ExifTool is missing, and keep the last CSV report. They
   ended in a traceback and a crash beacon, after they emptied the report.
+- A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
+  with each try.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran

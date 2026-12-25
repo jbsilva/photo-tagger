@@ -9,6 +9,7 @@ import contextlib
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -1438,6 +1439,41 @@ def _finder_tag(path: Path) -> str:
 
 
 _FINDER_TAGS = "com.apple.metadata:_kMDItemUserTags"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the Finder lock is a macOS file flag")
+@pytest.mark.parametrize("backed_up", [False, True])
+def test_a_locked_photo_that_refuses_a_write_gets_no_copies_beside_it(
+    tmp_path: Path,
+    *,
+    backed_up: bool,
+) -> None:
+    """The copies took the lock along, so none could be deleted, and each new try left one more."""
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    photo = _write_jpeg(folder / "IMG.jpg")
+    if backed_up:  # by an earlier run, so this one keeps its copy in its own folder
+        (folder / ("IMG.jpg" + BACKUP_SUFFIX)).write_bytes(photo.read_bytes())
+    before = sorted(folder.iterdir())
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    os.chflags(photo, stat.UF_IMMUTABLE)
+    try:
+        for backup in (True, True, False):
+            saved, written = write_photo(
+                photo,
+                PhotoChanges(title="Heron"),
+                WritePolicy(sidecar_mode="none", backup=backup),
+                journal=journal,
+            )
+            assert not saved
+            assert written == []
+        assert photo.stat().st_flags & stat.UF_IMMUTABLE  # the photo's own lock is not ours
+        left = sorted(folder.iterdir()), list(journal.run_backups.folder.glob("*"))
+    finally:
+        for path in tmp_path.rglob("*"):
+            os.chflags(path, 0)
+
+    assert left == (before, [])
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Finder tags are a macOS attribute")

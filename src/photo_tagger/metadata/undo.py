@@ -33,6 +33,7 @@ from loguru import logger
 from photo_tagger.atomic import (
     copy_back_in_place,
     copy_with_metadata,
+    discard_copy,
     unlink_when_free,
     write_text_atomic,
 )
@@ -233,10 +234,10 @@ class RunBackups:
         """Delete *copy*, which no write needed after all, and give its bytes back to the budget."""
         try:
             size = copy.stat().st_size
-            copy.unlink()
         except OSError:
             return
-        self._refund(size)
+        if discard_copy(copy):
+            self._refund(size)
 
     def _refund(self, size: int) -> None:
         """Give *size* bytes back to the budget."""
@@ -366,7 +367,7 @@ def _remove_run_backups(folder: Path) -> None:
     """Delete a run's copies and their folder, which holds nothing else; the next prune retries."""
     try:
         for copy in folder.iterdir():
-            copy.unlink()
+            discard_copy(copy)
         folder.rmdir()
     except OSError as exc:
         logger.warning("run_backups_prune_failed", folder=str(folder), error=str(exc))

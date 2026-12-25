@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from photo_tagger.atomic import copy_with_metadata, write_text_atomic
+from photo_tagger.atomic import copy_with_metadata, discard_copy, write_text_atomic
 
 
 def test_write_text_atomic_creates_parents_and_replaces_content(tmp_path: Path) -> None:
@@ -332,3 +332,20 @@ def test_a_delete_held_up_on_windows_is_tried_again(tmp_path: Path) -> None:
         unlink_when_free(backup)
 
     assert not backup.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a folder's permissions are POSIX only")
+def test_a_copy_that_cannot_be_deleted_does_not_hide_the_first_failure(tmp_path: Path) -> None:
+    """The cleanup runs while another error is on its way up, so it only says that it failed."""
+    folder = tmp_path / "locked"
+    folder.mkdir()
+    copy = folder / "a.jpg_original"
+    copy.write_bytes(b"x")
+    folder.chmod(0o500)
+    try:
+        assert not discard_copy(copy)
+    finally:
+        folder.chmod(0o700)
+
+    assert discard_copy(copy)
+    assert discard_copy(copy)  # gone already is gone

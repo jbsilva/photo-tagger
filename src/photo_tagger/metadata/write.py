@@ -10,7 +10,7 @@ lazy from pathlib import Path
 from exiftool.exceptions import ExifToolExecuteError
 from loguru import logger
 
-from photo_tagger.atomic import copy_with_metadata
+from photo_tagger.atomic import copy_with_metadata, discard_copy
 from photo_tagger.config import is_video
 from photo_tagger.keywords import keep_current_keywords as _keep_current_keywords
 from photo_tagger.metadata.codec import (
@@ -201,7 +201,7 @@ def _drop_guard(guard: Path, run_backups: RunBackups | None) -> None:
     if run_backups is not None and guard.parent == run_backups.folder:
         run_backups.discard(guard)
     else:
-        guard.unlink(missing_ok=True)
+        discard_copy(guard)
 
 
 def _set_tags_guarded(  # noqa: PLR0913 - the write and each copy that may guard it.
@@ -246,7 +246,7 @@ def _set_tags_guarded(  # noqa: PLR0913 - the write and each copy that may guard
         )
         raise
     if guard is not None and guard != made_backup:
-        guard.unlink(missing_ok=True)
+        discard_copy(guard)
     return refused
 
 

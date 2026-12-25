@@ -38,6 +38,7 @@ charliermarsh
 chave
 chdir
 CHEVRONLIGHT
+chflags
 Cim
 CIPA
 cocatalog

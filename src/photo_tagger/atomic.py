@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import cast
 lazy from collections.abc import Callable
 
+from loguru import logger
+
 
 # macOS copyfile(3) flags: ACLs, POSIX stat, extended attributes, and data, cloned on APFS when it
 # can be. Extended attributes hold Finder tags, which shutil.copy2 drops on macOS.
@@ -73,14 +75,7 @@ def write_text_atomic(target: Path, text: str, *, follow_symlink: bool = False) 
             # unlink: Windows refuses to delete a file that still has an open handle.
             with contextlib.suppress(OSError):
                 os.close(fd)
-        # Writable again first: Windows refuses to delete a read-only file, and a failure here
-        # must not hide the one that brought us here.
-        # Two blocks: a file system without permission bits (FAT, SMB) fails the chmod, and the
-        # unlink must still run.
-        with contextlib.suppress(OSError):
-            tmp_path.chmod(0o600)
-        with contextlib.suppress(OSError):
-            tmp_path.unlink(missing_ok=True)
+        discard_copy(tmp_path)
         raise
 
 
@@ -151,7 +146,7 @@ def copy_with_metadata(source: Path, target: Path) -> None:
             raise
         except BaseException:
             if not existed:
-                _discard_partial_copy(target)
+                discard_copy(target)
             raise
         return
     # Exclusive in the open itself ("x" is O_CREAT | O_EXCL, which also refuses a symlink): a check
@@ -163,7 +158,7 @@ def copy_with_metadata(source: Path, target: Path) -> None:
                 shutil.copyfileobj(src, dst)
             shutil.copystat(source, target)
         except BaseException:
-            _discard_partial_copy(target)
+            discard_copy(target)
             raise
 
 
@@ -176,12 +171,35 @@ def _system_copy(source: Path, target: Path) -> None:
         raise OSError(errno, os.strerror(errno), str(source), None, str(target))
 
 
-def _discard_partial_copy(target: Path) -> None:
-    """Delete what a failed copy left at *target*; made writable first, as Windows needs."""
+# The macOS file flags that refuse a delete: the Finder's lock, and append-only.
+_LOCK_FLAGS = stat.UF_IMMUTABLE | stat.UF_APPEND
+
+
+def discard_copy(copy: Path) -> bool:
+    """
+    Delete *copy*, a file that photo-tagger itself made, and say whether it is gone.
+
+    A copy takes over the lock of the photo it was made from: the Finder's on macOS, the read-only
+    attribute on Windows. Neither lets it be deleted, so both go first. That is only right for a
+    file of our own, never for the user's photo.
+
+    A failure is logged, not raised: it must not hide the one that made the copy useless.
+    """
+    # One block each: a file system without flags or permission bits (FAT, SMB) fails these, and
+    # the delete must still run.
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError):
+            os.chflags(copy, copy.lstat().st_flags & ~_LOCK_FLAGS, follow_symlinks=False)
     with contextlib.suppress(OSError):
-        target.chmod(stat.S_IREAD | stat.S_IWRITE)
-    with contextlib.suppress(OSError):
-        target.unlink()
+        copy.chmod(stat.S_IREAD | stat.S_IWRITE)
+    try:
+        unlink_when_free(copy)
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        logger.warning("copy_not_deleted", file=str(copy), error=str(exc))
+        return False
+    return True
 
 
 def _open_no_follow(path: str, flags: int) -> int:
