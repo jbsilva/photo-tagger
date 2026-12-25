@@ -115,6 +115,8 @@ This file lists all notable changes to this project. The format follows the
   `--json`. Before, a damaged file read as "no metadata".
 - A photo whose name is not UTF-8 no longer costs a run its summary, or the photo its JSON line, its
   CSV row and its lines in the log file.
+- A configuration file that starts with a byte order mark, as Windows PowerShell 5.1 writes it, is
+  read. Before, every command stopped with "Invalid statement (at line 1, column 1)".
 - `--skip-tagged` skips the tagged photos of a folder that also holds a file name that is not UTF-8,
   and stops the run when it cannot read the tags. It took both for "no photo is tagged".
 - `tag` and `watch` stop with a message when ExifTool is missing, and keep the last CSV report. They

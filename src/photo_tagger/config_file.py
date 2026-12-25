@@ -139,8 +139,9 @@ def _parse(path: Path) -> tuple[dict[str, Any] | None, str | None]:
 def _parse_uncached(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     """Parse *path*, naming the problem when it is not valid TOML or cannot be read."""
     try:
-        with path.open("rb") as fh:
-            return tomllib.load(fh), None
+        # utf-8-sig: Windows PowerShell 5.1 and some editors start a file with a BOM. From the
+        # bytes, because read_text turns a lone CR, which TOML forbids, into a line end.
+        return tomllib.loads(path.read_bytes().decode("utf-8-sig")), None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         return None, f"the configuration file {path} is not valid TOML: {exc}"
     except OSError as exc:

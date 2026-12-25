@@ -312,6 +312,16 @@ def test_config_file_problem_names_a_file_that_is_not_utf8(tmp_path: Path) -> No
     assert "not valid TOML" in problem
 
 
+def test_a_config_file_that_starts_with_a_bom_is_read(tmp_path: Path) -> None:
+    """Windows PowerShell 5.1 and some editors put one there; it is not part of the TOML."""
+    from photo_tagger.config_file import config_file_problem  # noqa: PLC0415
+
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('extensions = "jpg"\n', encoding="utf-8-sig")
+    assert config_file_problem(cfg) is None
+    assert load_config(cfg) == {"extensions": "jpg"}
+
+
 def test_a_named_config_file_that_is_missing_is_a_problem(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

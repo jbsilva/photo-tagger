@@ -379,7 +379,7 @@ class SettingsMenu(QMenu):
         """Apply *rewrite* to the config file's text; report whether the file was written."""
         target = config_target()
         try:
-            existing = target.read_text(encoding="utf-8") if target.exists() else ""
+            existing = target.read_text(encoding="utf-8-sig") if target.exists() else ""
             write_text_atomic(target, rewrite(existing), follow_symlink=True)
         except CONFIG_WRITE_ERRORS as exc:
             # Not TOML we can rewrite in place, or not UTF-8 at all. Reporting it

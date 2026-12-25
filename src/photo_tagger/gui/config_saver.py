@@ -76,7 +76,7 @@ class ConfigSaver(QObject):
         try:
             if target.exists():
                 text = merged_config_text(
-                    target.read_text(encoding="utf-8"),
+                    target.read_text(encoding="utf-8-sig"),
                     values,
                     config_folder=target.parent.absolute(),
                 )

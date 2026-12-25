@@ -1410,6 +1410,35 @@ def test_save_config_refuses_a_copyright_template_with_an_error(
     assert not target.exists()
 
 
+def test_a_config_that_starts_with_a_bom_can_be_saved_over(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Windows editor puts a BOM there; both ways of saving read past it."""
+    import tomllib  # noqa: PLC0415 - test-local parser.
+
+    target = tmp_path / "config.toml"
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    warned: list[str] = []
+    _patch_gui(
+        monkeypatch,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda *args, **_k: warned.append(str(args[-1]))),
+    )
+    window.library.extensions.setText("jpg")
+    for save in (
+        window._config_saver.save,  # noqa: SLF001
+        lambda: window._settings_menu.set_output_language("Swahili"),  # noqa: SLF001
+    ):
+        target.write_text("[filter]\nskip_tagged = true\n", encoding="utf-8-sig")
+        save()
+        assert not warned
+        data = tomllib.loads(target.read_text(encoding="utf-8"))
+        assert data["filter"]["skip_tagged"] is True
+        assert len(data) > 1  # the save added its own keys
+
+
 def test_save_config_merges_into_the_config_in_effect(
     window: gui.MainWindow,
     tmp_path: Path,
