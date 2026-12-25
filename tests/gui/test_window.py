@@ -42,10 +42,13 @@ from gui_helpers import (
     _top_rows,
     _use_services,
 )
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QMimeData, QObject, QPointF, Qt, QUrl, Signal
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
     QApplication,
     QMessageBox,
+    QWidget,
 )
 
 from photo_tagger import gui
@@ -143,6 +146,86 @@ def test_event_types_are_built_at_import_not_during_delivery(module: ModuleType,
         f"{module.__name__} must import {name} at runtime"
     )
     assert name in vars(PySide6.QtGui), f"{name} is still built lazily"
+
+
+def _drop_on(field: QWidget, url: QUrl | None = None, *, text: str = "") -> None:
+    """Drag *url* and *text* onto *field* and let go, through Qt's own search for who takes it."""
+    data = QMimeData()
+    if url is not None:
+        data.setUrls([url])
+    if text:
+        data.setText(text)
+    target = field.viewport() if isinstance(field, QAbstractScrollArea) else field
+    held = (Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    for event in (QDragEnterEvent, QDropEvent):
+        QApplication.sendEvent(
+            target,
+            event(QPointF(5, 5), Qt.DropAction.CopyAction, data, *held),
+        )
+
+
+def _text_fields(window: gui.MainWindow) -> dict[str, QWidget]:
+    """Return every box of the window a text can be typed in, by what it holds."""
+    detail = window._detail  # noqa: SLF001
+    return {
+        "title": detail._title,  # noqa: SLF001
+        "description": detail._description,  # noqa: SLF001
+        "keywords": detail._keywords,  # noqa: SLF001
+        "hint": detail._hint,  # noqa: SLF001
+        "search": window.library.search,
+        "model": window._connection_bar._model.lineEdit(),  # noqa: SLF001
+    }
+
+
+def _field_text(field: QWidget) -> str:
+    """Return what a text field holds, one line or many."""
+    return field.toPlainText() if isinstance(field, QAbstractScrollArea) else field.text()
+
+
+@pytest.mark.parametrize("name", ["title", "description", "keywords", "hint", "search", "model"])
+@pytest.mark.parametrize("carries_text", [False, True])
+def test_a_photo_dropped_on_a_text_field_joins_the_list(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    carries_text: bool,  # noqa: FBT001 - a parametrized case
+) -> None:
+    """The field typed the photo's file:// address, and the next save wrote it as a keyword."""
+    shoot, more = tmp_path / "shoot", tmp_path / "more"
+    shoot.mkdir()
+    more.mkdir()
+    a, new = _jpeg(shoot / "a.jpg"), _jpeg(more / "b.jpg")
+    _stub_reads(monkeypatch, keywords=["Beach"])
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    field = _text_fields(window)[name]
+    before = _field_text(field)
+
+    # A file manager may add the address as plain text, which a one-line field takes too.
+    _drop_on(field, QUrl.fromLocalFile(str(new)), text=str(new) if carries_text else "")
+
+    assert set(window._items) == {str(a), str(new)}  # noqa: SLF001
+    assert _field_text(field) == before
+
+
+@pytest.mark.parametrize("url", [None, QUrl("https://example.com/osprey")])
+def test_text_and_links_can_still_be_dragged_into_a_field(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    url: QUrl | None,
+) -> None:
+    """Only files go to the list: a word dragged over from the Existing column is an edit."""
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+
+    for name in ("title", "keywords"):
+        field = _text_fields(window)[name]
+        _drop_on(field, url, text="Osprey")
+        assert "Osprey" in _field_text(field)
 
 
 def test_a_second_pick_replaces_the_one_waiting_on_the_scan(

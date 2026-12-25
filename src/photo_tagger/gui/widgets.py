@@ -10,8 +10,9 @@ from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 
 # QMouseEvent only annotates ClickableLabel's Qt override, but it is imported at runtime on
 # purpose, for the reason given above MainWindow.closeEvent: Qt itself calls that override.
-from PySide6.QtGui import QMouseEvent, QResizeEvent  # noqa: TC002 - runtime on purpose per note above.
+from PySide6.QtGui import QDragEnterEvent, QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
     QApplication,
     QComboBox,
     QDialog,
@@ -250,6 +251,30 @@ class InputWatcher(QObject):
         if event.type() in self._INPUT:
             self._touch()
         return False
+
+
+class _FileDropFilter(QObject):
+    """Event filter that has a text field turn down a drag that carries files."""
+
+    def eventFilter(self, _watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override.
+        """Refuse dragged files, so Qt offers them to the widgets around the field instead."""
+        if isinstance(event, QDragEnterEvent) and any(
+            url.isLocalFile() for url in event.mimeData().urls()
+        ):
+            event.ignore()
+            return True
+        return False
+
+
+def leave_files_to_window(field: QLineEdit | QPlainTextEdit) -> None:
+    """
+    Have *field* let files dropped on it through to the window, which adds them to the list.
+
+    A drag of files also counts as text, so the field typed their file:// addresses, and a save
+    wrote them as keywords. Text and links dragged from elsewhere are still for the field.
+    """
+    target = field.viewport() if isinstance(field, QAbstractScrollArea) else field
+    target.installEventFilter(_FileDropFilter(field))
 
 
 def check_state(selected: bool) -> Qt.CheckState:  # noqa: FBT001 - tiny private bool mapper.

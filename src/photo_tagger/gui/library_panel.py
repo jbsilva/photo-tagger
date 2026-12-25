@@ -46,7 +46,7 @@ from photo_tagger.gui.scan_controller import ScanController
 from photo_tagger.gui.select_menu import SelectMenu
 from photo_tagger.gui.style import svg_icon
 from photo_tagger.gui.threads import WorkerRunner
-from photo_tagger.gui.widgets import hint_label
+from photo_tagger.gui.widgets import hint_label, leave_files_to_window
 from photo_tagger.gui.workers import LivePhotoWorker
 from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
@@ -397,6 +397,7 @@ class LibraryPanel(QWidget):
         self.search.setObjectName("search")
         self.search.setPlaceholderText(_("Search photos"))
         self.search.setClearButtonEnabled(True)
+        leave_files_to_window(self.search)
         self.search.addAction(
             svg_icon("search.svg"),
             QLineEdit.ActionPosition.LeadingPosition,

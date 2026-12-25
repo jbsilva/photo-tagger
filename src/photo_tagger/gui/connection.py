@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from photo_tagger.diagnostics import run_checks
 from photo_tagger.gui.common import show_warning
 from photo_tagger.gui.threads import WorkerRunner
-from photo_tagger.gui.widgets import close_row
+from photo_tagger.gui.widgets import close_row, leave_files_to_window
 from photo_tagger.gui.workers import ServerQueryWorker
 from photo_tagger.gui_state.connection import Connection, check_results_html, rank_vision_models
 from photo_tagger.gui_state.text import tooltip
@@ -79,6 +79,7 @@ class ConnectionBar(QWidget):
 
         self._model = QComboBox()
         self._model.setEditable(True)
+        leave_files_to_window(cast("QLineEdit", self._model.lineEdit()))  # editable, so not None
         self._model.setMinimumWidth(260)
         self._model.setCurrentText(provider.model_name)
         self._model.setToolTip(

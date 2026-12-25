@@ -36,6 +36,7 @@ from photo_tagger.gui.widgets import (
     busy_cursor,
     fit_text_height,
     hint_label,
+    leave_files_to_window,
     readonly_box,
     restyle,
     safe_tooltip,
@@ -174,6 +175,8 @@ class DetailPane(QScrollArea):
 
         self.setWidgetResizable(True)
         self.setWidget(content)
+        for field in self.input_widgets():
+            leave_files_to_window(field)
 
     def _build_compare_grid(self) -> QGridLayout:
         """Existing (read-only) and New (editable) columns side by side for easy comparison."""
@@ -387,7 +390,7 @@ class DetailPane(QScrollArea):
         row.addWidget(self.save_button)
         return row
 
-    def input_widgets(self) -> tuple[QWidget, ...]:
+    def input_widgets(self) -> tuple[QLineEdit | QPlainTextEdit, ...]:
         """Return the fields a review is typed into, for the window's input tracking."""
         return (self._title, self._description, self._keywords, self._hint)
 
