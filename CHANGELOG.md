@@ -295,6 +295,8 @@ This file lists all notable changes to this project. The format follows the
   screen. They were drawn at half its resolution, and **100%** in the viewer showed 200%.
 - GUI: the photo viewer stops the zoom of a large photo at about 4:1, to save memory. At 8:1 its
   picture took 1.6 GB.
+- GUI: in Portuguese, the note about Live Photo clips left out of the list is no longer in English,
+  and the tooltip of **Send Anonymous Telemetry** no longer says everything twice.
 - GUI: a screen reader names the photo list, the search box, and each **Existing** and **New**
   field. The preview takes the Tab key, and Enter or Space on it opens the photo viewer.
 - GUI: the status line no longer counts the last photo after you remove it.

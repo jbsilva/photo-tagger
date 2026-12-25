@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-22 10:15+0100\n"
+"POT-Creation-Date: 2026-12-26 01:19+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -225,6 +225,10 @@ msgstr ""
 msgid "Ascending. Click to sort descending."
 msgstr ""
 
+#, python-brace-format
+msgid "Asking {provider} for its models..."
+msgstr ""
+
 msgid ""
 "Asks the model for the two things counting cannot settle: which keywords "
 "are synonyms of each other (folded into one, the rest kept so they still "
@@ -377,6 +381,9 @@ msgid_plural "Check {n} Photos"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Checking the connection..."
+msgstr ""
+
 msgid "Choose a folder to watch"
 msgstr ""
 
@@ -409,7 +416,9 @@ msgid ""
 "Tagged: metadata already on the file ({legend})."
 msgstr ""
 
-msgid "Click the photo to open it full size, where it can be zoomed and panned."
+msgid ""
+"Click the photo, or press Enter on it, to open it full size, where it can"
+" be zoomed and panned."
 msgstr ""
 
 msgid "Close"
@@ -486,6 +495,9 @@ msgid ""
 "window."
 msgstr ""
 
+msgid "Could not use the vocabulary file"
+msgstr ""
+
 msgid "Could not write the CSV"
 msgstr ""
 
@@ -533,8 +545,8 @@ msgstr ""
 
 msgid ""
 "Drop generated keywords the vocabulary does not have instead of writing "
-"them as they came. The status bar names what was dropped, so the "
-"vocabulary can grow on purpose rather than by accident."
+"them too. The status bar names what was dropped, so the vocabulary can "
+"grow on purpose rather than by accident."
 msgstr ""
 
 msgid "Drop report"
@@ -565,6 +577,18 @@ msgid ""
 msgstr ""
 
 msgid "Existing"
+msgstr ""
+
+msgid "Existing copyright"
+msgstr ""
+
+msgid "Existing description"
+msgstr ""
+
+msgid "Existing keywords"
+msgstr ""
+
+msgid "Existing title"
 msgstr ""
 
 msgid "Export CSV Report..."
@@ -731,6 +755,9 @@ msgstr ""
 msgid "Help"
 msgstr ""
 
+msgid "Help improve Photo Tagger?"
+msgstr ""
+
 msgid "Hint for the AI"
 msgstr ""
 
@@ -764,15 +791,6 @@ msgid "Insert:"
 msgstr ""
 
 msgid "Invert Checked"
-msgstr ""
-
-msgid ""
-"It sends the settings and features you use, how runs go, your system, and"
-" crash reports. It never sends your photos, file names, or anything you "
-"write.\n"
-"\n"
-"You can turn this off now, or anytime from Settings > Send Anonymous "
-"Telemetry."
 msgstr ""
 
 msgid "Italian"
@@ -965,6 +983,18 @@ msgstr ""
 msgid "New (editable)"
 msgstr ""
 
+msgid "New copyright"
+msgstr ""
+
+msgid "New description"
+msgstr ""
+
+msgid "New keywords"
+msgstr ""
+
+msgid "New title"
+msgstr ""
+
 msgid ""
 "No checked photos have a proposal to save. To stamp only a copyright, "
 "fill in Settings > Copyright."
@@ -989,6 +1019,11 @@ msgid ""
 msgstr ""
 
 msgid "No keywords found: there is nothing to build a vocabulary from."
+msgstr ""
+
+msgid ""
+"No photo is saved while Settings > Copyright has an error. Fix it there, "
+"or uncheck Save Options > Write Copyright."
 msgstr ""
 
 msgid "No photos in the list"
@@ -1111,10 +1146,19 @@ msgstr ""
 msgid "Pacing..."
 msgstr ""
 
-msgid "Photo Tagger sends anonymous usage stats to guide development."
+msgid ""
+"Photo Tagger sends anonymous usage stats and crash reports. They show "
+"what to fix and improve first, so the app works better for the way you "
+"use it.\n"
+"\n"
+"Your photos, file names, and anything you write are never sent. You can "
+"change this anytime in Settings."
 msgstr ""
 
 msgid "Photo list layout"
+msgstr ""
+
+msgid "Photo preview"
 msgstr ""
 
 msgid "Photos"
@@ -1152,6 +1196,9 @@ msgstr ""
 
 #, python-brace-format
 msgid "Preview: {summary}"
+msgstr ""
+
+msgid "Problem with the configuration file"
 msgstr ""
 
 msgid "Provider"
@@ -1252,8 +1299,9 @@ msgid "Remove Unchecked"
 msgstr ""
 
 msgid ""
-"Remove the selected folder or photo from the list (or press Delete). Open"
-" the arrow to remove every checked or every unchecked photo instead."
+"Remove the selected folder, photos, or thumbnails from the list (or press"
+" Delete). Open the arrow to remove every checked or every unchecked photo"
+" instead."
 msgstr ""
 
 msgid ""
@@ -1265,6 +1313,13 @@ msgid "Replace an existing title. Uncheck to fill in only photos without one."
 msgstr ""
 
 msgid "Replace existing keywords instead of merging the new ones in."
+msgstr ""
+
+msgid "Replace the file?"
+msgstr ""
+
+#, python-brace-format
+msgid "Replace {name}? Edits made in it are lost."
 msgstr ""
 
 msgid "Report what undoing would put back, without touching anything."
@@ -1492,6 +1547,9 @@ msgstr ""
 msgid "Show"
 msgstr ""
 
+msgid "Show Details"
+msgstr ""
+
 msgid ""
 "Show exactly what saving will change: added and removed keywords, plus "
 "the resulting keyword tree."
@@ -1618,6 +1676,9 @@ msgstr ""
 msgid "That skip list had no usable entries (empty or only comments)."
 msgstr ""
 
+msgid "The API key in it was for another provider, so it was removed."
+msgstr ""
+
 msgid "The Photo Itself"
 msgstr ""
 
@@ -1626,6 +1687,12 @@ msgid ""
 "The base URL holds a user name, a password, or a key. Saved, it is plain "
 "text in {target}, and anyone who can read that file can read it. Save "
 "anyway?"
+msgstr ""
+
+msgid "The connection check found a problem."
+msgstr ""
+
+msgid "The connection check passed."
 msgstr ""
 
 msgid ""
@@ -1675,6 +1742,9 @@ msgstr ""
 msgid "The photos in the list"
 msgstr ""
 
+msgid "The provider or its URL changed. Press Refresh to list its models."
+msgstr ""
+
 #, python-brace-format
 msgid "The scan has not read {n} photo yet; try {phrase} again when it is done."
 msgid_plural "The scan has not read {n} photos yet; try {phrase} again when it is done."
@@ -1693,6 +1763,16 @@ msgid ""
 "Help > Open Logs has the details."
 msgstr ""
 
+msgid ""
+"The window ignores this, so a save can write into photos you meant to "
+"leave alone. Fix it, then start Photo Tagger again."
+msgstr ""
+
+msgid ""
+"The window uses the built-in settings instead. Fix this, then start Photo"
+" Tagger again."
+msgstr ""
+
 msgid "The year the photo was taken, from its capture date."
 msgstr ""
 
@@ -1701,6 +1781,9 @@ msgid "The {n} photo in the list"
 msgid_plural "The {n} photos in the list"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "Thumbnails"
+msgstr ""
 
 msgid "Title"
 msgstr ""
@@ -1834,6 +1917,9 @@ msgid "Watch Folder..."
 msgstr ""
 
 msgid "Watch a folder"
+msgstr ""
+
+msgid "Watch a folder that is not there?"
 msgstr ""
 
 #, python-brace-format
@@ -2241,8 +2327,24 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"{error}\n"
+"\n"
+"Nothing was generated. To go on without a vocabulary, press Clear in "
+"Settings > Keyword Rules."
+msgstr ""
+
+#, python-brace-format
+msgid ""
 "{files} · {selected} selected · {generated} generated · {saved} saved · "
 "{failed} failed"
+msgstr ""
+
+#, python-brace-format
+msgid "{folder} is a file, not a folder."
+msgstr ""
+
+#, python-brace-format
+msgid "{folder} is not there now. Watch it anyway and start when it appears?"
 msgstr ""
 
 #, python-brace-format
@@ -2256,6 +2358,20 @@ msgid ""
 "{mark} A save of this photo writes {files}. Save Options > Write To "
 "decides where, unless the config file's sidecar_overrides names this "
 "type. A video always gets a sidecar."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"{names} is now another photo, but its row holds unsaved text for the old "
+"one. Remove it from the list, then add it again."
+msgid_plural ""
+"{names} are now other photos, but their rows hold unsaved text for the "
+"old ones. Remove them from the list, then add them again."
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-brace-format
+msgid "{name} is already there. Replace it?"
 msgstr ""
 
 #, python-brace-format

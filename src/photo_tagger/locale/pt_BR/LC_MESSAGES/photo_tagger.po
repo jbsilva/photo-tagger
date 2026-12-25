@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-22 10:15+0100\n"
+"POT-Creation-Date: 2026-12-26 01:19+0100\n"
 "PO-Revision-Date: 2026-07-10 22:30+0200\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language: pt_BR\n"
@@ -246,14 +246,10 @@ msgid ""
 "error messages, or personal data."
 msgstr ""
 "Estatísticas de uso anônimas (as configurações e os recursos que você "
-"usa, modelo, tamanho do lote, tempos, SO, CPU/GPU, RAM, tela) e "
+"usa, modelo, tamanho do lote, tempos, SO, CPU/GPU, RAM, bateria, tela) e "
 "relatórios de falha (tipo de erro e rastreamento da pilha, apenas locais "
 "no código). Nenhuma foto, texto que você digita, mensagem de erro ou dado"
-" pessoal.Estatísticas de uso anônimas (as configurações e os recursos que"
-" você usa, modelo, tamanho do lote, tempos, SO, CPU/GPU, RAM, bateria, "
-"tela) e relatórios de falha (tipo de erro e rastreamento da pilha, apenas"
-" locais no código). Nenhuma foto, texto que você digita, mensagem de erro"
-" ou dado pessoal."
+" pessoal."
 
 msgid "Anonymous usage telemetry"
 msgstr "Telemetria anônima de uso"
@@ -269,6 +265,10 @@ msgstr ""
 
 msgid "Ascending. Click to sort descending."
 msgstr "Crescente. Clique para ordenar de forma decrescente."
+
+#, python-brace-format
+msgid "Asking {provider} for its models..."
+msgstr "Consultando os modelos de {provider}..."
 
 msgid ""
 "Asks the model for the two things counting cannot settle: which keywords "
@@ -432,6 +432,9 @@ msgid_plural "Check {n} Photos"
 msgstr[0] "Marcar {n} Foto"
 msgstr[1] "Marcar {n} Fotos"
 
+msgid "Checking the connection..."
+msgstr "Verificando a conexão..."
+
 msgid "Choose a folder to watch"
 msgstr "Escolha uma pasta para monitorar"
 
@@ -468,8 +471,12 @@ msgstr ""
 "grava dentro do arquivo (vermelho: sem backup).\n"
 "Etiquetada: metadados já presentes no arquivo ({legend})."
 
-msgid "Click the photo to open it full size, where it can be zoomed and panned."
-msgstr "Clique na foto para abri-la em tamanho real, onde dá para ampliar e mover."
+msgid ""
+"Click the photo, or press Enter on it, to open it full size, where it can"
+" be zoomed and panned."
+msgstr ""
+"Clique na foto, ou pressione Enter nela, para abri-la em tamanho real, "
+"onde dá para ampliar e mover."
 
 msgid "Close"
 msgstr "Fechar"
@@ -557,6 +564,9 @@ msgstr ""
 "Não foi possível guardar sua escolha de telemetria: ela vale até você "
 "fechar a janela."
 
+msgid "Could not use the vocabulary file"
+msgstr "Não foi possível usar o arquivo de vocabulário"
+
 msgid "Could not write the CSV"
 msgstr "Não foi possível gravar o CSV"
 
@@ -612,12 +622,12 @@ msgstr ""
 
 msgid ""
 "Drop generated keywords the vocabulary does not have instead of writing "
-"them as they came. The status bar names what was dropped, so the "
-"vocabulary can grow on purpose rather than by accident."
+"them too. The status bar names what was dropped, so the vocabulary can "
+"grow on purpose rather than by accident."
 msgstr ""
 "Descarta as palavras-chave geradas que o vocabulário não tem, em vez de "
-"gravá-las como vieram. A barra de status nomeia o que foi descartado, "
-"para que o vocabulário cresça de propósito, e não por acidente."
+"gravá-las também. A barra de status nomeia o que foi descartado, para que"
+" o vocabulário cresça de propósito, e não por acidente."
 
 msgid "Drop report"
 msgstr "Relatório de descartes"
@@ -655,6 +665,18 @@ msgstr ""
 
 msgid "Existing"
 msgstr "Existente"
+
+msgid "Existing copyright"
+msgstr "Direitos autorais existentes"
+
+msgid "Existing description"
+msgstr "Descrição existente"
+
+msgid "Existing keywords"
+msgstr "Palavras-chave existentes"
+
+msgid "Existing title"
+msgstr "Título existente"
 
 msgid "Export CSV Report..."
 msgstr "Exportar Relatório CSV..."
@@ -832,6 +854,9 @@ msgstr "Tem palavras-chave"
 msgid "Help"
 msgstr "Ajuda"
 
+msgid "Help improve Photo Tagger?"
+msgstr "Ajudar a melhorar o Photo Tagger?"
+
 msgid "Hint for the AI"
 msgstr "Dica para a IA"
 
@@ -873,21 +898,6 @@ msgstr "Inserir:"
 
 msgid "Invert Checked"
 msgstr "Inverter Marcação"
-
-msgid ""
-"It sends the settings and features you use, how runs go, your system, and"
-" crash reports. It never sends your photos, file names, or anything you "
-"write.\n"
-"\n"
-"You can turn this off now, or anytime from Settings > Send Anonymous "
-"Telemetry."
-msgstr ""
-"Ele envia as configurações e os recursos que você usa, como vão as "
-"execuções, o seu sistema e relatórios de falhas. Nunca envia suas fotos, "
-"nomes de arquivo nem nada que você escreva.\n"
-"\n"
-"Você pode desativar agora, ou a qualquer momento em Configurações > "
-"Enviar Telemetria Anônima."
 
 msgid "Italian"
 msgstr "Italiano"
@@ -1022,8 +1032,10 @@ msgstr "Como está, a execução trabalha sem parar."
 #, python-brace-format
 msgid "Left out {n} Live Photo clip: its photo already shows the moment."
 msgid_plural "Left out {n} Live Photo clips: their photos already show the moment."
-msgstr[0] ""
+msgstr[0] "{n} clipe de Live Photo ficou de fora: a foto dele já mostra o momento."
 msgstr[1] ""
+"{n} clipes de Live Photo ficaram de fora: as fotos deles já mostram o "
+"momento."
 
 msgid ""
 "Let ExifTool save the untouched file as *_original before writing. "
@@ -1117,6 +1129,18 @@ msgstr "Padrão de Nome..."
 msgid "New (editable)"
 msgstr "Novo (editável)"
 
+msgid "New copyright"
+msgstr "Novos direitos autorais"
+
+msgid "New description"
+msgstr "Nova descrição"
+
+msgid "New keywords"
+msgstr "Novas palavras-chave"
+
+msgid "New title"
+msgstr "Novo título"
+
 msgid ""
 "No checked photos have a proposal to save. To stamp only a copyright, "
 "fill in Settings > Copyright."
@@ -1149,6 +1173,14 @@ msgid "No keywords found: there is nothing to build a vocabulary from."
 msgstr ""
 "Nenhuma palavra-chave encontrada: não há nada com que construir um "
 "vocabulário."
+
+msgid ""
+"No photo is saved while Settings > Copyright has an error. Fix it there, "
+"or uncheck Save Options > Write Copyright."
+msgstr ""
+"Nenhuma foto é salva enquanto Configurações > Direitos autorais tiver um "
+"erro. Corrija-o lá ou desmarque Opções de Gravação > Gravar Direitos "
+"Autorais."
 
 msgid "No photos in the list"
 msgstr "Nenhuma foto na lista"
@@ -1287,13 +1319,26 @@ msgstr "Ritmo"
 msgid "Pacing..."
 msgstr "Ritmo..."
 
-msgid "Photo Tagger sends anonymous usage stats to guide development."
+msgid ""
+"Photo Tagger sends anonymous usage stats and crash reports. They show "
+"what to fix and improve first, so the app works better for the way you "
+"use it.\n"
+"\n"
+"Your photos, file names, and anything you write are never sent. You can "
+"change this anytime in Settings."
 msgstr ""
-"O Photo Tagger envia estatísticas de uso anônimas para orientar o "
-"desenvolvimento."
+"O Photo Tagger envia estatísticas de uso anônimas e relatórios de falha. "
+"Esses dados mostram o que corrigir e melhorar primeiro, para que o "
+"aplicativo funcione melhor para o seu jeito de usar.\n"
+"\n"
+"Suas fotos, nomes de arquivo e tudo o que você escreve nunca são "
+"enviados. Você pode mudar isso a qualquer momento em Configurações."
 
 msgid "Photo list layout"
 msgstr "Layout da lista de fotos"
+
+msgid "Photo preview"
+msgstr "Visualização da foto"
 
 msgid "Photos"
 msgstr "Fotos"
@@ -1338,6 +1383,9 @@ msgstr "Prévia"
 #, python-brace-format
 msgid "Preview: {summary}"
 msgstr "Prévia: {summary}"
+
+msgid "Problem with the configuration file"
+msgstr "Problema com o arquivo de configuração"
 
 msgid "Provider"
 msgstr "Provedor"
@@ -1458,11 +1506,13 @@ msgid "Remove Unchecked"
 msgstr "Remover Desmarcadas"
 
 msgid ""
-"Remove the selected folder or photo from the list (or press Delete). Open"
-" the arrow to remove every checked or every unchecked photo instead."
+"Remove the selected folder, photos, or thumbnails from the list (or press"
+" Delete). Open the arrow to remove every checked or every unchecked photo"
+" instead."
 msgstr ""
-"Remove a pasta ou foto selecionada da lista (ou pressione Delete). Abra a"
-" seta para remover todas as fotos marcadas ou todas as desmarcadas."
+"Remove da lista a pasta, as fotos ou as miniaturas selecionadas (ou "
+"pressione Delete). Abra a seta para remover todas as fotos marcadas ou "
+"todas as desmarcadas."
 
 msgid ""
 "Replace an existing description. Uncheck to fill in only photos without "
@@ -1478,6 +1528,13 @@ msgstr ""
 
 msgid "Replace existing keywords instead of merging the new ones in."
 msgstr "Substitui as palavras-chave existentes em vez de mesclar as novas."
+
+msgid "Replace the file?"
+msgstr "Substituir o arquivo?"
+
+#, python-brace-format
+msgid "Replace {name}? Edits made in it are lost."
+msgstr "Substituir {name}? As edições feitas nele serão perdidas."
 
 msgid "Report what undoing would put back, without touching anything."
 msgstr "Informa o que desfazer restauraria, sem tocar em nada."
@@ -1748,6 +1805,9 @@ msgstr "Harmonização de sessões"
 msgid "Show"
 msgstr "Mostrar"
 
+msgid "Show Details"
+msgstr "Mostrar Detalhes"
+
 msgid ""
 "Show exactly what saving will change: added and removed keywords, plus "
 "the resulting keyword tree."
@@ -1895,6 +1955,9 @@ msgstr ""
 "Essa lista de exclusão não tinha entradas utilizáveis (vazia ou só "
 "comentários)."
 
+msgid "The API key in it was for another provider, so it was removed."
+msgstr "A chave de API que estava nele era de outro provedor e foi removida."
+
 msgid "The Photo Itself"
 msgstr "A Própria Foto"
 
@@ -1907,6 +1970,12 @@ msgstr ""
 "A URL base contém um nome de usuário, uma senha ou uma chave. Se for "
 "salva, ficará como texto simples em {target}, e qualquer pessoa que puder"
 " ler esse arquivo poderá lê-la. Salvar mesmo assim?"
+
+msgid "The connection check found a problem."
+msgstr "A verificação de conexão encontrou um problema."
+
+msgid "The connection check passed."
+msgstr "A verificação de conexão não encontrou problemas."
 
 msgid ""
 "The controlled vocabulary generated keywords are snapped onto, and "
@@ -1970,6 +2039,11 @@ msgstr ""
 msgid "The photos in the list"
 msgstr "As fotos da lista"
 
+msgid "The provider or its URL changed. Press Refresh to list its models."
+msgstr ""
+"O provedor ou a URL dele mudou. Pressione Atualizar para listar os "
+"modelos."
+
 #, python-brace-format
 msgid "The scan has not read {n} photo yet; try {phrase} again when it is done."
 msgid_plural "The scan has not read {n} photos yet; try {phrase} again when it is done."
@@ -1994,6 +2068,20 @@ msgstr ""
 "A desfeita parou: {error}\n"
 "Ajuda > Abrir Logs tem os detalhes."
 
+msgid ""
+"The window ignores this, so a save can write into photos you meant to "
+"leave alone. Fix it, then start Photo Tagger again."
+msgstr ""
+"A janela ignora isto, então salvar pode gravar em fotos que você queria "
+"deixar intactas. Corrija e abra o Photo Tagger de novo."
+
+msgid ""
+"The window uses the built-in settings instead. Fix this, then start Photo"
+" Tagger again."
+msgstr ""
+"A janela usa as configurações internas no lugar. Corrija isto e abra o "
+"Photo Tagger de novo."
+
 msgid "The year the photo was taken, from its capture date."
 msgstr "O ano em que a foto foi tirada, vindo da data de captura dela."
 
@@ -2002,6 +2090,9 @@ msgid "The {n} photo in the list"
 msgid_plural "The {n} photos in the list"
 msgstr[0] "A {n} foto da lista"
 msgstr[1] "As {n} fotos da lista"
+
+msgid "Thumbnails"
+msgstr "Miniaturas"
 
 msgid "Title"
 msgstr "Título"
@@ -2152,6 +2243,9 @@ msgstr "Monitorar Pasta..."
 
 msgid "Watch a folder"
 msgstr "Monitorar uma pasta"
+
+msgid "Watch a folder that is not there?"
+msgstr "Monitorar uma pasta que não existe?"
 
 #, python-brace-format
 msgid "Watching {folders} for new photos..."
@@ -2609,11 +2703,33 @@ msgstr "{elapsed} decorrido · {remaining} restante"
 
 #, python-brace-format
 msgid ""
+"{error}\n"
+"\n"
+"Nothing was generated. To go on without a vocabulary, press Clear in "
+"Settings > Keyword Rules."
+msgstr ""
+"{error}\n"
+"\n"
+"Nada foi gerado. Para continuar sem um vocabulário, pressione Limpar em "
+"Configurações > Regras de Palavras-chave."
+
+#, python-brace-format
+msgid ""
 "{files} · {selected} selected · {generated} generated · {saved} saved · "
 "{failed} failed"
 msgstr ""
 "{files} · {selected} selecionadas · {generated} geradas · {saved} salvas "
 "· {failed} com falha"
+
+#, python-brace-format
+msgid "{folder} is a file, not a folder."
+msgstr "{folder} é um arquivo, não uma pasta."
+
+#, python-brace-format
+msgid "{folder} is not there now. Watch it anyway and start when it appears?"
+msgstr ""
+"A pasta {folder} não existe no momento. Monitorar mesmo assim e começar "
+"quando ela aparecer?"
 
 #, python-brace-format
 msgid ""
@@ -2633,6 +2749,24 @@ msgstr ""
 "{mark} Salvar esta foto grava {files}. Opções de Gravação > Gravar em "
 "decide onde, a menos que o sidecar_overrides do arquivo de configuração "
 "cite este tipo. Um vídeo sempre ganha um sidecar."
+
+#, python-brace-format
+msgid ""
+"{names} is now another photo, but its row holds unsaved text for the old "
+"one. Remove it from the list, then add it again."
+msgid_plural ""
+"{names} are now other photos, but their rows hold unsaved text for the "
+"old ones. Remove them from the list, then add them again."
+msgstr[0] ""
+"{names} agora é outra foto, mas a linha dela guarda texto não salvo da "
+"antiga. Remova-a da lista e adicione-a de novo."
+msgstr[1] ""
+"{names} agora são outras fotos, mas as linhas delas guardam texto não "
+"salvo das antigas. Remova-as da lista e adicione-as de novo."
+
+#, python-brace-format
+msgid "{name} is already there. Replace it?"
+msgstr "{name} já existe. Substituir?"
 
 #, python-brace-format
 msgid "{n} file"
