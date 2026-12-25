@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import gui
+from photo_tagger.config import DEFAULT_VIDEO_EXTENSIONS, DEFAULT_VIDEOS
 from photo_tagger.gui import (
     app as gui_app,
     main_window,
@@ -1015,3 +1016,36 @@ def test_a_photo_is_read_for_every_template_tag_the_session_has_used(
     window.review._field_tags_read = ("XMP-photoshop:City",)  # noqa: SLF001 - an earlier template's
 
     assert "XMP-photoshop:City" in window.review._template_tags()  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"extensions": ["jpg", "cr3"]},
+        {"extensions": 3},
+        {"recursive": "false"},
+        {"video": {"videos": "no"}},
+        {"video": {"video_ext": ["mp4"]}},
+        {"video": {"video_live_photos": "no"}},
+        {"video": True},
+        {"gui": {"save_after_generating": "false"}},
+        {"gui": True},
+    ],
+    ids=str,
+)
+def test_a_config_value_of_the_wrong_type_leaves_the_default(
+    qapp: QApplication,
+    raw: dict[str, object],
+) -> None:
+    """A list kept the window from opening, and a quoted "false" switched its option on."""
+    window = gui.MainWindow(raw_config=raw)
+    try:
+        library = window.library
+        assert library.extensions.text() == DEFAULT_GUI_EXTENSIONS
+        assert library.recursive.isChecked()
+        assert library.videos_to_save() is DEFAULT_VIDEOS
+        assert library.live_photos is False
+        assert set(DEFAULT_VIDEO_EXTENSIONS.split(",")) <= set(library.scan_extensions().split(","))
+        assert not window.autosave_action.isChecked()
+    finally:
+        window.close()

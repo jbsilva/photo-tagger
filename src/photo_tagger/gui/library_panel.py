@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from photo_tagger.config import DEFAULT_VIDEO_EXTENSIONS, DEFAULT_VIDEOS
+from photo_tagger.config_file import fitting_value
 from photo_tagger.csv_report import write_report
 from photo_tagger.discovery import load_skip_list, skip_list_matches
 from photo_tagger.errors import DiscoveryError
@@ -84,6 +84,7 @@ lazy from photo_tagger.gui.folder_grid import FolderGrid
 lazy from photo_tagger.gui.run_bar import RunBar
 lazy from photo_tagger.gui.run_coordinator import RunCoordinator
 lazy from photo_tagger.gui_state.usage import GuiUsage
+lazy from photo_tagger.settings import Defaults
 
 
 # Edge of the small drawn icons in the row above the photo list, in pixels.
@@ -152,6 +153,11 @@ class LibraryHost(Protocol):
     @property
     def raw_config(self) -> dict[str, Any]:
         """The config file as read."""
+        ...
+
+    @property
+    def defaults(self) -> Defaults:
+        """The settings the config file resolves to, their types checked."""
         ...
 
     @property
@@ -307,7 +313,13 @@ class LibraryPanel(QWidget):
         menu.addSeparator()
         panel = QWidget()
         form = QFormLayout(panel)
-        self.extensions = QLineEdit(self._host.raw_config.get("extensions", DEFAULT_GUI_EXTENSIONS))
+        # Not from the defaults: without the key those are the CLI's, which scan fewer types and no
+        # subfolders.
+        raw = self._host.raw_config
+        extensions = raw.get("extensions", DEFAULT_GUI_EXTENSIONS)
+        self.extensions = QLineEdit(
+            fitting_value("extensions", str, extensions, DEFAULT_GUI_EXTENSIONS),
+        )
         self.extensions.setMinimumWidth(280)
         self.extensions.setToolTip(
             tooltip(
@@ -317,23 +329,19 @@ class LibraryPanel(QWidget):
         )
         form.addRow(_("File types"), self.extensions)
         self.recursive = QCheckBox(_("Include subfolders"))
-        self.recursive.setChecked(bool(self._host.raw_config.get("recursive", True)))
+        recursive = fitting_value("recursive", bool, raw.get("recursive", True), default=True)
+        self.recursive.setChecked(recursive)
         self.recursive.setToolTip(tooltip("Descend into subfolders when adding a folder."))
         form.addRow("", self.recursive)
-        video = self._host.raw_config.get("video")
-        video = video if isinstance(video, dict) else {}
-        self._video_ext = str(video.get("video_ext", DEFAULT_VIDEO_EXTENSIONS))
-        # Kept apart from the box: a box greyed out for want of PyAV must not save over the CLI's
-        # setting in the config file.
-        self._configured_videos = bool(video.get("videos", DEFAULT_VIDEOS))
-        self.live_photos = bool(video.get("video_live_photos", False))
+        video = self._host.defaults.video
+        self.live_photos = video.video_live_photos
         self.videos = QCheckBox(_("Include videos"))
-        self.videos.setChecked(self._configured_videos)
+        self.videos.setChecked(video.videos)
         self.videos.setToolTip(
             tooltip(
                 "Also add the videos in a folder ({types}). A video is described from one sheet of "
                 "its frames, and its tags go to an XMP sidecar: the video file is never written.",
-                types=self._video_ext,
+                types=video.video_ext,
             ),
         )
         if not videos_available():
@@ -348,14 +356,20 @@ class LibraryPanel(QWidget):
         return menu
 
     def videos_to_save(self) -> bool:
-        """Return the Include videos value for Save Defaults: the config's own when greyed out."""
-        return self.videos.isChecked() if self.videos.isEnabled() else self._configured_videos
+        """
+        Return the Include videos value for Save Defaults: the config's own when greyed out.
+
+        A box greyed out for want of PyAV must not save over the CLI's setting in the config file.
+        """
+        if self.videos.isEnabled():
+            return self.videos.isChecked()
+        return self._host.defaults.video.videos
 
     def scan_extensions(self) -> str:
         """Return the types a folder scan takes: the File types box, and the videos when on."""
         return with_videos(
             self.extensions.text().strip(),
-            self._video_ext,
+            self._host.defaults.video.video_ext,
             videos=self.videos.isChecked(),
         )
 

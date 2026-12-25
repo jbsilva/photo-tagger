@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import __version__, telemetry
-from photo_tagger.config_file import load_config
+from photo_tagger.config_file import fitting_value, load_config
 from photo_tagger.gui.common import (
     DEFAULT_CACHE_FILE,
     PICK_A_FIELD,
@@ -80,7 +80,7 @@ from photo_tagger.gui_state.usage import (
 )
 from photo_tagger.i18n import _
 from photo_tagger.pacing import SECONDS_PER_MINUTE
-from photo_tagger.settings import Defaults, load_defaults, to_pacing_plan
+from photo_tagger.settings import Defaults, load_defaults, table_entries, to_pacing_plan
 lazy from photo_tagger.fields import ExtraFields
 lazy from photo_tagger.gui.detail_pane import DetailPane
 lazy from photo_tagger.gui.folder_grid import FolderGrid
@@ -618,7 +618,9 @@ class MainWindow(QMainWindow):
         """
         action = QAction(_("Save After Generating"), self)
         action.setCheckable(True)
-        action.setChecked(bool(self._raw_config.get("gui", {}).get("save_after_generating")))
+        key = "save_after_generating"
+        configured = table_entries(self._raw_config, "gui").get(key, False)
+        action.setChecked(fitting_value(key, bool, configured, default=False))
         action.setToolTip(
             tooltip(
                 "Write every photo a run generates as soon as the run finishes, without "
