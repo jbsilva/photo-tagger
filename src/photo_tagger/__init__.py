@@ -13,9 +13,9 @@ import os
 from importlib.metadata import PackageNotFoundError, version
 
 
-# pydantic loads every installed plugin with the first model class. pydantic-ai brings logfire,
-# which registers one, so each command (even --version) imported logfire and OpenTelemetry to use
-# neither. A value the user set stands.
+# pydantic loads every installed plugin with the first model class. Where logfire is installed too
+# (the full pydantic-ai brings it), each command (even --version) imported it and OpenTelemetry to
+# use neither. A value the user set stands.
 os.environ.setdefault("PYDANTIC_DISABLE_PLUGINS", "logfire-plugin")
 
 try:

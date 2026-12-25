@@ -142,8 +142,8 @@ always_run = true
 [[repos.hooks]]
 id = "pycroscope"
 name = "pycroscope static analysis"
-# `--extra video`: pycroscope imports the video package, and with it PyAV.
-entry = "uv run --extra video pycroscope --config-file pyproject.toml"
+# The extras: pycroscope imports each module, and with them PyAV and the OpenTelemetry SDK.
+entry = "uv run --extra video --extra otel pycroscope --config-file pyproject.toml"
 language = "system"
 types = ["python"]
 pass_filenames = false

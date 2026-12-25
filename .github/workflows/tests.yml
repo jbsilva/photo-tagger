@@ -205,7 +205,7 @@ jobs:
           UV_NO_GROUP: ""
         run: >-
           uv run --locked --no-build --no-binary-package photo-tagger
-          --no-binary-package pycroscope --extra gui --extra video
+          --no-binary-package pycroscope --extra gui --extra video --extra otel
           pycroscope --config-file pyproject.toml
 
       - name: import-linter layering

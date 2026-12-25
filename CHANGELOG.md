@@ -6,6 +6,11 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Changed
+
+- An install takes about 95 MB less: it no longer brings the SDKs of Anthropic and Google, logfire,
+  and other packages that nothing here uses. `--otel` now fails without the `[otel]` extra.
+
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 
 This release also includes everything in 0.12.0b1 below: video tagging and RAW+JPEG pairs.

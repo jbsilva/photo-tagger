@@ -35,7 +35,9 @@ dependencies = [
     "numpy>=2.5.5",
     "pillow-heif>=1.9.0",
     "pillow>=13.0.0",
-    "pydantic-ai>=2.83.0",
+    # Slim: every provider speaks the OpenAI API. The full package adds the SDKs of the others,
+    # logfire, and an MCP client.
+    "pydantic-ai-slim[openai]>=2.83.0",
     "pydantic>=2.14.4",
     "pyexiftool>=0.5.6",
     "rawpy>=0.28.0",
@@ -51,10 +53,8 @@ gui = ["pyside6>=6.12.1"]
 # its wheels bundle. The PyPI wheels build FFmpeg with libx264 and libx265, so that FFmpeg is under
 # the GPL: fine for a package the user installs, but no bundle we ship may carry it unchecked.
 video = ["av>=19.1.0"]
-# Optional OpenTelemetry export for `--otel`. Both packages arrive today anyway, as transitive
-# dependencies of pydantic-ai's logfire extra, but naming them here is what makes the feature
-# actually declare what it needs: pydantic-ai is free to drop that extra, and photo-tagger is free
-# to move to pydantic-ai-slim, without silently breaking tracing.
+# Optional OpenTelemetry export for `--otel`. The base install has the OpenTelemetry API alone,
+# which pydantic-ai-slim needs, and nothing that exports a span.
 otel = [
     "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "opentelemetry-sdk>=1.46.2",
@@ -88,6 +88,8 @@ package = [
 test = [
     "hypothesis>=6.177.1",
     "inline-snapshot>=0.38.0",
+    # The tests of --otel record real spans.
+    "photo-tagger[otel]",
     "pytest-cov>=7.1.0",
     "pytest-random-order>=1.2.0",
     "pytest-xdist[psutil]>=3.9.0",
@@ -160,8 +162,8 @@ executor = { extra = ["gui", "video"], group = "test" }
 [tool.poe.tasks.pycroscope]
 help = "Semi-static analysis with pycroscope"
 cmd = "pycroscope --config-file pyproject.toml"
-# pycroscope imports each module it checks, the video package's PyAV imports among them.
-executor = { extra = "video" }
+# pycroscope imports each module it checks, and with them PyAV and the OpenTelemetry SDK.
+executor = { extra = ["video", "otel"] }
 
 [tool.poe.tasks.imports]
 help = "Check the import layering with import-linter"
@@ -382,13 +384,6 @@ strict = true
 disallow_untyped_defs = true
 warn_unreachable = true
 python_executable = ".venv/bin/python"
-
-# logfire 5.3 ships a second copy of itself under `_logfire_sdk/`, added to the path by a `.pth`
-# file. zuban treats that path as project code, not as an installed library, and reports logfire's
-# own errors. This hides them, as mypy does for any installed package.
-[[tool.zuban.overrides]]
-module = ["logfire", "logfire.*"]
-ignore_errors = true
 
 [tool.typos.default.extend-words]
 # PyInstaller's Analysis(...) parameter is literally named "datas"; not a typo for "data".

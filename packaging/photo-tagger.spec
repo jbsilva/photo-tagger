@@ -24,14 +24,14 @@ from bundle_version import macos_bundle_version  # noqa: E402 - needs the sys.pa
 _BUNDLE_VERSION = macos_bundle_version(importlib.metadata.version("photo-tagger"))
 
 # Some packages read their own version via importlib.metadata at import time (genai_prices, pulled
-# in by pydantic-ai, hard-fails without it). Bundle that metadata. photo-tagger's own metadata is
-# included too so the app reports its real version instead of "0.0.0+unknown".
+# in by pydantic-ai-slim, hard-fails without it). Bundle that metadata. photo-tagger's own metadata
+# is included too so the app reports its real version instead of "0.0.0+unknown".
 _datas = [
     (str(_ROOT / "src" / "photo_tagger" / "resources"), "photo_tagger/resources"),
     # Compiled gettext catalogs; without them the frozen app is English-only.
     (str(_ROOT / "src" / "photo_tagger" / "locale"), "photo_tagger/locale"),
 ]
-_datas += copy_metadata("pydantic_ai", recursive=True)
+_datas += copy_metadata("pydantic-ai-slim", recursive=True)
 _datas += copy_metadata("photo-tagger")
 # PyAV stays out even when the build environment has it: its wheels bundle a GPL FFmpeg (x264,
 # x265), and the app is MIT. The import analysis follows `lazy import av` too, so only this

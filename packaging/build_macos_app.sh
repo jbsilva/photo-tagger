@@ -12,7 +12,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 cd "$ROOT"
 
-RUN=(uv run --locked --extra gui --group package)
+# The otel extra: the app reads the [log] otel settings of the configuration file too.
+RUN=(uv run --locked --extra gui --extra otel --group package)
 
 echo "==> Generating the app icon (best-effort)..."
 if ! "${RUN[@]}" python packaging/make_icns.py; then

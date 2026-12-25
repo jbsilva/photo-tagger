@@ -84,18 +84,26 @@ def test_the_cli_starts_without_the_model_sdks() -> None:
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
-def test_the_first_model_class_does_not_load_logfire() -> None:
+def test_the_first_model_class_does_not_load_logfire(tmp_path: Path) -> None:
     """
     Pydantic loads every installed plugin with the first model class, and logfire brings one.
 
-    Nothing here uses it, and it took 40% of the start of ``photo-tagger --version``.
+    Nothing here uses it, and it took 40% of the start of ``photo-tagger --version``. This
+    environment has no logfire, so a stand-in registers the plugin under the same name.
     """
+    (tmp_path / "logfire.py").write_text("plugin = object()\n", encoding="utf-8")
+    dist_info = tmp_path / "logfire-1.0.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text("Name: logfire\nVersion: 1.0\n", encoding="utf-8")
+    entry_points = "[pydantic]\nlogfire-plugin = logfire:plugin\n"
+    (dist_info / "entry_points.txt").write_text(entry_points, encoding="utf-8")
     script = (
         "import sys, photo_tagger.models\n"
         "assert 'pydantic' in sys.modules\n"
         "assert 'logfire' not in sys.modules, 'logfire was imported at startup'\n"
     )
     env = {key: value for key, value in os.environ.items() if key != "PYDANTIC_DISABLE_PLUGINS"}
+    env["PYTHONPATH"] = str(tmp_path)
     proc = subprocess.run(  # noqa: S603 - fixed sys.executable and static import check.
         [sys.executable, "-c", script],
         capture_output=True,

@@ -11,13 +11,6 @@ import os
 import sys
 
 
-if getattr(sys, "frozen", False):
-    # In a PyInstaller bundle the logfire pydantic plugin (pulled in transitively by pydantic-ai)
-    # calls inspect.getsource(), which has no .py source to read in a frozen app and raises. The
-    # app does not use logfire, so disable pydantic plugins when running bundled.
-    os.environ.setdefault("PYDANTIC_DISABLE_PLUGINS", "1")
-
-
 def main() -> int:
     """Launch the GUI, or run a quick import self-test for build verification."""
     if "--selftest" in sys.argv:
@@ -38,6 +31,7 @@ def main() -> int:
         import photo_tagger.metadata
         import photo_tagger.pipeline
         import photo_tagger.telemetry.hardware  # only reached through a lazy import
+        from photo_tagger.observability import configure_tracing
 
         if photo_tagger.__version__ == "0.0.0+unknown":
             sys.stderr.write("selftest failed: package version metadata not bundled\n")
@@ -49,6 +43,9 @@ def main() -> int:
         if not list((pkg_dir / "locale").glob("*/LC_MESSAGES/photo_tagger.mo")):
             sys.stderr.write("selftest failed: compiled .mo locale catalogs not bundled\n")
             return 1
+
+        # Raises when the OpenTelemetry SDK is not bundled. No span is made, so nothing is sent.
+        configure_tracing(enabled=True, endpoint="http://localhost:4318", include_content=False)
 
         if problem := _codec_problem(pkg_dir / "resources" / "icon.svg"):
             sys.stderr.write(f"selftest failed: {problem}\n")

@@ -34,10 +34,12 @@ The project splits its non-core dependencies in two ways. Each way has a differe
     three. `gui` (PySide6) is the desktop GUI. Users install it on demand with
     `pip install 'photo-tagger[gui]'` or `uv tool install 'photo-tagger[gui]'`. Because the GUI is
     an extra, the base install stays Qt-free. `otel` (the OpenTelemetry SDK and its OTLP/HTTP
-    exporter) is what `--otel` needs. `video` (PyAV) decodes video frames for video tagging. The
-    PyPI wheels of PyAV bundle an FFmpeg built with libx264 and libx265, so that FFmpeg is under the
-    GPL. A user who installs the extra accepts that. A bundle that we ship (the PyInstaller app)
-    must not include it without a decision on the license.
+    exporter) is what `--otel` needs. The base install has only the OpenTelemetry API, which
+    `pydantic-ai-slim` brings, so the `test` group installs this extra for the tests. `video` (PyAV)
+    decodes video frames for video tagging. The PyPI wheels of PyAV bundle an FFmpeg built with
+    libx264 and libx265, so that FFmpeg is under the GPL. A user who installs the extra accepts
+    that. A bundle that we ship (the PyInstaller app) must not include it without a decision on the
+    license.
 - `[dependency-groups]` (`dev`, `pycroscope`, `test`, `mutation`, `docs`, `package`) are contributor
     tooling. `mutation` holds mutmut, which runs only in the dev container, and `package` holds
     PyInstaller, for the macOS app bundle. The project does not publish them to end users. You sync
@@ -50,6 +52,13 @@ tasks `test`, `test-gui`, `typecheck`, and `pycroscope` install the extras they 
 ```bash
 uv sync --extra gui --extra video --group dev --group test
 ```
+
+## Why pydantic-ai-slim
+
+The project depends on `pydantic-ai-slim[openai]`, not on `pydantic-ai`. Every provider speaks the
+OpenAI API, so the `openai` extra covers all of them. The full package also installs the Anthropic
+and Google SDKs, logfire, and an MCP client: 62 more packages, and about 95 MB. A provider that does
+not speak the OpenAI API needs its extra of `pydantic-ai-slim` here.
 
 ## Renovate
 
