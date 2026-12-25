@@ -7,7 +7,8 @@ lazy from pathlib import Path
 import numpy as np
 import rawpy
 from loguru import logger
-from PIL import Image, ImageCms, ImageOps
+from PIL import ExifTags, Image, ImageCms, ImageOps
+from PIL.TiffImagePlugin import TiffImageFile
 from pydantic_ai import BinaryContent
 
 from photo_tagger.config import (
@@ -61,9 +62,36 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
         # type checker.
         transposed = ImageOps.exif_transpose(img)
         opened = transposed if transposed is not None else img
+        # Only the file's own image has the TIFF tags: the upright copy lost them.
+        if isinstance(img, TiffImageFile) and img.mode == "I;16":
+            opened = _plain_16_bit_gray(
+                opened,
+                bits=img.tag_v2.get(ExifTags.Base.BitsPerSample, (_SIXTEEN_BITS,))[0],
+                # Without the tag it is 0, as Pillow reads an 8-bit file.
+                white_is_zero=img.tag_v2.get(ExifTags.Base.PhotometricInterpretation, 0) == 0,
+            )
         if raw:
             _refuse_a_preview(image_path, opened, max_size)
         return opened
+
+
+_SIXTEEN_BITS = 16
+
+
+def _plain_16_bit_gray(img: Image.Image, *, bits: int, white_is_zero: bool) -> Image.Image:
+    """
+    Bring the gray of a TIFF to 16 bits from black to white, as the rest of this module reads it.
+
+    Pillow opens a 12-bit scan in its 16-bit mode with the values as they are, so white was 4095 of
+    65535: almost black. It also leaves a 16-bit scan that stores white as 0 a negative, though it
+    inverts an 8-bit one.
+    """
+    if bits == _SIXTEEN_BITS and not white_is_zero:
+        return img
+    values = np.asarray(img) << (_SIXTEEN_BITS - bits)
+    plain = Image.fromarray(_SIXTEEN_BIT_MAX - values if white_is_zero else values)
+    plain.info = img.info
+    return plain
 
 
 # What Pillow finds first in a RAW it can open at all is the camera's preview: 160x120 in a NEF,

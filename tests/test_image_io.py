@@ -274,6 +274,66 @@ def test_a_16_bit_grayscale_image_keeps_its_gray(tmp_path: Path, suffix: str) ->
     assert red == green == blue
 
 
+def _gray_tiff(path: Path, rows: np.ndarray, *, bits: int, photometric: int | None) -> Path:
+    """
+    Write *rows* as a grayscale TIFF of 12 or 16 *bits*, which Pillow cannot save itself.
+
+    *photometric* is 0 when the lowest value is white and 1 when it is black. None omits the tag.
+    """
+    height, width = rows.shape
+    if bits == 12:  # noqa: PLR2004 - two pixels share three bytes
+        joined = "".join(f"{value:03x}" for value in rows.flat)
+        data = bytes.fromhex(joined)
+    else:
+        data = rows.astype("<u2").tobytes()
+    tags = {
+        256: width,
+        257: height,
+        258: bits,
+        259: 1,  # no compression
+        262: photometric,
+        273: 0,  # where the data starts, set below
+        277: 1,  # one channel
+        278: height,
+        279: len(data),
+    }
+    tags = {tag: value for tag, value in tags.items() if value is not None}
+    tags[273] = 8 + 2 + len(tags) * 12 + 4  # after the header and the tags
+    fields = [(len(tags), 2)]
+    for tag, value in tags.items():
+        fields += [(tag, 2), (4, 2), (1, 4), (value, 4)]  # one 32-bit number for each tag
+    head = b"II*\x00\x08\x00\x00\x00"
+    table = b"".join(value.to_bytes(size, "little") for value, size in fields) + bytes(4)
+    path.write_bytes(head + table + data)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("bits", "photometric"),
+    [
+        (12, 1),
+        (16, 1),
+        (16, 0),
+        (16, None),  # Pillow takes a missing tag for 0, and inverts such an 8-bit file itself
+    ],
+)
+def test_a_gray_tiff_reaches_the_model_as_its_scanner_meant_it(
+    tmp_path: Path,
+    bits: int,
+    photometric: int | None,
+) -> None:
+    """A 12-bit scan came out almost black, and one that stores white as 0 came out a negative."""
+    white = 2**bits - 1
+    ramp = np.tile(np.linspace(0, white, 64).round().astype(np.uint16), (16, 1))
+    stored = ramp if photometric == 1 else white - ramp
+    path = _gray_tiff(tmp_path / "scan.tif", stored, bits=bits, photometric=photometric)
+
+    with Image.open(BytesIO(prepare_image_for_agent(path).data)) as img:
+        shown = np.asarray(img.convert("L"))[8, [0, 32, 63]].tolist()
+
+    assert shown == pytest.approx([0, 130, 255], abs=_JPEG_TOLERANCE)
+
+
 def test_a_32_bit_grayscale_image_is_clipped_to_16_bits() -> None:
     """Mode I holds 32-bit integers: values outside 0 to 65535 clip, the rest scale to 8 bits."""
     from photo_tagger.image_io import _to_rgb  # noqa: PLC0415 - private helper
