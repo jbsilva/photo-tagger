@@ -12,13 +12,15 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 cd "$ROOT"
 
+# PyInstaller calls "arch -arm64" and the like. The arch of GNU coreutils (Homebrew, Nix) refuses
+# that, so the tools of macOS come first for this build.
+export PATH="/usr/bin:/bin:$PATH"
+
 # The otel extra: the app reads the [log] otel settings of the configuration file too.
 RUN=(uv run --locked --extra gui --extra otel --group package)
 
-echo "==> Generating the app icon (best-effort)..."
-if ! "${RUN[@]}" python packaging/make_icns.py; then
-  echo "    icon generation failed; bundling with PyInstaller's default icon."
-fi
+echo "==> Generating the app icon..."
+"${RUN[@]}" python packaging/make_icns.py
 
 echo "==> Building the app bundle..."
 "${RUN[@]}" pyinstaller --noconfirm --clean packaging/photo-tagger.spec \

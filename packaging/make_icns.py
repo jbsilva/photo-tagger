@@ -3,8 +3,8 @@
 Render src/photo_tagger/resources/icon.svg into a macOS ``icon.icns`` for the app bundle.
 
 Uses Qt (already a GUI build dependency) to rasterize the SVG at the standard iconset sizes, then
-``iconutil`` to pack them. Best-effort: build_macos_app.sh treats a missing icon.icns as "use the
-default icon", so a failure here never blocks the build.
+``iconutil`` to pack them. A failure stops build_macos_app.sh, so no app goes out with the icon of
+PyInstaller.
 """
 
 import os

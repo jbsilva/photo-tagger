@@ -258,6 +258,62 @@ def test_dev_setup_warns_about_an_exiftool_photo_tagger_refuses(
     assert (f"needs ExifTool {MINIMUM_EXIFTOOL_VERSION} or later" in result.stdout) == warned
 
 
+def _build_macos_app(tmp_path: Path, *, icon_exit: int) -> tuple[int, list[str]]:
+    """
+    Run a copy of build_macos_app.sh with a stand-in for uv; return its status and what uv ran.
+
+    Each line of what uv ran ends in the ``arch`` that the command would find. The folder of the
+    stand-in, first in PATH, has one of its own, as with GNU coreutils from Homebrew or Nix.
+    """
+    script = tmp_path / "repo" / "packaging" / "build_macos_app.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy(_PACKAGING / script.name, script)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    ran = tmp_path / "ran.txt"
+    app = tmp_path / "repo" / "dist" / "Photo Tagger.app" / "Contents" / "MacOS" / "Photo Tagger"
+    app.parent.mkdir(parents=True)
+    (tools / "arch").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    (tools / "uv").write_text(
+        f"""#!/bin/sh
+echo "$* $(command -v arch)" >> "{ran}"
+case "$*" in *make_icns.py*) exit {icon_exit} ;; esac
+""",
+        encoding="utf-8",
+    )
+    app.write_text("#!/bin/sh\n", encoding="utf-8")
+    for program in (*tools.iterdir(), app):
+        program.chmod(0o755)
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(  # noqa: S603 - bash from PATH, running a script of this repository.
+        [bash, str(script)],
+        env={"PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode, ran.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the script builds the macOS app")
+def test_the_macos_build_takes_the_arch_of_the_system(tmp_path: Path) -> None:
+    """PyInstaller runs "arch -arm64", which the arch of GNU coreutils refuses."""
+    status, ran = _build_macos_app(tmp_path, icon_exit=0)
+
+    assert status == 0
+    assert "pyinstaller" in ran[-1]
+    assert ran[-1].endswith((" /usr/bin/arch", " /bin/arch"))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the script builds the macOS app")
+def test_the_macos_build_stops_without_the_icon(tmp_path: Path) -> None:
+    """It went on with the icon of PyInstaller, and only a line far up in the output said so."""
+    status, ran = _build_macos_app(tmp_path, icon_exit=1)
+
+    assert status == 1
+    assert len(ran) == 1
+
+
 def _check_installed_package(tmp_path: Path, module: str) -> subprocess.CompletedProcess[str]:
     """Run check_wheel on a stand-in for the installed package, which holds *module*."""
     package = tmp_path / "photo_tagger"
