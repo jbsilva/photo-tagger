@@ -4444,6 +4444,58 @@ def test_a_watch_that_dies_sends_no_session_beacon(
     assert not any(isinstance(event, telemetry.SessionInfo) for event in beacons)
 
 
+def test_a_watch_that_an_error_ends_after_a_batch_sends_its_session(
+    tmp_path: Path,
+    beacons: list[object],
+) -> None:
+    """The batches went out, and nothing said that the watch had stopped or how long it ran."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    first, second = (_settled_photo(inbox / name) for name in ("a.cr3", "b.cr3"))
+    totals = BatchTotals(total_files=1, success=1)
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=_finishing_run_batch(totals)),
+        patch.object(cli_run, "filter_batch", side_effect=[[first], ExifToolTooOldError("old")]),
+        patch.object(cli_watch, "watch_batches", return_value=iter([[first], [second]])),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.main(["watch", "--input", str(inbox)])
+
+    assert stopped.value.code == 1
+    assert [type(event) for event in beacons] == [telemetry.RunInfo, telemetry.SessionInfo]
+    assert beacons[1].runs == 1  # type: ignore[attr-defined, ty:missing-attribute]
+
+
+def test_a_watch_whose_json_reader_left_sends_its_session(
+    tmp_path: Path,
+    beacons: list[object],
+) -> None:
+    """The reader of --json ends a watch quietly, with no crash beacon to stand for the session."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    _settled_photo(inbox / "a.cr3")
+    totals = BatchTotals(total_files=1, success=1, interrupted=True, output_closed=True)
+
+    def run_batch(*args: object, **kwargs: object) -> None:
+        _finishing_run_batch(totals)(*args, **kwargs)
+        raise BatchError(totals)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=run_batch),
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+        patch.object(main_module, "_stdout_is_closed", return_value=True),
+        # The real one would point this test process's own fd 1 at devnull.
+        patch.object(os, "dup2"),
+    ):
+        main_module.main(["watch", "--input", str(inbox)])
+
+    assert [type(event) for event in beacons] == [telemetry.RunInfo, telemetry.SessionInfo]
+
+
 def test_watch_session_counts_only_the_photos_that_came_out_done(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

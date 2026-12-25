@@ -214,7 +214,15 @@ class Beacons:
             raise KeyboardInterrupt
 
     def stopped(self, error: SystemExit | KeyboardInterrupt) -> None:
-        """Report a run that ended before its first photo, unless a beacon already covers it."""
+        """
+        Report a run that ended early, unless a beacon already covers it.
+
+        A watch that got as far as a batch sends its session, as on Ctrl-C: the beacons of its
+        batches do not say that it stopped, or how long it ran.
+        """
+        if self.command == "watch" and self.runs:
+            self.emit(self.session())
+            return
         if self.sent or (isinstance(error, SystemExit) and not exit_status(error)):
             return
         interrupted = isinstance(error, KeyboardInterrupt)

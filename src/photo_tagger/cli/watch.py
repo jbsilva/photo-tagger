@@ -149,6 +149,12 @@ def watch(  # noqa: PLR0913 - a cyclopts entry point where each arg is a CLI fla
     except (SystemExit, KeyboardInterrupt) as exc:
         beacons.stopped(exc)
         raise
+    except BrokenPipeError as exc:
+        # The reader of --json left (see raise_if_output_closed). main() ends that quietly, with no
+        # crash beacon to stand for the session. Any other broken pipe is a crash.
+        if isinstance(exc.__cause__, BatchError):
+            beacons.emit(beacons.session())
+        raise
 
 
 def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons) -> None:
@@ -182,8 +188,8 @@ def _watch_forever(run: RunOptions, watch_config: WatchConfig, beacons: Beacons)
             older_than=older_than,
             skip_list_seen=skip_list_seen,
         )
-    # Reached only when the watch ended the normal way (Ctrl-C). A fatal error goes up to
-    # tag_watch, whose crash or stop beacon stands for the session instead.
+    # Reached only when the watch ended the normal way (Ctrl-C). An error goes up to watch(),
+    # which reports the stop, or to main(), whose crash beacon stands for the session instead.
     beacons.emit(beacons.session())
 
 
