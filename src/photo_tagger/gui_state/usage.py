@@ -17,6 +17,7 @@ from photo_tagger import telemetry
 from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
 from photo_tagger.gui_state.items import FAILED, PhotoItem, Proposal, ProposalSnapshot
 from photo_tagger.telemetry.facts import endpoint_kind, extension_list, marked_label, quantile
+lazy from photo_tagger.failures import FAILURE_METADATA_WRITE
 lazy from photo_tagger.fields import ExtraFields
 lazy from photo_tagger.gui_state.settings_file import GuiConfigValues
 
@@ -422,7 +423,13 @@ class RunEnd:
 
 def run_info(tally: RunTally, end: RunEnd) -> telemetry.RunInfo:
     """Turn a finished run into its beacon."""
-    failed = tally.save_failures if tally.job == JOB_SAVE else max(len(tally.failures), end.failed)
+    if tally.job == JOB_SAVE:
+        failed = tally.save_failures
+        kinds = Counter({FAILURE_METADATA_WRITE: failed})
+    else:
+        # A failed chained save counts in the gui group only (see batch_outcome).
+        failed = max(len(tally.failures), end.failed)
+        kinds = Counter(tally.failures.values())
     context = tally.context
     run = telemetry.RunInfo(
         interface="gui",
@@ -448,7 +455,7 @@ def run_info(tally: RunTally, end: RunEnd) -> telemetry.RunInfo:
         total_tokens=tally.total_tokens,
         inference_calls=tally.inference_calls,
         inference_seconds=tally.inference_seconds,
-        failure_kinds=telemetry.failure_kinds_summary(Counter(tally.failures.values())),
+        failure_kinds=telemetry.failure_kinds_summary(kinds),
         failure_types=telemetry.failure_kinds_summary(Counter(tally.failure_types.values())),
         language_repairs=tally.language_repairs,
         flagged=end.flagged,

@@ -162,6 +162,8 @@ This file lists all notable changes to this project. The format follows the
   its session, as one that you stop does.
 - Ctrl-C while the CLI waits for a telemetry beacon no longer reports a finished run twice, and no
   longer changes the exit code of a finished run or command to 130, or hides a crash.
+- GUI: the telemetry beacon of a batch save names its failed writes `metadata-write`, as the CLI
+  does. It sent only their number.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

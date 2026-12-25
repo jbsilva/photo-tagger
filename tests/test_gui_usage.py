@@ -242,10 +242,37 @@ def test_a_save_run_reports_its_review(tmp_path: Path) -> None:
         RunEnd(now=1030.0, outcome=None, attended=0.0, succeeded=1, file_types="jpg", flagged=0),
     )
     assert (info.job, info.outcome, info.failure_count) == ("save", "partial", 1)
+    assert info.failure_kinds == "metadata-write:1", "as the CLI names the same failure"
     assert info.gui is not None
     assert (info.gui.saved, info.gui.save_failures, info.gui.save_seconds) == (1, 1, 30.0)
     assert info.review is not None
     assert (info.review.edited_keywords, info.review.keywords_added) == (1, 1)
+
+
+def test_a_save_run_with_no_failure_names_none(tmp_path: Path) -> None:
+    """The kinds add up to failure_count, so a clean save sends an empty list of them."""
+    tally = _tally(JOB_SAVE, batch=1)
+    tally.photo_saved(_generated(tmp_path / "a.jpg"), ok=True, now=1.0)
+
+    info = run_info(
+        tally,
+        RunEnd(now=2.0, outcome=None, attended=0.0, succeeded=1, file_types="jpg", flagged=0),
+    )
+    assert (info.outcome, info.failure_count, info.failure_kinds) == ("ok", 0, "")
+
+
+def test_a_failed_chained_save_is_not_a_failure_of_the_generation(tmp_path: Path) -> None:
+    """The gui group counts it, and failure_count leaves it out, so the kinds must as well."""
+    tally = _tally(JOB_GENERATE, batch=1)
+    tally.photo_saved(_generated(tmp_path / "a.jpg"), ok=False, now=1.0)
+
+    info = run_info(
+        tally,
+        RunEnd(now=2.0, outcome=None, attended=0.0, succeeded=1, file_types="jpg", flagged=0),
+    )
+    assert info.gui is not None
+    assert info.gui.save_failures == 1
+    assert (info.failure_count, info.failure_kinds) == (0, "")
 
 
 def test_a_cancelled_run_says_so(tmp_path: Path) -> None:
