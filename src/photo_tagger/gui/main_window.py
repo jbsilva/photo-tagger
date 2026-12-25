@@ -539,8 +539,9 @@ class MainWindow(QMainWindow):
             duty=pacing.duty_percent,
             battery_floor=pacing.battery_floor,
             battery_resume=pacing.battery_resume,
-            work_minutes=pacing.work_seconds / SECONDS_PER_MINUTE,
-            max_pause_minutes=pacing.max_pause_seconds / SECONDS_PER_MINUTE,
+            # Rounded: 0.12 minutes in seconds and back is 0.11999999999999998.
+            work_minutes=round(pacing.work_seconds / SECONDS_PER_MINUTE, 9),
+            max_pause_minutes=round(pacing.max_pause_seconds / SECONDS_PER_MINUTE, 9),
         )
 
     # --- the status line, and photos dropped on the window ----------------------------------------

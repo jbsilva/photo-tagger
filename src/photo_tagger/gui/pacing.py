@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from photo_tagger.config import MAX_PAUSE_MINUTES_BOUNDS, WORK_MINUTES_BOUNDS
 from photo_tagger.gui.widgets import blurb, close_row, hint_label
 from photo_tagger.gui_state.pacing import pacing_summary
 from photo_tagger.gui_state.text import tooltip
@@ -19,13 +20,17 @@ from photo_tagger.i18n import _
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, SECONDS_PER_MINUTE, PacingPlan
 
 
+# The shortest window and rest the dialog takes: the settings refuse 0.
+_MIN_MINUTES = 0.01
+
+
 class PacingDialog(QDialog):
     """
     Decide how much of the time a run is allowed to work, and when it rests.
 
     The window rests exactly as a CLI run does, so an overnight batch here is as gentle as one
-    there. Every edit is read straight into :attr:`plan`; a run already in flight keeps the plan it
-    started with.
+    there. Every edit is read straight into :attr:`plan`, and until the first one the plan is the
+    one the dialog was built on. A run already in flight keeps the plan it started with.
     """
 
     def __init__(self, parent: QWidget, plan: PacingPlan) -> None:
@@ -62,7 +67,8 @@ class PacingDialog(QDialog):
             ),
         )
         box.addLayout(close_row(self))
-        self._refresh()
+        self._hold_resume_above_the_floor()
+        self._show_plan()
 
     @property
     def plan(self) -> PacingPlan:
@@ -115,8 +121,8 @@ class PacingDialog(QDialog):
         form.addRow(_("Resume at"), self._battery_resume_spin)
 
         self._work_minutes_spin = QDoubleSpinBox()
-        self._work_minutes_spin.setRange(0.1, 240.0)
-        self._work_minutes_spin.setDecimals(1)
+        self._work_minutes_spin.setDecimals(2)
+        self._work_minutes_spin.setRange(_MIN_MINUTES, WORK_MINUTES_BOUNDS.high)
         self._work_minutes_spin.setSuffix(_(" min"))
         self._work_minutes_spin.setValue(plan.work_seconds / SECONDS_PER_MINUTE)
         self._work_minutes_spin.setToolTip(
@@ -128,8 +134,8 @@ class PacingDialog(QDialog):
         form.addRow(_("Work for"), self._work_minutes_spin)
 
         self._max_pause_spin = QDoubleSpinBox()
-        self._max_pause_spin.setRange(0.1, 240.0)
-        self._max_pause_spin.setDecimals(1)
+        self._max_pause_spin.setDecimals(2)
+        self._max_pause_spin.setRange(_MIN_MINUTES, MAX_PAUSE_MINUTES_BOUNDS.high)
         self._max_pause_spin.setSuffix(_(" min"))
         self._max_pause_spin.setValue(plan.max_pause_seconds / SECONDS_PER_MINUTE)
         self._max_pause_spin.setToolTip(
@@ -147,7 +153,7 @@ class PacingDialog(QDialog):
             self._work_minutes_spin,
             self._max_pause_spin,
         ):
-            spin.valueChanged.connect(self._refresh)
+            spin.valueChanged.connect(self._on_edited)
         return form
 
     def _hold_resume_above_the_floor(self) -> None:
@@ -171,12 +177,12 @@ class PacingDialog(QDialog):
             if too_low:
                 spin.setValue(PacingPlan(battery_floor=floor).resume_percent)
 
-    def _refresh(self) -> None:
+    def _on_edited(self) -> None:
         """
-        Re-read the dialog into the plan the next run follows.
+        Read the dialog into the plan the next run follows.
 
-        A field is greyed out while nothing would read it: the two windows shape a rest, so they
-        wait for something to ask for one, and the resume level waits for a floor to resume from.
+        Only an edit does this: the boxes cannot hold every value the config file can (a third
+        decimal, a resume level of 0 under a floor), and Save Defaults writes the plan back.
         """
         self._hold_resume_above_the_floor()
         self._plan = PacingPlan(
@@ -186,8 +192,16 @@ class PacingDialog(QDialog):
             work_seconds=self._work_minutes_spin.value() * SECONDS_PER_MINUTE,
             max_pause_seconds=self._max_pause_spin.value() * SECONDS_PER_MINUTE,
         )
-        rests = self._plan.rests
+        self._show_plan()
+
+    def _show_plan(self) -> None:
+        """
+        Describe the plan, and grey out each field while nothing would read it.
+
+        The two windows shape a rest, so they wait for something to ask for one, and the resume
+        level waits for a floor to resume from.
+        """
         self._battery_resume_spin.setEnabled(self._plan.battery_floor > 0)
         for spin in (self._work_minutes_spin, self._max_pause_spin):
-            spin.setEnabled(rests)
+            spin.setEnabled(self._plan.rests)
         self._pacing_preview.setText(pacing_summary(self._plan))

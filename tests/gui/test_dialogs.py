@@ -3,6 +3,7 @@
 
 import os
 import time
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,10 +33,12 @@ from photo_tagger import gui
 from photo_tagger.gui import (
     select_menu,
 )
+from photo_tagger.gui.pacing import PacingDialog
 from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui_state.selection import (
     TaggedCriterion,
 )
+from photo_tagger.pacing import PacingPlan
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
 from photo_tagger.vocabulary.trim import (
     TrimRules,
@@ -452,6 +455,61 @@ def test_a_build_onto_its_own_keyword_export_is_refused(
     assert asked == []
     assert "Choose another file" in dialog._status.text()  # noqa: SLF001
     assert dialog._job.thread is None  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        PacingPlan(duty_percent=70, max_pause_seconds=480 * 60),
+        PacingPlan(duty_percent=70, work_seconds=0.05 * 60),
+        PacingPlan(duty_percent=70, work_seconds=0.125 * 60),
+        PacingPlan(battery_floor=20, battery_resume=0),
+        PacingPlan(battery_floor=0, battery_resume=60),
+    ],
+    ids=["long-rest", "short-work", "three-decimals", "derived-resume", "resume-without-floor"],
+)
+def test_the_pacing_dialog_changes_nothing_until_a_field_is_edited(
+    window: gui.MainWindow,
+    plan: PacingPlan,
+) -> None:
+    """Runs follow this plan and Save Defaults writes it, though nobody opened the dialog."""
+    assert PacingDialog(window, plan).plan == plan
+
+
+def test_editing_one_pacing_field_keeps_a_long_rest(window: gui.MainWindow) -> None:
+    """The dialog can hold every length that the config file can."""
+    dialog = PacingDialog(window, PacingPlan(work_seconds=3, max_pause_seconds=480 * 60))
+
+    dialog._duty_spin.setValue(50)  # noqa: SLF001
+
+    assert dialog.plan == PacingPlan(duty_percent=50, work_seconds=3, max_pause_seconds=480 * 60)
+
+
+def test_save_defaults_writes_back_the_pacing_the_config_file_sets(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save with no edit leaves each number as it is, though the plan is in seconds."""
+    pacing = {
+        "duty": 70,
+        "battery_floor": 20,
+        "battery_resume": 0,
+        "work_minutes": 0.12,
+        "max_pause_minutes": 480,
+    }
+    config = tmp_path / "config.toml"
+    lines = [f"{key} = {value}" for key, value in pacing.items()]
+    config.write_text("\n".join(["[pacing]", *lines]), encoding="utf-8")
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
+
+    window = gui.MainWindow()
+    try:
+        window._config_saver.save()  # noqa: SLF001
+    finally:
+        window.close()
+
+    assert tomllib.loads(config.read_text(encoding="utf-8"))["pacing"] == pacing
 
 
 def test_window_reads_the_image_size_from_the_config(

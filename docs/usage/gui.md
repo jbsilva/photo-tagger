@@ -641,7 +641,7 @@ numbers. It follows your screen brightness and whatever else is running on the m
 rests while a charger stays plugged in, because on battery power a rest recharges nothing. **Resume
 at** is the charge that ends the rest. It must be above **Rest below**, and `0` means 15 points
 above it. **Work for** and **Rest at most** bound how often a rest happens and how long each one
-lasts.
+lasts, up to a day (1440 minutes) each.
 
 A run rests between photos, never in the middle of one. The status bar says why it stopped and for
 how long. The batches of a **Watch Folder** share one work window, as in `photo-tagger watch`, so a
