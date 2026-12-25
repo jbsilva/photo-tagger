@@ -22,6 +22,7 @@ from photo_tagger.config import (
 from photo_tagger.config_file import anchor_config_path
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.i18n import AUTO, CONFIG_KEY, _
+from photo_tagger.settings import file_provider
 
 
 def telemetry_toggle_note(reason: str, *, do_not_track: bool) -> str:
@@ -195,6 +196,39 @@ def _merge_copyright(document: TOMLDocument, values: GuiConfigValues) -> None:
         document.pop("copyright", None)
 
 
+def drops_api_key(existing_text: str, values: GuiConfigValues) -> bool:
+    """
+    Report whether saving *values* removes the API key that *existing_text* holds.
+
+    Raises :class:`~photo_tagger.errors.ConfigFileError` when the file cannot be updated in place.
+    """
+    return _holds_foreign_key(_parse_config(existing_text), values)
+
+
+def _holds_foreign_key(document: TOMLDocument, values: GuiConfigValues) -> bool:
+    """
+    Report whether *document* holds an API key of another provider than the one being saved.
+
+    The key belongs to the provider the file names. Kept next to another one, an OpenAI key went to
+    the LAN address saved for Ollama.
+    """
+    has_key = bool(_config_table(document, "provider").get("api_key"))
+    return has_key and file_provider(document) != values.provider_name
+
+
+def _merge_provider(document: TOMLDocument, values: GuiConfigValues) -> None:
+    """Write the ``[provider]`` table; a blank base URL and another provider's key go."""
+    provider = _config_table(document, "provider")
+    if _holds_foreign_key(document, values):
+        del provider["api_key"]
+    provider["provider_name"] = values.provider_name
+    provider["model_name"] = values.model_name
+    if values.api_base_url:
+        provider["api_base_url"] = values.api_base_url
+    else:
+        provider.pop("api_base_url", None)
+
+
 def merged_config_text(
     existing_text: str,
     values: GuiConfigValues,
@@ -206,7 +240,8 @@ def merged_config_text(
 
     tomlkit keeps comments, ordering, and keys the GUI does not manage, so saving from the GUI never
     destroys a hand-written config. Only the GUI-managed keys are set; a blank base URL removes the
-    key so the provider default applies again.
+    key so the provider default applies again. One key goes that the GUI does not manage: the API
+    key of another provider (see :func:`drops_api_key`).
 
     Raises :class:`~photo_tagger.errors.ConfigFileError` when the file cannot be updated in place.
     """
@@ -214,13 +249,7 @@ def merged_config_text(
     document["extensions"] = values.extensions
     document["recursive"] = values.recursive
 
-    provider = _config_table(document, "provider")
-    provider["provider_name"] = values.provider_name
-    provider["model_name"] = values.model_name
-    if values.api_base_url:
-        provider["api_base_url"] = values.api_base_url
-    else:
-        provider.pop("api_base_url", None)
+    _merge_provider(document, values)
 
     output = _config_table(document, "output")
     output["write_title"] = values.write_title

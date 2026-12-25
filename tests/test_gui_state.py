@@ -1,6 +1,7 @@
 """Tests for the Qt-free GUI helpers (no PySide6, no display required)."""
 
 import os
+import tomllib
 import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
@@ -187,6 +188,7 @@ from photo_tagger.gui_state.settings_file import (
     config_text_with_language,
     config_text_with_output_language,
     config_toml_text,
+    drops_api_key,
     merged_config_text,
     telemetry_toggle_note,
 )
@@ -1355,6 +1357,34 @@ def test_merged_config_text_drops_blank_url() -> None:
     existing = '[provider]\napi_base_url = "http://old:1234/v1"\n'
     merged = merged_config_text(existing, _config_values(api_base_url=None))
     assert "api_base_url" not in merged
+
+
+@pytest.mark.parametrize(
+    ("file_provider", "saved_provider", "kept"),
+    [
+        ('provider_name = "openai"\n', "ollama", False),
+        ('provider_name = "openai"\n', "openai", True),
+        # No provider in the file means the built-in one, LM Studio.
+        ("", "lmstudio", True),
+        ("", "ollama", False),
+    ],
+    ids=["changed", "same", "built-in-kept", "built-in-changed"],
+)
+def test_merged_config_text_keeps_the_api_key_only_for_its_own_provider(
+    file_provider: str,
+    saved_provider: str,
+    *,
+    kept: bool,
+) -> None:
+    """A key saved for one provider never ends up next to another: it would go to that server."""
+    existing = f'[provider]\n{file_provider}api_key = "sk-test"  # mine\nretries = 1\n'
+    values = _config_values(provider_name=saved_provider, api_base_url="http://nas.lan:11434/v1")
+
+    provider = tomllib.loads(merged_config_text(existing, values))["provider"]
+
+    assert ("api_key" in provider) is kept
+    assert drops_api_key(existing, values) is not kept
+    assert provider["retries"] == 1
 
 
 @pytest.mark.parametrize(

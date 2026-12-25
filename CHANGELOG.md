@@ -141,6 +141,8 @@ This file lists all notable changes to this project. The format follows the
   in flight their lines in the skip list.
 - An `api_key` in the configuration file that is not a string, such as a number without quotes, no
   longer appears in the warning about it.
+- GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
+  and says so. The key went to the new provider's server before.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
   you made by hand.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

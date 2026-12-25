@@ -1465,6 +1465,31 @@ def test_save_config_merges_into_the_config_in_effect(
     assert "preserved" in window._status.text()  # noqa: SLF001
 
 
+def test_save_config_says_that_it_removed_the_key_of_another_provider(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The key may be the user's only copy, so its removal is said, without showing the key."""
+    target = tmp_path / "config.toml"
+    target.write_text(
+        '[provider]\nprovider_name = "openai"\napi_key = "sk-test"\n',
+        encoding="utf-8",
+    )
+    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+
+    window._config_saver.save()  # noqa: SLF001 - the window is on LM Studio
+
+    assert "sk-test" not in target.read_text(encoding="utf-8")
+    status = window.status_text()
+    assert "API key" in status
+    assert "sk-test" not in status
+
+    window._config_saver.save()  # noqa: SLF001
+
+    assert "API key" not in window.status_text()  # nothing left to remove
+
+
 def test_clearing_the_vocabulary_writes_keywords_as_they_come(
     window: gui.MainWindow,
     tmp_path: Path,

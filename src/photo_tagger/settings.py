@@ -356,6 +356,12 @@ def table_entries(config: dict[str, Any], name: str) -> dict[str, Any]:
     return entries if isinstance(entries, dict) else {}
 
 
+def file_provider(config: dict[str, Any]) -> str:
+    """Return the provider a config file is about: the one it names, else the built-in one."""
+    name = table_entries(config, "provider").get("provider_name")
+    return name if name and isinstance(name, str) else ProviderSettings.provider_name
+
+
 def merge_env_overrides(
     file_config: dict[str, Any],
     *,
@@ -366,12 +372,8 @@ def merge_env_overrides(
 
     Gives uniform ``CLI > env > config > built-in`` precedence for both CLI parsing and the GUI.
     """
-    raw_provider = table_entries(file_config, "provider").get("provider_name")
-    file_provider = (
-        raw_provider if isinstance(raw_provider, str) else None
-    ) or ProviderSettings.provider_name
-    effective_provider = cli_provider or file_provider
-    if effective_provider != file_provider:
+    effective_provider = cli_provider or file_provider(file_config)
+    if effective_provider != file_provider(file_config):
         # The file's URL and key belong to its own provider. Kept under another one, an OpenAI key
         # went to the LAN address saved for LM Studio, or a saved OpenAI key went to Ollama.
         provider_table = {

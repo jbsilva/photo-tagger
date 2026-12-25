@@ -697,7 +697,9 @@ After Generating**, the pacing, and the switches of the **Settings** menu: telem
 recording, notifications, and the mixed-language rewrite. If **Settings > Copyright** holds a
 template with an error, the GUI refuses to save and tells you to fix the template first, because the
 CLI would refuse that template at every later run. The save **merges**: it keeps comments, ordering,
-and anything in the configuration that the GUI does not manage, and it never writes the API key. For
+and anything in the configuration that the GUI does not manage, and it never writes the API key.
+There is one exception. If the file holds an API key and you save another provider, the save removes
+that key and the status line says so. Otherwise, the key would go to the new provider's server. For
 everything that the GUI does not surface, for example the prompt file, sampling, workers, and
 filters, use **Settings > Edit Config File...**. This opens the file in your editor. See
 [Configuration](../getting-started/configuration.md) for the format.

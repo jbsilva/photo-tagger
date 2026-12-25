@@ -4,7 +4,8 @@
 Settings > Save Defaults and Edit Config File: the window's choices, written to the config file.
 
 An existing file is merged, not replaced: only the keys the window manages change, and comments,
-ordering, and every other setting survive. A missing file is made from a template.
+ordering, and every other setting survive (but not the API key of another provider). A missing file
+is made from a template.
 """
 
 lazy from collections.abc import Callable
@@ -25,6 +26,7 @@ from photo_tagger.gui_state.connection import url_carries_credentials
 from photo_tagger.gui_state.settings_file import (
     GuiConfigValues,
     config_toml_text,
+    drops_api_key,
     merged_config_text,
 )
 from photo_tagger.i18n import _
@@ -75,12 +77,17 @@ class ConfigSaver(QObject):
             return
         try:
             if target.exists():
+                existing = target.read_text(encoding="utf-8-sig")
                 text = merged_config_text(
-                    target.read_text(encoding="utf-8-sig"),
+                    existing,
                     values,
                     config_folder=target.parent.absolute(),
                 )
                 note = _("Updated {target} (other settings and comments preserved).")
+                if drops_api_key(existing, values):
+                    # It may be the user's only copy, so its removal is never silent.
+                    removed = _("The API key in it was for another provider, so it was removed.")
+                    note = f"{note} {removed}"
             else:
                 text = config_toml_text(values)
                 note = _("Saved defaults to {target}.")
