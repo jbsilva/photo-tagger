@@ -16,7 +16,7 @@ from loguru import logger
 from photo_tagger.metadata.codec import build_write_payload, sidecar_writable
 from photo_tagger.metadata.exiftool_io import ExifToolLike, target_lock
 from photo_tagger.metadata.read import read_field_sources
-from photo_tagger.metadata.tags import WriteResult
+from photo_tagger.metadata.tags import FIELD_DESCRIPTION, FIELD_TITLE, WriteResult
 from photo_tagger.metadata.write import file_state, seed_source, write_metadata
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
@@ -122,10 +122,18 @@ class WritePolicy:
 
 
 class PhotoWrite(NamedTuple):
-    """Whether every target was saved, and the files that were written, for the undo journal."""
+    """
+    How a save went.
+
+    *saved* says whether every target was saved. *written* lists the files that were changed.
+    *landed* is the change as the files hold it now: without the credit that a RAW keeps in the
+    sidecar it shares, and with the title or description that the sidecar kept in place of the one
+    asked for. It is what the photo got alone when a save into both files made no sidecar.
+    """
 
     saved: bool
     written: list[WriteTarget]
+    landed: PhotoChanges
 
 
 def plan_photo_write(
@@ -194,6 +202,20 @@ def _keep_raw_credit(
     return replace(changes, extra=extra)  # NOSONAR S5886 - replace() returns the type of changes
 
 
+def without_raw_credit(
+    image_path: Path,
+    changes: PhotoChanges,
+    policy: WritePolicy,
+    *,
+    et: ExifToolLike | None = None,
+) -> PhotoChanges:
+    """Return *changes* less the credit that a RAW keeps in the shared sidecar, for a preview."""
+    return changes_per_file(
+        plan_writes(image_path, policy.sidecar_mode, policy.sidecar_overrides),
+        lambda target: _keep_raw_credit(image_path, target, changes.for_target(target), policy, et),
+    )
+
+
 def write_photo(  # noqa: PLR0913 - the change and the policy and three optional run helpers.
     image_path: Path,
     changes: PhotoChanges,
@@ -221,11 +243,25 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     targets = plan_photo_write(image_path, changes, policy)
     if not targets:
         logger.info("metadata_unchanged", file=image_path.name)
-        return PhotoWrite(saved=True, written=[])
+        return PhotoWrite(saved=True, written=[], landed=changes)
     saved = 0
     written: list[WriteTarget] = []
+    landed = changes
     for target in targets:
-        result, touched = _write_target(image_path, target, changes, policy, et=et, journal=journal)
+        result, touched, got = _write_target(
+            image_path,
+            target,
+            changes,
+            policy,
+            et=et,
+            journal=journal,
+        )
+        if got != changes.for_target(target):
+            # Only a sidecar keeps something, so a photo written beside it got all of its own.
+            photo = changes.in_photo or (changes if len(targets) > 1 else None)
+            landed = replace(got, in_photo=photo)
+            if photo is not None and not target.path.exists():
+                landed = photo  # no sidecar was made that could hide what the photo holds
         if touched is not None:
             written.append(touched)
         if result == WriteResult.REFUSED:
@@ -233,7 +269,7 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
                 on_refused(target.path)
         elif result:
             saved += 1
-    return PhotoWrite(saved=saved == len(targets), written=written)
+    return PhotoWrite(saved=saved == len(targets), written=written, landed=landed)
 
 
 def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo was given.
@@ -244,13 +280,15 @@ def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo
     *,
     et: ExifToolLike | None,
     journal: UndoJournal | None,
-) -> tuple[WriteResult, WriteTarget | None]:
-    """Write one file under its lock; return the result, and the file when it was changed."""
+) -> tuple[WriteResult, WriteTarget | None, PhotoChanges]:
+    """Write one file under its lock; return the result, the file if changed, and what landed."""
     with target_lock(target.path):
         asked = changes.for_target(target)
         wanted = _keep_raw_credit(image_path, target, asked, policy, et)
         if _payload_for(target, asked) and not _payload_for(target, wanted):
-            return WriteResult.UNCHANGED, None  # the RAW keeps all of it, which is no failure
+            # The RAW keeps all of it, which is no failure.
+            return WriteResult.UNCHANGED, None, wanted
+        kept: dict[str, str | None] = {}
         now = WriteTarget.now(target.path, use_sidecar=target.use_sidecar)
         before = file_state(target.path)
         try:
@@ -268,6 +306,7 @@ def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo
                 keep_description=policy.keep_description,
                 run_backups=journal.run_backups if journal is not None else None,
                 seed_from=policy.seed_raws.get(image_path),
+                kept=kept,
             )
         except BaseException:
             # Ctrl-C included: it stops the wait, and the photo may be cut short by then.
@@ -280,4 +319,11 @@ def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo
         touched = result != WriteResult.UNCHANGED if result else file_state(target.path) != before
         if touched and journal is not None:
             journal.record_writes(image_path, [now], backup=policy.backup)
-        return result, now if touched else None
+        if not target.path.exists():
+            kept = dict.fromkeys(kept)  # no sidecar was made, so it did not get the RAW's caption
+        landed = replace(
+            wanted,
+            title=kept.get(FIELD_TITLE, wanted.title),
+            description=kept.get(FIELD_DESCRIPTION, wanted.description),
+        )
+        return result, now if touched else None, landed

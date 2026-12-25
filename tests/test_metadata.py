@@ -656,7 +656,7 @@ def test_write_photo_follows_an_override(tmp_path: Path) -> None:
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_photo(
+        ok, written, _ = write_photo(
             img,
             PhotoChanges(keywords=KeywordSet(subject=["Bird"]), description="A caption."),
             WritePolicy(sidecar_mode="all", sidecar_overrides={".dng": "photo"}),
@@ -680,7 +680,7 @@ def test_write_photo_writes_both_targets(tmp_path: Path) -> None:
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_photo(
+        ok, written, _ = write_photo(
             img,
             PhotoChanges(keywords=KeywordSet(subject=["Bird"]), description="A caption."),
             WritePolicy(sidecar_mode="both"),
@@ -703,7 +703,7 @@ def test_write_photo_saves_exif_tags_under_both_without_the_sidecar(
     helper = _fake_helper()
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_photo(
+        ok, written, _ = write_photo(
             img,
             PhotoChanges(extra={"EXIF:Copyright": "(c) Ana"}),
             WritePolicy(sidecar_mode="both"),
@@ -722,7 +722,7 @@ def test_write_photo_reports_a_half_written_photo(tmp_path: Path) -> None:
     helper.set_tags.side_effect = [None, ValueError("boom")]
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_photo(
+        ok, written, _ = write_photo(
             img,
             PhotoChanges(keywords=KeywordSet(subject=["Bird"])),
             WritePolicy(sidecar_mode="both"),
@@ -856,7 +856,7 @@ def test_write_photo_leaves_an_untouched_target_out_of_the_journal(
     helper = _fake_helper([{"XMP:Subject": "Bird"}])
 
     with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
-        ok, written = write_photo(
+        ok, written, _ = write_photo(
             img,
             PhotoChanges(keywords=KeywordSet(subject=["Bird"])),
             WritePolicy(sidecar_mode="all"),
@@ -3744,7 +3744,7 @@ def test_an_empty_change_saves_without_touching_a_file(tmp_path: Path) -> None:
 
     assert plan_photo_write(img, PhotoChanges(), policy) == []
     with patch("photo_tagger.metadata.photo_write.write_metadata") as write:
-        assert write_photo(img, PhotoChanges(), policy) == (True, [])
+        assert write_photo(img, PhotoChanges(), policy)[:2] == (True, [])
     write.assert_not_called()
 
 

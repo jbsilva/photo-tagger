@@ -138,7 +138,7 @@ def test_raw_mode_embeds_in_every_photo_format_on_the_list(tmp_path: Path, suffi
     pillow_heif.register_heif_opener()
     photo = _write_photo_file(tmp_path / f"IMG_0001{suffix}")
 
-    saved, targets = write_photo(
+    saved, targets, _ = write_photo(
         photo,
         PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
         WritePolicy(backup=False, sidecar_mode="raw"),
@@ -158,7 +158,7 @@ def test_raw_mode_gives_a_format_exiftool_cannot_write_a_sidecar(
     photo = _write_photo_file(tmp_path / f"scan{suffix}")
     before = photo.read_bytes()
 
-    saved, targets = write_photo(
+    saved, targets, _ = write_photo(
         photo,
         PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
         WritePolicy(backup=False, sidecar_mode="raw"),
@@ -659,7 +659,7 @@ def test_both_mode_writes_the_photo_and_a_sidecar(tmp_path: Path) -> None:
     img = _write_jpeg(tmp_path / "img.jpg")
     sidecar = tmp_path / "img.xmp"
 
-    ok, targets = write_photo(
+    ok, targets, _ = write_photo(
         img,
         PhotoChanges(
             keywords=KeywordSet(subject=["Beach"], hierarchical=["Animal|Bird"]),
@@ -1149,7 +1149,7 @@ def test_keywords_in_utf8_iptc_without_the_marker_are_merged_whole(
     keywords = merge_keywords(read_image_context(img).existing_keywords, ["Bird"])
     policy = WritePolicy(sidecar_mode=sidecar_mode, backup=False, keep_current=True)
 
-    written, _ = write_photo(img, PhotoChanges(keywords), policy)
+    written, *_ = write_photo(img, PhotoChanges(keywords), policy)
 
     assert written
     assert sorted(read_image_context(img).existing_keywords.subject) == ["Bird", "José", "Łódź"]
@@ -1298,7 +1298,7 @@ def test_window_saves_of_a_raw_and_jpeg_pair_keep_each_others_keywords(tmp_path:
     options = SaveOptions(backup=False)
     for photo, keyword in ((raw, "C"), (jpeg, "B")):
         changes = PhotoChanges(keywords=KeywordSet(subject=["A", keyword]))
-        ok, _ = write_save_job(photo, changes, options)
+        ok, *_ = write_save_job(photo, changes, options)
         assert ok
     assert sorted(read_image_context(jpeg).existing_keywords.subject) == ["A", "B", "C"]
 
@@ -1317,7 +1317,7 @@ def test_a_save_keeps_the_other_languages_of_a_caption_and_a_notice(tmp_path: Pa
             tags={"XMP-dc:Description-de": "A bird (de)", "XMP-dc:Rights-de": "© Ada (de)"},
             params=["-overwrite_original"],
         )
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         img,
         PhotoChanges(description="A bird", extra={TAG_XMP_RIGHTS: "© Ada"}),
         WritePolicy(backup=False, sidecar_mode="none"),
@@ -1367,7 +1367,7 @@ def test_a_caption_only_in_iptc_counts_and_is_mirrored(tmp_path: Path) -> None:
             params=["-overwrite_original"],
         )
     assert read_caption(img) == (None, "Grandma at the lake, 1987")
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         img,
         PhotoChanges(description="A woman by a lake"),
         WritePolicy(backup=False, sidecar_mode="none"),
@@ -1467,7 +1467,7 @@ def test_a_locked_photo_that_refuses_a_write_gets_no_copies_beside_it(
     os.chflags(photo, stat.UF_IMMUTABLE)
     try:
         for backup in (True, True, False):
-            saved, written = write_photo(
+            saved, written, _ = write_photo(
                 photo,
                 PhotoChanges(title="Heron"),
                 WritePolicy(sidecar_mode="none", backup=backup),
@@ -1667,7 +1667,7 @@ def test_a_refused_value_fails_the_photo_but_journals_the_write(tmp_path: Path) 
     img = _write_jpeg(tmp_path / "rating.jpg")
     journal = UndoJournal(tmp_path / "run.jsonl")
 
-    ok, written = write_photo(
+    ok, written, _ = write_photo(
         img,
         PhotoChanges(title="Ok", extra={"XMP-xmp:Rating": "five"}),
         WritePolicy(backup=True, sidecar_mode="none"),
@@ -1858,7 +1858,7 @@ def test_a_pair_saved_in_parallel_is_undone_without_a_stray_backup(tmp_path: Pat
 
         def save(photo: Path, journal: UndoJournal = journal) -> bool:
             with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
-                ok, _ = write_photo(
+                ok, *_ = write_photo(
                     photo,
                     PhotoChanges(keywords=KeywordSet(subject=[photo.suffix.lstrip(".")])),
                     WritePolicy(backup=True, sidecar_mode="all"),
@@ -1888,7 +1888,7 @@ def test_a_new_raw_sidecar_starts_with_the_raw_s_own_xmp(tmp_path: Path) -> None
     """Lightroom reads a RAW's metadata from its sidecar, so a bare one hid the camera's rating."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
 
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         raw,
         PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
         WritePolicy(backup=True, sidecar_mode="all"),
@@ -1914,7 +1914,7 @@ def test_a_failed_write_deletes_the_sidecar_it_started(tmp_path: Path) -> None:
     with patch("photo_tagger.metadata.write.apply_tags", side_effect=fail) as apply:
         saved = write_photo(raw, PhotoChanges(title="Heron"), WritePolicy(sidecar_mode="all"))
 
-    assert saved == (False, [])
+    assert saved[:2] == (False, [])
     apply.assert_called_once()
     assert list(tmp_path.iterdir()) == [raw]
 
@@ -1937,7 +1937,7 @@ def test_a_failed_write_keeps_the_sidecar_that_was_there(tmp_path: Path, *, back
             WritePolicy(sidecar_mode="all", backup=backup),
         )
 
-    assert saved == (False, [])
+    assert saved[:2] == (False, [])
     apply.assert_called_once()
     assert sidecar.read_bytes() == before
     assert sorted(tmp_path.iterdir()) == [raw, sidecar]
@@ -1948,7 +1948,7 @@ def test_a_jpeg_that_makes_the_shared_sidecar_starts_it_from_the_raw(tmp_path: P
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-xmp:Rating": "4"})
     jpeg = _write_jpeg(tmp_path / "IMG.JPG")
 
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         jpeg,
         PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
         WritePolicy(backup=False, sidecar_mode="all", seed_raws={jpeg: raw}),
@@ -2057,6 +2057,44 @@ def test_a_pair_keeps_the_raw_s_notice_and_creator_in_either_order(
     assert tags["XMP:WebStatement"] == "https://example.com"  # --set is always written
 
 
+def test_a_dry_run_shows_no_credit_that_the_raw_keeps_out_of_the_shared_sidecar(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview listed the user's notice for the JPEG, and the real run then wrote none."""
+    pair = _one_shot(tmp_path, **{"XMP-dc:Rights": "(c) Grace"})
+    inputs = [f"--input={path}" for path in pair]
+    command = ["set", *inputs, "--copyright=(c) Ada", "--sidecar-mode=all"]
+
+    main_module.app([*command, "--dry-run"], result_action="return_value")
+    assert "(c) Ada" not in capsys.readouterr().out
+
+    main_module.app(command, result_action="return_value")
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Wrote 0 of 2 photo(s)" in out
+    assert "2 photo(s) already carried everything asked for, and kept it" in out
+
+
+def test_a_tag_dry_run_shows_no_credit_that_the_raw_keeps(tmp_path: Path) -> None:
+    """As for ``set``: what the preview lists is what the run writes."""
+    pair = _one_shot(tmp_path, **{"XMP-dc:Rights": "(c) Grace"})
+    previews: list[object] = []
+    sink = logger.add(lambda line: previews.append(line.record["extra"].get("extra_tags")))
+    try:
+        with (
+            patch.object(cli_run, "setup_logging"),
+            patch.object(cli_run, "create_agent", side_effect=fake_agent_factory(title="AI title")),
+            contextlib.suppress(SystemExit),
+        ):
+            main_module.app(
+                [*(f"--input={path}" for path in pair), "--copyright=(c) Ada", "--dry-run"],
+            )
+    finally:
+        logger.remove(sink)
+
+    assert [tags for tags in previews if tags is not None] == [{}, {}]
+
+
 @pytest.mark.parametrize("first", ["IMG.JPG", "IMG.orf"])
 def test_a_pair_s_new_notice_names_the_creator_of_the_raw_in_either_order(
     tmp_path: Path,
@@ -2088,7 +2126,7 @@ def test_a_jpeg_whose_raw_keeps_its_whole_credit_is_saved_without_a_write(tmp_pa
         ),
     )
 
-    assert saved == (True, [])
+    assert saved[:2] == (True, [])
     assert not (tmp_path / "IMG.xmp").exists()
 
 
@@ -2123,7 +2161,7 @@ def test_a_jpeg_saves_into_itself_and_leaves_the_sidecar_to_the_credit_of_its_ra
         lambda target: PhotoChanges(extra=sources.resolve(fields, target)),
     )
 
-    saved, written = write_photo(jpeg, changes, policy)
+    saved, written, _ = write_photo(jpeg, changes, policy)
 
     assert saved
     assert [target.path for target in written] == [jpeg]
@@ -2136,7 +2174,7 @@ def test_a_jpeg_puts_no_credit_in_the_sidecar_of_a_raw_that_cannot_be_read(tmp_p
     jpeg = _write_jpeg(tmp_path / "IMG.JPG")
     fields = ExtraFields(notice="(c) Ada", tags={"XMP-xmpRights:WebStatement": "https://a.example"})
 
-    saved, _ = write_photo(
+    saved, *_ = write_photo(
         jpeg,
         PhotoChanges(title="Heron", extra=fields.resolve({})),
         WritePolicy(sidecar_mode="all", seed_raws={jpeg: raw}, extra_fields=fields),
@@ -2257,7 +2295,7 @@ def test_a_photo_keeps_the_title_its_partner_put_in_the_sidecar_since_the_read(
     jpeg = _write_jpeg(tmp_path / "IMG.JPG")
     assert write_metadata(tmp_path / "IMG.orf", KeywordSet(subject=["Bird"]), title="My own title")
 
-    saved, _ = write_photo(
+    saved, *_ = write_photo(
         jpeg,
         PhotoChanges(title="AI title", description="AI description"),
         WritePolicy(sidecar_mode="all", keep_title=True),
@@ -2282,7 +2320,22 @@ def test_a_jpeg_with_nothing_to_add_leaves_no_seeded_sidecar(tmp_path: Path) -> 
         ),
     )
 
-    assert saved == (True, [])
+    assert saved[:2] == (True, [])
+    assert not (tmp_path / "IMG.xmp").exists()
+
+
+def test_a_title_that_only_the_raw_holds_is_not_reported_as_the_jpeg_s(tmp_path: Path) -> None:
+    """No sidecar was made, so the window must not show the RAW's title on the JPEG."""
+    raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Title": "My own title"})
+    jpeg = _write_jpeg(tmp_path / "IMG.JPG")
+
+    outcome = write_photo(
+        jpeg,
+        PhotoChanges(title="AI title"),
+        WritePolicy(sidecar_mode="all", keep_title=True, seed_raws={jpeg: raw}),
+    )
+
+    assert outcome == (True, [], PhotoChanges())
     assert not (tmp_path / "IMG.xmp").exists()
 
 
@@ -2290,7 +2343,7 @@ def test_a_jpeg_saves_without_the_raw_that_was_deleted_since_the_scan(tmp_path: 
     """Nobody is left whose keywords the new sidecar could hide, so the save must go on."""
     jpeg = _write_jpeg(tmp_path / "IMG.JPG")
 
-    saved, _ = write_photo(
+    saved, *_ = write_photo(
         jpeg,
         PhotoChanges(title="AI title"),
         WritePolicy(sidecar_mode="all", keep_title=True, seed_raws={jpeg: tmp_path / "IMG.orf"}),
@@ -2306,7 +2359,7 @@ def test_a_jpeg_does_not_seed_from_a_raw_with_a_sidecar_of_its_own(tmp_path: Pat
     (tmp_path / "IMG.orf.xmp").write_bytes(b"")
     jpeg = _write_jpeg(tmp_path / "IMG.JPG")
 
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         jpeg,
         PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
         WritePolicy(backup=False, sidecar_mode="all", seed_raws={jpeg: raw}),
@@ -2322,7 +2375,7 @@ def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path
     """The RAW's own keywords are copied in first; an overwrite must still replace them."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})
 
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         raw,
         PhotoChanges(keywords=KeywordSet(subject=["New"], replace=True)),
         WritePolicy(backup=False, sidecar_mode="all"),
@@ -2337,7 +2390,7 @@ def test_a_seeded_sidecar_brings_no_old_keyword_back_under_an_overwrite(tmp_path
 def test_a_replaced_set_in_the_sidecar_stays_replaced_on_the_next_read(tmp_path: Path) -> None:
     """The photo's own keywords came back beside the set saved to its sidecar to replace them."""
     raw = _raw_with_xmp(tmp_path / "IMG.orf", **{"XMP-dc:Subject": "Old"})
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         raw,
         PhotoChanges(keywords=KeywordSet(subject=["New"], replace=True)),
         WritePolicy(backup=False, sidecar_mode="all"),
@@ -2354,7 +2407,7 @@ def test_a_seeded_sidecar_leaves_other_programs_keyword_lists_behind(tmp_path: P
         **{"XMP-digiKam:TagsList": "Old", "XMP-xmp:Rating": "4"},
     )
 
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         raw,
         PhotoChanges(keywords=KeywordSet(subject=["New"], replace=True)),
         WritePolicy(backup=False, sidecar_mode="all"),
@@ -2371,7 +2424,7 @@ def test_a_percent_in_a_raw_s_name_seeds_its_own_sidecar(tmp_path: Path) -> None
     """ExifTool read %o in an output name as a code, and wrote the copy to another file."""
     raw = _raw_with_xmp(tmp_path / "sale_50%off.orf", **{"XMP-xmp:Rating": "4"})
 
-    ok, _ = write_photo(
+    ok, *_ = write_photo(
         raw,
         PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
         WritePolicy(sidecar_mode="all"),
@@ -2396,7 +2449,7 @@ def test_a_raw_without_xmp_starts_a_plain_sidecar_without_a_warning(tmp_path: Pa
         level="WARNING",
     )
     try:
-        ok, _ = write_photo(
+        ok, *_ = write_photo(
             raw,
             PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
             WritePolicy(sidecar_mode="all"),
@@ -2456,7 +2509,7 @@ def _save_and_undo(photos: list[Path], journal_path: Path, *, sidecar_mode: Side
     journal = UndoJournal(journal_path)
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
         for photo in photos:
-            ok, _ = write_photo(
+            ok, *_ = write_photo(
                 photo,
                 PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
                 WritePolicy(backup=True, sidecar_mode=sidecar_mode),
@@ -2590,7 +2643,7 @@ def _write_video(source: str, folder: Path) -> tuple[Path, bytes]:
     clip = Path(shutil.copy2(_VIDEO_DATA / source, folder / source))
     original = clip.read_bytes()
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
-        ok, _ = write_photo(
+        ok, *_ = write_photo(
             clip,
             PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
             WritePolicy(sidecar_mode="none"),
@@ -2643,7 +2696,7 @@ def test_an_undone_write_into_a_lone_stem_sidecar_gives_back_its_old_bytes(tmp_p
     journal = UndoJournal(tmp_path / "run.jsonl")
     with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
         for _ in range(2):
-            ok, _ = write_photo(
+            ok, *_ = write_photo(
                 clip,
                 PhotoChanges(keywords=KeywordSet(subject=["Heron"])),
                 WritePolicy(backup=True, sidecar_mode="all"),

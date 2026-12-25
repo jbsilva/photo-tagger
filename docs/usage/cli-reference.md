@@ -383,7 +383,8 @@ these flags, with the meanings they have everywhere else:
 - `--dry-run`
 
 The command records every write, so `photo-tagger undo` puts back a run that went to the wrong
-folder. `--dry-run` prints the tags for each photo and writes none.
+folder. `--dry-run` prints the tags for each photo and writes none. For a JPEG, it leaves out the
+name and the notice where the RAW of the same name keeps its own in the sidecar the two share.
 
 If `set` cannot read a photo (an empty file, a damaged sidecar), it does not write to it, because a
 notice that it cannot see would be lost. It names the photo, writes the others, and ends with exit

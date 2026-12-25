@@ -72,6 +72,7 @@ from photo_tagger.metadata import (
     read_field_sources,
     read_fields,
     sidecar_can_hold,
+    without_raw_credit,
     write_photo,
 )
 from photo_tagger.metadata.codec import one_spelling_each
@@ -304,13 +305,7 @@ def _write_fields(
     it, so a thousand photos cost two round trips plus one write each. Counts go into *tally* as
     they happen, so a Ctrl-C still leaves the count of what was written.
     """
-    policy = WritePolicy(
-        sidecar_mode=resolve_sidecar_mode(output),
-        sidecar_overrides=resolve_sidecar_overrides(output),
-        backup=output.backup_xmp,
-        seed_raws=raws_by_jpeg(image_files),
-        extra_fields=fields,
-    )
+    policy = _policy_for(image_files, fields, output)
     with managed_helper(None) as helper:
         unreadable: dict[Path, str] = {}
         sources = read_field_sources(
@@ -344,13 +339,25 @@ def _write_fields(
                 )
 
 
+def _policy_for(image_files: list[Path], fields: ExtraFields, output: OutputConfig) -> WritePolicy:
+    """Return where and how *output* says to write *fields*, for the write and its preview."""
+    return WritePolicy(
+        sidecar_mode=resolve_sidecar_mode(output),
+        sidecar_overrides=resolve_sidecar_overrides(output),
+        backup=output.backup_xmp,
+        seed_raws=raws_by_jpeg(image_files),
+        extra_fields=fields,
+    )
+
+
 def _count_write(tally: _FieldsTally, image_file: Path, outcome: PhotoWrite) -> None:
-    """Count one photo's write: failed, written, or left alone because it held the values."""
-    saved, written = outcome
-    if not saved:
+    """Count one photo's write: failed, written, or why the photo was left alone."""
+    if not outcome.saved:
         tally.failed.append(image_file)
-    elif written:
+    elif outcome.written:
         tally.written += 1
+    elif outcome.landed.is_empty():
+        tally.kept += 1  # the RAW of the same name keeps its own in the sidecar the two share
     else:
         tally.unchanged += 1
 
@@ -584,6 +591,7 @@ def _preview_fields(
 
     A photo that the real run would refuse to touch is named as an error, and exits 1 as there.
     """
+    policy = _policy_for(image_files, fields, output)
     unreadable: dict[Path, str] = {}
     with managed_helper(None) as helper:
         sources = read_field_sources(
@@ -592,17 +600,22 @@ def _preview_fields(
             et=helper,
             unreadable=unreadable,
         )
-    for image_file in image_files:
-        if image_file in unreadable:
-            reason = escape_markup(f"{image_file}: {unreadable[image_file]}")
-            errors.print(f"[red]Could not read the tags already on {reason}[/red]")
-            continue
-        console.print(str(image_file), style="bold", markup=False)
-        table = _two_column_table("Tag", "Value")
-        changes = _resolve_for(fields, image_file, sources[image_file], output)
-        # One row per tag, as the write sends them: two spellings of one tag are one write.
-        for tag, value in one_spelling_each(changes.in_any_file().extra).items():
-            table.add_row(Text(tag), Text(value))
-        console.print(table)
+        for image_file in image_files:
+            if image_file in unreadable:
+                reason = escape_markup(f"{image_file}: {unreadable[image_file]}")
+                errors.print(f"[red]Could not read the tags already on {reason}[/red]")
+                continue
+            console.print(str(image_file), style="bold", markup=False)
+            table = _two_column_table("Tag", "Value")
+            changes = without_raw_credit(
+                image_file,
+                _resolve_for(fields, image_file, sources[image_file], output),
+                policy,
+                et=helper,
+            )
+            # One row per tag, as the write sends them: two spellings of one tag are one write.
+            for tag, value in one_spelling_each(changes.in_any_file().extra).items():
+                table.add_row(Text(tag), Text(value))
+            console.print(table)
     if unreadable:
         raise SystemExit(1)

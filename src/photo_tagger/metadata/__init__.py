@@ -38,6 +38,7 @@ lazy from photo_tagger.metadata.photo_write import (
     WritePolicy,
     changes_per_file,
     plan_photo_write,
+    without_raw_credit,
     write_photo,
 )
 lazy from photo_tagger.metadata.read import (
@@ -102,5 +103,6 @@ __all__ = [
     "read_keyword_sets",
     "read_metadata_sources",
     "sidecar_can_hold",
+    "without_raw_credit",
     "write_photo",
 ]

@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from exiftool import ExifToolHelper
 
 
 pytest.importorskip("PySide6")
@@ -76,7 +78,12 @@ from photo_tagger.gui_state.items import (
 from photo_tagger.gui_state.runs import (
     RERUN_FAILED,
 )
-from photo_tagger.gui_state.saving import SaveJob, SaveOptions
+from photo_tagger.gui_state.saving import (
+    SaveJob,
+    SaveOptions,
+    apply_write_result,
+    build_save_job,
+)
 from photo_tagger.gui_state.selection import (
     FILTER_NO_COPYRIGHT,
     photo_matches_filter,
@@ -2680,6 +2687,83 @@ def test_save_worker_counts_a_photo_that_keeps_its_notice_as_done(
     worker.run()
 
     assert done == [(str(image), True)]
+
+
+@pytest.mark.skipif(shutil.which("exiftool") is None, reason="exiftool is not on PATH")
+def test_a_save_records_the_title_and_the_notice_that_the_files_hold(tmp_path: Path) -> None:
+    """The window showed the user's title and notice, though the sidecar and the RAW kept theirs."""
+    raw, jpeg = tmp_path / "IMG.orf", _jpeg(tmp_path / "IMG.jpg")
+    with ExifToolHelper() as et:
+        et.set_tags([str(jpeg)], {"XMP-dc:Rights": "(c) Grace"}, params=["-overwrite_original"])
+        jpeg.rename(raw)
+        # Since the JPEG was read, the RAW's save made the sidecar with a title of its own.
+        et.execute("-o", str(tmp_path / "IMG.xmp"), "-XMP-dc:Title=Dawn", str(_jpeg(jpeg)))
+    item = PhotoItem(
+        path=jpeg,
+        title="Heron",
+        keywords=["Bird"],
+        edited_fields={FIELD_TITLE, FIELD_KEYWORDS},
+        known_fields=set(),
+    )
+    fields, _error = build_copyright_fields(artist="", notice="(c) Ada", rights="", marked=None)
+    options = SaveOptions(overwrite_title=False, extra_fields=fields)
+    worker = workers.SaveWorker(
+        [build_save_job(item, options)],
+        options=options,
+        seed_raws={jpeg: raw},
+    )
+    worker.file_done.connect(lambda _path, ok, job, _kept: apply_write_result(item, job, ok=ok))
+
+    worker.run()
+
+    assert (item.status, item.disk.title, item.disk.copyright) == (SAVED, "Dawn", None)
+    assert item.known_fields == {FIELD_TITLE, FIELD_KEYWORDS}
+    # The next save with Overwrite Title on writes the one that was typed.
+    assert item.fields_to_save == {FIELD_TITLE}
+
+
+@pytest.mark.skipif(shutil.which("exiftool") is None, reason="exiftool is not on PATH")
+@pytest.mark.parametrize(
+    ("keywords", "made_sidecar", "existing"),
+    [([], False, ("Heron", "(c) Ada")), (["Bird"], True, ("Heron", None))],
+    ids=["no sidecar", "a sidecar without them"],
+)
+def test_a_save_into_both_files_counts_what_only_the_photo_took(
+    tmp_path: Path,
+    keywords: list[str],
+    existing: tuple[str | None, str | None],
+    *,
+    made_sidecar: bool,
+) -> None:
+    """The RAW kept its title and notice out of the sidecar, and the JPEG passed for bare."""
+    raw, jpeg = tmp_path / "IMG.orf", _jpeg(tmp_path / "IMG.jpg")
+    with ExifToolHelper() as et:
+        own = {"IPTC:ObjectName": "Dawn", "EXIF:Copyright": "(c) Grace"}
+        et.set_tags([str(jpeg)], own, params=["-overwrite_original"])
+    jpeg.rename(raw)
+    _jpeg(jpeg)
+    item = PhotoItem(
+        path=jpeg,
+        title="Heron",
+        keywords=keywords,
+        edited_fields={FIELD_TITLE, FIELD_KEYWORDS} if keywords else {FIELD_TITLE},
+        known_fields=set(),
+    )
+    fields, _error = build_copyright_fields(artist="", notice="(c) Ada", rights="", marked=None)
+    options = SaveOptions(sidecar_mode="both", overwrite_title=False, extra_fields=fields)
+    worker = workers.SaveWorker(
+        [build_save_job(item, options)],
+        options=options,
+        seed_raws={jpeg: raw},
+    )
+    worker.file_done.connect(lambda _path, ok, job, _kept: apply_write_result(item, job, ok=ok))
+
+    worker.run()
+
+    assert (tmp_path / "IMG.xmp").exists() is made_sidecar
+    assert item.known_fields >= {FIELD_TITLE, FIELD_COPYRIGHT}
+    # The new sidecar may hold the RAW's notice, so the next read of the photo says which is in use.
+    assert (item.disk.title, item.disk.copyright) == existing
 
 
 def test_save_worker_skips_the_capture_read_without_a_copyright(

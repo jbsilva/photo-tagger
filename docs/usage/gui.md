@@ -380,7 +380,9 @@ those buttons spells out the current choice in its tooltip.
     and **Description** are on by default, because each field holds only one value. Turning either
     field on clears a camera's placeholder text. Uncheck one to keep the value the photo already
     has, and fill in only the photos that lack it. This way, a caption you wrote by hand survives a
-    rerun.
+    rerun. A save looks at the sidecar once more as it writes: if it got a title since you opened
+    the photo (from the RAW of the same name, or another app), that title stays and shows under
+    **Existing**.
 
 - **Write To** picks where a save puts the metadata: the GUI's equivalent of the CLI's
     `--sidecar-mode`. The choices are:

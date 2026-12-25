@@ -129,6 +129,10 @@ This file lists all notable changes to this project. The format follows the
   in the sidecar the two share. The JPEG's replaced them there; the RAW file itself was not touched.
 - `--preserve-title` and `--preserve-description` keep a caption that a RAW holds in IPTC or EXIF
   also when the RAW is saved first. The JPEG's went into the shared sidecar, which hid it.
+- `--dry-run` of `tag` and `set` lists no credit for a JPEG where the real run keeps the RAW's, and
+  `set` counts that JPEG as one that kept its credit.
+- GUI: after a save that kept the title in the sidecar or the notice of the RAW, **Existing** no
+  longer shows yours in its place, and a title that you typed goes on with the next save.
 - GUI: a long save keeps a copyright notice that another app gave a later photo in the meantime. It
   read the notices of all photos at its start, and wrote yours over the new one.
 - GUI: a save of a photo that you generated but never opened writes its title and description when

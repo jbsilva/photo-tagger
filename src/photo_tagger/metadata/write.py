@@ -24,6 +24,7 @@ from photo_tagger.metadata.codec import (
     iptc_digest_refresh,
     iptc_recoding,
     read_list,
+    sidecar_writable,
     software_stamp,
     unkept_tags,
     with_utf8_iptc,
@@ -409,6 +410,7 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
     seed_from: Path | None = None,
     keep_title: bool = False,
     keep_description: bool = False,
+    kept: dict[str, str | None] | None = None,
 ) -> WriteResult:
     """
     Write tags to either the image file or an XMP sidecar in Lightroom-compatible format.
@@ -440,6 +442,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             same reason as *keep_current*, and so does one whose RAW (*seed_from*) holds one. The
             caller decides for the photo itself.
         keep_description: The same for the description.
+        kept: Filled with each caption left out for that reason, by field name: the text the sidecar
+            has instead, or None when only the RAW holds one.
 
     Returns:
         WRITTEN on success, UNCHANGED when the target already carried every value (it is not
@@ -492,12 +496,16 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             if held:
                 if keep_current and not keywords.is_empty():
                     keywords = _keep_current_keywords(keywords, _keywords_in(held))
-                left_out = _held_captions(guarded, current or {}) | _held_captions(
-                    guarded,
-                    in_raw or {},
-                )
+                # A new sidecar starts as a copy of the RAW's XMP.
+                seeded = {} if existed else sidecar_writable(in_raw or {})
+                left_out: dict[str, str | None] = {
+                    **dict.fromkeys(_held_captions(guarded, in_raw or {})),
+                    **_held_captions(guarded, current or seeded),
+                }
                 title = None if FIELD_TITLE in left_out else title
                 description = None if FIELD_DESCRIPTION in left_out else description
+                if kept is not None:
+                    kept.update(left_out)
                 payload = _target_payload(
                     target_path,
                     keywords,

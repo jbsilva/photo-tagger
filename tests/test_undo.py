@@ -1061,7 +1061,7 @@ def test_a_failed_write_that_changed_nothing_is_not_in_the_journal(tmp_path: Pat
             journal=journal,
         )
 
-    assert outcome == (False, [])
+    assert outcome[:2] == (False, [])
     assert not journal.path.exists()
 
 

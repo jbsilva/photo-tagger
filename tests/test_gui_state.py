@@ -154,7 +154,7 @@ from photo_tagger.gui_state.saving import (
     save_changes,
     save_options_for,
     sidecar_overrides_summary,
-    with_notice_written,
+    with_changes_landed,
     with_targets_written,
     write_save_job,
 )
@@ -3463,7 +3463,7 @@ def test_a_save_into_both_files_lets_each_keep_only_what_it_holds() -> None:
     assert changes.in_photo.extra[TAG_XMP_RIGHTS] == "Copyright (c) Ada Lovelace"
     assert changes.keywords == changes.in_photo.keywords
     # The sidecar's title and notice stay the ones in use, so the window goes on showing them.
-    written = with_notice_written(job, changes)
+    written = with_changes_landed(job, changes)
     assert (written.title, written.copyright, written.notice) == (None, False, None)
 
 
@@ -3496,7 +3496,7 @@ def test_a_caption_typed_for_the_photo_alone_is_news_and_stays_to_be_finished() 
 def test_write_save_job_touches_no_file_when_there_is_nothing_to_write() -> None:
     """A photo that keeps its notice and gets no generated field is a save that worked."""
     with patch("photo_tagger.metadata.photo_write.write_metadata") as write:
-        assert write_save_job(Path("/a.jpg"), PhotoChanges(), SaveOptions()) == (True, [])
+        assert write_save_job(Path("/a.jpg"), PhotoChanges(), SaveOptions())[:2] == (True, [])
     write.assert_not_called()
 
 
@@ -3515,9 +3515,9 @@ def test_write_save_job_hands_the_save_options_to_the_writer() -> None:
     options = SaveOptions(sidecar_mode="both", backup=False)
     with patch(
         "photo_tagger.gui_state.saving.write_photo",
-        return_value=(True, []),
+        return_value=(True, [], changes),
     ) as write:
-        assert write_save_job(Path("/a.jpg"), changes, options) == (True, [])
+        assert write_save_job(Path("/a.jpg"), changes, options) == (True, [], changes)
     _path, written, policy = write.call_args.args
     assert (policy.sidecar_mode, policy.backup, written) == ("both", False, changes)
 
@@ -3537,7 +3537,7 @@ def test_write_save_job_keeps_what_the_file_holds_now_unless_overwriting(
     changes = PhotoChanges(keywords=KeywordSet(subject=["Bird"]))
     with patch(
         "photo_tagger.gui_state.saving.write_photo",
-        return_value=(True, []),
+        return_value=(True, [], changes),
     ) as write:
         write_save_job(Path("/a.jpg"), changes, SaveOptions(overwrite_keywords=overwrite))
     assert write.call_args.args[2].keep_current is keep_current
@@ -3844,22 +3844,55 @@ def _job(
 _CREATOR_ONLY = PhotoChanges(extra={"XMP-dc:Creator": "Ada"})
 
 
-def test_with_notice_written_follows_what_the_photo_got(tmp_path: Path) -> None:
+def test_with_changes_landed_follows_what_the_photo_got(tmp_path: Path) -> None:
     """A run writes a notice, but a chain with no literal can find nothing on one photo."""
     job = _job(tmp_path / "a.jpg", copyright_notice=True)
 
     notice = PhotoChanges(extra={TAG_XMP_RIGHTS: "(c) 2011 Ada"})
-    assert with_notice_written(job, notice).copyright is True
-    assert with_notice_written(job, _CREATOR_ONLY).copyright is False
+    assert with_changes_landed(job, notice).copyright is True
+    assert with_changes_landed(job, _CREATOR_ONLY).copyright is False
     # A run that writes no notice never claims one, whatever the tags hold.
     plain = _job(tmp_path / "a.jpg")
-    assert with_notice_written(plain, notice).copyright is False
+    assert with_changes_landed(plain, notice).copyright is False
+
+
+@pytest.mark.parametrize("held", ["Dawn", None], ids=["in the sidecar", "in the RAW alone"])
+def test_a_title_the_sidecar_kept_is_not_shown_as_the_user_s(held: str | None) -> None:
+    """The window took the title it asked for as saved, until the photo was opened again."""
+    item = PhotoItem(path=Path("/a.jpg"), title="Heron", edited_fields={FIELD_TITLE})
+    job = build_save_job(item, SaveOptions(overwrite_title=False))
+
+    apply_write_result(item, with_changes_landed(job, PhotoChanges(title=held)), ok=True)
+
+    assert item.disk.title == held
+    assert item.fields_to_save == {FIELD_TITLE}
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_save_whose_title_no_file_took_still_sets_the_status(*, ok: bool) -> None:
+    """The photo stayed at "working", then went back to the failure of an earlier save."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        title="Heron",
+        edited_fields={FIELD_TITLE},
+        status=FAILED,
+        save_failed=True,
+    )
+    job = build_save_job(item, SaveOptions(overwrite_title=False))
+    mark_working(item)
+
+    landed = with_changes_landed(job, PhotoChanges())  # the RAW alone holds a title
+    apply_write_result(item, landed, ok=ok)
+
+    assert reports_status(item, landed)
+    assert (item.status, item.save_failed) == ((SAVED, False) if ok else (FAILED, True))
+    assert (item.edited, item.fields_to_save) == (not ok, {FIELD_TITLE})
 
 
 def test_a_photo_left_without_a_notice_stays_in_the_no_copyright_filter(tmp_path: Path) -> None:
     """The C badge and the filter follow the notice the photo got, not the one the run meant."""
     item = PhotoItem(path=tmp_path / "a.jpg", known_fields=set())
-    job = with_notice_written(_job(item.path, copyright_notice=True), _CREATOR_ONLY)
+    job = with_changes_landed(_job(item.path, copyright_notice=True), _CREATOR_ONLY)
 
     apply_write_result(item, job, ok=True)
 
@@ -3875,9 +3908,10 @@ def test_a_sidecar_write_shows_up_in_the_existing_sources(tmp_path: Path) -> Non
         disk=MetadataSnapshot(copyright="(c) Old"),
     )
     sidecar = WriteTarget(path=photo.with_suffix(".xmp"), use_sidecar=True, existed=False)
-    job = with_notice_written(
+    job = with_changes_landed(
         _job(photo, title="T", copyright_notice=True),
         PhotoChanges(
+            title="T",
             extra={TAG_XMP_RIGHTS: "(c) 2026 Ada", "EXIF:Copyright": "(c) 2026 Ada (EXIF)"},
         ),
     )
@@ -3897,7 +3931,7 @@ def test_a_failed_or_stamp_only_write_leaves_the_existing_sources(tmp_path: Path
     assert failed.existing_sources == []
 
     stamped = PhotoItem(path=photo, disk=MetadataSnapshot(copyright="(c) Kept"))
-    stamp = with_notice_written(_job(photo, copyright_notice=True), _CREATOR_ONLY)
+    stamp = with_changes_landed(_job(photo, copyright_notice=True), _CREATOR_ONLY)
     apply_write_result(stamped, with_targets_written(stamp, [sidecar]), ok=True)
     assert stamped.existing_sources == []
     assert stamped.disk.copyright == "(c) Kept"

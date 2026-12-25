@@ -28,6 +28,8 @@ from photo_tagger.metadata import (
     CaptionValue,
     FieldSources,
     ImageContext,
+    PhotoChanges,
+    PhotoWrite,
 )
 from photo_tagger.metadata.undo import UndoJournal
 from photo_tagger.models import GeneratedMetadata, InferenceResult, KeywordSet
@@ -4731,10 +4733,10 @@ def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     image.write_text("x")
     calls: list[Path] = []
 
-    def refusing_write(path: Path, *_args: object, **kwargs: Any) -> tuple[bool, list[object]]:  # noqa: ANN401
+    def refusing_write(path: Path, *_args: object, **kwargs: Any) -> PhotoWrite:  # noqa: ANN401
         calls.append(path)
         kwargs["on_refused"](path)
-        return False, []
+        return PhotoWrite(saved=False, written=[], landed=PhotoChanges())
 
     with (
         patch("photo_tagger.pipeline.photo.write_photo", side_effect=refusing_write),

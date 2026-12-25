@@ -57,6 +57,7 @@ from photo_tagger.metadata import (
     FieldReading,
     FieldSources,
     PhotoChanges,
+    PhotoWrite,
     WritePolicy,
 )
 from photo_tagger.metadata.exiftool_io import (
@@ -3240,6 +3241,11 @@ def test_show_exits_1_when_nothing_matches(tmp_path: Path) -> None:
     assert exit_info.value.code == 1
 
 
+def _photo_write(written: list[Any], *, saved: bool = True) -> PhotoWrite:
+    """Return what write_photo reports for a photo that took every tag asked for."""
+    return PhotoWrite(saved, written, PhotoChanges(extra={"XMP-dc:Creator": "Ada"}))
+
+
 def _taken(year: int, **more: str) -> FieldSources:
     """
     Return what a photo taken in *year* carries in its sidecar, plus *more* tags there.
@@ -3261,9 +3267,9 @@ def test_set_writes_the_copyright_fields_dated_per_photo(tmp_path: Path) -> None
         changes: PhotoChanges,
         *_args: object,
         **_kwargs: object,
-    ) -> tuple[bool, list[Any]]:
+    ) -> PhotoWrite:
         written[image] = dict(changes.extra)
-        return (True, [])
+        return _photo_write([])
 
     with (
         patch.object(
@@ -3306,7 +3312,7 @@ def test_set_passes_the_sidecar_overrides_to_the_writer(tmp_path: Path) -> None:
             "read_field_sources",
             return_value={image.resolve(): _taken(2025)},
         ),
-        patch.object(cli_fields, "write_photo", return_value=(True, [])) as write,
+        patch.object(cli_fields, "write_photo", return_value=_photo_write([])) as write,
     ):
         _run_app(
             ["set", "--input", str(image), "--artist", "Ada", "--sidecar-override", "dng=photo"],
@@ -3328,14 +3334,14 @@ def _recording_write(*results: object) -> Any:  # noqa: ANN401 - a mock side eff
         _changes: PhotoChanges,
         policy: WritePolicy,
         **kwargs: Any,  # noqa: ANN401 - the writer's run helpers.
-    ) -> tuple[bool, list[Any]]:
+    ) -> PhotoWrite:
         result = queue.pop(0)
         if isinstance(result, BaseException) or result is KeyboardInterrupt:
             raise result  # type: ignore[misc]
         ok, targets = result  # type: ignore[misc, ty:not-iterable]
         if (journal := kwargs.get("journal")) is not None:
             journal.record_writes(image, targets, backup=policy.backup)
-        return ok, targets
+        return _photo_write(targets, saved=ok)
 
     return fake
 
@@ -3462,7 +3468,7 @@ def test_set_says_that_videos_get_sidecars_when_photos_are_written(
             "read_field_sources",
             return_value={clip.resolve(): _taken(2025) for clip in clips},
         ),
-        patch.object(cli_fields, "write_photo", return_value=(True, [object()])) as write,
+        patch.object(cli_fields, "write_photo", return_value=_photo_write([object()])) as write,
     ):
         _run_app(["set", *[f"--input={clip}" for clip in clips], *flags, "--artist", "Ada"])
 
@@ -3516,7 +3522,7 @@ def test_set_refuses_exif_tags_that_only_sidecars_would_get(
 def test_set_lets_exif_tags_through_when_the_photo_is_written(tmp_path: Path) -> None:
     """With the photo among the targets, the same EXIF tag has somewhere to go."""
     image = _make_jpeg(tmp_path / "img.jpg")
-    with patch.object(cli_fields, "write_photo", return_value=(True, [])) as write:
+    with patch.object(cli_fields, "write_photo", return_value=_photo_write([])) as write:
         _run_app(
             ["set", "--input", str(image), "--embed-in-photo", "--set", "EXIF:Copyright=(c) Ada"],
         )
@@ -3539,7 +3545,7 @@ def test_set_counts_a_photo_that_held_the_values_apart_from_a_written_one(
     """A save that touched no file is no write: the tally would claim a change undo cannot see."""
     image = _make_jpeg(tmp_path / "img.jpg")
     with (
-        patch.object(cli_fields, "write_photo", return_value=(True, written)),
+        patch.object(cli_fields, "write_photo", return_value=_photo_write(written)),
         pytest.raises(SystemExit) as stopped,
     ):
         main_module.app(["set", "--input", str(image), "--set", "XMP-dc:Creator=Ada"])
@@ -3569,7 +3575,7 @@ def test_set_exits_1_when_a_write_fails(tmp_path: Path) -> None:
             "read_field_sources",
             return_value={image.resolve(): _taken(2025)},
         ),
-        patch.object(cli_fields, "write_photo", return_value=(False, [])),
+        patch.object(cli_fields, "write_photo", return_value=_photo_write([], saved=False)),
         pytest.raises(SystemExit) as exit_info,
     ):
         main_module.app(["set", "--input", str(image), "--artist", "Ada"])
@@ -3588,7 +3594,7 @@ def test_set_says_how_many_photos_got_no_notice(
             "read_field_sources",
             return_value={image.resolve(): FieldSources()},
         ),
-        patch.object(cli_fields, "write_photo", return_value=(True, [])) as write,
+        patch.object(cli_fields, "write_photo", return_value=_photo_write([])) as write,
     ):
         _run_app(["set", "--input", str(image), "--artist", "Ada", "--copyright", "(c) {year!}"])
 
@@ -3610,7 +3616,7 @@ def test_set_keeps_a_notice_unless_told_to_replace_it(
     values = _taken(2025, EXIF_Copyright="(c) 2011 Ada")
     with (
         patch.object(cli_fields, "read_field_sources", return_value={image.resolve(): values}),
-        patch.object(cli_fields, "write_photo", return_value=(True, [])) as write,
+        patch.object(cli_fields, "write_photo", return_value=_photo_write([])) as write,
     ):
         _run_app(["set", "--input", str(image), "--copyright", "(c) {year} Ada", *flag])
 
@@ -3709,7 +3715,7 @@ def test_set_keeps_a_notice_in_the_photo_unless_told_to_check_only_the_sidecar(
     )
     with (
         patch.object(cli_fields, "read_field_sources", return_value={image.resolve(): values}),
-        patch.object(cli_fields, "write_photo", return_value=(True, [])) as write,
+        patch.object(cli_fields, "write_photo", return_value=_photo_write([])) as write,
     ):
         _run_app(["set", "--input", str(image), "--copyright", "(c) {year} Ada", *flag])
 
@@ -4621,9 +4627,9 @@ def test_a_typed_embed_in_photo_beats_a_saved_sidecar_mode(
         _changes: PhotoChanges,
         policy: WritePolicy,
         **_kwargs: object,
-    ) -> tuple[bool, list[object]]:
+    ) -> PhotoWrite:
         seen.append(policy.sidecar_mode)
-        return True, []
+        return _photo_write([])
 
     with (
         # The fake ExifTool returns no block, which a strict read now reports as unreadable.

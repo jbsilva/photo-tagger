@@ -46,7 +46,7 @@ from photo_tagger.gui_state.saving import (
     SaveJob,
     SaveOptions,
     save_changes,
-    with_notice_written,
+    with_changes_landed,
     with_targets_written,
     write_save_job,
 )
@@ -576,9 +576,7 @@ class SaveWorker(QObject):
             try:
                 if job.path not in unreadable:
                     changes = save_changes(job, self._options, sources)
-                    resolved_job = with_notice_written(job, changes)
-                    kept = changes.is_empty()
-                    ok, targets = write_save_job(
+                    ok, targets, landed = write_save_job(
                         job.path,
                         changes,
                         self._options,
@@ -586,6 +584,8 @@ class SaveWorker(QObject):
                         journal=self._journal,
                         seed_raws=self._seed_raws,
                     )
+                    resolved_job = with_changes_landed(job, landed)
+                    kept = landed.is_empty()
             except Exception as exc:  # noqa: BLE001 - one photo's failure never stops the batch.
                 logger.exception("gui_save_failed", file=job.path.name, error=str(exc))
                 ok, targets = False, []

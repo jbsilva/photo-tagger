@@ -13,7 +13,7 @@ from photo_tagger.cli import (
     fields as cli_fields,
 )
 from photo_tagger.config import state_dir
-from photo_tagger.metadata import FieldSources
+from photo_tagger.metadata import FieldSources, PhotoChanges, PhotoWrite
 from photo_tagger.metadata.undo import UndoJournal, list_journals
 from photo_tagger.metadata.write_plan import WriteTarget
 
@@ -98,11 +98,11 @@ def test_set_keeps_the_paths_whole(folder: Path, capsys: pytest.CaptureFixture[s
         *_args: object,
         journal: UndoJournal,
         **_run: object,
-    ) -> tuple[bool, list[WriteTarget]]:
+    ) -> PhotoWrite:
         # What a real write leaves in the journal, without ExifTool.
         targets = [WriteTarget(path=image, use_sidecar=False, existed=True)]
         journal.record_writes(image, targets, backup=False)
-        return True, targets
+        return PhotoWrite(saved=True, written=targets, landed=PhotoChanges())
 
     with (
         patch.object(cli_fields, "managed_helper"),

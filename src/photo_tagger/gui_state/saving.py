@@ -132,6 +132,10 @@ class SaveJob:
     # The notice itself is resolved at write time (it needs the capture year). This only says
     # that one goes on, so the No copyright filter lets go of the photo without a rescan.
     copyright: bool = False
+    # Filled in after the write: whether the photo itself got a notice under "both".
+    photo_copyright: bool = False
+    # Filled in after the write: the captions asked for that no file took, as the RAW holds others.
+    not_taken: frozenset[str] = frozenset()
     # Filled in as the write runs: the notice it put on, and the files it wrote. With them the
     # Existing column follows a save without reading the photo again.
     notice: str | None = None
@@ -186,6 +190,14 @@ class SaveJob:
         """Which scanned fields this job puts on the file, for the Tagged column and its filters."""
         written = fields_written(self.title, self.description, self.keywords)
         if self.copyright:
+            written.add(FIELD_COPYRIGHT)
+        return written
+
+    @property
+    def fields_in_photo(self) -> set[str]:
+        """The scanned fields that the photo itself took under "both"; its sidecar may lack them."""
+        written = fields_written(self.photo_title, self.photo_description, KeywordSet())
+        if self.photo_copyright:
             written.add(FIELD_COPYRIGHT)
         return written
 
@@ -349,28 +361,39 @@ def reports_status(item: PhotoItem, job: SaveJob) -> bool:
         item.has_proposal
         # Clearing a caption or every keyword by hand is text written too, though it leaves no
         # field behind: the "" of a cleared caption is falsy, so it is counted by edits_written.
-        or bool(job.edits_written)
+        # Text that the writer left out was still asked for, so the photo's save has an outcome.
+        or bool(job.edits_written | job.not_taken)
     )
 
 
-def with_notice_written(job: SaveJob, changes: PhotoChanges) -> SaveJob:
+def with_changes_landed(job: SaveJob, changes: PhotoChanges) -> SaveJob:
     """
-    Return *job* saying whether its photo got a notice, now that *changes* holds its tags.
+    Return *job* with the captions and the notice as its files hold them, from what *changes* says.
+
+    The sidecar may have gained a title since the photo was read, from its RAW partner's save for
+    one, and Overwrite Title off then keeps that one (see :attr:`PhotoWrite.landed`).
 
     The run decides that a notice goes on, but a template chain with no literal finds nothing on
     some photos and writes none there. Such a photo keeps its place in the No copyright filter. A
     notice the photo kept was already known, and the Tagged state only ever grows. Under "both", the
-    sidecar's notice is the one in use, so it decides.
+    sidecar's notice is the one in use, so it decides what the Existing column shows.
     """
-    extra = changes.extra
+    extra, photo = changes.extra, changes.in_photo or PhotoChanges()
     notices = (TAG_EXIF_COPYRIGHT, TAG_XMP_RIGHTS, TAG_IPTC_COPYRIGHT_NOTICE)
     written = job.copyright and any(extra.get(tag) for tag in notices)
-    return replace(  # NOSONAR S5886 - replace() returns the type of job
+    landed = replace(
         job,
+        title=changes.title,
+        description=changes.description,
+        photo_title=photo.title,
+        photo_description=photo.description,
         copyright=written,
+        photo_copyright=job.copyright and any(photo.extra.get(tag) for tag in notices),
         # The XMP wording first, the order the Existing column reads the photo in.
         notice=(extra.get(TAG_XMP_RIGHTS) or extra.get(TAG_EXIF_COPYRIGHT)) if written else None,
     )
+    not_taken = frozenset(job.edits_written - landed.edits_written)
+    return replace(landed, not_taken=not_taken)  # NOSONAR S5886 - replace() returns its type
 
 
 def with_targets_written(job: SaveJob, targets: Iterable[WriteTarget]) -> SaveJob:
@@ -394,7 +417,7 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         # The edits this job wrote are on the file now. One made since the job was built is not,
         # and neither is a field the job left out (Write Title off): those stay pending.
         if ok and job.edit_revision == item.edit_revision:
-            item.edited_fields -= job.edits_written
+            item.edited_fields -= job.edits_written | job.not_taken
             item.unfinished_fields -= job.edits_written
             item.unfinished_fields |= _unfinished_edits(item, job)
         item.error = ""
@@ -414,10 +437,22 @@ def _unfinished_edits(item: PhotoItem, job: SaveJob) -> set[str]:
 
     Read before the write is folded into *item*, as :func:`clear_left_in_photo` is.
     """
-    unfinished = job.only_in_photo | {
+    unfinished = (
+        job.only_in_photo
+        | job.not_taken
+        | {
+            name
+            for name, value in ((FIELD_TITLE, job.title), (FIELD_DESCRIPTION, job.description))
+            if value == "" and not _clear_reached_every_holder(item, job, name)
+        }
+    )
+    unfinished |= {
         name
-        for name, value in ((FIELD_TITLE, job.title), (FIELD_DESCRIPTION, job.description))
-        if value == "" and not _clear_reached_every_holder(item, job, name)
+        for name, value, edited in (
+            (FIELD_TITLE, job.title, item.title),
+            (FIELD_DESCRIPTION, job.description, item.description),
+        )
+        if value and value != edited  # the sidecar kept its own
     }
     if not job.keywords.writes_something():
         return unfinished
@@ -435,6 +470,12 @@ def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     """Update the Existing column and the Tagged fields after *job* wrote, without a reread."""
     holders = _holders_after(item, job)
     gone: set[str] = set()
+    # With no caption in use before, the sidecar has none that hides the one only the photo took.
+    item.disk = replace(
+        item.disk,
+        title=item.disk.title or job.photo_title,
+        description=item.disk.description or job.photo_description,
+    )
     if job.title is not None and (job.title or _clear_reached_every_holder(item, job, FIELD_TITLE)):
         item.disk = replace(item.disk, title=job.title)
         if not job.title:
@@ -452,7 +493,7 @@ def _note_what_the_file_holds(item: PhotoItem, job: SaveJob) -> None:
     if job.notice is not None:
         item.disk = replace(item.disk, copyright=job.notice)
     if item.known_fields is not None:
-        item.known_fields = item.known_fields | job.fields
+        item.known_fields = item.known_fields | job.fields | job.fields_in_photo
         if clears_everywhere:
             # The save cleared every keyword, so the Tagged column must stop showing them.
             item.known_fields = item.known_fields - {FIELD_KEYWORDS}

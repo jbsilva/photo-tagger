@@ -20,6 +20,7 @@ from photo_tagger.metadata import (
     WritePolicy,
     changes_per_file,
     managed_helper,
+    without_raw_credit,
     write_photo,
 )
 from photo_tagger.metadata.codec import caption_in_targets
@@ -301,8 +302,18 @@ def write_pending(
     pending.record.merged_keywords = merged_keywords
     changes = pending.changes.with_keywords(merged_keywords)
 
+    policy = WritePolicy(
+        sidecar_mode=options.sidecar_mode,
+        sidecar_overrides=options.sidecar_overrides,
+        backup=options.backup_xmp,
+        keep_current=options.preserve_existing_kw,
+        keep_title=options.preserve_existing_title,
+        keep_description=options.preserve_existing_description,
+        seed_raws=ctx.seed_raws,
+        extra_fields=options.extra_fields,
+    )
     if options.dry_run:
-        preview = changes.in_any_file()
+        preview = without_raw_credit(image_path, changes, policy, et=et).in_any_file()
         logger.info(
             "dry_run_preview",
             file=image_path.name,
@@ -314,27 +325,16 @@ def write_pending(
         )
         return True
 
-    policy = WritePolicy(
-        sidecar_mode=options.sidecar_mode,
-        sidecar_overrides=options.sidecar_overrides,
-        backup=options.backup_xmp,
-        keep_current=options.preserve_existing_kw,
-        keep_title=options.preserve_existing_title,
-        keep_description=options.preserve_existing_description,
-        seed_raws=ctx.seed_raws,
-        extra_fields=options.extra_fields,
-    )
     # A change that keeps every field as the photo has it saves without a write: sent to the
     # writer as a failure, the empty write made the retry pass pay for a second answer.
-    saved, _written = write_photo(
+    return write_photo(
         image_path,
         changes,
         policy,
         et=et,
         journal=ctx.journal,
         on_refused=lambda _target: _refused(ctx, image_path),
-    )
-    return saved
+    ).saved
 
 
 def _refused(ctx: BatchContext, image_path: Path) -> None:
