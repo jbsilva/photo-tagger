@@ -264,6 +264,25 @@ def test_read_journal_reports_an_unreadable_file(tmp_path: Path) -> None:
         read_journal(tmp_path / "nope.jsonl")
 
 
+def test_journal_knows_a_file_that_changed_since_it_wrote_it(tmp_path: Path) -> None:
+    """A save that goes on in this journal would hide the change from undo's own check."""
+    journal = UndoJournal(tmp_path / "run.jsonl")
+    sidecar, other = tmp_path / "a.xmp", tmp_path / "b.xmp"
+    for path in (sidecar, other):
+        path.write_text("saved", encoding="utf-8")
+    journal.record(tmp_path / "a.cr3", sidecar, created=True)
+    assert not journal.changed_since([sidecar, other]), "it never wrote b.xmp"
+
+    sidecar.write_text("a caption typed in Lightroom", encoding="utf-8")
+    assert not journal.changed_since([other])
+    assert journal.changed_since([other, sidecar])
+
+    journal.record(tmp_path / "a.cr3", sidecar, created=False)
+    assert not journal.changed_since([sidecar]), "its last write counts"
+    sidecar.unlink()
+    assert journal.changed_since([sidecar])
+
+
 def test_undo_restores_an_overwritten_file(tmp_path: Path) -> None:
     """The ExifTool backup goes back over the file the run wrote."""
     target = tmp_path / "a.xmp"

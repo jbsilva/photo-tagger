@@ -679,7 +679,9 @@ which CLI runs read too.
 Every save records what it wrote, in a small journal. **Settings > Record Saves for Undo** (on by
 default) controls this, and [`photo-tagger undo`](cli-reference.md#undoing-a-run) reads the same
 journal. **Tools > Undo Writes...** lists every recorded run, newest first, from this window *and*
-from the command line. Each entry shows the time it ran and how many files it wrote.
+from the command line. Each entry shows the time it ran and how many files it wrote. The photos that
+you save one at a time with **Save This Photo** share one entry. If a file changed after its last
+save, the next save of it starts a new entry, so that an undo keeps the change.
 
 Pick a run and press **Preview** to see what undoing it changes, file by file, without touching
 anything. Press **Undo** to do it. The GUI asks you to approve first. Sidecars that the run created

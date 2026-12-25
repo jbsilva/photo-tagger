@@ -60,6 +60,7 @@ from photo_tagger.gui_state.saving import (
     photos_to_save,
     reports_status,
     save_options_for,
+    save_targets,
 )
 from photo_tagger.gui_state.usage import (
     JOB_GENERATE,
@@ -86,6 +87,7 @@ lazy from photo_tagger.gui.services import GuiServices
 lazy from photo_tagger.gui.settings_menu import SettingsMenu
 lazy from photo_tagger.gui.undo_dialog import UndoDialog
 lazy from photo_tagger.gui.watch_controller import WatchController
+lazy from photo_tagger.metadata.write_plan import WriteTarget
 lazy from photo_tagger.settings import Defaults
 
 
@@ -351,9 +353,13 @@ class RunCoordinator(QObject):
             enabled=self._host.settings_menu.records_undo,
         )
 
-    def _single_save_journal(self) -> UndoJournal | None:
+    def _single_save_journal(self, targets: list[WriteTarget]) -> UndoJournal | None:
         """
         Return the journal that photo-by-photo saves share, opening it on the first one.
+
+        A save to one of *targets* that changed since this journal wrote it opens a new one: undo
+        takes a journal back in one step, and an edit from another program made between two saves
+        would go with them.
 
         A batch save is a run and gets a journal of its own, but clicking Save on one photo at a
         time is not fifty runs: journals are pruned to the fifty most recent, so a session spent
@@ -363,7 +369,8 @@ class RunCoordinator(QObject):
         """
         if not self._host.settings_menu.records_undo:
             return None
-        if self._session_journal is None:
+        journal = self._session_journal
+        if journal is None or journal.changed_since(target.path for target in targets):
             self._session_journal = self._open_undo_journal()
         return self._session_journal
 
@@ -416,7 +423,7 @@ class RunCoordinator(QObject):
         worker = SaveWorker(
             [job],
             options=options,
-            journal=self._single_save_journal(),
+            journal=self._single_save_journal(save_targets(options, item.path)),
             services=self._host.services,
             seed_raws=self._seed_raws(),
         )

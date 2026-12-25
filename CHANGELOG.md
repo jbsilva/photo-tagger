@@ -230,6 +230,8 @@ This file lists all notable changes to this project. The format follows the
 - GUI: **Remove** and the Delete key take the thumbnails selected in the grid off the list; Remove
   took their whole folder, and Delete did nothing.
 - GUI: thumbnails no longer turn into grey tiles in a folder of more than 500 photos.
+- GUI: an undo of **Save This Photo** keeps an edit that another program made between two saves of
+  the photo. It put the file back as it was before the first save.
 - GUI: an open thumbnail grid shows the photos that a folder watch or a drop adds to its folder.
 - GUI: runs and **Save Settings as Defaults** keep the `[pacing]` values of the config file. A rest
   above 240 minutes became 240, and a window below 0.1 minutes became 0.1.

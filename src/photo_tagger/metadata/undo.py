@@ -387,7 +387,7 @@ class UndoJournal:
     that is otherwise writing metadata correctly is worse.
     """
 
-    __slots__ = ("_broken", "_entries", "_lock", "_own_backups", "_path", "run_backups")
+    __slots__ = ("_broken", "_entries", "_last", "_lock", "_own_backups", "_path", "run_backups")
 
     def __init__(self, path: Path) -> None:
         """Prepare (but do not create) the journal at *path*."""
@@ -400,6 +400,8 @@ class UndoJournal:
         # Targets this journal recorded a backup for. ExifTool keeps the first backup of a file, so
         # a later write of the same file in this run still owns it (see record).
         self._own_backups: set[str] = set()
+        # The last record of each target, by its path (see changed_since).
+        self._last: dict[str, WriteRecord] = {}
 
     @property
     def path(self) -> Path:
@@ -453,7 +455,23 @@ class UndoJournal:
                 size=info.st_size,
                 mtime=info.st_mtime,
             )
+            self._last[record.target] = record
             self._append_locked(record)
+
+    def changed_since(self, targets: Iterable[Path]) -> bool:
+        """
+        Report whether one of *targets* is no longer as this journal last wrote it.
+
+        Undo puts a file back as it was before the *first* write of a journal, and it checks for
+        later edits only after the last one. A journal that stays open between saves must not take
+        another write of such a file: the edit made in between would go without a word.
+        """
+        with self._lock:
+            return any(
+                _target_state(last, target) is not None
+                for target in targets
+                if (last := self._last.get(str(target))) is not None
+            )
 
     def _backup_of(self, target: Path, *, created: bool, backed_up: bool) -> str | None:
         """Name the backup undo restores *target* from: its ``*_original``, or the run's copy."""

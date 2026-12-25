@@ -444,7 +444,7 @@ def test_save_writes_both_targets_and_journals_each(
     monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
     journal = open_journal(datetime.now(tz=UTC))
     assert journal is not None
-    monkeypatch.setattr(window.runs, "_single_save_journal", lambda: journal)
+    monkeypatch.setattr(window.runs, "_single_save_journal", lambda _targets: journal)
     _add_dir(window, {"a": img})
     _select(window, window._tree.leaf_for(img))  # noqa: SLF001
     window._detail._title.setText("New Title")  # noqa: SLF001
@@ -2239,6 +2239,40 @@ def test_photo_by_photo_saves_share_one_journal(
     journals = list_journals()
     assert len(journals) == 1
     assert len(read_journal(journals[0])) == 2  # noqa: PLR2004 - one entry per saved photo
+
+
+@pytest.mark.parametrize("changed_by", ["another program", "a batch save"])
+def test_a_photo_changed_since_its_last_single_save_starts_a_new_journal(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changed_by: str,
+) -> None:
+    """One undo step over both saves deleted the caption typed in Lightroom between them."""
+    a, _b = _two_ready_photos(window, tmp_path, monkeypatch)
+    sidecar = a.with_suffix(".xmp")
+
+    def fake_write(path: Path, *_a: object, **_k: object) -> bool:
+        with path.with_suffix(".xmp").open("a", encoding="utf-8") as handle:
+            handle.write("<saved/>")
+        return True
+
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    _save_one(window)
+    _save_one(window)
+    assert len(list_journals()) == 1, "nothing changed the file between these two"
+
+    if changed_by == "another program":
+        sidecar.write_text("<caption typed in Lightroom/>", encoding="utf-8")
+    else:
+        window.runs.save_selected()
+        _drain_save(window)
+    journals_before = set(list_journals())
+    _save_one(window)
+
+    [newest] = set(list_journals()) - journals_before
+    assert [Path(record.target) for record in read_journal(newest)] == [sidecar]
 
 
 def test_a_batch_save_gets_its_own_journal(
