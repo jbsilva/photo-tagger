@@ -1,7 +1,6 @@
 """Diff-aware metadata writing to image files and XMP sidecars via ExifTool."""
 
 import os
-import secrets
 from datetime import datetime
 from typing import Any
 lazy from collections.abc import Iterable, Mapping
@@ -50,7 +49,7 @@ from photo_tagger.metadata.tags import (
     TITLE_TAGS,
     WriteResult,
 )
-from photo_tagger.metadata.undo import BACKUP_SUFFIX, RunBackups
+from photo_tagger.metadata.undo import BACKUP_SUFFIX, RunBackups, safety_copy_path
 from photo_tagger.metadata.write_plan import is_raw_file, write_target
 from photo_tagger.models import KeywordSet
 
@@ -184,11 +183,11 @@ def _safety_copy(target_path: Path) -> Path | None:
 
     ExifTool writes in place by copying its temporary file over the photo. A full disk or a Ctrl-C
     in that copy leaves a cut-off photo, so a write with no fresh backup keeps this copy until it
-    ends. The name is visible on purpose: after a hard crash, it is what the user restores from.
+    ends.
     """
     if not target_path.exists():
         return None
-    copy = target_path.with_name(f"{target_path.name}.photo-tagger-{secrets.token_hex(4)}.tmp")
+    copy = safety_copy_path(target_path)
     try:
         copy_with_metadata(target_path.resolve(), copy)
     except OSError as exc:

@@ -16,10 +16,12 @@ refused rather than reverted, because that change is the user's later edit, not 
 """
 
 import contextlib
+import glob
 import hashlib
 import json
 import math
 import os
+import secrets
 import stat
 import threading
 from dataclasses import asdict, dataclass
@@ -45,6 +47,9 @@ lazy from photo_tagger.metadata.write_plan import WriteTarget
 # ExifTool's backup suffix. It appends this to the full name, so "IMG.xmp" backs up to
 # "IMG.xmp_original" rather than "IMG_original.xmp".
 BACKUP_SUFFIX = "_original"
+
+# In the name of the copy that guards a write with no fresh backup (see safety_copy_path).
+_SAFETY_MARK = ".photo-tagger-"
 
 _JOURNAL_SUFFIX = ".jsonl"
 # Added to a journal once every write in it was put back. The run is done with, so the next undo
@@ -151,6 +156,21 @@ def run_backup_path(folder: Path, target: Path) -> Path:
     """
     digest = hashlib.sha256(os.fsencode(target)).hexdigest()[:16]
     return folder / f"{digest}-{target.name}"
+
+
+def safety_copy_path(target: Path) -> Path:
+    """
+    Name a new copy of *target* that guards one write, next to it.
+
+    The name is visible on purpose: after a hard crash, it is what the user restores from.
+    """
+    return target.with_name(f"{target.name}{_SAFETY_MARK}{secrets.token_hex(4)}.tmp")
+
+
+def _left_safety_copies(target: Path) -> list[str]:
+    """Name the safety copies next to *target*: a write that damaged the file left them there."""
+    pattern = f"{glob.escape(target.name + _SAFETY_MARK)}*.tmp"
+    return sorted(copy.name for copy in target.parent.glob(pattern))
 
 
 def backups_dir_for(journal: Path) -> Path:
@@ -654,9 +674,10 @@ def _blocked(
     if state == CHANGED and not force:
         return UndoResult(target, CHANGED, "changed since the run; pass --force to revert anyway")
     if backup is None and not record.created:
-        if record.backup:
-            return UndoResult(target, NO_BACKUP, "its backup is gone")
-        return UndoResult(target, NO_BACKUP, "written without an ExifTool backup")
+        detail = "its backup is gone" if record.backup else "written without an ExifTool backup"
+        if copies := _left_safety_copies(target):
+            detail = f"{detail}; a failed write left this copy next to it: {', '.join(copies)}"
+        return UndoResult(target, NO_BACKUP, detail)
     return None
 
 

@@ -954,7 +954,8 @@ Three things are deliberately left alone:
 - Files changed since the run. A different size or mtime means someone edited the file afterwards,
     so undo reports it and moves on. `--force` overrides this.
 - Writes made with `--no-backup-xmp`. There is no copy of the previous contents, so an overwritten
-    file cannot be restored. Newly created sidecars are still deleted.
+    file cannot be restored. Newly created sidecars are still deleted. If a write failed and damaged
+    the file, undo names the copy that photo-tagger kept next to it, so that you can restore it.
 - Saves from the desktop GUI with **Settings > Record Saves for Undo** turned off. Then the GUI
     records no journal. With the setting on (the default), its journals go into the same folder, and
     `photo-tagger undo` reads them too.

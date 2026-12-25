@@ -271,6 +271,8 @@ This file lists all notable changes to this project. The format follows the
   how far you scroll. Each small move was a whole step, and a sideways one zoomed out.
 - GUI: a grid whose photos are all removed stops decoding their thumbnails. It kept a CPU busy until
   another folder opened.
+- With backups off, undo names the copy that photo-tagger keeps of a photo that a failed write
+  damaged. Only the log named it.
 - Telemetry: the first look-up of the CPU and the GPU takes at most 1.5 seconds, not 4. On a slow
   machine it outlasted the wait at the exit, and no CLI beacon arrived.
 - `config` no longer names the environment as the source of a URL and an API key that no command

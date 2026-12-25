@@ -314,8 +314,8 @@ def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo
                 journal.record_writes(image_path, [now], backup=policy.backup)
             raise
         # A write can fail with the file already changed (a full disk, a killed ExifTool). It goes
-        # in the journal too, so undo restores it from its backup. With backups off, the log names
-        # the copy that the write kept.
+        # in the journal too, so undo restores it from its backup. With backups off, the log and
+        # the undo name the copy that the write kept.
         touched = result != WriteResult.UNCHANGED if result else file_state(target.path) != before
         if touched and journal is not None:
             journal.record_writes(image_path, [now], backup=policy.backup)

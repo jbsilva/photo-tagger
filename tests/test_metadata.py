@@ -88,6 +88,7 @@ from photo_tagger.metadata.tags import (
     TAGGED_INDICATOR_TAGS,
     block_damage,
 )
+from photo_tagger.metadata.undo import NO_BACKUP, UndoJournal, read_journal, undo_run
 from photo_tagger.metadata.write import write_metadata
 from photo_tagger.metadata.write_plan import (
     WriteTarget,
@@ -1851,6 +1852,28 @@ def test_a_write_without_backup_keeps_a_safety_copy_only_when_it_damaged_the_fil
     copies = list(tmp_path.glob("img.jpg.photo-tagger-*.tmp"))
     assert [c.read_bytes() for c in copies] == ([b"photo"] if cut_off else [])
     assert not (tmp_path / "img.jpg_original").exists()
+
+
+def test_undo_names_the_safety_copy_of_a_photo_that_a_failed_write_damaged(tmp_path: Path) -> None:
+    """With backups off, that copy is all there is to restore from, and only the log named it."""
+    img = tmp_path / "img [1].jpg"
+    img.write_bytes(b"photo")
+    helper = _fake_helper()
+    helper.set_tags.side_effect = _cut_off_write(img)
+    journal = UndoJournal(tmp_path / "run.jsonl")
+
+    with patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper):
+        write_photo(
+            img,
+            PhotoChanges(keywords=KeywordSet(subject=["Bird"])),
+            WritePolicy(sidecar_mode="none", backup=False),
+            journal=journal,
+        )
+
+    (copy,) = tmp_path.glob("*.tmp")
+    (result,) = undo_run(read_journal(journal.path))
+    assert result.action == NO_BACKUP
+    assert copy.name in result.detail
 
 
 def test_an_interrupted_write_keeps_its_backup_though_the_file_looks_unchanged(

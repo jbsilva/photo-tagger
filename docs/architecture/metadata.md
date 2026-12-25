@@ -338,7 +338,8 @@ or a Ctrl-C in that copy leaves the photo cut short. So a write that made no bac
 (backups are off, or an older `*_original` is already there) first copies the file to
 `<name>.photo-tagger-<random>.tmp`, and deletes that copy when the write ends. If the write fails
 and the file changed, the backup or that copy stays, and the log line `write_failed_file_changed`
-names it. Restore the file from it.
+names it. `photo-tagger undo` restores the backup, but it only names the copy: restore the file from
+it by hand.
 
 `--dry-run` runs the model and logs the proposed title, description, and keywords, but writes
 nothing. Use it to preview output before touching any files.
