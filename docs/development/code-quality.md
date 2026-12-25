@@ -187,8 +187,7 @@ only code-side source.
 
 ## Before committing
 
-Run the full local sequence before each commit. The pre-commit hooks cover most of it. If something
-fails, a direct run of the tools gives clearer output:
+Run the full local sequence before each commit:
 
 ```bash
 uv run poe check
@@ -199,10 +198,16 @@ The `check` task runs these tasks in order and stops at the first failure:
 ```bash
 uv run poe lint         # ruff check --fix .
 uv run poe format       # ruff format .
+uv run poe hooks        # prek run -a
+```
+
+The hooks include ty, pycroscope, and import-linter, so `check` does not run them a second time. If
+one of them fails, run it alone while you fix the finding:
+
+```bash
 uv run poe typecheck    # ty check
 uv run poe pycroscope   # pycroscope --config-file pyproject.toml
 uv run poe imports      # lint-imports
-uv run poe hooks        # prek run -a
 ```
 
 !!! warning

@@ -196,16 +196,22 @@ command becomes part of the routine, add a task for it.
 ## Before committing
 
 ```bash
-uv run poe check    # The six tasks below, in order; stops at the first failure
+uv run poe check    # The three tasks below, in order; stops at the first failure
 ```
 
 ```bash
 uv run poe lint         # ruff check --fix .
 uv run poe format       # ruff format .
+uv run poe hooks        # prek run -a (all pre-commit hooks)
+```
+
+The hooks include the three checks below, so `check` does not run them a second time. Run one alone
+while you fix what it found:
+
+```bash
 uv run poe typecheck    # ty check
 uv run poe pycroscope   # Semi-static analyzer (complements ty)
 uv run poe imports      # lint-imports (the layering contracts in [tool.importlinter])
-uv run poe hooks        # prek run -a (all pre-commit hooks)
 ```
 
 `uv run poe zuban` is a second opinion on demand: a strict, mypy-compatible check that no hook or CI

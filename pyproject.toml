@@ -178,7 +178,9 @@ executor = { with = ["prek"] }
 
 [tool.poe.tasks.check]
 help = "Run all the checks to do before a commit"
-sequence = ["lint", "format", "typecheck", "pycroscope", "imports", "hooks"]
+# The hooks run ty, pycroscope, and import-linter themselves. ruff goes first because a hook that
+# changes a file fails.
+sequence = ["lint", "format", "hooks"]
 
 [tool.poe.tasks.test]
 help = "Run the test suite (extra arguments go to pytest)"
