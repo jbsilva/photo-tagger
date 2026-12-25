@@ -35,6 +35,7 @@ from gui_helpers import (
     _ready_pair_for_autosave,
     _scan_reports,
     _select,
+    _set_aside_leftover_threads,
     _stopping_scan,
     _stub_generation,
     _stub_reads,
@@ -550,6 +551,22 @@ def test_the_exit_drain_gives_up_on_a_thread_that_does_not_stop(
     assert threads.drain_detached_threads(timeout_ms=5000) == 0
 
 
+def test_a_leaked_thread_fails_its_own_test_only(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The exit drain of a later launch() waited for it too, and that test then failed as well."""
+    monkeypatch.setattr(threads, "_DETACHED_THREADS", set())
+    leaked = _FakeScanThread(finishes_in_time=False)
+    threads.release_thread(leaked, timeout_ms=0, detached_event="test_thread_detached")
+
+    assert _set_aside_leftover_threads(timeout_ms=0) == 1
+
+    assert threads.drain_detached_threads(timeout_ms=0) == 0
+    leaked.finish()
+    assert leaked.deleted
+
+
 def test_the_exit_drain_frees_every_thread_that_stops_in_time(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
@@ -613,10 +630,20 @@ def _launch(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(gui.MainWindow, "maybe_show_telemetry_notice", lambda _self: None)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(str(args[-1])))
     monkeypatch.setattr(QApplication, "exec", end_loop)
-    # A thread that an earlier test left running would make launch end the whole pytest process.
-    monkeypatch.setattr(gui_app, "drain_detached_threads", lambda: 0)
     assert gui.launch([]) == 0
     return warned
+
+
+def test_a_launch_with_a_leftover_thread_fails_its_test_and_not_the_run(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The app's own exit would end pytest partway with status 0, and CI read that as a pass."""
+    monkeypatch.setattr(gui_app, "drain_detached_threads", lambda: 1)
+    monkeypatch.setattr(gui_app.logger, "remove", lambda: None)
+
+    with pytest.raises(pytest.fail.Exception, match="end the whole pytest run"):
+        _launch(monkeypatch)
 
 
 def test_the_app_says_when_the_config_file_cannot_be_used(
@@ -801,7 +828,10 @@ def test_stop_scan_detaches_instead_of_blocking_when_still_running(
     assert window._scan._job.worker is None  # noqa: SLF001
     assert fake_thread.quit_called
     assert not fake_thread.deleted  # never force-deleted while still running
-    assert fake_thread.finished_slots  # cleanup deferred to whenever it actually finishes
+
+    fake_thread.finish()
+
+    assert fake_thread.deleted  # the cleanup waited until it actually finished
 
 
 def test_a_detached_scan_finishing_leaves_a_newer_scan_alone(
@@ -816,7 +846,8 @@ def test_a_detached_scan_finishing_leaves_a_newer_scan_alone(
     stale = workers.MetadataScanWorker([])
     stale.done.connect(window._scan._on_done)  # noqa: SLF001
     stale.finished.connect(window._scan._on_finished)  # noqa: SLF001
-    window._scan._job.thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
+    stale_thread = _FakeScanThread(finishes_in_time=False)
+    window._scan._job.thread = stale_thread  # noqa: SLF001
     window._scan._job.worker = stale  # noqa: SLF001
     window._scan.stop()  # noqa: SLF001 - detaches; `stale` runs on
 
@@ -825,6 +856,7 @@ def test_a_detached_scan_finishing_leaves_a_newer_scan_alone(
     window._scan._job.worker = workers.MetadataScanWorker([])  # noqa: SLF001
 
     stale.finished.emit()
+    stale_thread.finish()
 
     assert window._scan._job.thread is live_thread  # noqa: SLF001
     assert not live_thread.quit_called

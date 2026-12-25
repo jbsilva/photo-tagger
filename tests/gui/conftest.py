@@ -15,6 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from gui_helpers import (
     _patch_gui,
+    _set_aside_leftover_threads,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -22,6 +23,10 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import gui
+
+
+# Longer than a gated test worker takes to end once its gate opens; only a leak waits this long.
+_LEFTOVER_THREAD_TIMEOUT_MS = 5_000
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +46,29 @@ def _cache_off_the_users_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     accumulated in one real cache since July, one per test session.
     """
     _patch_gui(monkeypatch, "DEFAULT_CACHE_FILE", tmp_path / "test-cache.sqlite")
+
+
+@pytest.fixture(autouse=True)
+def _never_end_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Fail a test that reaches the app's hard exit.
+
+    ``gui.launch`` ends the process with ``os._exit`` when a detached thread outlives it. In a test
+    that is the pytest process: the run stopped partway with status 0, which CI took for a pass.
+    """
+
+    def refuse(code: int) -> None:
+        pytest.fail(f"os._exit({code}) would end the whole pytest run")
+
+    monkeypatch.setattr(os, "_exit", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_thread_left_behind() -> Iterator[None]:
+    """Fail the test that leaves a detached thread running, by name."""
+    yield
+    leftover = _set_aside_leftover_threads(_LEFTOVER_THREAD_TIMEOUT_MS)
+    assert not leftover, "the test left a detached thread"
 
 
 @pytest.fixture

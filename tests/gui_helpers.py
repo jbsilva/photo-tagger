@@ -72,6 +72,24 @@ from photo_tagger.vocabulary.trim import (
 )
 
 
+# Leaked threads that still run. Freeing the Python object of one would abort the process.
+_LEFTOVER_THREADS: list[object] = []
+
+
+def _set_aside_leftover_threads(timeout_ms: int) -> int:
+    """
+    Wait for the detached threads, and return how many still run after *timeout_ms*.
+
+    Those leave the set that the app's exit drain waits for. Left there, one leak would also fail
+    each later test that runs launch().
+    """
+    threads.drain_detached_threads(timeout_ms)
+    leftover = threads._DETACHED_THREADS.copy()  # noqa: SLF001
+    _LEFTOVER_THREADS.extend(leftover)
+    threads._DETACHED_THREADS.clear()  # noqa: SLF001
+    return len(leftover)
+
+
 def _gui_modules() -> list[ModuleType]:
     """Return every module of the gui package, so a check or a patch can cover them all."""
     return [
@@ -482,14 +500,24 @@ class _FakeScanThread(QObject):
         self._finishes_in_time = finishes_in_time
         self.quit_called = False
         self.deleted = False
-        self.finished_slots: list[object] = []
+        self.finished_slots: list[Callable[[], None]] = []
         self.finished = SimpleNamespace(connect=self.finished_slots.append)
 
     def quit(self) -> None:
         self.quit_called = True
 
-    def wait(self, _timeout_ms: int) -> bool:
+    def wait(self, _timeout_ms: int | None = None) -> bool:
         return self._finishes_in_time
+
+    def finish(self) -> None:
+        """
+        Stop at last, as a detached thread does later.
+
+        A test that detaches one must call it.
+        """
+        self._finishes_in_time = True
+        for slot in self.finished_slots:
+            slot()
 
     def isFinished(self) -> bool:  # noqa: N802 - Qt naming convention
         return False  # a fake that finishes in time is freed before anyone asks

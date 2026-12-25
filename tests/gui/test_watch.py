@@ -112,7 +112,8 @@ def test_a_detached_watch_cannot_reach_the_next_one(
     stale.batch.connect(batches.append)  # a slot outside the window stays connected
     stale.batch.connect(window._watch._on_batch)  # noqa: SLF001
     stale.finished.connect(window._watch._on_finished)  # noqa: SLF001
-    window._watch._job.thread = _FakeScanThread(finishes_in_time=False)  # noqa: SLF001
+    stale_thread = _FakeScanThread(finishes_in_time=False)
+    window._watch._job.thread = stale_thread  # noqa: SLF001
     window._watch._job.worker = stale  # noqa: SLF001
     window._watch.teardown()  # noqa: SLF001
 
@@ -120,6 +121,7 @@ def test_a_detached_watch_cannot_reach_the_next_one(
     window._watch._settings = newer  # noqa: SLF001
     stale.batch.emit([_jpeg(tmp_path / "a.jpg")])
     stale.finished.emit()
+    stale_thread.finish()
 
     assert window._watch._settings is newer  # noqa: SLF001
     assert window._items == {}  # noqa: SLF001
