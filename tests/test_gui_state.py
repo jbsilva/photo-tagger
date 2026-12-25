@@ -1,6 +1,7 @@
 """Tests for the Qt-free GUI helpers (no PySide6, no display required)."""
 
 import os
+import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -1596,6 +1597,15 @@ def test_matches_name_pattern_on_a_windows_path(windows_path: str, pattern: str)
     """
     item = PhotoItem(path=cast("Path", PureWindowsPath(windows_path)))
     assert matches_name_pattern(item, pattern) is True
+
+
+@pytest.mark.parametrize("pattern", ["café", "*zürich*", "/café/"])
+def test_matches_name_pattern_in_either_unicode_form(pattern: str) -> None:
+    """An accent stored as a character of its own (an old Mac disk) matches the one typed."""
+    path = "/photos/Café/Café Zürich 01.jpg"
+    for stored, typed in (("NFD", "NFC"), ("NFC", "NFD")):
+        item = PhotoItem(path=Path(unicodedata.normalize(stored, path)))
+        assert matches_name_pattern(item, unicodedata.normalize(typed, pattern))
 
 
 def test_search_summary_counts_what_is_hidden() -> None:

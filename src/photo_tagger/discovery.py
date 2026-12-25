@@ -12,6 +12,7 @@ from loguru import logger
 
 from photo_tagger.config import VIDEO_EXTENSIONS
 from photo_tagger.errors import DiscoveryError
+from photo_tagger.keywords import fold_key
 from photo_tagger.metadata import find_live_photo_videos, find_tagged_images
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
@@ -410,13 +411,13 @@ def _path_key(path: str) -> str:
     On Windows, normpath turns forward slashes into backslashes, so a list written either way
     matches the paths the scan finds there. Elsewhere it only folds ``./`` and doubled separators.
     """
-    return os.path.normpath(path).casefold()
+    return fold_key(os.path.normpath(path))
 
 
 def _split_skip_keys(skip_entries: set[str]) -> tuple[set[str], set[str]]:
-    """Split skip entries into name-only keys and full-path keys (both casefolded)."""
+    """Split skip entries into name-only keys and full-path keys (both folded)."""
     names = {entry for entry in skip_entries if os.sep not in entry and "/" not in entry}
-    name_keys = {entry.casefold() for entry in names}
+    name_keys = {fold_key(entry) for entry in names}
     path_keys = {_path_key(entry) for entry in skip_entries - names}
     return name_keys, path_keys
 
@@ -426,8 +427,9 @@ def skip_list_matches(image_files: list[Path], skip_entries: set[str]) -> set[Pa
     Return the images in *image_files* named by *skip_entries*.
 
     An entry matches either by bare filename or by full path, both compared case-insensitively (the
-    rule the CLI's ``--skip-from`` uses). Shared by the CLI's list-filtering and the GUI's "deselect
-    from a file" action so both honour one rule.
+    rule the CLI's ``--skip-from`` uses) and in either Unicode form: an old Mac disk stores é as e
+    plus an accent, and a keyboard types one character. Shared by the CLI's list-filtering and the
+    GUI's "deselect from a file" action so both honour one rule.
     """
     if not skip_entries:
         return set()
@@ -435,7 +437,7 @@ def skip_list_matches(image_files: list[Path], skip_entries: set[str]) -> set[Pa
     return {
         path
         for path in image_files
-        if path.name.casefold() in name_keys or _path_key(str(path)) in path_keys
+        if fold_key(path.name) in name_keys or _path_key(str(path)) in path_keys
     }
 
 

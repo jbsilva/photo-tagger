@@ -802,7 +802,8 @@ Three flags cooperate to skip work you already did and to resume a run that stop
 
 - `--skip-from PATH` reads a list of photos (one per line, `#` comments allowed) and drops any
     matching files from the batch before processing starts. A line is a bare filename, which matches
-    that name in any folder, or a full path. The match ignores case.
+    that name in any folder, or a full path. The match ignores case, and an accented name matches in
+    either Unicode form.
 - `--append-to-skip-file PATH` appends the full path of each successfully tagged photo to PATH as
     the run continues. If the file does not exist, it creates one.
 - `--skip-tagged` inspects each file's existing metadata and skips anything that already has

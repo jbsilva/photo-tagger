@@ -15,6 +15,7 @@ from photo_tagger.gui_state.items import (
     PhotoItem,
 )
 from photo_tagger.i18n import gettext_noop
+from photo_tagger.keywords import fold_key
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     TAGGED_FIELDS,
@@ -188,7 +189,7 @@ def _forward(text: str) -> str:
 
 def matches_name_pattern(item: PhotoItem, pattern: str) -> bool:
     """
-    Whether *item*'s filename matches the glob *pattern*, ignoring case.
+    Whether *item*'s filename matches the glob *pattern*, ignoring case and Unicode form.
 
     A pattern with no wildcard in it is read as "contains", so typing ``IMG`` finds ``IMG_0001.dng``
     rather than nothing at all. One that holds a path separator is matched against the whole path
@@ -200,7 +201,7 @@ def matches_name_pattern(item: PhotoItem, pattern: str) -> bool:
     glob = pattern if any(char in pattern for char in _GLOB_CHARS) else f"*{pattern}*"
     # Compare on forward slashes: a Windows path stringifies with backslashes, but the box invites
     # either separator, and fnmatch would otherwise never match the one the user did not type.
-    return fnmatch.fnmatchcase(_forward(text).casefold(), _forward(glob).casefold())
+    return fnmatch.fnmatchcase(fold_key(_forward(text)), fold_key(_forward(glob)))
 
 
 # Folder grid filters: which photos the grid shows. FILTER_ALL (the default) shows everything.

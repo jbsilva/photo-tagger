@@ -1,10 +1,11 @@
 """Tests for input discovery and skip-list handling."""
 
 import os
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from unittest.mock import patch
 
 import pytest
@@ -792,6 +793,22 @@ def test_a_full_path_skip_entry_matches_however_it_is_spelled(tmp_path: Path) ->
     other = tmp_path / "shoot" / "IMG_0002.CR3"
 
     assert skip_list_matches([photo, other], entries) == {photo, other}
+
+
+@pytest.mark.parametrize(("listed", "stored"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_a_skip_entry_matches_an_accented_name_in_either_unicode_form(
+    listed: Literal["NFC", "NFD"],
+    stored: Literal["NFC", "NFD"],
+) -> None:
+    """An old Mac disk stores é as two characters, and a keyboard types one: both name the photo."""
+    by_name = Path(unicodedata.normalize(stored, "/photos/Café 01.jpg"))
+    by_path = Path(unicodedata.normalize(stored, "/photos/Zürich/IMG_1.jpg"))
+    entries = {
+        unicodedata.normalize(listed, entry)
+        for entry in ("café 01.jpg", "/photos/Zürich/./IMG_1.jpg")
+    }
+
+    assert skip_list_matches([by_name, by_path], entries) == {by_name, by_path}
 
 
 def test_a_skip_list_that_is_not_utf8_is_a_clean_error(tmp_path: Path) -> None:

@@ -25,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
   white as 0 as a positive. The first came out almost black, the second as a negative.
 - A video whose header mirrors the picture (a flip saved without a re-encode, some front cameras) is
   shown to the model as a player shows it. It came out upside down.
+- `--skip-from`, the search box, and **Name Pattern...** match an accented name that an old Mac disk
+  stores in the other Unicode form. A photo on the skip list was tagged.
 - `--max-keywords` keeps the hierarchy of each keyword it keeps, and counts the two as one. It cut
   the hierarchies first, so a cap of 15 or less often wrote none.
 - `--repair-language` with several workers pays for one repair, not two, when both files of a
