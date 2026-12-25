@@ -311,7 +311,7 @@ def _replay_cached(  # noqa: PLR0913 - the lookup and what a replay of it needs.
     )
 
 
-def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
+def _resolve_in_turn(  # noqa: PLR0913 - coordinates leader/follower cache deduplication.
     source: PixelSource,
     agent: Agent[None, GeneratedMetadata],
     config: AnalysisConfig,
@@ -322,7 +322,12 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
     inflight: tuple[dict[str, threading.Event], threading.Lock],
     callbacks: AnalysisCallbacks,
 ) -> _Resolution:
-    """Coordinate concurrent workers hashing to the same pixels so only one calls the model."""
+    """
+    Let one worker at a time resolve these pixels: the first one leads, the others wait for it.
+
+    Every cache lookup of a run goes through here, a hit included: a replay may pay for a repair,
+    and two workers replaying one mixed-script answer (a RAW+JPEG pair) each paid for their own.
+    """
     inflight_map, inflight_lock = inflight
     while True:
         with inflight_lock:
@@ -340,25 +345,23 @@ def _resolve_inflight_miss(  # noqa: PLR0913 - coordinates leader/follower cache
                 inflight=inflight,
                 callbacks=callbacks,
             )
-        # Another worker is already inferring these pixels; wait and replay its cached result.
-        finished = leader_event.wait(timeout=_leader_wait_seconds(config))
-        # As any cache hit: a leader whose repair failed cached its mixed-script answer.
-        hit = _replay_cached(
-            source,
-            agent=agent,
-            config=config,
-            cache=cache,
-            content_key=content_key,
-            callbacks=callbacks,
-        )
-        if hit is not None:
-            return hit
-        if not finished:
+        # Another worker is already on these pixels. When it is done, lead in turn: its answer is in
+        # the cache by then. If it failed, one waiter at a time asks again, so a rate limit that
+        # failed the leader does not get one call from every waiter at once.
+        if not leader_event.wait(timeout=_leader_wait_seconds(config)):
             break
-        # The leader failed or could not cache: elect a new one among the waiters, so a rate
-        # limit that failed the leader does not get one call from every waiter at once.
-    # The leader hangs past every request it may make: pay our own call rather than wait on, and
-    # cache it like a leader would, so the next photo with these pixels need not pay again.
+    # The leader hangs past every request it may make: replay or pay our own call rather than wait
+    # on, and cache it like a leader would, so the next photo with these pixels need not pay again.
+    hit = _replay_cached(
+        source,
+        agent=agent,
+        config=config,
+        cache=cache,
+        content_key=content_key,
+        callbacks=callbacks,
+    )
+    if hit is not None:
+        return hit
     inference, repaired = _run_model_for_photo(
         source,
         agent,
@@ -388,11 +391,9 @@ def _lead_inference(  # noqa: PLR0913 - the leader's call and the entry its wait
     inflight: tuple[dict[str, threading.Event], threading.Lock],
     callbacks: AnalysisCallbacks,
 ) -> _Resolution:
-    """Call the model for pixels this worker now leads, then wake the workers waiting on them."""
+    """Replay or ask for the pixels this worker now leads, then wake the workers waiting on them."""
     inflight_map, inflight_lock = inflight
     try:
-        # A leader that finished between our cache miss and the lock left no entry to wait on, but
-        # its answer: a second look saves paying for the same pixels twice.
         hit = _replay_cached(
             source,
             agent=agent,
@@ -458,6 +459,17 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
         return _Resolution(inference, repaired=repaired)
 
     if not config.bypass_cache_read:
+        if inflight is not None:
+            return _resolve_in_turn(
+                source,
+                agent,
+                config,
+                contextual_prompt=contextual_prompt,
+                cache=cache,
+                content_key=content_key,
+                inflight=inflight,
+                callbacks=callbacks,
+            )
         hit = _replay_cached(
             source,
             agent=agent,
@@ -468,17 +480,6 @@ def _resolve_photo_inference(  # noqa: PLR0913 - coordinates cache and inflight 
         )
         if hit is not None:
             return hit
-        if inflight is not None:
-            return _resolve_inflight_miss(
-                source,
-                agent,
-                config,
-                contextual_prompt=contextual_prompt,
-                cache=cache,
-                content_key=content_key,
-                inflight=inflight,
-                callbacks=callbacks,
-            )
 
     inference, repaired = _run_model_for_photo(
         source,

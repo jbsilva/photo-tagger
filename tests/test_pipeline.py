@@ -825,22 +825,29 @@ class _DictCache:
 
     def __init__(self) -> None:
         self.store: dict[str, InferenceResult] = {}
-        # Set on the third miss (the leader looks twice: before and after it takes the lead): the
-        # follower has checked the cache and is heading for the in-flight coordination, which pins
-        # the interleaving the tests mean to exercise.
-        self.follower_missed = threading.Event()
-        self.misses = 0
 
     def get(self, key: str) -> InferenceResult | None:
-        result = self.store.get(key)
-        if result is None:
-            self.misses += 1
-            if self.misses >= 3:  # noqa: PLR2004 - the third miss is the follower's
-                self.follower_missed.set()
-        return result
+        return self.store.get(key)
 
     def put(self, key: str, result: InferenceResult, **_kw: object) -> None:
         self.store[key] = result
+
+
+class _InflightTable(dict[str, threading.Event]):
+    """An in-flight table that says when *followers* workers each found a leader to wait for."""
+
+    def __init__(self, followers: int) -> None:
+        super().__init__()
+        self._followers = followers
+        self.all_wait = threading.Event()
+
+    def get(self, key: object, default: Any = None, /) -> Any:  # noqa: ANN401 - as dict.get
+        leader = super().get(key, default)
+        if leader is not None:
+            self._followers -= 1
+            if self._followers == 0:
+                self.all_wait.set()
+        return leader
 
 
 def _resolve_for_ctx(
@@ -875,8 +882,8 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
     Regression test: two workers with identical pixels (burst duplicates, one image in two folders)
     used to both miss the cache and each pay a full inference; only the last put mattered. The first
     worker now leads, the second waits and replays the cache. The leader is held until the follower
-    has demonstrably missed the cache, so this exercises the real wait-then-replay path rather than
-    a lucky plain cache hit.
+    waits for it, so this exercises the real wait-then-replay path rather than a lucky plain cache
+    hit.
     """
     calls = {"n": 0}
     leader_started = threading.Event()
@@ -888,8 +895,8 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
         release_leader.wait(timeout=5.0)
         return InferenceResult(title="T", description="D", keywords=["K"])
 
-    cache = _DictCache()
-    ctx = _ctx(cache=cache)
+    ctx = _ctx(cache=_DictCache())
+    ctx.analyzer.inflight = inflight = _InflightTable(followers=1)
     with (
         patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=slow_analyze),
         patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
@@ -910,9 +917,7 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
             contextual_prompt="p",
             content_key="same-pixels",
         )
-        # Only release the leader once the follower is provably past its cache miss (and thus
-        # waiting on the in-flight event, not racing toward a plain hit).
-        assert cache.follower_missed.wait(timeout=5.0)
+        assert inflight.all_wait.wait(timeout=5.0)
         release_leader.set()
         leader_result, leader_from_cache = leader.result(timeout=10.0)
         follower_result, follower_from_cache = follower.result(timeout=10.0)
@@ -923,32 +928,6 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
     assert follower_result.title == leader_result.title == "T"
     assert ctx.usage.cache_hits == 1
     assert ctx.analyzer.inflight == {}  # the coordination entry was cleaned up
-
-
-def test_a_leader_that_finished_just_before_the_lock_is_not_paid_for_twice(
-    tmp_path: Path,
-) -> None:
-    """The cache missed, then a leader cached its answer and left: the new leader looks again."""
-    cache = _DictCache()
-    answer = InferenceResult(title="T", description="D", keywords=[])
-    misses = iter([None])
-
-    def get(key: str) -> InferenceResult | None:
-        return next(misses, answer) if key == "same-pixels" else None
-
-    cache.get = get  # type: ignore[method-assign]
-    ctx = _ctx(cache=cache)
-    with patch("photo_tagger.pipeline.analysis.analyze_image_with_ai") as analyze:
-        result, from_cache = _resolve_for_ctx(
-            tmp_path / "b.cr3",
-            ctx,
-            contextual_prompt="p",
-            content_key="same-pixels",
-        )
-
-    analyze.assert_not_called()
-    assert (result.title, from_cache) == ("T", True)
-    assert ctx.analyzer.inflight == {}
 
 
 def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path) -> None:
@@ -1019,8 +998,8 @@ def test_one_waiter_takes_over_from_a_failed_leader(tmp_path: Path) -> None:
         time.sleep(0.2)  # a real call is slow: the other waiters wake while this one runs
         return InferenceResult(title="Recovered", description="D", keywords=[])
 
-    cache = _DictCache()
-    ctx = _ctx(cache=cache)
+    ctx = _ctx(cache=_DictCache())
+    ctx.analyzer.inflight = inflight = _InflightTable(followers=3)
     with (
         patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=flaky_analyze),
         patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
@@ -1044,11 +1023,7 @@ def test_one_waiter_takes_over_from_a_failed_leader(tmp_path: Path) -> None:
             )
             for n in range(3)
         ]
-        # The leader looked twice; each waiter once, on its way to the in-flight entry.
-        deadline = time.monotonic() + 5.0
-        while cache.misses < 5 and time.monotonic() < deadline:  # noqa: PLR2004 - 2 + 3 misses
-            time.sleep(0.01)
-        time.sleep(0.05)
+        assert inflight.all_wait.wait(timeout=5.0)
         release_leader.set()
         assert isinstance(leader.exception(timeout=10.0), RuntimeError)
         results = [waiter.result(timeout=10.0) for waiter in waiters]
@@ -2952,6 +2927,50 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
     assert ctx.usage.cache_hits == 0
 
 
+def test_a_cached_mixed_answer_of_one_shot_is_repaired_once(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+) -> None:
+    """
+    Two workers that replay one cached answer (a RAW+JPEG pair) pay for one repair of it.
+
+    Each repaired it for itself: the shot cost two calls, and could get two different answers.
+    """
+    from photo_tagger.cache import InferenceCache  # noqa: PLC0415
+
+    files = [tmp_path / "a.cr3", tmp_path / "b.cr3"]
+    for path in files:
+        path.write_text("x")
+    calls: list[str] = []
+    second_call = threading.Event()
+
+    def repair(**kwargs: Any) -> InferenceResult:  # noqa: ANN401
+        calls.append(kwargs["user_prompt"])
+        if len(calls) > 1:
+            second_call.set()
+        second_call.wait(timeout=0.3)  # long enough for the other worker to ask as well
+        return _REPAIRED_RESULT
+
+    patched_pipeline["analyze"].side_effect = repair
+    with (
+        InferenceCache(tmp_path / "cache.sqlite", model_name="m") as cache,
+        patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"),
+    ):
+        cache.put("key", _MIXED_SCRIPT_RESULT)
+        totals = run_batch(
+            files,
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(repair_language=True),
+            cache=cache,
+            workers=2,
+        )
+
+    assert len(calls) == 1
+    assert (totals.language_repairs, totals.cache_hits) == (1, 1)
+    titles = [call.kwargs["title"] for call in patched_pipeline["write"].call_args_list]
+    assert titles == [_REPAIRED_RESULT.title] * 2
+
+
 def test_a_cached_mixed_answer_is_replayed_as_is_without_the_setting(
     tmp_path: Path,
     patched_pipeline: dict[str, Any],
@@ -3981,51 +4000,48 @@ def test_a_refused_write_is_not_written_again_by_the_retry_pass(
     assert totals.failure_kinds == {"metadata-write": 1}
 
 
-def test_a_waiting_follower_repairs_the_mixed_answer_its_leader_cached(tmp_path: Path) -> None:
+def test_a_waiting_follower_repairs_the_answer_its_leader_could_not(tmp_path: Path) -> None:
     """
-    A leader whose repair failed caches its mixed-script answer; the follower repairs it.
+    A leader whose repair call failed leaves the mixed-script answer; the follower repairs it.
 
     The follower replayed it as written, where a later plain cache hit repaired the same answer.
     """
-
-    class _LeaderStillRunningCache:
-        """Miss once (the follower's own look), then hold what the leader cached."""
-
-        def __init__(self) -> None:
-            self.looks = 0
-            self.store = {
-                "same": InferenceResult(title="Ocarina 陶笛", description="D", keywords=[]),
-            }
-
-        def get(self, key: str) -> InferenceResult | None:
-            self.looks += 1
-            return None if self.looks == 1 else self.store.get(key)
-
-        def put(self, key: str, result: InferenceResult, **_kw: object) -> None:
-            self.store[key] = result
-
-    clean = InferenceResult(title="Ocarina", description="D", keywords=[])
+    cache = _DictCache()
+    cache.put("same", InferenceResult(title="Ocarina 陶笛", description="D", keywords=[]))
     ctx = _ctx(
         options=ProcessingOptions(repair_language=True, output_language="English"),
-        cache=_LeaderStillRunningCache(),
+        cache=cache,
     )
-    leader = threading.Event()
-    leader.set()  # the leader is done: its answer is in the cache
-    ctx.analyzer.inflight["same"] = leader
+    ctx.analyzer.inflight = inflight = _InflightTable(followers=1)
+    calls: list[str] = []
+
+    def repair(**kwargs: Any) -> InferenceResult:  # noqa: ANN401
+        calls.append(kwargs["user_prompt"])
+        if len(calls) == 1:
+            assert inflight.all_wait.wait(timeout=5.0)
+            msg = "server busy"
+            raise RuntimeError(msg)
+        return InferenceResult(title="Ocarina", description="D", keywords=[])
 
     with (
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", return_value=clean),
+        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=repair),
         patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        ThreadPoolExecutor(max_workers=2) as pool,
     ):
-        result, from_cache = _resolve_for_ctx(
-            tmp_path / "b.cr3",
-            ctx,
-            contextual_prompt="p",
-            content_key="same",
-        )
+        futures = [
+            pool.submit(
+                _resolve_for_ctx,
+                tmp_path / name,
+                ctx,
+                contextual_prompt="p",
+                content_key="same",
+            )
+            for name in ("a.cr3", "b.cr3")
+        ]
+        answers = {future.result(timeout=10.0)[0].title for future in futures}
 
-    assert result.title == "Ocarina"
-    assert from_cache is False  # the repair paid for a model call
+    assert answers == {"Ocarina 陶笛", "Ocarina"}
+    assert cache.store["same"].title == "Ocarina"
 
 
 def test_an_owned_analyzer_closes_its_cache_once() -> None:

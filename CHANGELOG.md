@@ -25,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
   shown to the model as a player shows it. It came out upside down.
 - `--max-keywords` keeps the hierarchy of each keyword it keeps, and counts the two as one. It cut
   the hierarchies first, so a cap of 15 or less often wrote none.
+- `--repair-language` with several workers pays for one repair, not two, when both files of a
+  RAW+JPEG pair replay a cached answer that mixes writing systems.
 - A provider URL with a query string (a gateway's `?api-key=...`) works for the model calls too: the
   model check passed, then every photo failed.
 - A file named `.jpg` that holds PostScript fails as unreadable; it was run through Ghostscript,

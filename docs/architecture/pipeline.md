@@ -133,7 +133,8 @@ folder with the same name, compared without case. It keeps a pair only when both
 capture time: a camera's `IMG_1234.CR3` and a phone's `IMG_1234.JPG` can share a folder. The
 `Analyzer` then analyzes the RAW from the JPEG's pixels, under the JPEG's cache key. The metadata
 read, the prompt's context, and the write stay the RAW's own. The second file of the pair replays
-the first file's answer from the cache, or waits for it in flight. A run without `--cache-file`
+the first file's answer from the cache, or waits for it in flight. It waits for a replay too: with
+`--repair-language`, the pair pays for one repair of a cached answer. A run without `--cache-file`
 opens an in-memory cache for this, as it does for copies. `--no-pair-raw-jpeg` turns the pairing
 off. `watch` often sees the JPEG settle a poll before its RAW. It passes the files of its earlier
 batches as `earlier`, so the RAW still pairs with its JPEG, and it keeps one cache for the whole
