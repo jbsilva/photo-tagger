@@ -15,8 +15,9 @@ deliberately privacy-preserving:
 - **Opt-out, four ways.** Set ``PHOTO_TAGGER_TELEMETRY=0`` (or the cross-tool ``DO_NOT_TRACK=1``)
   in the environment, pass ``--no-telemetry`` to ``tag`` or ``watch``, put ``enabled = false``
   under ``[telemetry]`` in the config file, or clear the GUI's telemetry toggle. Any opt-out beats
-  any opt-in, with two exceptions: ``PHOTO_TAGGER_TELEMETRY=1`` overrules the cross-tool
-  ``DO_NOT_TRACK``, and a GUI toggle checked by hand overrules ``enabled = false`` (see
+  any opt-in, with two exceptions. An opt-in for this tool (``PHOTO_TAGGER_TELEMETRY=1``, or a
+  stored one) overrules the cross-tool ``DO_NOT_TRACK``. A GUI toggle checked by hand, or
+  ``--telemetry`` typed for one CLI run, overrules ``enabled = false`` (see
   :func:`resolve_consent`).
 - **Never in the way.** Sending happens on a daemon thread with a short timeout, and every failure
   is swallowed. Telemetry must never crash or block a tagging run. At exit, the CLI and the GUI

@@ -592,9 +592,9 @@ share. An environment opt-out still wins over `on`, and `on` refuses while the c
 says `enabled = false` under `[telemetry]`. `photo-tagger telemetry preview` prints the beacon of a
 `show` command as this machine would send it, and sends nothing.
 
-| Flag                             | Default     | Env var                                   | Description                                                                                                                                                                                                        |
-| -------------------------------- | ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--telemetry` / `--no-telemetry` | on (`true`) | `PHOTO_TAGGER_TELEMETRY` / `DO_NOT_TRACK` | Send anonymous usage stats and crash reports. In the CLI, any opt-out wins over an opt-in. `PHOTO_TAGGER_TELEMETRY=0` turns it off, and `PHOTO_TAGGER_TELEMETRY=1` overrules `DO_NOT_TRACK` for photo-tagger only. |
+| Flag                             | Default     | Env var                                   | Description                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------- | ----------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--telemetry` / `--no-telemetry` | on (`true`) | `PHOTO_TAGGER_TELEMETRY` / `DO_NOT_TRACK` | Send anonymous usage stats and crash reports. `--telemetry` overrules `enabled = false` of the configuration file for that run, but not an opt-out in the environment, a stored `photo-tagger telemetry off`, or `DO_NOT_TRACK`. `PHOTO_TAGGER_TELEMETRY=0` turns it off, and `PHOTO_TAGGER_TELEMETRY=1` overrules `DO_NOT_TRACK` for photo-tagger only. |
 
 ## Artifacts
 

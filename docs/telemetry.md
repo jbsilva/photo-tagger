@@ -322,9 +322,14 @@ Any one of these turns telemetry off:
 An opt-out in the environment wins over every opt-in, so exporting `PHOTO_TAGGER_TELEMETRY=0` once
 disables telemetry everywhere, including the GUI. Any value other than `1`, `true`, `yes`, or `on`
 also turns it off, so `PHOTO_TAGGER_TELEMETRY=disabled` does what it says. An empty value counts as
-not set. The other opt-outs also win over an opt-in, with one exception: in the GUI, a toggle that
-you check by hand overrules `enabled = false` (see the full order below). The
-`PHOTO_TAGGER_NO_TELEMETRY=1` of version 0.9 and earlier still turns telemetry off too.
+not set. The other opt-outs also win over an opt-in, except that two choices overrule
+`enabled = false` (see the full order below):
+
+- In the GUI, a toggle that you check by hand.
+- In the CLI, `--telemetry` typed on the command line, for that run only. It does not overrule an
+    opt-out in the environment, a stored `photo-tagger telemetry off`, or `DO_NOT_TRACK`.
+
+The `PHOTO_TAGGER_NO_TELEMETRY=1` of version 0.9 and earlier still turns telemetry off too.
 
 ## Sending anyway when DO_NOT_TRACK is set
 
@@ -346,7 +351,7 @@ The full order, first match wins:
 1. `PHOTO_TAGGER_TELEMETRY` set to anything but a "yes", or `PHOTO_TAGGER_NO_TELEMETRY=1`: off.
 2. `--no-telemetry`, `enabled = false` in the configuration file, or the GUI toggle cleared: off. In
     the GUI, a toggle checked by hand overrules `enabled = false`, because the GUI writes that key
-    itself when it saves your settings.
+    itself when it saves your settings. In the CLI, `--telemetry` overrules it for that run.
 3. `PHOTO_TAGGER_TELEMETRY=1`: on.
 4. The GUI toggle checked by hand: on.
 5. `DO_NOT_TRACK=1`: off.

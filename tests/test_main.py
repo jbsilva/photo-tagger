@@ -1816,6 +1816,36 @@ def test_telemetry_enabled_for_honors_the_config_file(
     assert cli_telemetry.telemetry_enabled_for([]) is False
 
 
+@pytest.mark.parametrize(
+    ("variable", "stored_off", "reason"),
+    [
+        (None, False, telemetry.CONSENT_DEFAULT),
+        ("PHOTO_TAGGER_TELEMETRY=0", False, telemetry.CONSENT_ENV_OPT_OUT),
+        ("DO_NOT_TRACK=1", False, telemetry.CONSENT_DO_NOT_TRACK),
+        (None, True, telemetry.CONSENT_SETTING_OFF),
+    ],
+)
+def test_a_typed_telemetry_flag_overrules_only_the_config_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str | None,
+    *,
+    stored_off: bool,
+    reason: str,
+) -> None:
+    """docs/telemetry.md: --telemetry beats enabled = false, and no other opt-out."""
+    _point_config_at(tmp_path, monkeypatch, "[telemetry]\nenabled = false\n")
+    if variable is not None:
+        name, _, value = variable.partition("=")
+        monkeypatch.setenv(name, value)
+    if stored_off:
+        telemetry.write_gui_pref(enabled=False)
+
+    enabled = cli_telemetry.telemetry_enabled_for(["-i", "x", "--telemetry"])
+
+    assert telemetry.resolve_consent(enabled=enabled).reason == reason
+
+
 def test_suite_is_isolated_from_developer_config() -> None:
     """
     Conftest points PHOTO_TAGGER_CONFIG at an empty file, so defaults are the built-ins.

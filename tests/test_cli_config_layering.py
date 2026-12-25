@@ -58,6 +58,17 @@ def test_watch_honors_the_telemetry_opt_out_in_the_config_file(config_dir: Path)
     assert bound.arguments["telemetry_config"].enabled is False
 
 
+@pytest.mark.parametrize("command", [[], ["watch"]])
+def test_a_typed_telemetry_flag_beats_the_opt_out_in_the_config_file(
+    config_dir: Path,
+    command: list[str],
+) -> None:
+    """docs/telemetry.md: --telemetry wins over enabled = false for that run."""
+    _command, bound, _ignored = app.parse_args([*command, str(config_dir), "--telemetry"])
+
+    assert bound.arguments["telemetry_config"].enabled is True
+
+
 def test_set_reads_the_extra_tags_from_the_config_file(config_dir: Path) -> None:
     """``set`` writes the configured ``--set`` tags along with the typed fields."""
     _command, bound, _ignored = app.parse_args(
