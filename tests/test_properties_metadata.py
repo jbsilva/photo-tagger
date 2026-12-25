@@ -1,10 +1,10 @@
 """
 Property-based tests for the metadata codec: a write, and the read that follows it.
 
-``test_metadata.py`` pins known shapes, and ``test_metadata_exiftool.py`` runs the real program on a
-few. These stand a dict in for the file and check what a rerun relies on for any keyword and
-caption: what was written reads back, a second write finds nothing to change, and a value reaches
-ExifTool as it was given.
+``test_metadata_codec.py`` pins known shapes, and ``test_metadata_exiftool.py`` runs the real
+program on a few. These stand a dict in for the file and check what a rerun relies on for any
+keyword and caption: what was written reads back, a second write finds nothing to change, and a
+value reaches ExifTool as it was given.
 """
 
 import html
