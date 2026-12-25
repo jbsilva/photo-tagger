@@ -94,8 +94,8 @@ three parallel buckets and preserves the hierarchy:
 Deduplication is case-insensitive (compared with `casefold`), so a photo that already carries `Bird`
 will not gain a second `bird`. The first-seen casing wins, and the existing keywords come first. A
 new segment in all lowercase is capitalized (`bird` becomes `Bird`). A segment with any capital
-letter (`NYC`, `iPhone`) stays as it is, and a `--vocabulary` spelling always wins. The existing
-hierarchical paths always stay.
+letter (`NYC`, `iPhone`) stays as it is, and a `--vocabulary` spelling always wins. Every existing
+hierarchical entry stays, a top-level one with no `|` (`Places`) included.
 
 When a leaf appears in more than one chain, only the longest observed chain is added. The model's
 parents shift from run to run, and without this rule each run would add one more path. The rule does

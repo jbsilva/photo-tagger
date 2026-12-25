@@ -1,10 +1,10 @@
 """The editable keyword field: parsing it, showing hierarchies, and the diff against the photo."""
 
 import html
-lazy from collections.abc import Collection, Iterable
+lazy from collections.abc import Collection, Iterable, Mapping
 
 from photo_tagger.i18n import _
-from photo_tagger.keywords import dedupe_keywords, merge_keywords
+from photo_tagger.keywords import dedupe_keywords, fold_key, merge_keywords
 from photo_tagger.models import KeywordSet
 lazy from photo_tagger.vocabulary import Vocabulary
 
@@ -30,19 +30,51 @@ def _merge(
     vocabulary: Vocabulary | None,
     *,
     typed: Collection[str] = (),
+    spelled: Mapping[str, str] = frozendict(),
 ) -> KeywordSet:
     """
     Merge *lines* into *base* by the CLI's own rules, with *typed* the lines a person wrote.
 
     The merge must not touch the spelling of a *vocabulary*: a catalog that keeps its keywords in
     lower case means it, and title-casing "gegenlicht" on the way out would write the near-duplicate
-    the vocabulary exists to prevent. The vocabulary's hierarchies are written in any case, and so
-    are the typed ones: both say where the keyword belongs, while the model only guesses.
+    the vocabulary exists to prevent. Below it, *spelled* holds the photo's own spellings to keep.
+    The vocabulary's hierarchies are written in any case, and so are the typed ones: both say where
+    the keyword belongs, while the model only guesses.
     """
     if vocabulary is None:
-        return merge_keywords(base, lines, fixed=typed)
-    fixed = vocabulary.own_chains(lines, base.hierarchical).union(typed)
-    return merge_keywords(base, lines, verbatim=vocabulary.exact, fixed=fixed)
+        return merge_keywords(base, lines, verbatim=spelled, fixed=typed)
+    return merge_keywords(
+        base,
+        lines,
+        verbatim={**spelled, **vocabulary.exact},
+        fixed=vocabulary.own_chains(lines, base.hierarchical).union(typed),
+    )
+
+
+def _still_named(existing: KeywordSet, lines: Collection[str]) -> KeywordSet:
+    """
+    Return the part of *existing* that *lines* still name, each entry as the photo spells it.
+
+    A line names a hierarchy (with its parents) or a flat keyword that it shows exactly, as
+    :func:`keyword_lines` renders the photo. The merge is made for a model's answer: it capitalizes
+    lower-case words and starts a hierarchy at its second level. An overwrite that ran the photo's
+    own keywords through it changed keywords that nobody touched.
+    """
+    chains = [entry for entry in existing.hierarchical if chain_to_display(entry) in lines]
+    levels = {level.casefold() for chain in chains for level in chain.split("|")}
+
+    def flat(keywords: list[str]) -> list[str]:
+        return [word for word in keywords if word in lines or word.casefold() in levels]
+
+    return KeywordSet(
+        subject=flat(existing.subject),
+        hierarchical=[
+            entry
+            for entry in existing.hierarchical
+            if any(f"{chain}|".casefold().startswith(f"{entry}|".casefold()) for chain in chains)
+        ],
+        weighted=flat(existing.weighted),
+    )
 
 
 def keywords_to_save(
@@ -57,13 +89,22 @@ def keywords_to_save(
     Build the :class:`KeywordSet` to write from the edited keywords.
 
     Merges with the existing keywords unless *overwrite* is set, in which case the existing keywords
-    are dropped first. Hierarchical entries (``Duck<Bird<Animal``) are parsed by
-    :func:`merge_keywords` exactly as the CLI does. *proposed* are the lines the model proposed; a
-    person typed the others.
+    that no edited line names are dropped first. Hierarchical entries (``Duck<Bird<Animal``) are
+    parsed by :func:`merge_keywords` exactly as the CLI does. *proposed* are the lines the model
+    proposed; a person typed the others.
     """
-    base = KeywordSet() if overwrite else existing
-    typed = set(edited_keywords).difference(proposed)
-    merged = _merge(base, edited_keywords, vocabulary, typed=typed)
+    named = _still_named(existing, set(edited_keywords))
+    merged = _merge(
+        named if overwrite else existing,
+        edited_keywords,
+        vocabulary,
+        typed=set(edited_keywords).difference(proposed),
+        spelled={
+            fold_key(level): level
+            for entry in (*named.weighted, *named.hierarchical, *named.subject)
+            for level in entry.split("|")
+        },
+    )
     # Overwrite clears what the file holds beyond these keywords, an emptied list included.
     merged.replace = overwrite
     return merged

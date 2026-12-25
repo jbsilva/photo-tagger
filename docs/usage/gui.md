@@ -369,10 +369,12 @@ those buttons spells out the current choice in its tooltip.
     photo that already has that field. A checked entry is the GUI's `--overwrite-keywords`,
     `--overwrite-title`, or `--overwrite-description`. An unchecked entry is `--preserve-keywords`,
     `--preserve-title`, or `--preserve-description`. **Keywords** is off by default, so new keywords
-    merge with the old ones. Check it to replace them instead. **Title** and **Description** are on
-    by default, because each field holds only one value. Turning either field on clears a camera's
-    placeholder text. Uncheck one to keep the value the photo already has, and fill in only the
-    photos that lack it. This way, a caption you wrote by hand survives a rerun.
+    merge with the old ones. Check it to replace them instead. A keyword of the photo that is still
+    in the **New** column then stays as the photo has it, with its own capital letters. **Title**
+    and **Description** are on by default, because each field holds only one value. Turning either
+    field on clears a camera's placeholder text. Uncheck one to keep the value the photo already
+    has, and fill in only the photos that lack it. This way, a caption you wrote by hand survives a
+    rerun.
 
 - **Write To** picks where a save puts the metadata: the GUI's equivalent of the CLI's
     `--sidecar-mode`. The choices are:

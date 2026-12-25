@@ -225,6 +225,7 @@ from photo_tagger.gui_state.vocabulary import (
     vocabulary_summary,
 )
 from photo_tagger.i18n import activate
+from photo_tagger.keywords import merge_keywords
 from photo_tagger.metadata import (
     FIELD_COPYRIGHT,
     FIELD_DESCRIPTION,
@@ -378,6 +379,75 @@ def test_the_vocabulary_s_hierarchy_is_written_beside_the_one_on_the_photo() -> 
     job = build_save_job(item, SaveOptions(vocabulary=vocabulary))
 
     assert keyword_lines(job.keywords) == ["Osprey<Bird<Animal", "Osprey<Raptor<Wildlife"]
+
+
+@pytest.mark.parametrize(
+    ("proposed", "written"),
+    [
+        (["Osprey<Animal"], ["Osprey<Bird<Animal"]),
+        ([], ["Osprey<Animal", "Osprey<Bird<Animal"]),
+    ],
+)
+def test_only_a_person_adds_a_cut_copy_of_a_hierarchy_the_photo_has(
+    proposed: list[str],
+    written: list[str],
+) -> None:
+    """A depth limit cuts the vocabulary's path, which then stood beside the whole one."""
+    merged = keywords_to_save(
+        _filed("Osprey<Bird<Animal"),
+        ["Osprey<Animal"],
+        overwrite=False,
+        vocabulary=Vocabulary.from_entries(["Animal|Bird|Osprey"]),
+        proposed=proposed,
+    )
+
+    assert keyword_lines(merged) == written
+
+
+def test_an_overwrite_keeps_what_the_lines_still_name_as_the_photo_has_it() -> None:
+    """Adding one keyword lost the top level and wrote the lower-case keywords in title case."""
+    existing = KeywordSet(
+        subject=["Places", "USA", "Georgia", "gegenlicht", "tier", "vogel"],
+        hierarchical=[
+            *("Places", "Places|USA", "Places|USA|Georgia", "Places|Georgia"),
+            *("tier", "tier|vogel"),
+        ],
+    )
+
+    saved = keywords_to_save(existing, [*keyword_lines(existing), "sunset"], overwrite=True)
+
+    assert saved.subject == [*existing.subject, "Sunset"]
+    assert saved.hierarchical == existing.hierarchical
+    assert set(saved.weighted) == set(saved.subject)
+    assert saved.replace
+
+
+def test_an_overwrite_still_drops_the_lines_removed_by_hand() -> None:
+    """A deleted line takes its own path and levels along, and leaves what another line names."""
+    existing = KeywordSet(
+        subject=["Places", "USA", "Georgia", "gegenlicht"],
+        hierarchical=["Places", "Places|USA", "Places|USA|Georgia", "Places|Georgia"],
+        weighted=["Places", "USA", "Georgia", "gegenlicht"],
+    )
+
+    saved = keywords_to_save(existing, ["Georgia<Places"], overwrite=True)
+
+    assert saved.subject == saved.weighted == ["Places", "Georgia"]
+    assert saved.hierarchical == ["Places", "Places|Georgia"]
+
+
+def test_an_overwrite_with_the_model_s_lines_writes_what_a_run_writes() -> None:
+    """Lines that are not the photo's own replace its keywords whole, in the merge's spelling."""
+    existing = KeywordSet(
+        subject=["duck", "bird", "sea"],
+        hierarchical=["bird|duck"],
+        weighted=["duck", "bird", "sea"],
+    )
+    lines = ["Duck<Bird<Animal", "Sea"]
+
+    saved = keywords_to_save(existing, lines, overwrite=True, proposed=lines)
+
+    assert saved == merge_keywords(KeywordSet(), lines)
 
 
 def test_keywords_to_save_overwrite_drops_existing() -> None:
