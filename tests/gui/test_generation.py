@@ -89,6 +89,7 @@ from photo_tagger.metadata import (
 from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pacing import MAX_BATTERY_FLOOR, PacingPlan
 from photo_tagger.prompt_context import prompt_with_hint
+from photo_tagger.settings import load_defaults
 from photo_tagger.vocabulary import (
     Vocabulary,
 )
@@ -3126,8 +3127,6 @@ def test_gui_missing_prompt_file_warns_and_aborts_generation(
 
     An empty one used to send the default prompt without a word, where the CLI stops on it.
     """
-    from photo_tagger.settings import load_defaults  # noqa: PLC0415
-
     missing = tmp_path / "missing_prompt.txt"
     if content is not None:
         missing.write_text(content, encoding="utf-8")
@@ -3146,6 +3145,42 @@ def test_gui_missing_prompt_file_warns_and_aborts_generation(
         assert w.runs._generate_job.thread is None  # noqa: SLF001
         assert w._items[str(img)].status == PENDING  # noqa: SLF001
     finally:
+        w.close()
+
+
+def test_generate_waits_for_a_vocabulary_that_cannot_be_read(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without it, free keywords went to photos meant for its terms only; the CLI stops too."""
+    raw = {"output": {"vocabulary": str(tmp_path / "keywords.txt"), "vocabulary_strict": True}}
+    w = gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
+    try:
+        img = _jpeg(tmp_path / "a.jpg")
+        _stub_reads(monkeypatch, keywords=[])
+        _use_services(w, _stub_generation(monkeypatch))
+        _add_dir(w, {"a": img})
+        item = w._items[str(img)]  # noqa: SLF001
+        warnings: list[tuple[object, ...]] = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+
+        w.runs.run_generation([item])
+
+        assert not w.runs.busy()
+        assert item.status == PENDING
+        assert len(warnings) == 1
+        assert "keywords.txt" in str(warnings[0][2])
+        assert "Clear" in str(warnings[0][2])
+
+        _keyword_file(tmp_path, "Eagle\n")  # the drive is back
+        w.runs.run_generation([item])
+        _drain_generation(w)
+
+        assert item.keywords == ["Eagle"]
+        assert len(warnings) == 1
+    finally:
+        monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.Yes)
         w.close()
 
 
@@ -3187,8 +3222,6 @@ def test_gui_telemetry_reports_configured_inference_and_prompt_settings(
     tmp_path: Path,
 ) -> None:
     """GUI telemetry reflects [inference], retries, max_keywords, and prompt_file from config."""
-    from photo_tagger.settings import load_defaults  # noqa: PLC0415
-
     prompt_file = tmp_path / "custom.txt"
     prompt_file.write_text("Custom prompt", encoding="utf-8")
     raw = {
@@ -3239,8 +3272,6 @@ def test_the_vocabulary_build_retries_as_often_as_generation_when_unset(
     qapp: QApplication,
 ) -> None:
     """Without [provider] retries the build keeps the window's count, not the CLI's default."""
-    from photo_tagger.settings import load_defaults  # noqa: PLC0415
-
     w = gui.MainWindow(raw_config={}, defaults=load_defaults({}))
     try:
         assert w._builder_dialog._retries == GUI_GENERATE_RETRIES  # noqa: SLF001

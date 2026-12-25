@@ -305,9 +305,8 @@ class RunCoordinator(QObject):
         self._alert_owed = False
         # The status line a run owns while it works, restored after every pacing rest.
         self._run_status_text = ""
-        # The watch already told that the prompt file cannot be read, so its next batches only
-        # say so in the status line instead of raising one modal warning each.
-        self._prompt_warned_watch: object | None = None
+        # The watch each warning of _warn_no_run was last raised for, by title.
+        self._warned_watches: dict[str, object] = {}
 
     @property
     def _generated_keys(self) -> list[str]:
@@ -723,7 +722,9 @@ class RunCoordinator(QObject):
         # An extra pass asks what its batch asked: the window's settings may have changed since.
         plan = self._chain.plan if extra_pass is not None else None
         if plan is None:
-            user_prompt = self._configured_user_prompt(trigger)
+            user_prompt = (
+                self._configured_user_prompt(trigger) if self._vocabulary_usable(trigger) else None
+            )
             if user_prompt is None:
                 if extra_pass is not None:
                     self._end_run_without_pass()
@@ -858,8 +859,7 @@ class RunCoordinator(QObject):
         Read the prompt file configured under [artifacts], or return the default prompt.
 
         Returns None (after warning the user) when a configured prompt_file cannot be read, matching
-        the CLI instead of silently running with the built-in prompt. A watch gets the modal warning
-        once: it may find a batch every minute, and nobody may be there to close each one.
+        the CLI instead of silently running with the built-in prompt.
         """
         prompt_file = self._host.defaults.artifacts.prompt_file
         try:
@@ -870,12 +870,8 @@ class RunCoordinator(QObject):
             self.status.emit(
                 _("Could not read the prompt file {file}.").format(file=prompt_file),
             )
-            watch = self._host.watch.settings if trigger == TRIGGER_WATCH else None
-            if watch is not None and watch is self._prompt_warned_watch:
-                return None
-            self._prompt_warned_watch = watch
-            show_warning(
-                self._window,
+            self._warn_no_run(
+                trigger,
                 _("Could not read the prompt file"),
                 _("Could not read the configured prompt file {file}:\n{error}").format(
                     file=prompt_file,
@@ -883,6 +879,44 @@ class RunCoordinator(QObject):
                 ),
             )
             return None
+
+    def _vocabulary_usable(self, trigger: str) -> bool:
+        """
+        Report whether a run has the vocabulary that was chosen, if any; warn the user when not.
+
+        The CLI stops there too: without its vocabulary, a run would write the model's own keywords
+        to photos meant to get the vocabulary's terms.
+        """
+        rules = self._host.keyword_rules_dialog
+        if rules.vocabulary_error:
+            # Read once more: the drive it is on may be back. A file refused again also says so in
+            # the status line.
+            rules.load_vocabulary(rules.vocabulary_path, announce=False)
+        if not rules.vocabulary_error:
+            return True
+        self._warn_no_run(
+            trigger,
+            _("Could not use the vocabulary file"),
+            _(
+                "{error}\n\nNothing was generated. To go on without a vocabulary, press Clear in "
+                "Settings > Keyword Rules.",
+            ).format(error=rules.vocabulary_error),
+        )
+        return False
+
+    def _warn_no_run(self, trigger: str, title: str, text: str) -> None:
+        """
+        Raise a modal warning that says why a run does not start.
+
+        A watch gets each one once: it may find a batch every minute, and nobody may be there to
+        close them all.
+        """
+        watch = self._host.watch.settings if trigger == TRIGGER_WATCH else None
+        if watch is not None:
+            if self._warned_watches.get(title) is watch:
+                return
+            self._warned_watches[title] = watch
+        show_warning(self._window, title, text)
 
     def _on_failed_usage(self, input_tokens: int, output_tokens: int, total_tokens: int) -> None:
         """Fold tokens burned by retried model attempts before failure into the run tally."""

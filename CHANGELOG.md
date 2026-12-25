@@ -174,6 +174,8 @@ This file lists all notable changes to this project. The format follows the
   nothing to write.
 - GUI: text typed by hand stays when a watch, **Retry Failed**, **Retry Generation**, or a
   **Generate** that waited for the Live Photo check then generates the photo.
+- GUI: a run does not start when the chosen vocabulary file cannot be read, as on the CLI; it wrote
+  the model's own keywords instead.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

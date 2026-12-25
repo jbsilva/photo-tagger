@@ -33,7 +33,6 @@ from gui_helpers import (
     _stub_save_helper,
     _two_ready_photos,
     _use_services,
-    _window_with_missing_prompt,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -62,6 +61,7 @@ from photo_tagger.gui_state.usage import (
     TRIGGER_BATCH,
     TRIGGER_WATCH,
 )
+from photo_tagger.settings import load_defaults
 
 
 # Each test process opens a Qt app that talks to the window server, so several in parallel stall
@@ -577,13 +577,20 @@ def test_a_cancelled_generation_lets_the_watch_queue_go_ahead(
     assert drained == [1]
 
 
-def test_a_watch_is_warned_once_about_its_prompt_file(
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [("artifacts", "prompt_file"), ("output", "vocabulary")],
+)
+def test_a_watch_is_warned_once_about_a_file_it_cannot_read(
     qapp: QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    table: str,
+    key: str,
 ) -> None:
     """Each batch a watch finds fails the same way, but only the first raises a modal warning."""
-    w = _window_with_missing_prompt(tmp_path)
+    raw = {table: {key: str(tmp_path / "missing.txt")}}
+    w = gui.MainWindow(raw_config=raw, defaults=load_defaults(raw))
     try:
         _stub_reads(monkeypatch, keywords=[])
         a, b = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
@@ -597,7 +604,7 @@ def test_a_watch_is_warned_once_about_its_prompt_file(
         w.runs.run_generation([w._items[str(b)]])  # noqa: SLF001 - a click still gets told
 
         assert len(warnings) == 2  # noqa: PLR2004 - the watch once, the click once
-        assert "prompt file" in w._status.text()  # noqa: SLF001
+        assert "missing.txt" in w._status.text()  # noqa: SLF001
         w._watch._settings = None  # noqa: SLF001
     finally:
         w.close()

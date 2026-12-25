@@ -495,7 +495,10 @@ CLI run picks up the same rules.
 A **controlled vocabulary** restricts generated keywords to the terms in a keyword file. This is the
 GUI's [`--vocabulary`](cli-reference.md#controlled-vocabulary). Choose a Lightroom keyword export
 (`.txt` or `.csv`), or a plain list of terms and `Animal|Bird|Osprey` paths. The label under the
-picker then reports how many keywords the file holds, or why the GUI refused the file.
+picker then reports how many keywords the file holds, or why the GUI refused the file. If the window
+cannot use the file, it does not generate, and it tells you why. The next **Generate** then tries to
+read the file again. To generate without a vocabulary, press **Clear**. If you edit a file that the
+window already uses, choose it again: a **Generate** does not look for changes in it.
 
 The file does two things at once. First, the model sees it in the prompt, so the model prefers your
 catalog's terms from the start. Second, the GUI snaps every generated keyword onto it afterward.

@@ -86,6 +86,11 @@ class KeywordRulesDialog(QDialog):
         return self._path
 
     @property
+    def vocabulary_error(self) -> str:
+        """Say why the chosen keyword file could not be used; empty when it is in force."""
+        return self._error
+
+    @property
     def strict(self) -> bool:
         """Report whether generated keywords the vocabulary does not cover are dropped."""
         return self._strict
