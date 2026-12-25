@@ -25,8 +25,9 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
-from cyclopts import App
+from cyclopts import App, CycloptsError, CycloptsPanel
 from loguru import logger
+lazy from rich.panel import Panel
 
 from photo_tagger import __version__, telemetry
 from photo_tagger.cli.config_command import config_command
@@ -57,10 +58,24 @@ from photo_tagger.telemetry.facts import joined
 lazy from photo_tagger import diagnostics
 
 
+def _format_usage_error(error: CycloptsError) -> Panel | CycloptsError:
+    """
+    Put a usage error in its box in a terminal, and leave it bare in a pipe or a file.
+
+    The box is 80 columns wide there, and it broke a long path in two.
+    """
+    if error.console is None:
+        return CycloptsPanel(error)
+    # Set each time, since cyclopts keeps the console: soft wrap cuts the text of a box.
+    error.console.soft_wrap = not error.console.is_terminal
+    return CycloptsPanel(error) if error.console.is_terminal else error
+
+
 app = App(
     name="photo-tagger",
     version=__version__,
     config=CONFIG_SOURCE,
+    error_formatter=_format_usage_error,
     help_epilogue=(
         "Every command also takes --config PATH, which reads that configuration file instead of "
         "the usual one. 'photo-tagger config' shows what a command uses."

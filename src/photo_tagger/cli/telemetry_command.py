@@ -45,7 +45,7 @@ def telemetry_command(action: TelemetryAction = "status", /) -> None:
     action
         What to do: ``status`` (the default), ``on``, ``off``, or ``preview``.
     """
-    console = Console(highlight=False)
+    console = Console(highlight=False, soft_wrap=True)
     if action == "on" and not telemetry_enabled_for([]):
         # Stored, the opt-in would turn the GUI on (a check by hand there overrules the file, which
         # the window writes itself) while the CLI stayed off: one choice, two answers.

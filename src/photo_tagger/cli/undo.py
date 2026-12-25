@@ -89,7 +89,8 @@ def undo(
     recorded write was put back.
     """
     quiet_console_logging()
-    console = Console()
+    # Unwrapped: a line break inside a path makes it useless to a script, or to copy.
+    console = Console(soft_wrap=True)
     if show_list:
         _render_journal_list(console)
         return

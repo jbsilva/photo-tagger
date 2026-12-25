@@ -116,6 +116,8 @@ This file lists all notable changes to this project. The format follows the
   ended in a traceback and a crash beacon, after they emptied the report.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
   with each try.
+- `undo`, `set`, `show`, `doctor`, `vocabulary`, and a usage error print a long path on one line.
+  They broke it at 80 columns when the output went to a pipe or a file.
 - The log, `--csv-file`, `--json`, and the window show the first 500 characters of a provider's
   error. They held the whole HTML page that a gateway answered with, for each photo.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

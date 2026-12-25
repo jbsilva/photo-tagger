@@ -235,7 +235,8 @@ def render_report(results: list[CheckResult], *, console: Console | None = None)
 
     Output goes to stdout by default; tests pass a ``Console(file=...)`` to capture it.
     """
-    console = console or Console()
+    # Unwrapped: a line break inside a path makes it useless to a script, or to copy.
+    console = console or Console(soft_wrap=True)
     console.print(f"photo-tagger {__version__} environment check\n")
     for result in results:
         if not result.ok:

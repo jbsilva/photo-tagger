@@ -240,9 +240,10 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     """
     export_exiftool_path()
     _quiet_logging()
-    console = Console()
+    # Unwrapped: a line break inside a path makes it useless to a script, or to copy.
+    console = Console(soft_wrap=True)
     # Errors go to stderr, so `show --json | jq` never reads one as a line of the report.
-    errors = Console(stderr=True)
+    errors = Console(stderr=True, soft_wrap=True)
     image_files = _discover(errors, inputs, image_extensions, recursive=recursive, video=video)
     telemetry.note(photos=len(image_files))
     failed = False
@@ -264,7 +265,6 @@ def show(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
                         f"Could not read {image_file}: {problem}",
                         style="red",
                         markup=False,
-                        soft_wrap=True,
                     )
     except FileNotFoundError as exc:
         _stop_on_missing_file(errors, exc)
@@ -437,8 +437,9 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     """
     export_exiftool_path()
     _quiet_logging()
-    console = Console()
-    errors = Console(stderr=True)
+    # Unwrapped, as in show.
+    console = Console(soft_wrap=True)
+    errors = Console(stderr=True, soft_wrap=True)
     try:
         fields = to_extra_fields(copyright_config)
     except FieldError as exc:

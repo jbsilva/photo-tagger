@@ -81,9 +81,10 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
     an optional ``--report`` naming every keyword that was dropped and why.
     """
     export_exiftool_path()
-    console = Console()
+    # Unwrapped: a line break inside a path makes it useless to a script, or to copy.
+    console = Console(soft_wrap=True)
     # Errors to stderr, as in show and set, so a script that reads the output never takes one in.
-    errors = Console(stderr=True)
+    errors = Console(stderr=True, soft_wrap=True)
     if not inputs and from_export is None:
         logger.error("vocabulary_no_source")
         errors.print("[red]Pass --input/-i and/or --from-export to build a vocabulary.[/red]")
