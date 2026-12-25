@@ -77,6 +77,31 @@ def test_a_greek_letter_in_a_camera_or_unit_name_is_no_foreign_word() -> None:
     assert finding.terms == [logos]
 
 
+@pytest.mark.parametrize(
+    "title",
+    ["7\u03b1 Camera Body", "A Mesh of 50 \u03bcm Steel"],
+    ids=["a digit before it", "a Latin letter after it"],
+)
+def test_one_neighbor_makes_a_greek_letter_a_symbol(title: str) -> None:
+    """The letter is part of a name or a unit when one side of it is, at the start of a text too."""
+    assert find_foreign_script([title]) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "term"),
+    [
+        ("Route 7 \u03b1 4 on the Old Map", "\u03b1"),
+        ("House \u03b1\u03b27 on the Old Map", "\u03b1\u03b2"),
+    ],
+    ids=["a letter that stands alone", "a word against a digit"],
+)
+def test_other_greek_in_an_english_title_is_foreign(title: str, term: str) -> None:
+    """Only a single letter that touches a digit or a Latin letter is a symbol."""
+    finding = find_foreign_script([title])
+    assert finding is not None
+    assert finding.terms == [term]
+
+
 def test_accented_latin_is_not_a_foreign_script() -> None:
     """A language is not another script just because it uses diacritics."""
     assert find_foreign_script(["Café Terrace", "Ausstellung für Straßenfoto"]) is None
@@ -132,6 +157,13 @@ def test_a_long_word_in_capitals_is_no_abbreviation() -> None:
     assert finding.terms == ["SUNSET"]
 
 
+def test_the_shortest_word_and_the_longest_abbreviation_are_told_apart() -> None:
+    """Two small letters are a word; five capitals are still an abbreviation."""
+    finding = find_foreign_script(["Изба of UNHCR в лесу"])
+    assert finding is not None
+    assert finding.terms == ["of"]
+
+
 def test_an_accent_typed_apart_does_not_cut_a_letter_off_a_word() -> None:
     """Its first letter stood alone before the accent, and was dropped as an abbreviation."""
     finding = find_foreign_script(["Изба E\u0301cole в лесу"])
@@ -151,7 +183,7 @@ def test_abbreviations_alone_are_text_in_latin() -> None:
     """With no other script beside them they are the text: dropped, it read as one of no letters."""
     result = InferenceResult(title="HDMI", description="", keywords=["USB", "4K"])
 
-    assert scripts_in(result).keys() == {"LATIN"}
+    assert scripts_in(result) == {"LATIN": 8}
 
 
 def test_a_keyword_alone_can_raise_the_flag() -> None:
