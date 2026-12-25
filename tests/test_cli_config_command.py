@@ -176,6 +176,20 @@ def test_effective_settings_name_each_layer(
     assert "output.artist" not in rows
 
 
+def test_an_unusable_provider_takes_no_value_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The variables of the default provider do not apply, and showed as set to nothing."""
+    monkeypatch.setenv("LM_STUDIO_BASE_URL", "http://lan:1234/v1")
+    monkeypatch.setenv("LM_STUDIO_API_KEY", "sk-secret")
+
+    rows = _by_key(effective_settings({"provider": {"provider_name": "nope"}}))
+
+    assert rows["provider.provider_name"].problem is not None
+    for key in ("provider.api_base_url", "provider.api_key"):
+        assert (rows[key].value, rows[key].source) == (None, "default")
+
+
 def test_a_top_level_telemetry_switch_counts_as_the_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

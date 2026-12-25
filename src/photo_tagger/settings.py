@@ -775,7 +775,9 @@ def effective_settings(file_config: dict[str, Any]) -> list[EffectiveSetting]:
     merged = merge_env_overrides(file_config)
     problems = unusable_settings(merged)
     defaults = load_defaults(merged)
-    env_tables = env_config_overrides(provider_name=defaults.provider.provider_name)
+    # The provider that merge_env_overrides asked for, even an unusable one: the default takes its
+    # place in *defaults*, but not its variables, which would show here with no value.
+    env_tables = env_config_overrides(provider_name=file_provider(file_config))
     groups = {table: getattr(defaults, table) for table in CONFIG_TABLES if table != "copyright"}
     groups["copyright"] = defaults.output
     rows: list[EffectiveSetting] = []
