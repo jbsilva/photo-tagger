@@ -111,7 +111,7 @@ from photo_tagger.telemetry.facts import (
 )
 from photo_tagger.telemetry.state import (
     FIRST_RUN_NOTICE,
-    NOTICE_VERSION,
+    NOTICE_VERSIONS,
     first_run_notice,
     install_id,
     install_id_for_preview,
@@ -139,7 +139,7 @@ __all__ = [
     "EVENT_SESSION",
     "FIRST_RUN_NOTICE",
     "GUI_FEATURES",
-    "NOTICE_VERSION",
+    "NOTICE_VERSIONS",
     "OUTCOME_CANCELLED",
     "OUTCOME_EMPTY",
     "OUTCOME_FAILED",

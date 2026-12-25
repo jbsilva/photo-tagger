@@ -13,9 +13,9 @@ import re
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import fields, replace
+from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 from unittest.mock import patch
 
 import httpx2
@@ -264,7 +264,44 @@ def test_first_run_notice_returns_when_disclosure_version_changes(tmp_path: Path
     marker.write_text("", encoding="utf-8")  # what a v1 install left behind
     assert telemetry.first_run_notice() == telemetry.FIRST_RUN_NOTICE
     assert telemetry.first_run_notice() is None
-    assert marker.read_text(encoding="utf-8").strip() == str(telemetry.NOTICE_VERSION)
+    assert telemetry.notice_due() is False
+
+
+def test_an_upgrade_shows_the_notice_about_videos_on_the_command_line_only(tmp_path: Path) -> None:
+    """
+    An install that saw the notice of 0.11 sees it once more in the CLI, which reports videos now.
+
+    The window does not, so it does not open its dialog again.
+    """
+    state = tmp_path / "state" / "photo-tagger"
+    state.mkdir(parents=True)
+    for marker in ("telemetry-notice-shown", "telemetry-notice-shown-gui"):
+        (state / marker).write_text("3\n", encoding="utf-8")
+
+    assert telemetry.first_run_notice() == telemetry.FIRST_RUN_NOTICE
+    assert telemetry.first_run_notice() is None
+    assert telemetry.notice_due(interface="gui") is False
+
+
+def test_a_new_group_of_an_event_asks_for_a_new_notice_version() -> None:
+    """
+    A new group is a new kind of data: add it to the docs and raise NOTICE_VERSIONS, then here.
+
+    The page promises that the notice shows once more for it, and nothing else would remind us.
+    """
+    groups = {
+        spec.name
+        for event in (
+            telemetry.RunInfo,
+            telemetry.SessionInfo,
+            telemetry.CommandInfo,
+            telemetry.LaunchInfo,
+        )
+        for spec in fields(event)
+        if any(is_dataclass(kind) for kind in get_args(spec.type))
+    }
+
+    assert groups == {"settings", "setup", "gui", "review", "video", "display"}
 
 
 def test_first_run_notice_still_shows_when_marker_unwritable(

@@ -549,6 +549,7 @@ What is collected:
   paths they hold
 - which parts of your configuration differ from the defaults
 - per run: batch size, file types, duration, outcome counts, tokens, and model time
+- in the CLI, for videos: counts, and coarse ranges of their length and preparation time
 - in the GUI: how long the window is busy, in use, or idle
 - in the GUI: how many photos you edit before a save (counts only), and your screen size
 - the OS, CPU and GPU model names, core count, RAM, power source and battery level, locale, time

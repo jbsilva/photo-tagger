@@ -158,6 +158,8 @@ This file lists all notable changes to this project. The format follows the
   names a `.llamafile`, a `.pt` file given with its folder, and an alias such as `Qwen3.VL`.
 - Telemetry drops the organization of a fine-tuned model also behind a URL, a host, or a provider
   (`openai/ft:gpt-4o:my-org:...`). Only an id at the very start of `--model` lost it.
+- The telemetry notice of the CLI shows once more because 0.12.0 began to report videos (counts and
+  coarse length ranges). It is shorter and links to the full list.
 - Telemetry: a `watch` that an error or a closed `--json` reader ends after its first batch reports
   its session, as one that you stop does.
 - Ctrl-C while the CLI waits for a telemetry beacon no longer reports a finished run twice, and no

@@ -21,34 +21,29 @@ _INSTALL_ID_FILE = "install-id"
 _NOTICE_MARKER_FILE = "telemetry-notice-shown"
 
 
-# The GUI's own marker: its dialog lists more (idle time, screen size) and offers Turn It Off, so a
-# CLI user who later opens the window still sees it once.
+# The GUI's own marker: its dialog offers Turn It Off, so a CLI user who later opens the window
+# still sees it once.
 _GUI_NOTICE_MARKER_FILE = "telemetry-notice-shown-gui"
 
 
 _INSTALL_ID_LOCK = threading.Lock()
 
 
-# Bumped whenever the disclosure below materially changes (new data categories), so existing
-# installs see the updated notice once. v2: hardware and crash reports. v3: settings and features,
-# where the model server runs, power and battery, locale and time zone, and how long the GUI sits
-# idle.
-NOTICE_VERSION = 3
+# Raised when an interface sends a new kind of data, so existing installs see its notice once more.
+# One version per interface: a kind that only the CLI sends must not open the GUI's dialog again.
+# v2: hardware and crash reports. v3: settings and features, where the model server runs, power and
+# battery, locale and time zone, and how long the GUI sits idle. v4: videos, in the CLI only.
+NOTICE_VERSIONS: frozendict[str, int] = frozendict({"cli": 4, "gui": 3})
 
 
 # Shown once, to stderr, on the first run telemetry is active. Opt-out tools are expected to
 # disclose up front; this is that disclosure.
 FIRST_RUN_NOTICE = (
-    "photo-tagger sends anonymous usage stats to guide development: the settings and features you "
-    "use (as switches, counts, and mode names, never the text or paths in them), the model and "
-    "where its server runs (local, your network, or which public service), batch size, file "
-    "types, timing, outcomes, OS, CPU/GPU, RAM, power source and battery level, locale, and time "
-    "zone, plus crash reports (error "
-    "type and stack trace, code locations only).\n"
-    "No photos, paths, filenames, tags, titles, descriptions, prompts, URLs, error messages, or "
-    "personal data are ever sent. Details: https://docs.tagger.photo/telemetry/\n"
-    "Turn it off with --no-telemetry, PHOTO_TAGGER_TELEMETRY=0, or [telemetry] enabled = false "
-    "in your config."
+    "photo-tagger sends anonymous usage stats and crash reports. They show what to fix and improve "
+    "first, so it works better for the way you use it.\n"
+    "Your photos, file names, and anything you write are never sent.\n"
+    "Details: https://docs.tagger.photo/telemetry/\n"
+    "Turn it off: photo-tagger telemetry off"
 )
 
 
@@ -136,21 +131,22 @@ def _notice_marker(interface: str) -> Path:
 def notice_due(*, interface: str = "cli") -> bool:
     """Say whether *interface* has yet to show the current notice, without marking it shown."""
     try:
-        return _notice_marker(interface).read_text(encoding="utf-8").strip() != str(NOTICE_VERSION)
+        shown = _notice_marker(interface).read_text(encoding="utf-8").strip()
     # A garbled marker (not UTF-8) shows the notice again rather than stopping the run.
     except OSError, ValueError:
         return True
+    return shown != str(NOTICE_VERSIONS[interface])
 
 
 def first_run_notice(*, interface: str = "cli") -> str | None:
     """
     Return :data:`FIRST_RUN_NOTICE` the first time telemetry is active, else ``None``.
 
-    A marker file records the :data:`NOTICE_VERSION` that has been shown, so the notice appears once
-    per disclosure version: when new data categories are added, existing installs see the updated
-    text once too. The marker is written before returning, so two calls in one process do not both
-    show it. If the marker cannot be written the notice may reappear on a later run, which is
-    harmless.
+    A marker file records which of :data:`NOTICE_VERSIONS` has been shown, so the notice appears
+    once per disclosure version: when new data categories are added, existing installs see it
+    once more. The marker is written before returning, so two calls in one process do
+    not both show it. If the marker cannot be written the notice may reappear on a later run, which
+    is harmless.
     """
     if not notice_due(interface=interface):
         return None
@@ -167,6 +163,6 @@ def mark_notice_shown(*, interface: str = "cli") -> None:
     as if it had been.
     """
     try:
-        write_text_atomic(_notice_marker(interface), f"{NOTICE_VERSION}\n")
+        write_text_atomic(_notice_marker(interface), f"{NOTICE_VERSIONS[interface]}\n")
     except OSError as exc:
         logger.debug("telemetry_notice_marker_failed", error=str(exc))

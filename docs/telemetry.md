@@ -300,9 +300,10 @@ it exits, and Ctrl-C ends that wait. The GUI waits in the same way when its wind
 
 ## The first-run notice
 
-The first time telemetry is active, photo-tagger prints a notice that tells what is collected and
+The first time telemetry is active, the CLI prints a short notice that links to this page and says
 how to turn it off. The GUI shows a dialog with a **Turn It Off** button. After that, it stays
-quiet. When a release adds a new kind of data, the notice shows once more.
+quiet. When a release makes the CLI or the GUI send a new kind of data, the notice shows once more
+there.
 
 ## How to disable it
 
