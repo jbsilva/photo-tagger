@@ -35,6 +35,7 @@ DEFAULT_CACHE_FILE = APP_DIR / "cache.sqlite"
 DEFAULT_VOCABULARY_FILE = APP_DIR / "vocabulary.txt"
 
 DOCS_URL = "https://docs.tagger.photo/"
+TELEMETRY_DOCS_URL = f"{DOCS_URL}telemetry/"
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1

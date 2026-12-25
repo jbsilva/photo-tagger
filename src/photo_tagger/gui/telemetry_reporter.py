@@ -10,12 +10,13 @@ lazy from collections.abc import Callable, Iterable, Mapping
 
 from loguru import logger
 from PySide6 import __version__ as pyside_version
-from PySide6.QtCore import Qt, qVersion
+from PySide6.QtCore import Qt, QUrl, qVersion
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QMessageBox, QWidget
 
 from photo_tagger import i18n, telemetry
 from photo_tagger.config_file import config_file_kind
-from photo_tagger.gui.common import VIEW_LIST, VIEW_TREE
+from photo_tagger.gui.common import TELEMETRY_DOCS_URL, VIEW_LIST, VIEW_TREE
 from photo_tagger.gui.widgets import InputWatcher
 from photo_tagger.gui_state.runs import WatchSettings
 from photo_tagger.gui_state.usage import (
@@ -153,18 +154,25 @@ class GuiTelemetryReporter:
         box = QMessageBox(self._parent)
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle(_("Anonymous usage telemetry"))
-        box.setText(_("Photo Tagger sends anonymous usage stats to guide development."))
+        box.setText(_("Help improve Photo Tagger?"))
         box.setInformativeText(
             _(
-                "It sends the settings and features you use, how runs go, your system, and crash "
-                "reports. It never sends your photos, file names, or anything you write.\n\n"
-                "You can turn this off now, or anytime from Settings > Send Anonymous Telemetry.",
+                "Photo Tagger sends anonymous usage stats and crash reports. They show what to fix "
+                "and improve first, so the app works better for the way you use it.\n\n"
+                "Your photos, file names, and anything you write are never sent. You can change "
+                "this anytime in Settings.",
             ),
         )
         keep = box.addButton(_("Keep Enabled"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(_("Turn It Off"), QMessageBox.ButtonRole.RejectRole)
+        # A button and not a link in the text: the native alert of macOS shows plain text only.
+        details = box.addButton(_("Show Details"), QMessageBox.ButtonRole.HelpRole)
         box.setDefaultButton(keep)
         box.exec()
+        while box.clickedButton() is details:
+            # A look at the page is no answer, but every button closes the box.
+            QDesktopServices.openUrl(QUrl(TELEMETRY_DOCS_URL))
+            box.exec()
         # Only now: until the dialog is closed, the notice has not been seen.
         telemetry.mark_notice_shown(interface="gui")
         if box.clickedButton() is not keep:

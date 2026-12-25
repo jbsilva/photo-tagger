@@ -742,9 +742,9 @@ For the full set of flags, for example date-range filters and logging, use the
 ### Telemetry
 
 The GUI sends the same anonymous usage beacons as the CLI. See [Telemetry](../telemetry.md). The
-first time telemetry is active, the GUI shows a dialog that tells what it sends. Press **Turn It
-Off** there to stop it. Later, use **Settings > Send Anonymous Telemetry** to turn it on or off. The
-GUI keeps the choice for the next launch.
+first time telemetry is active, the GUI shows a short dialog. Press **Show Details** there to read
+what it sends, or **Turn It Off** to stop it. Later, use **Settings > Send Anonymous Telemetry** to
+turn it on or off. The GUI keeps the choice for the next launch.
 
 ### The Help menu
 

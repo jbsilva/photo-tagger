@@ -48,6 +48,7 @@ from gui_helpers import (
     _unwrapped,
     _use_services,
 )
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QFormLayout,
@@ -966,6 +967,29 @@ def test_the_telemetry_notice_counts_as_shown_only_once_its_dialog_closed(
 
     assert due_while_open == [True]
     assert telemetry.notice_due(interface="gui") is False
+
+
+def test_the_telemetry_notice_opens_the_page_that_names_what_is_sent(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A look at the page is no answer: the dialog comes back, and only then is it decided."""
+    answers = ["Show Details", "Keep Enabled"]
+    pages: list[str] = []
+
+    def press(box: QMessageBox) -> None:
+        label = answers.pop(0)
+        next(button for button in box.buttons() if button.text() == label).click()
+
+    monkeypatch.setattr(QMessageBox, "exec", press)
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: pages.append(url.toString()))
+    choice = telemetry.read_gui_pref()
+
+    window.maybe_show_telemetry_notice()
+
+    assert pages == ["https://docs.tagger.photo/telemetry/"]
+    assert answers == []
+    assert telemetry.read_gui_pref() == choice  # nothing was turned off
 
 
 def test_a_saved_sound_survives_while_alerts_are_off(

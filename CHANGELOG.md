@@ -19,6 +19,8 @@ This file lists all notable changes to this project. The format follows the
   and other packages that nothing here uses. `--otel` now fails without the `[otel]` extra.
 - `--vocabulary` files a keyword that the file lacks under its nearest parent that the file has. It
   kept the model's own parents, so a new species started a second tree beside the catalog's.
+- GUI: the telemetry dialog is shorter and says what the stats are for. **Show Details** opens the
+  page that lists every field.
 
 ### Fixed
 
