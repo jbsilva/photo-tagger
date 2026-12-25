@@ -3,7 +3,7 @@
 """The Tools > Build Vocabulary dialog and the background build it runs."""
 
 from pathlib import Path
-lazy from collections.abc import Callable
+lazy from collections.abc import Callable, Iterable
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photo_tagger.config import DEFAULT_RETRIES
+from photo_tagger.config import DEFAULT_RETRIES, expand_tilde
 from photo_tagger.gui.common import CLOSE_LABEL, DEFAULT_VOCABULARY_FILE
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import blurb, button_row, hint_label, path_row
@@ -35,6 +35,15 @@ lazy from photo_tagger.gui_state.connection import Connection
 # How long closing the window waits for a build before detaching it. A build has no stop hook at
 # all: its model calls run to completion.
 _STOP_TIMEOUT_MS = 3000
+
+
+def _file_state(file: Path) -> tuple[int, ...] | None:
+    """Return what tells *file* and its contents from any other, or None when it is not there."""
+    try:
+        stat = file.stat()
+    except OSError:
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
 
 
 class VocabularyBuilderDialog(QDialog):
@@ -75,6 +84,9 @@ class VocabularyBuilderDialog(QDialog):
         self._job = WorkerRunner[VocabularyBuildWorker](self)
         # Where the build last wrote, so a finished one can offer to use it.
         self._built: Path | None = None
+        # The files picked in the system's save dialog, which asked about replacing them itself,
+        # each as it was then: the user may edit or create one before the build.
+        self._picked: dict[Path, tuple[int, ...] | None] = {}
         self._closing = False
         self.setWindowTitle(_("Build a vocabulary"))
         self.setMinimumWidth(660)
@@ -249,6 +261,7 @@ class VocabularyBuilderDialog(QDialog):
             _("Keyword files (*.txt);;All files (*)"),
         )
         if chosen:
+            self._picked[Path(chosen)] = _file_state(Path(chosen))
             self._output.setText(chosen)
 
     def _choose_drop_report(self) -> None:
@@ -260,7 +273,32 @@ class VocabularyBuilderDialog(QDialog):
             _("CSV files (*.csv);;All files (*)"),
         )
         if chosen:
+            self._picked[Path(chosen)] = _file_state(Path(chosen))
             self._report.setText(chosen)
+
+    def _may_replace(self, files: Iterable[Path]) -> bool:
+        """
+        Ask before each of *files* the build would replace; False as soon as one answer is no.
+
+        A file from the save dialog was asked about there, unless it changed since.
+        """
+        return all(
+            not file.is_file()
+            or self._picked.get(file) == _file_state(file)
+            or self._confirm_replace(file)
+            for file in files
+        )
+
+    def _confirm_replace(self, file: Path) -> bool:
+        """Ask before a build writes over *file*, which the user may have edited by hand."""
+        reply = QMessageBox.question(
+            self,
+            _("Replace the file?"),
+            _("Replace {name}? Edits made in it are lost.").format(name=file.name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _start(self) -> None:
         """Read the dialog's choices and run the build on a background thread."""
@@ -272,13 +310,18 @@ class VocabularyBuilderDialog(QDialog):
         # puzzle, and the worker takes twelve arguments already.
         export_text = self._export.text().strip()
         report_text = self._report.text().strip()
-        export = Path(export_text) if export_text else None
+        export = expand_tilde(export_text) if export_text else None
+        report = expand_tilde(report_text) if report_text else None
         if not paths and export is None:
             self._status.setText(
                 _("Pick a source: the photos in the list, a keyword export, or both."),
             )
             return
-        output = Path(self._output.text().strip() or str(DEFAULT_VOCABULARY_FILE))
+        output = expand_tilde(self._output.text().strip() or DEFAULT_VOCABULARY_FILE)
+        if not self._may_replace([output, report] if report else [output]):
+            return
+        # The answers cover this build only: the user may edit the file before the next one.
+        self._picked.clear()
         try:
             output.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -299,7 +342,7 @@ class VocabularyBuilderDialog(QDialog):
                 fold_plurals=folds_plurals(self._output_language()),
             ),
             flat=self._flat.isChecked(),
-            report_file=Path(report_text) if report_text else None,
+            report_file=report,
             organize_workers=self._organize_workers.value(),
             provider=connection.provider if self._organize.isChecked() else None,
             model=connection.model,

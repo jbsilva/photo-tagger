@@ -25,12 +25,14 @@ from PySide6.QtCore import Qt, QThread
 from PySide6.QtWidgets import (
     QApplication,
     QLineEdit,
+    QMessageBox,
 )
 
 from photo_tagger import gui
 from photo_tagger.gui import (
     select_menu,
 )
+from photo_tagger.gui.vocabulary_builder import VocabularyBuilderDialog
 from photo_tagger.gui_state.selection import (
     TaggedCriterion,
 )
@@ -317,6 +319,118 @@ def test_starting_a_build_uses_the_dialog_settings(
     assert req.photo_paths == (photo,)
     assert req.provider_name is None  # organizing was left off
     assert not window._builder_dialog._button.isEnabled()  # noqa: SLF001
+
+
+def _builder_on_an_export(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    answer: str,
+) -> tuple[VocabularyBuilderDialog, list[str]]:
+    """Point the builder at a keyword export; return it and the questions it asks from then on."""
+    asked: list[str] = []
+
+    def ask(*args: object, **_kwargs: object) -> object:
+        asked.append(str(args[2]))
+        return getattr(QMessageBox.StandardButton, answer)
+
+    monkeypatch.setattr(QMessageBox, "question", ask)
+    monkeypatch.setattr(QThread, "start", lambda *_a, **_k: None)
+    export = tmp_path / "export.txt"
+    export.write_text("Bird\n", encoding="utf-8")
+    dialog = window._builder_dialog  # noqa: SLF001
+    dialog._from_photos.setChecked(False)  # noqa: SLF001
+    dialog._export.setText(str(export))  # noqa: SLF001
+    dialog._output.setText(str(tmp_path / "new.txt"))  # noqa: SLF001
+    return dialog, asked
+
+
+def _pick_in_save_dialog(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    """Answer the system's save dialog, which asks about replacing on its own, with *path*."""
+    picker = SimpleNamespace(getSaveFileName=lambda *_a, **_k: (str(path), ""))
+    monkeypatch.setattr("photo_tagger.gui.vocabulary_builder.QFileDialog", picker)
+
+
+@pytest.mark.parametrize("field", ["_output", "_report"])
+@pytest.mark.parametrize("folder", ["{tmp}", "~"], ids=["absolute", "home"])
+def test_a_build_asks_before_it_replaces_a_file(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+    folder: str,
+) -> None:
+    """The file is meant to be edited by hand, so a second build must not wipe it in silence."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    curated = tmp_path / "curated.txt"
+    curated.write_text("Animal|Bird|Osprey\n", encoding="utf-8")
+    dialog, asked = _builder_on_an_export(window, tmp_path, monkeypatch, answer="No")
+    getattr(dialog, field).setText(f"{folder.format(tmp=tmp_path)}/curated.txt")
+
+    dialog._start()  # noqa: SLF001
+
+    assert len(asked) == 1
+    assert "curated.txt" in asked[0]
+    assert dialog._job.thread is None  # noqa: SLF001
+    assert curated.read_text(encoding="utf-8") == "Animal|Bird|Osprey\n"
+
+
+def test_a_build_into_a_new_file_asks_nothing(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """There is nothing to lose, so there is nothing to ask."""
+    dialog, asked = _builder_on_an_export(window, tmp_path, monkeypatch, answer="No")
+
+    dialog._start()  # noqa: SLF001
+
+    assert asked == []
+    assert dialog._job.worker is not None  # noqa: SLF001
+
+
+def test_a_file_picked_in_the_save_dialog_is_asked_about_once(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The system's dialog asked already; that answer covers one build, not every later one."""
+    curated = tmp_path / "curated.txt"
+    curated.write_text("Osprey\n", encoding="utf-8")
+    dialog, asked = _builder_on_an_export(window, tmp_path, monkeypatch, answer="Yes")
+    _pick_in_save_dialog(monkeypatch, curated)
+    dialog._choose_vocabulary_output()  # noqa: SLF001
+
+    dialog._start()  # noqa: SLF001
+    assert asked == []
+    dialog._on_finished()  # noqa: SLF001 - the build is over
+
+    dialog._start()  # noqa: SLF001
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize("before", ["Osprey\n", None], ids=["edited", "created"])
+def test_a_file_changed_since_the_save_dialog_is_asked_about(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before: str | None,
+) -> None:
+    """The system's dialog asked about the file as it was then, or not at all about a new one."""
+    curated = tmp_path / "curated.txt"
+    if before is not None:
+        curated.write_text(before, encoding="utf-8")
+    dialog, asked = _builder_on_an_export(window, tmp_path, monkeypatch, answer="No")
+    _pick_in_save_dialog(monkeypatch, curated)
+    dialog._choose_vocabulary_output()  # noqa: SLF001
+    curated.write_text("Osprey\nRed Kite\n", encoding="utf-8")
+
+    dialog._start()  # noqa: SLF001
+
+    assert len(asked) == 1
+    assert dialog._job.thread is None  # noqa: SLF001
 
 
 def test_window_reads_the_image_size_from_the_config(
