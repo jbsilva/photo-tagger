@@ -1,7 +1,7 @@
 """Generate runs: their options, the extra passes, and the status-bar lines about them."""
 
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Iterable, Mapping
+lazy from collections.abc import Collection, Iterable, Mapping
 lazy from pathlib import Path
 
 from photo_tagger.cache import (
@@ -168,20 +168,14 @@ class WatchMemory:
         self._cache: InferenceCache | None = None
         self._namespace = ""
 
-    def lend(
-        self,
-        paths: Iterable[Path],
-        *,
-        namespace: str | None,
-    ) -> tuple[tuple[Path, ...], InferenceCache | None]:
+    def lend(self, *, namespace: str | None) -> tuple[tuple[Path, ...], InferenceCache | None]:
         """
-        Return the photos before *paths* and the cache to lend their batch, then remember *paths*.
+        Return the photos of the batches before this one, and the cache to lend it.
 
         *namespace* is None for a batch that has a cache file, or that skips the cache. Another
         namespace than the last batch's (a new model, prompt, or vocabulary) starts a new cache.
         """
         earlier = self._earlier.snapshot()
-        self._earlier.add(paths)
         if namespace is None:
             return earlier, None
         if self._cache is None or namespace != self._namespace:
@@ -189,6 +183,14 @@ class WatchMemory:
             self._cache = open_memory_cache(namespace)
             self._namespace = namespace
         return earlier, self._cache
+
+    def remember(self, batch: Iterable[Path], *, failed: Collection[Path]) -> None:
+        """
+        Add the photos of a batch that ended to the ones lent to the next.
+
+        A photo in *failed* comes back, so the partner whose answer it replays is kept for it.
+        """
+        self._earlier.add(batch, failed=failed)
 
     def close(self) -> None:
         """

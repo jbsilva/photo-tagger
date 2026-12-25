@@ -3,11 +3,13 @@
 
 import os
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fakes import fake_agent
 
 
 pytest.importorskip("PySide6")
@@ -22,6 +24,7 @@ from gui_helpers import (
     _FakeScanThread,
     _gated_agent,
     _jpeg,
+    _patch_gui,
     _pump_until,
     _run_undo,
     _save_two_photos,
@@ -42,12 +45,14 @@ from PySide6.QtWidgets import (
 
 from photo_tagger import gui
 from photo_tagger.cache import open_memory_cache
+from photo_tagger.errors import PromptFileError, ProviderError
 from photo_tagger.gui import (
     workers,
 )
 from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui_state.items import (
     FAILED,
+    PENDING,
     READY,
     SAVED,
     WORKING,
@@ -63,6 +68,7 @@ from photo_tagger.gui_state.usage import (
     TRIGGER_WATCH,
 )
 from photo_tagger.settings import load_defaults
+from photo_tagger.watch import PhotoRetries
 
 
 # Each test process opens a Qt app that talks to the window server, so several in parallel stall
@@ -332,6 +338,99 @@ def test_text_typed_on_a_queued_photo_survives_its_watch_batch(
 
     assert (item.title, item.description) == ("Grandma's 80th birthday", "D")
     assert written.get("title") == ("Grandma's 80th birthday" if save else None)
+
+
+def _failing_watch(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[PhotoItem, threading.Event, dict[str, object]]:
+    """
+    Run a saving watch over one photo with the model server down, until its batch is over.
+
+    Returns the photo, the event that brings the server back, and what is written then.
+    """
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _stub_save_helper(monkeypatch)
+    written = _capture_write(monkeypatch)
+    server_up = threading.Event()
+
+    def build(*_args: object, **_kwargs: object) -> object:
+        if not server_up.is_set():
+            message = "the server is down"
+            raise ProviderError(message)
+        return fake_agent()
+
+    _use_services(window, replace(_stub_generation(monkeypatch), create_agent=build))
+    window.runs._pass_timer.setInterval(0)  # noqa: SLF001 - no pause before the retry pass
+    window._watch._retries = PhotoRetries(delay_seconds=0.2)  # noqa: SLF001
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg", save=True)  # noqa: SLF001
+    window._watch._on_batch([photo])  # noqa: SLF001
+    _pump_until(lambda: not window.runs.busy())
+    item = window._items[str(photo)]  # noqa: SLF001
+    assert item.status == FAILED
+    return item, server_up, written
+
+
+def test_a_watch_generates_and_saves_a_failed_photo_once_the_server_is_back(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nobody is there to press Retry Failed, and the CLI's watch tries again too."""
+    item, server_up, written = _failing_watch(window, tmp_path, monkeypatch)
+
+    server_up.set()
+    _pump_until(lambda: item.status == SAVED and not window.runs.busy())
+    window._watch._settings = None  # noqa: SLF001
+
+    assert written["title"] == "T"
+
+
+@pytest.mark.parametrize("end", ["removed", "stopped"])
+def test_a_failed_photo_is_not_tried_again_once_it_is_removed_or_the_watch_stops(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+) -> None:
+    """A retry must not bring back what the user took off the list, or outlive its watch."""
+    item, server_up, written = _failing_watch(window, tmp_path, monkeypatch)
+    server_up.set()
+    if end == "removed":
+        window.library.clear()
+    else:
+        window._watch.stop()  # noqa: SLF001
+
+    deadline = time.monotonic() + 0.5  # well past the wait of 0.2 s
+    _pump_until(lambda: time.monotonic() > deadline)
+    window._watch._settings = None  # noqa: SLF001
+
+    assert not window.runs.busy()
+    assert item.status == FAILED
+    assert written == {}
+    assert len(window._items) == (0 if end == "removed" else 1)  # noqa: SLF001
+
+
+def test_a_watch_does_not_try_again_what_failed_in_a_batch_the_user_cancelled(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancel stops the batch for good; the watch goes on with the photos that land later."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": photo})
+    window._items[str(photo)].status = FAILED  # noqa: SLF001
+    window._watch._settings = WatchSettings(folders=(tmp_path,), extensions="jpg")  # noqa: SLF001
+    window._watch.pairing_for(TRIGGER_WATCH, [photo], namespace=None)  # noqa: SLF001
+    window.runs._cancelling = True  # noqa: SLF001
+
+    window.runs._on_generate_finished()  # noqa: SLF001
+    window._watch._settings = None  # noqa: SLF001
+
+    assert window._watch._retries.seconds_to_next() is None  # noqa: SLF001
 
 
 def test_watching_can_save_without_reviewing(
@@ -688,6 +787,47 @@ def test_a_watch_is_warned_once_about_a_file_it_cannot_read(
         w.close()
 
 
+@pytest.mark.parametrize("status", [PENDING, FAILED], ids=["new", "retry"])
+def test_a_watch_batch_that_could_not_start_is_offered_again(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+) -> None:
+    """A prompt file on a share that was down for a moment cost its photos every later try."""
+    share_up = threading.Event()
+
+    def read_prompt(_file: object) -> str:
+        if not share_up.is_set():
+            message = "the share is down"
+            raise PromptFileError(message)
+        return "Describe the photo."
+
+    _patch_gui(monkeypatch, "read_prompt_file", read_prompt)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: None)
+    _stub_reads(monkeypatch, keywords=[])
+    _use_services(window, _stub_generation(monkeypatch))
+    photo = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": photo})
+    item = window._items[str(photo)]  # noqa: SLF001
+    item.status = status
+    watch = window._watch  # noqa: SLF001
+    watch._retries = PhotoRetries(delay_seconds=0.05)  # noqa: SLF001
+    watch._settings = WatchSettings(folders=(tmp_path,))  # noqa: SLF001
+    if status == FAILED:
+        watch._retries.failed([photo])  # noqa: SLF001
+        time.sleep(0.1)  # past its wait
+    else:
+        watch._pending = [str(photo)]  # noqa: SLF001
+
+    watch.take_queued()
+    assert item.status == status
+
+    share_up.set()
+    _pump_until(lambda: item.status == READY and not window.runs.busy())
+    watch._settings = None  # noqa: SLF001
+
+
 def test_the_watch_dialog_will_not_save_without_generating(window: gui.MainWindow) -> None:
     """Save without Generate has nothing to save, so the box goes off and out of reach."""
     dialog = WatchDialog(window, recursive=False)
@@ -717,7 +857,9 @@ def test_a_watch_batch_borrows_the_watch_s_earlier_photos_and_cache(
             paths=[path],
         ).options
 
-    first, second = plan(TRIGGER_WATCH, jpeg), plan(TRIGGER_WATCH, raw)
+    first = plan(TRIGGER_WATCH, jpeg)
+    window._watch.batch_ended(cancelled=False)  # noqa: SLF001
+    second = plan(TRIGGER_WATCH, raw)
     manual = plan(TRIGGER_BATCH, raw)
     window._watch._memory.close()  # noqa: SLF001
 
@@ -729,7 +871,7 @@ def test_a_watch_batch_borrows_the_watch_s_earlier_photos_and_cache(
 
 def test_closing_the_window_closes_the_watch_cache(window: gui.MainWindow) -> None:
     """Close runs teardown, not stop: the in-memory cache of an active watch must close there."""
-    _earlier, cache = window._watch._memory.lend([Path("/a.jpg")], namespace="ns")  # noqa: SLF001
+    _earlier, cache = window._watch._memory.lend(namespace="ns")  # noqa: SLF001
     assert cache is not None
 
     window._watch.teardown()  # noqa: SLF001

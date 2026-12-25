@@ -297,6 +297,9 @@ This file lists all notable changes to this project. The format follows the
   sidecar of each one first, and froze meanwhile.
 - GUI: a click on the preview of a big RAW file no longer freezes the window until the photo viewer
   opens.
+- GUI: **Watch Folder** tries a photo whose generation failed again, after 5 minutes and then longer
+  waits, up to 8 times, as `watch` does. It gave up, and a saving watch never wrote the photo. It
+  also tries again when it could not read the prompt or vocabulary file.
 
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 

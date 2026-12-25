@@ -603,7 +603,7 @@ class RunCoordinator(QObject):
             # meanwhile goes ahead, as after a Cancel between the steps of a chain.
             self._chain.finish()
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self.after_run()
+            self.after_run(cancelled=True)
             return
         # Same as a finished generation: the alert is for the run nobody was watching. The save's
         # tally is the one to raise, for the generation that chained it too.
@@ -725,6 +725,8 @@ class RunCoordinator(QObject):
             if user_prompt is None:
                 if extra_pass is not None:
                     self._end_run_without_pass()
+                else:
+                    self._host.watch.retry_later(trigger, items)
                 return
             plan = self._generation_plan(
                 user_prompt,
@@ -1041,7 +1043,7 @@ class RunCoordinator(QObject):
             # more work on the batch the user just stopped. What the watch queued meanwhile is not.
             self._chain.finish()
             self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-            self.after_run()
+            self.after_run(cancelled=True)
             return
         self._after_generation()
 
@@ -1100,7 +1102,7 @@ class RunCoordinator(QObject):
         self.set_running(running=False)
         self.status.emit(_("Cancelled. Nothing else was generated or saved."))
         self._host.finish_run(telemetry.OUTCOME_CANCELLED)
-        self.after_run()
+        self.after_run(cancelled=True)
 
     def _start_extra_pass(self) -> bool:
         """
@@ -1247,8 +1249,13 @@ class RunCoordinator(QObject):
             edits=edits,
         )
 
-    def after_run(self) -> None:
-        """Hand the idle window on: held Live Photo clips go, then a waiting Generate or watch."""
+    def after_run(self, *, cancelled: bool = False) -> None:
+        """
+        Hand the idle window on: held Live Photo clips go, then a waiting Generate or watch.
+
+        *cancelled* says that the user stopped the run, so the watch does not retry its failures.
+        """
+        self._host.watch.batch_ended(cancelled=cancelled)
         self._host.library.take_held_clips()
         self.resume_after_live_check()
         self._host.watch.take_queued()

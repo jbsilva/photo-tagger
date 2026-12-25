@@ -12,7 +12,7 @@ still* before it is tagged, since a photo half-copied onto the disk is not a pho
 
 import time
 from dataclasses import dataclass, field
-lazy from collections.abc import Callable, Iterable, Iterator
+lazy from collections.abc import Callable, Collection, Iterable, Iterator
 lazy from pathlib import Path
 
 from loguru import logger
@@ -199,6 +199,76 @@ MAX_PHOTO_RETRIES = 8
 _LONGEST_RETRY_DELAY_SECONDS = 3600.0
 
 
+class PhotoRetries:
+    """
+    When a watch offers each photo that failed again, and how often it did.
+
+    One set of rules for both watches: the CLI's, inside :class:`watch_batches`, and the window's.
+    """
+
+    def __init__(self, delay_seconds: float = RETRY_DELAY_SECONDS) -> None:
+        """Start with no photo waiting; *delay_seconds* is the first wait."""
+        self._delay = delay_seconds
+        self._due: dict[Path, float] = {}
+        # How often each photo that failed in a batch was handed back.
+        self._tries: dict[Path, int] = {}
+
+    def later(self, paths: Iterable[Path]) -> None:
+        """Offer *paths* again after the first wait, and count no try: their batch never ran."""
+        self._due.update(dict.fromkeys(paths, time.monotonic() + self._delay))
+
+    def failed(self, paths: Iterable[Path]) -> list[Path]:
+        """
+        Offer *paths*, which failed inside a batch that ran, again later; return those given up.
+
+        Each photo waits longer after each failure, and after :data:`MAX_PHOTO_RETRIES` offers it is
+        not offered again.
+        """
+        clock = time.monotonic()
+        given_up: list[Path] = []
+        for path in paths:
+            earlier = self._tries.get(path, 0)
+            if earlier >= MAX_PHOTO_RETRIES:
+                given_up.append(path)
+                continue
+            self._tries[path] = earlier + 1
+            self._due[path] = clock + min(self._delay * 2**earlier, _LONGEST_RETRY_DELAY_SECONDS)
+        return given_up
+
+    def take_due(self) -> list[Path]:
+        """Return the photos whose wait is over; they wait no more, and keep their count."""
+        clock = time.monotonic()
+        ready = [path for path, due in self._due.items() if clock >= due]
+        for path in ready:
+            del self._due[path]
+        return ready
+
+    def seconds_to_next(self) -> float | None:
+        """Return how long until the next photo is due, or None when none waits."""
+        if not self._due:
+            return None
+        return max(0.0, min(self._due.values()) - time.monotonic())
+
+    def forget(self, paths: Iterable[Path]) -> None:
+        """Drop the wait and the count of *paths*: another photo has the name now."""
+        for path in paths:
+            self._due.pop(path, None)
+            self._tries.pop(path, None)
+
+    def forget_done(self, pending: Collection[Path] = ()) -> None:
+        """
+        Drop the count of each photo that neither waits for a retry nor is among *pending*.
+
+        It was tagged, given up, or deleted. Its count would grow the table for days, and count
+        against a new file of that name.
+        """
+        self._tries = {
+            path: count
+            for path, count in self._tries.items()
+            if path in self._due or path in pending
+        }
+
+
 class watch_batches:  # noqa: N801 - used like the generator function it replaced.
     """
     Yield each batch of new, finished photos found under *inputs*, forever.
@@ -236,10 +306,7 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
         """Set up the watch; nothing is read until the first batch is asked for."""
         self._state = _PollState()
         self._is_ready = is_ready
-        self._retry_at: dict[Path, float] = {}
-        self._retry_delay = retry_delay_seconds
-        # How often each photo that failed in a batch was handed back.
-        self._failures: dict[Path, int] = {}
+        self._retries = PhotoRetries(retry_delay_seconds)
         self._batches = self._poll(
             inputs,
             parse_extensions(image_extensions),
@@ -265,43 +332,18 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
         For a batch that could not run at all (a provider gone for a while): without this, its
         photos were never offered again for as long as the watch ran.
         """
-        due = time.monotonic() + self._retry_delay
-        self._retry_at.update(dict.fromkeys(paths, due))
+        self._retries.later(paths)
 
     def retry_failed(self, paths: Iterable[Path]) -> list[Path]:
-        """
-        Offer *paths*, which failed inside a batch that ran, again later; return those given up.
-
-        Each photo waits longer after each failure, and after :data:`MAX_PHOTO_RETRIES` offers it is
-        not offered again.
-        """
-        clock = time.monotonic()
-        given_up: list[Path] = []
-        for path in paths:
-            earlier = self._failures.get(path, 0)
-            if earlier >= MAX_PHOTO_RETRIES:
-                given_up.append(path)
-                continue
-            self._failures[path] = earlier + 1
-            delay = min(self._retry_delay * 2**earlier, _LONGEST_RETRY_DELAY_SECONDS)
-            self._retry_at[path] = clock + delay
-        return given_up
+        """Offer *paths* again later, as :meth:`PhotoRetries.failed` does; return those given up."""
+        return self._retries.failed(paths)
 
     def _release_due_retries(self) -> None:
         """Forget that the photos due for a retry were yielded, so this poll may find them."""
-        # A photo neither waiting for a retry nor settling again was tagged, given up, or deleted.
-        # Its count would grow the table for days, and count against a new file of that name.
-        self._failures = {
-            path: count
-            for path, count in self._failures.items()
-            if path in self._retry_at or path in self._state.fingerprints
-        }
-        clock = time.monotonic()
-        # A copy: a path that is due leaves the map inside the loop.
-        for path, due in self._retry_at.copy().items():
-            if clock >= due:
-                self._state.seen.pop(path, None)
-                del self._retry_at[path]
+        # A photo offered again settles first, and keeps its count until its batch.
+        self._retries.forget_done(self._state.fingerprints.keys())
+        for path in self._retries.take_due():
+            self._state.seen.pop(path, None)
 
     def _forget_replaced(self, listed: list[Path]) -> None:
         """
@@ -321,8 +363,7 @@ class watch_batches:  # noqa: N801 - used like the generator function it replace
             if path in state.missing and fingerprint != state.seen[path]:
                 logger.info("watch_file_replaced", file=str(path))
                 del state.seen[path]
-                self._retry_at.pop(path, None)
-                self._failures.pop(path, None)
+                self._retries.forget([path])
             else:
                 state.seen[path] = fingerprint
         state.missing = state.seen.keys() - found

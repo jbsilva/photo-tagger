@@ -9,6 +9,7 @@ from loguru import logger
 
 from photo_tagger.watch import (
     MAX_PHOTO_RETRIES,
+    PhotoRetries,
     _PollState,
     _settled_files,
     watch_batches,
@@ -79,25 +80,44 @@ def test_a_photo_handed_back_is_offered_again_after_the_delay(
 
 
 def test_a_photo_that_always_fails_waits_longer_each_time_and_is_then_given_up(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each try can be a paid model call, so a hopeless photo must not be tried for ever."""
     clock = 0.0
-    waits: list[float] = []
     monkeypatch.setattr("photo_tagger.watch.time.monotonic", lambda: clock)
-    photo = _make_photo(tmp_path / "a.jpg")
-    other = tmp_path / "b.jpg"
-    watcher = watch_batches([tmp_path], "jpg")
+    photo, other = Path("a.jpg"), Path("b.jpg")
+    retries = PhotoRetries()
+    waits: list[float | None] = []
 
     for _ in range(MAX_PHOTO_RETRIES):
-        assert watcher.retry_failed([photo]) == []
-        waits.append(watcher._retry_at[photo] - clock)  # noqa: SLF001
+        assert retries.failed([photo]) == []
+        waits.append(retries.seconds_to_next())
+        assert retries.take_due() == []
+        clock += waits[-1] or 0
+        assert retries.take_due() == [photo]
 
     assert waits == [300, 600, 1200, 2400, 3600, 3600, 3600, 3600]
     # One photo out of tries takes nothing from another.
-    assert watcher.retry_failed([photo, other]) == [photo]
-    assert watcher._retry_at[other] == 300  # noqa: PLR2004, SLF001 - the first wait
+    assert retries.failed([photo, other]) == [photo]
+    assert retries.seconds_to_next() == 300  # noqa: PLR2004 - the other's first wait
+
+
+def test_a_photo_that_no_longer_waits_starts_over_at_its_next_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It was tagged in between, so what failed before then says nothing about it now."""
+    monkeypatch.setattr("photo_tagger.watch.time.monotonic", lambda: 0.0)
+    tagged, waiting = Path("a.jpg"), Path("b.jpg")
+    retries = PhotoRetries(delay_seconds=0)
+    retries.failed([tagged])
+    assert retries.take_due() == [tagged]
+    retries.failed([waiting])
+
+    retries.forget_done()
+
+    assert retries.failed([waiting] * (MAX_PHOTO_RETRIES - 1)) == []
+    assert retries.failed([tagged] * MAX_PHOTO_RETRIES) == []
+    assert retries.failed([tagged, waiting]) == [tagged, waiting]
 
 
 def test_a_new_file_under_an_old_name_starts_with_all_its_retries(tmp_path: Path) -> None:
@@ -115,12 +135,12 @@ def test_a_new_file_under_an_old_name_starts_with_all_its_retries(tmp_path: Path
     assert watcher.retry_failed([photo]) == []
     assert next(watcher) == [photo]
     assert watcher.retry_failed([photo]) == []
-    assert watcher._failures == {photo: 2}  # noqa: SLF001 - counted across its own retries
+    assert watcher._retries._tries == {photo: 2}  # noqa: SLF001 - counted across its own retries
 
     assert next(watcher) == [photo]  # and this time it is tagged
     list(watcher)
 
-    assert watcher._failures == {}  # noqa: SLF001
+    assert watcher._retries._tries == {}  # noqa: SLF001
 
 
 def test_watch_waits_for_a_file_to_stop_changing(tmp_path: Path) -> None:
@@ -284,7 +304,7 @@ def test_a_new_photo_does_not_wait_out_the_retry_of_the_one_before_it(tmp_path: 
     watcher.retry_failed([photo])
 
     assert list(watcher) == [[photo]]
-    assert watcher._failures == {}  # noqa: SLF001 - or the new photo starts with fewer tries
+    assert watcher._retries._tries == {}  # noqa: SLF001 - or the new photo starts with fewer tries
 
 
 def test_a_new_photo_that_arrives_as_a_retry_falls_due_has_all_its_retries(
@@ -319,7 +339,7 @@ def test_a_new_photo_that_arrives_as_a_retry_falls_due_has_all_its_retries(
     watcher.retry_failed([photo])
 
     assert next(watcher) == [photo]
-    assert watcher._failures == {}  # noqa: SLF001 - or the new photo starts with fewer tries
+    assert watcher._retries._tries == {}  # noqa: SLF001 - or the new photo starts with fewer tries
 
 
 def test_watch_skips_a_file_that_vanishes_between_listing_and_stat(tmp_path: Path) -> None:

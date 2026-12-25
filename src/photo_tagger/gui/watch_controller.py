@@ -2,12 +2,13 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The folder watch behind Tools > Watch Folder: its worker, its queue, its pacer, its memory."""
 
+import math
 from dataclasses import replace
 lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 from loguru import logger
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 lazy from PySide6.QtWidgets import QWidget
 
@@ -16,8 +17,10 @@ from photo_tagger.gui.watch_dialog import WatchDialog
 from photo_tagger.gui.workers import WatchWorker
 from photo_tagger.gui_state.items import PENDING, PhotoItem
 from photo_tagger.gui_state.runs import (
+    RERUN_FAILED,
     WatchMemory,
     WatchSettings,
+    photos_for_pass,
     watch_kept_text,
     watch_status_text,
 )
@@ -25,6 +28,7 @@ from photo_tagger.gui_state.text import tooltip
 from photo_tagger.gui_state.usage import TRIGGER_WATCH
 from photo_tagger.i18n import _
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
+from photo_tagger.watch import PhotoRetries
 lazy from photo_tagger.cache import InferenceCache
 
 
@@ -41,12 +45,14 @@ class WatchController(QObject):
     callables its constructor takes, and asks it to generate with :attr:`generate_requested`. It
     reports a status line with :attr:`status` and the feature used with :attr:`used`. Photos that
     land while a run is in flight wait in a queue, which the window drains with :meth:`take_queued`
-    once that run is over.
+    once that run is over. A photo that failed joins them again after a while, as in the CLI's
+    watch; the window says when a batch is over with :meth:`batch_ended`, and when one could not
+    start with :meth:`retry_later`.
     """
 
     status = Signal(str)
     used = Signal(str)
-    generate_requested = Signal(object)  # list[PhotoItem]: the queued photos still pending
+    generate_requested = Signal(object)  # list[PhotoItem]: the queued photos still to generate
 
     def __init__(  # noqa: PLR0913 - each callable is one thing the watch asks the window for.
         self,
@@ -89,6 +95,12 @@ class WatchController(QObject):
         self._pacer: Pacer | None = None
         # The photos and answers one batch leaves to the next (see pairing_for).
         self._memory = WatchMemory()
+        # The batch being generated, and when each photo that failed in one gets its next try.
+        self._batch: list[Path] = []
+        self._retries = PhotoRetries()
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setSingleShot(True)
+        self._retry_timer.timeout.connect(self.take_queued)
         self._added = 0
         # Photos the watch added while a run was already in flight, generated when it frees up.
         self._pending: list[str] = []
@@ -137,6 +149,8 @@ class WatchController(QObject):
         self._reported = set()
         self._replaced = set()
         self._memory = WatchMemory()
+        self._batch = []
+        self._retries = PhotoRetries()
         worker = WatchWorker(settings)
         worker.batch.connect(self._on_batch)
         worker.finished.connect(self._on_finished)
@@ -183,7 +197,52 @@ class WatchController(QObject):
         """
         if trigger != TRIGGER_WATCH or self._settings is None:
             return (), None
-        return self._memory.lend(paths, namespace=namespace)
+        self._batch = paths
+        return self._memory.lend(namespace=namespace)
+
+    def batch_ended(self, *, cancelled: bool) -> None:
+        """
+        Remember the batch that just ended, if the watch had one, and what failed in it.
+
+        A photo that may still succeed gets another try after a while. Not one of a *cancelled*
+        batch: the user stopped it.
+        """
+        batch, self._batch = self._batch, []
+        if not batch or self._settings is None:
+            return
+        failed = [item.path for item in self._failed(batch)]
+        self._memory.remember(batch, failed=failed)
+        if not cancelled:
+            given_up = self._retries.failed(failed)
+            if len(failed) > len(given_up):
+                logger.info("gui_watch_will_retry_photos", photos=len(failed) - len(given_up))
+            if given_up:
+                names = [str(path) for path in given_up]
+                logger.warning("gui_watch_gave_up_on_photos", files=names)
+        self._retries.forget_done()
+
+    def retry_later(self, trigger: str, items: list[PhotoItem]) -> None:
+        """
+        Offer *items*, of a watch batch that could not start, again after a while.
+
+        The prompt or vocabulary file may be on a share that is down for a moment. As in the CLI,
+        this counts as no try.
+        """
+        if trigger != TRIGGER_WATCH or self._settings is None:
+            return
+        logger.info("gui_watch_will_retry_photos", photos=len(items))
+        self._retries.later(item.path for item in items)
+        self._start_retry_timer()
+
+    def _start_retry_timer(self) -> None:
+        """Wake up when the next photo is due, if one waits."""
+        if (seconds := self._retries.seconds_to_next()) is not None:
+            self._retry_timer.start(math.ceil(seconds * 1000))
+
+    def _failed(self, paths: list[Path]) -> list[PhotoItem]:
+        """Return the photos of *paths* still in the list that failed and may yet succeed."""
+        items = [item for path in paths if (item := self._photo(str(path))) is not None]
+        return photos_for_pass(RERUN_FAILED, items)
 
     def _on_batch(self, paths: list[Path]) -> None:
         """Add the photos a poll found and queue them for generation when asked to."""
@@ -199,6 +258,7 @@ class WatchController(QObject):
             if not paths:
                 return
             replaced = set()
+        self._retries.forget(replaced)
         kept = self._drop_replaced(sorted(replaced)) if replaced else []
         fresh = self._add_photos(list(paths), settings.extensions)
         if fresh:
@@ -220,11 +280,15 @@ class WatchController(QObject):
             # Draining the queue now would lose it: the window refuses to start a run mid-run.
             return
         queued, self._pending = self._pending, []
+        due = self._retries.take_due()
+        # Asked again now: the user may have removed or generated a photo while it waited. One that
+        # is due may never have had its first try (see retry_later).
         targets = [
             item
-            for key in dict.fromkeys(queued)
+            for key in dict.fromkeys([*queued, *map(str, due)])
             if (item := self._photo(key)) is not None and item.status == PENDING
         ]
+        targets += self._failed(due)
         if targets:
             self.generate_requested.emit(targets)
 
@@ -235,8 +299,8 @@ class WatchController(QObject):
         replaced, self._replaced = self._replaced, set()
         if replaced:
             self._on_batch(sorted(replaced))
-        if self._pending:
-            self._generate_queued()
+        self._generate_queued()
+        self._start_retry_timer()
 
     def _on_finished(self) -> None:
         """Clean up after a watch that ended on its own (an error, or a stop already asked for)."""
@@ -282,3 +346,4 @@ class WatchController(QObject):
         )
         # The window closing never runs stop(), which is the other place the cache is closed.
         self._memory.close()
+        self._retry_timer.stop()

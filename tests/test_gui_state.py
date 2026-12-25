@@ -4816,12 +4816,13 @@ def test_an_undo_under_a_hand_edit_is_dirty_until_the_photo_is_read() -> None:
 def test_watch_memory_lends_earlier_photos_and_one_cache_per_namespace() -> None:
     """A watch batch sees the photos before it, and shares a cache while the settings hold."""
     memory = WatchMemory()
-    jpeg, raw = Path("a/IMG_1.JPG"), Path("a/IMG_1.NEF")
+    jpeg = Path("a/IMG_1.JPG")
 
-    earlier, cache = memory.lend([jpeg], namespace="m1")
-    later, same = memory.lend([raw], namespace="m1")
-    _, renewed = memory.lend([Path("b.jpg")], namespace="m2")
-    _, none = memory.lend([Path("c.jpg")], namespace=None)  # a cache file, or no cache
+    earlier, cache = memory.lend(namespace="m1")
+    memory.remember([jpeg], failed=[])
+    later, same = memory.lend(namespace="m1")
+    _, renewed = memory.lend(namespace="m2")
+    _, none = memory.lend(namespace=None)  # a cache file, or no cache
     memory.close()
     memory.close()
 
@@ -4830,6 +4831,19 @@ def test_watch_memory_lends_earlier_photos_and_one_cache_per_namespace() -> None
     assert same is cache
     assert renewed is not cache
     assert none is None
+
+
+def test_watch_memory_keeps_the_partner_of_a_photo_that_failed() -> None:
+    """The watch tries the RAW again, and without its JPEG it would get a second answer."""
+    memory = WatchMemory()
+    jpeg, raw = Path("a/IMG_1.JPG"), Path("a/IMG_1.NEF")
+    memory.remember([jpeg], failed=[])
+
+    memory.remember([raw], failed=[raw])
+    assert jpeg in memory.lend(namespace=None)[0]
+
+    memory.remember([raw], failed=[])  # tagged at last: nothing waits for the pair
+    assert memory.lend(namespace=None)[0] == ()
 
 
 def test_cache_namespace_follows_only_the_settings_that_shape_an_answer() -> None:
