@@ -152,6 +152,12 @@ This file lists all notable changes to this project. The format follows the
   as an array, no longer appears in the warning or the usage error about it.
 - `photo-tagger telemetry preview` shows the whole beacon. It left out the hardware on a new install
   and the names of your config keys, flags, and environment variables.
+- A server address, a login, an email address, or a hexadecimal API key given as `--model` by
+  mistake reaches a telemetry beacon only as `redacted`. Models of `xai-org` keep their names.
+- Telemetry redacts every login in `--model`, also `org/user:password@4host` and `user@host`. It
+  names a `.llamafile`, a `.pt` file given with its folder, and an alias such as `Qwen3.VL`.
+- Telemetry drops the organization of a fine-tuned model also behind a URL, a host, or a provider
+  (`openai/ft:gpt-4o:my-org:...`). Only an id at the very start of `--model` lost it.
 - GUI: **Save Settings as Defaults** removes the API key of another provider from the config file,
   and says so. The key went to the new provider's server before.
 - GUI: settings are saved into the file that `$PHOTO_TAGGER_CONFIG` names also when it does not

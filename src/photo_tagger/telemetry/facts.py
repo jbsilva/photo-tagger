@@ -230,7 +230,17 @@ OTHER_LANGUAGE = "other"
 
 # A model id is a name the server chose, but some servers choose a file path (llama-server reports
 # its -m path unless --alias is set). Only the file name of such an id is sent.
-_MODEL_FILE_SUFFIXES = (".gguf", ".ggml", ".bin", ".safetensors", ".pt", ".pth", ".onnx", ".mlx")
+_MODEL_FILE_SUFFIXES = (
+    ".gguf",
+    ".ggml",
+    ".bin",
+    ".safetensors",
+    ".pt",
+    ".pth",
+    ".onnx",
+    ".mlx",
+    ".llamafile",
+)
 _WINDOWS_DRIVE = re.compile(r"^[a-z]:[\\/]", re.IGNORECASE)
 MAX_MODEL_CHARS = 100
 # The slashes in a model hub id such as "qwen/qwen3-vl-30b".
@@ -283,28 +293,76 @@ def language_label(language: str) -> str:
     return _LANGUAGE_BY_KEY.get(language.strip().casefold(), OTHER_LANGUAGE)
 
 
-# What a model name is replaced with when it looks like a key pasted into the wrong flag.
+# What a model name is replaced with when it looks like a key or an address in the wrong flag.
 REDACTED_MODEL = "redacted"
-# How provider keys and tokens start. No model id starts this way.
-_SECRET_PREFIXES = ("sk-", "rk-", "aiza", "hf_", "gsk_", "xai-", "ghp_", "github_pat_", "bearer ")
+# How provider keys and tokens start. No model id starts this way, but xAI's own models are in the
+# hub organization "xai-org".
+_SECRET_START = re.compile(
+    r"sk-|rk-|aiza|hf_|gsk_|xai-(?!org(?:/|$))|ghp_|github_pat_|bearer ",
+    re.IGNORECASE,
+)
 # A key is a long run of letters and digits in both cases with no separator, which no model id has:
 # ids break their words with "-", "_", ".", ":", or "/".
 _TOKEN_RUN = re.compile(r"[A-Za-z0-9]{24,}")
+# Some providers' keys are all hexadecimal digits, in one case. So is a digest, which says so. Not
+# \b: "_" is a word character, so with \b "key_" hid the key after it.
+_HEX_KEY = re.compile(
+    r"(?<!sha256[:_-])(?<![0-9a-z])[0-9a-f]{32,}(?![0-9a-z])",
+    re.IGNORECASE,
+)
+# Where a server is. A port has two digits or more, and a host name must end in letters:
+# qwen2.5vl:7b and phi3:3.8b are tags, not ports.
+_ADDRESS = re.compile(
+    r"^(?:(?:\d{1,3}\.){3}\d{1,3}\.?|\[[\da-f:.]+(?:%[\w.-]+)?\])(?::\d+)?$"
+    # IPv6 without brackets: two colons or more, and nothing but hexadecimal digits around them.
+    r"|^(?=[^:]*:[^:]*:)[\da-f:.]+(?:%[\w.-]+)?$"
+    r"|^(?:localhost|[\w.-]+\.[a-z]{2,})\.?:\d{2,5}$"
+    # A host of one word has the shape of a tag, so the number decides. A dated tag (2024, 2407,
+    # 0711, 1106) is no port that a model server listens on; 1234 is LM Studio's.
+    r"|^[\w-]+\.?:(?:1234|[3-9]\d{3}|[1-6]\d{4})$",
+    re.IGNORECASE,
+)
+# A host name with no port, such as gpu.example.com. A model file (gemma3.gguf) has the same shape.
+_HOST_NAME = re.compile(r"^[\w.-]+\.[a-z]{2,}\.?$", re.IGNORECASE)
+# ".pt" names a model file and Portugal's hosts: losing the name of a model beats naming a host.
+# ".vl" (vision language) ends an alias such as Qwen3.VL, and is no domain.
+_ENDINGS_OF_NO_HOST = (*(suffix for suffix in _MODEL_FILE_SUFFIXES if suffix != ".pt"), ".vl")
+# What follows the "@" of a model, where a login has its host: a digest, a quant (LM Studio adds
+# ":2" for a second copy), or what Vertex AI writes. Anything else can be a host.
+_DIGEST = r"sha256:[0-9a-f]+"
+_QUANT = r"(?:\d+bit|(?:i?q|b?f|fp|int)\d+(?:_[0-9a-z]{1,3})*)(?::\d)?"
+_MODEL_VERSION = re.compile(rf"{_DIGEST}|{_QUANT}|latest|default|\d{{3}}|\d{{8}}", re.IGNORECASE)
+# A colon before an "@" can end a user name, and then a password follows, which can hold any
+# character. Only a digest at the end is sure to be none, and the colon of a URL or a drive is
+# skipped (the "?+" never gives it back). A tag with a quant (llava:7b@q4) has the same shape.
+_LOGIN = re.compile(
+    rf"^(?:https?://|[a-z]:[\\/])?+[^:]*:.*@(?!{_DIGEST}\Z)",
+    re.IGNORECASE | re.DOTALL,
+)
+# No model id has one of these. A query does, and it can carry a key ("llava%3Fkey=...").
+_QUERY = re.compile(r"[?#&=]")
+# A query, looked for before a folder is cut off: a "/" in its value (a base64 key) would take the
+# "?" along, and leave the end of the key as the model. A folder can end in one of these, and one
+# that holds it elsewhere costs the name of the model, which beats sending a key.
+_QUERY_IN_PATH = re.compile(r"[?#&][^/\\]|=")
+# Where a fine-tuned id starts, also behind a host, a folder, or a provider ("openai/ft:...").
+_FINE_TUNED = re.compile(r"(?:^|[/\\:])ft:(.*)", re.IGNORECASE | re.DOTALL)
+
+
+def _unescaped(text: str) -> str:
+    """Return *text* with no %-escape left: one escaped twice hides a login or a folder too."""
+    while (plain := urllib.parse.unquote(text)) != text:
+        text = plain
+    return text.strip()
 
 
 def _looks_like_secret(name: str) -> bool:
     """
-    Say whether *name* is a key or a login rather than a model, which a beacon must never carry.
+    Say whether *name* holds a key, which a beacon must never carry.
 
-    A mistyped flag puts one there: ``--model sk-proj-...``, or ``--model user:pass@host:11434``.
+    A mistyped flag puts one there: ``--model sk-proj-...``.
     """
-    if name.casefold().startswith(_SECRET_PREFIXES):
-        return True
-    user, at, _host = name.partition("@")
-    if at and ":" in user and "/" not in name:
-        # user:password@host with no model after it (with one, model_label keeps the model). An LM
-        # Studio quant (qwen3-vl@q4_k_m) has no ":" before the "@", a digest (llava@sha256:...) has
-        # it after.
+    if _SECRET_START.match(name):
         return True
     return any(
         not run.isalpha() and not run.isdigit() and not run.islower() and not run.isupper()
@@ -312,45 +370,83 @@ def _looks_like_secret(name: str) -> bool:
     )
 
 
+def _is_login(label: str) -> bool:
+    """Say whether *label* is a login with no password (``user@host``) and not a model."""
+    org, _, model = label.rpartition("/")
+    _, at, version = model.partition("@")
+    return "@" in org or (bool(at) and _MODEL_VERSION.fullmatch(version) is None)
+
+
+def _names_a_key_or_server(part: str, *, in_folder: bool = False) -> bool:
+    """
+    Say whether *part*, one side of the slash in a model id, is a key or a host.
+
+    With *in_folder*, a path led to it, so "llava.pt" is a file there. "gpu.example.pt" is a host in
+    Portugal all the same.
+    """
+    if any(
+        (
+            _SECRET_START.match(part),
+            _HEX_KEY.search(part),
+            _ADDRESS.search(part),
+        ),
+    ):
+        return True
+    if in_folder and part.lower().endswith(".pt"):
+        part = part[: -len(".pt")]
+    return bool(_HOST_NAME.match(part)) and not part.lower().endswith(_ENDINGS_OF_NO_HOST)
+
+
 def model_label(model: str) -> str:
     """
     Return the model name a beacon may carry.
 
-    The name identifies the model, which is the point, but two kinds of id carry more. A path keeps
-    only its file name, since a folder can name the person. A fine-tuned OpenAI id
+    The name identifies the model, which is the point, but some ids carry more. A path keeps only
+    its file name, since a folder can name the person. A fine-tuned OpenAI id
     (``ft:base:org:suffix:id``) keeps only its base model, since the rest names the organization.
+    What can be a login with a password is redacted whole: losing the odd model name beats sending
+    a part of a password.
     """
-    name = model.strip()
-    if _looks_like_secret(name):
+    name = _unescaped(model)
+    # On the whole id, before anything is cut off: what is left of a password looks like a model.
+    # Of a URL, only the scheme is searched for a query here, and the rest below.
+    if (
+        _looks_like_secret(name)
+        or _LOGIN.match(name)
+        or _QUERY_IN_PATH.search(name.partition("://")[0])
+    ):
         return REDACTED_MODEL
-    if name.lower().startswith("ft:"):
-        parts = name.split(":")
-        base = parts[1] if len(parts) > 1 else ""
-        return ("ft:" + base)[:MAX_MODEL_CHARS]
-    if "://" in name:
-        # A URL: only its last path segment can be a model name; the host and any user:password
-        # before it name a server or carry a secret.
-        try:
-            path = urllib.parse.urlsplit(name).path
-        except ValueError:
-            # A host too broken to split ("http://[bad/llava"): the text after it is the path.
-            # A query or fragment can carry a key, so it goes first: a "/" inside it is no path.
-            rest = name.partition("://")[2].partition("?")[0].partition("#")[0]
-            path = rest.partition("/")[2]
-        segments = [part for part in path.split("/") if part]
-        name = segments[-1] if segments else ""
-    if "@" in name and "/" in name and name.index("@") < name.index("/"):
-        # user:secret@registry/model. An "@" after the slash, or with no slash at all, is part of
-        # the id: an LM Studio quant (qwen3-vl@q4_k_m) or a digest (llava@sha256:...).
-        # Credentials before the slash make what follows them a registry host, not a hub
-        # organization, so the host goes with them; a password can hold an "@" of its own.
-        name = name.partition("/")[2]
-    if _looks_like_path(name):
+    is_url = "://" in name
+    if is_url:
+        # Only the path can hold a model name: the host names a server, and the query can carry a
+        # key. Cut as typed, since an escaped "?" is part of a folder.
+        address = re.split(r"[?#]", model, maxsplit=1)[0].partition("://")[2]
+        if _QUERY_IN_PATH.search(_unescaped(address)):
+            return REDACTED_MODEL
+        name = _unescaped(address.partition("/")[2])
+    prefix = ""
+    if fine_tuned := _FINE_TUNED.search(name):
+        prefix, name = "ft:", fine_tuned[1].rstrip("/\\")
+        if "/" in name or "\\" in name:
+            # It names a folder, or its organization is in what follows the slash.
+            return REDACTED_MODEL
+        name = name.partition(":")[0]
+    elif is_url:
+        name = name.rstrip("/").rpartition("/")[2]
+    in_folder = _looks_like_path(name)
+    if in_folder:
         name = re.split(r"[\\/]", name.rstrip("/\\"))[-1]
     elif "/" in name and any(mark in name.split("/", 1)[0] for mark in ".:"):
         # registry.corp:5000/llava:latest: the first part is a host, not a hub organization.
         name = name.split("/", 1)[1]
-    return name[:MAX_MODEL_CHARS]
+    # Only now: a host or a folder in front of a model is gone, so what is left is all of the label.
+    if (
+        _QUERY.search(name)
+        or _is_login(name)
+        or any(_names_a_key_or_server(part, in_folder=in_folder) for part in name.split("/"))
+    ):
+        return REDACTED_MODEL
+    return (prefix + name)[:MAX_MODEL_CHARS]
 
 
 def _looks_like_path(name: str) -> bool:

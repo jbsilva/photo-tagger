@@ -189,6 +189,7 @@ linenums
 litellm
 LLAMACPP
 llamacpp
+llamafile
 llava
 LMSTUDIO
 lmstudio

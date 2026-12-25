@@ -265,6 +265,9 @@ def test_joined_sorts_and_drops_blanks_and_duplicates() -> None:
         ("  gemma3  ", "gemma3"),
         ("/Users/someone/models/qwen-mlx/", "qwen-mlx"),
         ("models/private/thing", "thing"),
+        (r"models\private/llava@q4", "llava@q4"),
+        (r"C:\models\llava@q4", "llava@q4"),
+        (r"C:\Users\someone\models/qwen3-vl@q4_k_m", "qwen3-vl@q4_k_m"),
         ("m" * 300, "m" * facts.MAX_MODEL_CHARS),
     ],
 )
@@ -456,10 +459,131 @@ def test_stack_frames_keep_functions_and_lines_only() -> None:
         "Bearer abc.def",
         "user:hunter2@lan-box:11434",
         "Q7xLm2Rp9TzK4vWn8YbH3cJd6FsA",  # cspell:disable-line
+        # A key in one case only: Azure OpenAI uses 32 hexadecimal digits, Together AI 64.
+        "0123456789abcdef" * 2,
+        "0123456789ABCDEF" * 2,
+        "0123456789abcdef" * 4,
+        # The address of the server, meant for --url.
+        "gpu.smith-family.com:11434",
+        "lan-box.corp:11434",
+        "192.168.1.20:1234",
+        "192.168.1.20",
+        "[fe80::1]:11434",
+        "localhost:1234",
+        "user@lan-box:11434",
+        "user@192.168.1.20",
+        "julio@example.com",
+        # The same behind a slash, or behind a word and an underscore.
+        "https://api.example.com/v1/" + "0123456789abcdef" * 2,
+        "https://api.example.com/julio@example.com",
+        "org/" + "0123456789abcdef" * 2,
+        "key_" + "0123456789abcdef" * 2,
+        "https://api.example.com/v1/sk-proj-abc_def-123",
+        "openai/sk-proj-abc_def-123",
+        # A host with no port, one with a trailing dot, and IPv6 without brackets.
+        "gpu.example.com",
+        "gpu.example.pt",
+        "gpu.corp.:11434",
+        "gpu.example.com.",
+        "192.168.1.20.",
+        "fe80::1",
+        "fe80::1%en0",
+        "fe80::1%br-lan",
+        "[fe80::1%eth0.100]:11434",
+        "2001:db8:0:0:0:0:0:1",
+        # One word with a number that a model server listens on, not a tag.
+        "lan-box:11434",
+        "lan-box.:11434",
+        "lan-box:1234",
+        "studio-mac:8080",
+        # A login behind a slash, on a host with neither a dot nor a port.
+        "user:pw@q4",
+        "user:pw@001",
+        "org/user:pw@lan-box",
+        "org/user:p@q4@lan-box",
+        # The host may start with a digit or like a quant, and a login may name no password.
+        "org/user:pw@4host",
+        "org/user:pw@q4_host",
+        "user@lan-box",
+        "org/user@lan-box",
+        # A password in front of a host that reads as the version of a model, behind whatever is
+        # dropped from the label.
+        "org/user:pw@latest",
+        "org/user:pw@default",
+        "org/user:pw@001",
+        "https://api.example.com/v1/user:pw@latest",
+        "https://api.example.com/v1/user:pw@q4",
+        "https://api.example.com/v1/user:pw@001",
+        "registry.corp:5000/user:pw@q4",
+        "/models/user:pw@q4",
+        r"user:p\w@q4",
+        r"org/user:p\w@latest",
+        r"https://api.example.com/v1/user:p\w@q4",
+        r"registry.corp:5000/user:p\w@q4",
+        r"/models/user:p\w@q4",
+        r"/models/user:p/a\w@q4",
+        r"C:\models\user:p\w@q4",
+        # The same with the separators of the password escaped, once or twice, in a URL or not.
+        "https://api.example.com/v1/user:abc%5C-secret@q4",
+        "https://api.example.com/v1/user:abc%2F-secret@latest",
+        "https://api.example.com/v1/user%3Aabc%252F-secret%40latest",
+        "user:abc%2F-secret@q4",
+        "org/user:abc/-secret@latest",
+        # A query whose "?" is escaped, or one behind a name that is no URL.
+        "https://api.example.com/v1/llava%3Fkey=secret",
+        "llava?key=secret",
+        # A value with a slash in it, as a base64 key has: the cut of a folder took the "?" along.
+        "https://api.example.com/v1/llava%3Fkey=abc%2Fsecret",
+        "llava?key=abc/def/secret",
+        r"llava?key=abc\secret",
+        "llava:7b?key=abc/secret",
+        "gpt-4.1#key=abc/secret",
+        "llava?abc/def/secret",
+        "https://api.example.com/v1/llava%3Fabc%2Fsecret",
+        "llava?a/b=c/secret",
+        "key=abc/def/secret",
+        "org/key=abc/def/secret",
+        "llava#a/b=c/secret",
+        "llava%23https://example.com/secret",
+        "https://api.example.com%3Fkey=abc/secret",
+        "https://api.example.com&key=abc/secret",
+        "https://api.example.com/v1/key=abc/def/secret",
+        "https://api.example.com/v1/llava%3Fkey=a/b/secret",
+        "llava%3Fu=https://example.com/secret",
+        # A login in front of a model, and a tag with a quant, which has the shape of a login.
+        "user:secret@registry.local/qwen:7b",
+        "user:my@secret@registry/llava",
+        "http://user:secret@myhost",
+        "user:secret@registry/ft:gpt-4o:my-org:suffix:id",
+        "org/qwen3-vl:8b@q4_k_m",
+        "ft:user:pw@q4",
+        "ft:org/user:pw@lan-box",
+        # ".pt" ends a host of Portugal too, also behind a slash.
+        "org/gpu.example.pt",
+        "https://api.example.com/v1/gpu.example.pt",
+        # Capitals do not make a host a model.
+        "GPU.EXAMPLE.COM",
+        "Smith-Family.COM",
+        "Smith-NAS.LAN",
+        # A fine-tuned id whose base model is none.
+        "ft:" + "0123456789abcdef" * 2,
+        "ft:sk-proj-abc_def-123",
+        "ft:org/gpu.example.com",
+        "https://api.example.com/v1/ft:sk-proj-abc_def-123",
+        "https://api.example.com/v1/ft:user:pw@q4",
+        # A folder with such a name, or an earlier part of a URL.
+        "/Users/someone/ft:mine/private/x.gguf",
+        "/Users/someone/ft:project:2026/model.gguf",
+        r"C:\Users\someone\ft:project:2026\model.gguf",
+        "/Users/someone/ft:private/mymodel",
+        "https://api.example.com/ft:tenant-name:v1/models/gpt-4o",
+        # The slash in the base model leaves the organization in the last part.
+        "ft:meta/llama:my-org:suffix:id",
+        "https://api.example.com/v1/ft:gpt-4o:my-org:suffix:id/chat/completions",
     ],
 )
-def test_model_label_never_carries_a_key_pasted_into_the_model_flag(pasted: str) -> None:
-    """A key in --model went out verbatim; any id that looks like one is replaced."""
+def test_model_label_never_carries_a_key_or_an_address_given_as_the_model(pasted: str) -> None:
+    """A key or an address in --model went out verbatim; a name that looks like one is replaced."""
     assert facts.model_label(pasted) == facts.REDACTED_MODEL
 
 
@@ -471,11 +595,73 @@ def test_model_label_never_carries_a_key_pasted_into_the_model_flag(pasted: str)
         "Qwen2.5-VL-72B-Instruct-AWQ",
         "skyline-vision",
         "lmstudio-community/gemma-3-27b-it-GGUF",
+        "gemma-3-27b-it@4bit",
+        "gpt-4.1-mini",
+        "phi3:3.8b",
+        "qwen2.5vl:2024",
+        "qwen2.5vl:72b",
+        "gemma3.gguf",
+        "nousresearchhermes2mixtral8x7bdpo",  # cspell:disable-line
+        "sha256:" + "0123456789abcdef" * 4,
+        "sha256-" + "0123456789abcdef" * 4,
+        "llava@sha256:" + "0123456789abcdef" * 4,
+        "org/llava:7b@sha256:" + "0123456789abcdef" * 4,
+        "/models/blobs/sha256-" + "0123456789abcdef" * 4,
+        "llama3:8b@sha256:" + "0123456789abcdef" * 4,
+        "qwen3-vl@q4_k_m:2",
+        # Vertex AI puts a date, a revision, or a word behind the "@".
+        "claude-sonnet-4@20250514",
+        "gemini-pro-vision@001",
+        "claude-sonnet-4@default",
+        "llava@latest",
+        # Endings that a host name could have.
+        "/Users/someone/models/llava.pt",
+        "models/llava.pt",
+        "models/llava-v1.5.pt",
+        "llava-v1.5-7b.llamafile",
+        "Qwen3.VL",
+        "xai-org/grok-1",
+        # A dated tag: a year, a year and month, a month and day.
+        "mistral-large:2407",
+        "gemma3:0324",
+        "gpt-4:1106",
+        "qwen3-vl.Q4_K_M",
+        "gemini-2.5-flash",
+        "anthropic.claude-3-5-sonnet-20241022-v2:0",
     ],
 )
 def test_model_label_keeps_ids_that_only_resemble_a_key(model: str) -> None:
-    """Quants, digests, long hub names, and a name that starts with "sk" stay as they are."""
+    """Quants, tags, digests, long names, and a name that starts with "sk" stay as they are."""
     assert facts.model_label(model) != facts.REDACTED_MODEL
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("https://api.example.com/v1/", ""),
+        ("https://api.example.com/v1/", "?api-key=secret"),
+        ("https://api.example.com/v1/models/", "/"),
+        ("http://[bad/", ""),
+        ("registry.corp:5000/", ""),
+        ("user@registry/", ""),
+        ("/models/", ""),
+        ("openai/", ""),
+        ("openai:", ""),
+    ],
+)
+def test_model_label_drops_the_organization_of_a_fine_tuned_id_behind_a_prefix(
+    before: str,
+    after: str,
+) -> None:
+    """Only an id at the very start lost its organization; a URL in front let it through."""
+    pasted = f"{before}ft:gpt-4o:my-org:suffix:id{after}"
+    assert facts.model_label(pasted) == "ft:gpt-4o"
+
+
+def test_model_label_reads_an_escaped_fine_tuned_id_in_a_url() -> None:
+    """A URL can hold the colons as %3A, and the organization went out behind them."""
+    url = "https://api.example.com/v1/models/ft%3Agpt-4o%3Amy-org%3Asuffix%3Aid"
+    assert facts.model_label(url) == "ft:gpt-4o"
 
 
 def test_model_label_handles_uppercase_ft_and_clamps_length() -> None:
@@ -606,8 +792,13 @@ def test_a_folder_named_like_the_package_is_not_the_package(
     ("model", "label"),
     [
         ("ollama.corp.internal:5000/llava:latest", "llava:latest"),
-        ("user:secret@registry.local/qwen:7b", "qwen:7b"),
-        ("http://user:secret@myhost", ""),
+        ("user@registry.local/qwen:7b", "qwen:7b"),
+        ("http://user@myhost", ""),
+        ("user@lan-box/private/llava", "llava"),
+        ("/Users/someone/llava.gguf".replace("/", "%2F"), "llava.gguf"),
+        ("https://myhost/someone%3F/llava", "llava"),
+        # A slash at the end, as a shell completes it, says that this is a folder and no hub id.
+        ("someone/llava/", "llava"),
         ("http://myhost:8080/models/llava", "llava"),
         ("qwen/qwen3-vl-30b", "qwen/qwen3-vl-30b"),
         ("llava:latest", "llava:latest"),
@@ -619,11 +810,10 @@ def test_a_folder_named_like_the_package_is_not_the_package(
         ("http://[bad/llava", "llava"),
         ("http://[bad/llava?api_key=TOPKEY", "llava"),
         ("http://[bad?token=foo/secret", ""),
-        ("user:my@secret@registry/llava", "llava"),
     ],
 )
 def test_model_label_drops_hosts_and_credentials(model: str, label: str) -> None:
-    """A private registry host or a user:password in the id must not reach a beacon."""
+    """A private registry host, a user name, or a folder in the id must not reach a beacon."""
     assert facts.model_label(model) == label
 
 
