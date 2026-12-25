@@ -58,6 +58,8 @@ This file lists all notable changes to this project. The format follows the
   keywords as they are; it capitalized lower-case ones and dropped the top-level entries.
 - Vocabulary: `Magpie` matches a file's `Magpies`, and a shoot or a built file keeps one of the two.
   `Mosquitoes`, `Hooves`, and the like match their singular; `Uses` no longer matches `US`.
+- Vocabulary: `Women`, `Men`, and compounds such as `Fishermen` match `Woman`, `Man`, and
+  `Fisherman`, and the other way round.
 - A `tag` or `watch` run whose `--json` reader goes away still writes its summary file, and lists
   every written photo in the CSV report and the skip list. It warns how many photos are not done.
 - Japanese, Chinese, Korean, or Russian text with a Latin letter or a short abbreviation (`Tシャツ`,

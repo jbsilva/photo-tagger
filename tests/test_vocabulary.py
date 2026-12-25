@@ -1178,6 +1178,12 @@ _HARD_PLURALS = [
     ("Hoof", "Hooves"),
     ("Thief", "Thieves"),
     ("Sea Magpie", "Sea Magpies"),
+    ("Man", "Men"),
+    ("Woman", "Women"),
+    ("Old Man", "Old Men"),
+    ("Fisherman", "Fishermen"),
+    ("Snowman", "Snowmen"),
+    ("Policewoman", "Policewomen"),
 ]
 
 
@@ -1215,6 +1221,8 @@ def test_a_plural_and_its_singular_are_one_concept_both_ways(singular: str, plur
         ("Caves", "Cafe"),
         ("Glasses", "Glass"),
         ("Brownies", "Brown"),
+        ("Omen", "Oman"),
+        ("Ramen", "Raman"),
     ],
 )
 def test_a_plural_term_is_not_found_by_a_different_word(entry: str, keyword: str) -> None:
@@ -1224,6 +1232,13 @@ def test_a_plural_term_is_not_found_by_a_different_word(entry: str, keyword: str
     census = KeywordCensus()
     census.add_photo([[entry], [keyword]])
     assert len(trim(census, TrimRules(min_uses=1)).kept) == 2  # noqa: PLR2004 - both stay
+
+
+def test_a_chain_of_two_forms_of_a_word_keeps_its_cache_fingerprint() -> None:
+    """The fingerprint is part of the cache key, so a new plural must not empty a user's cache."""
+    chain = "People|Women|Woman"
+
+    assert Vocabulary.from_entries([chain]).cache_fingerprint() == chain
 
 
 def test_a_plural_stays_with_the_singular_the_rules_pick_first() -> None:

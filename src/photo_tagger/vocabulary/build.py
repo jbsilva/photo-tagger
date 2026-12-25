@@ -250,8 +250,7 @@ def _name_missed_variants(
     Add to *entries* the collapsed spellings that a match would not find, as synonyms.
 
     A match knows most of them by their key. It compares two spellings, though, while the trim joins
-    a whole family: "Magpie" and "Magpys" are one keyword only through "Magpies", which is in no
-    file.
+    a whole family: "Woman" and "Womens" are one keyword only through "Women", which is in no file.
     """
     missed = {
         entry.term: targets[entry.term]
@@ -298,7 +297,7 @@ def render_vocabulary(result: TrimResult, *, header: str = "", flat: bool = Fals
     # By concept, not by spelling: a parent collapsed as a variant ("Animals" -> "Animal") resolves
     # to the surviving spelling instead of being stripped from its children's chains, and a synonym
     # may sit on "Raptors" when the organizer saw "Raptor". The dropped spellings that the trim
-    # compared are part of it: only with "Magpies" among them are "Magpie" and "Magpys" one concept,
+    # compared are part of it: only with "Women" among them are "Woman" and "Womens" one concept,
     # and only without a "Pixy" are "Pixie" and "Pixies".
     folds = {alias: term for term, found in result.synonyms.items() for alias in found}
     parents = [*chain for chains in result.census.chains.values() for chain in chains]

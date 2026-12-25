@@ -274,6 +274,43 @@ def _singularize(text: str) -> str:
     return text
 
 
+# What comes before "men" and "women" in the words photo keywords use. A rule for the ending would
+# read "Omen" as more than one "Oman".
+_MAN_COMPOUNDS = (
+    "",
+    "boat",
+    "business",
+    "camera",
+    "cave",
+    "clergy",
+    "crafts",
+    "door",
+    "fire",
+    "fisher",
+    "frog",
+    "gentle",
+    "guards",
+    "horse",
+    "hunts",
+    "milk",
+    "noble",
+    "oars",
+    "police",
+    "post",
+    "sales",
+    "sea",
+    "service",
+    "show",
+    "snow",
+    "space",
+    "sports",
+    "strong",
+    "stunt",
+    "swords",
+    "watch",
+    "work",
+)
+
 # Plurals whose real singular the rules never reach, listed because no ending tells them apart:
 # "toes" is no "to" and "caves" no "cafe". They are not in _SINGULARS, which loose_key reads: a new
 # loose key would change the fingerprint of a vocabulary, and so empty a user's cache.
@@ -291,6 +328,8 @@ _OTHER_SINGULARS: frozendict[str, str] = frozendict(
         "hooves": "hoof",
         "thieves": "thief",
         "wharves": "wharf",
+        **{f"{first}men": f"{first}man" for first in _MAN_COMPOUNDS},
+        **{f"{first}women": f"{first}woman" for first in _MAN_COMPOUNDS},
     },
 )
 

@@ -281,11 +281,11 @@ def test_every_spelling_the_trim_folds_away_still_matches(words: list[str]) -> N
 
 def test_a_folded_spelling_is_a_synonym_only_where_a_match_misses_it() -> None:
     """The file is for a person to read, and most spellings match on their own."""
-    # "Magpys" as a synonym finds "magpys" too.
-    census = _census(Magpie=9, Magpies=5, Magpys=2, magpys=1, Bird=4, Birds=2)
+    # "Womens" as a synonym finds "womens" too.
+    census = _census(Woman=9, Women=5, Womens=2, womens=1, Bird=4, Birds=2)
     result = trim(census, TrimRules(min_uses=1))
 
-    assert render_vocabulary(result).splitlines() == ["Bird", "Magpie {Magpys}"]
+    assert render_vocabulary(result).splitlines() == ["Bird", "Woman {Womens}"]
 
 
 def test_a_spelling_of_a_keyword_beyond_the_cap_is_no_synonym_of_another() -> None:
