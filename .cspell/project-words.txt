@@ -428,6 +428,7 @@ POLLHUP
 demux
 demuxer
 demuxers
+matroska
 applehttp
 rtsp
 ffconcat

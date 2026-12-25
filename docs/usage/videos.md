@@ -58,6 +58,9 @@ Photos...** button does the same. It is on by default.
 `watch` waits until a copied video opens before it tags it. A half-copied MP4 has no index yet, so
 the watcher tries again at the next poll.
 
+A live recording, such as the WebM of a browser, can have no length in its header. photo-tagger then
+reads the whole file once to measure it, before it takes the frames.
+
 ## Where the tags go
 
 The tags of `clip.mp4` go to `clip.mp4.xmp`, next to the video. The name keeps the extension of the

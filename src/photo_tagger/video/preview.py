@@ -24,7 +24,8 @@ def middle_frame_jpeg(path: Path, *, max_size: int) -> bytes:
     keyframe decodes alone. The first frames are often black or a lens cap, the middle rarely is.
     """
     with open_video(path) as reader:
-        frame = reader.frame_at(reader.info.duration / 2, exact=False, tile_side=max_size)
+        middle = reader.measured_info().duration / 2
+        frame = reader.frame_at(middle, exact=False, tile_side=max_size)
         if frame is None:
             frame = reader.frame_at(0.0, exact=False, tile_side=max_size)
     if frame is None:

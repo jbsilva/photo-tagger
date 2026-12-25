@@ -24,8 +24,17 @@ from photo_tagger.failures import classify_failure, is_permanent_failure
 
 pytest.importorskip("av")
 
-from photo_tagger.video.decode import SCORE_SIDE, _movie_stream, frame_time, open_video, probe
-from photo_tagger.video.prepare import prepare_video_for_agent
+from photo_tagger.video.decode import (
+    SCORE_SIDE,
+    _movie_stream,
+    frame_time,
+    open_video,
+    probe,
+    ready_for_watch,
+)
+from photo_tagger.video.fingerprint import video_fingerprint
+from photo_tagger.video.prepare import SheetSettings, prepare_video_for_agent
+from photo_tagger.video.preview import middle_frame_jpeg
 
 
 VIDEOS = Path(__file__).parent / "data" / "video"
@@ -36,6 +45,7 @@ _HALF_TURN = 180
 _SEEKS = 3
 # More than the damaged packets one clip may cost, and far fewer than its seeks could read.
 _FEW_READS = 200
+_JPEG_START = b"\xff\xd8"
 
 
 def test_probe_reads_the_size_codec_and_duration_of_a_clip() -> None:
@@ -321,6 +331,93 @@ def test_a_wholly_damaged_clip_fails_soon(tmp_path: Path, reads: list[object], n
         prepare_video_for_agent(clip)
 
     assert len(reads) < _FEW_READS
+
+
+def _recorded_live(target: Path, *, share: float = 1.0, empty_streams: int = 0) -> Path:
+    """
+    Write the landscape clip as a live recorder does: no length in the header, no index.
+
+    *share* cuts the file short, and *empty_streams* puts streams with no frame ahead of the clip's.
+    """
+    av = pytest.importorskip("av")
+    source = av.open(str(VIDEOS / "landscape.mp4"))
+    live = av.open(str(target), "w", format="matroska", options={"live": "1"})
+    for _ in range(empty_streams):
+        live.add_stream_from_template(source.streams.video[0])
+    stream = live.add_stream_from_template(source.streams.video[0])
+    for packet in source.demux(source.streams.video[0]):
+        if packet.dts is not None:
+            packet.stream = stream
+            live.mux(packet)
+    live.close()
+    source.close()
+    data = target.read_bytes()
+    target.write_bytes(data[: int(len(data) * share)])
+    return target
+
+
+@pytest.mark.parametrize(("share", "length"), [(1.0, 4.0), (0.6, 2.2)])
+def test_a_live_recording_is_measured_for_its_sheet(
+    tmp_path: Path,
+    share: float,
+    length: float,
+) -> None:
+    """A browser's WebM has no length in its header, nor has the MKV of a killed recorder."""
+    clip = _recorded_live(tmp_path / "live.mkv", share=share)
+
+    prepared = prepare_video_for_agent(clip)
+
+    assert prepared.info.duration == pytest.approx(length, abs=0.4)
+    assert prepared.times
+    assert middle_frame_jpeg(clip, max_size=80).startswith(_JPEG_START)
+
+
+def test_a_live_recording_can_be_measured_twice(tmp_path: Path) -> None:
+    """The first measure reads to the end of the file, where a second one would find no packet."""
+    with open_video(_recorded_live(tmp_path / "live.mkv")) as reader:
+        first = reader.measured_info()
+
+        assert first.duration == pytest.approx(4.0, abs=0.4)
+        assert reader.measured_info() == first
+
+
+def test_a_live_recording_of_one_frame_makes_a_sheet_of_it(tmp_path: Path) -> None:
+    """AV1 in a WebM says nothing of how long a frame lasts, so the clip measures 0 seconds."""
+    av = pytest.importorskip("av")
+    clip = tmp_path / "live.webm"
+    with (
+        closing(av.open(str(VIDEOS / "av1.mp4"))) as source,
+        closing(av.open(str(clip), "w", options={"live": "1"})) as live,
+    ):
+        video = source.streams.video[0]
+        packet = next(source.demux(video))
+        packet.stream = live.add_stream_from_template(video, opaque=True)
+        live.mux(packet)
+
+    assert prepare_video_for_agent(clip).times == (0.0,)
+    assert middle_frame_jpeg(clip, max_size=80).startswith(_JPEG_START)
+
+
+def test_a_header_read_does_not_measure_a_live_recording(
+    tmp_path: Path,
+    reads: list[object],
+) -> None:
+    """The measure reads the whole file; the watcher and the fingerprint ask far too often."""
+    clip = _recorded_live(tmp_path / "live.mkv")
+    reads.clear()
+
+    assert probe(clip).duration == 0
+    assert video_fingerprint(clip, SheetSettings()) == video_fingerprint(clip, SheetSettings())
+    assert ready_for_watch(clip)
+    assert reads == []
+
+
+def test_a_live_recording_with_no_frame_is_cut_short(tmp_path: Path) -> None:
+    """The recorder announced a movie and stopped before its first frame: nothing to measure."""
+    clip = _recorded_live(tmp_path / "live.mkv", empty_streams=1)
+
+    with pytest.raises(VideoDecodeError, match="cut short"):
+        prepare_video_for_agent(clip)
 
 
 def test_times_count_from_the_first_frame_of_a_clip_that_starts_late() -> None:

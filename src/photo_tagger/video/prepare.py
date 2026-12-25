@@ -80,7 +80,7 @@ def prepare_video_for_agent(path: Path, settings: SheetSettings | None = None) -
     settings = settings or SheetSettings()
     started = time.perf_counter()
     with open_video(path) as reader:
-        info = reader.info
+        info = reader.measured_info()
         segments = plan_segments(info.duration, settings.max_frames)
         layout = plan_layout(len(segments), (info.width, info.height), settings.sheet_size)
         # Frames sent apart decode at their final size from the start: no second decode.

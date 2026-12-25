@@ -11,7 +11,7 @@ copy at tile size. No full-size frame stays in memory.
 import math
 import struct
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 lazy from collections.abc import Generator, Iterator
 lazy from pathlib import Path
@@ -56,6 +56,7 @@ _PLAYLIST_FORMATS = frozenset(
 class VideoInfo:
     """What a video's header says, as the viewer sees it (sizes after the rotation)."""
 
+    # Seconds, or 0 when the header names no length: see VideoReader.measured_info().
     duration: float
     width: int
     height: int
@@ -117,7 +118,8 @@ def probe(path: Path) -> VideoInfo:
     Read *path*'s header: the cheap check that it is a whole, readable video.
 
     A half-copied MP4 lacks its index (the moov atom), so it fails here, which is what the watcher's
-    readiness check and the cache fingerprint rely on.
+    readiness check and the cache fingerprint rely on. A live recording may name no length in its
+    header, and passes with a duration of 0.
     """
     with open_video(path) as reader:
         return reader.info
@@ -179,10 +181,6 @@ class VideoReader:
     def _read_info(self) -> VideoInfo:
         """Gather the header facts, turning the size the way the display matrix turns the image."""
         stream = self._stream
-        duration = _duration(self._container, stream)
-        if duration <= 0:
-            msg = f"{self._path.name}: has no duration; the file may be cut short"
-            raise VideoDecodeError(msg)
         rotation = _rotation(stream)
         width = round(stream.codec_context.width * self._pixel_shape)
         height = stream.codec_context.height
@@ -193,13 +191,37 @@ class VideoReader:
             width, height = height, width
         rate = stream.average_rate or stream.guessed_rate
         return VideoInfo(
-            duration=duration,
+            duration=max(0.0, _duration(self._container, stream)),
             width=width,
             height=height,
             codec=stream.codec_context.name,
             rotation=rotation,
             frame_rate=float(rate) if rate else None,
         )
+
+    def measured_info(self) -> VideoInfo:
+        """
+        Return the header facts, with the length read from the packets when the header has none.
+
+        A live recorder (a browser's WebM) writes its header before it knows the length, and one
+        that was killed never adds it. The measure reads the whole file, so only a caller that is
+        about to decode frames asks: a header read stays cheap.
+        """
+        if self.info.duration > 0:
+            return self.info
+        ends = (
+            packet.pts + (packet.duration or 0)
+            for packet in self._container.demux(self._stream)
+            if packet.pts is not None
+        )
+        end = max(ends, default=None)
+        if end is None:
+            msg = f"{self._path.name}: has no duration; the file may be cut short"
+            raise VideoDecodeError(msg)
+        # 0 for a clip of one frame whose packet names no length: that frame still makes a sheet.
+        length = max(0.0, frame_time(end, self._origin, self._time_base))
+        self.info = replace(self.info, duration=length)
+        return self.info
 
     def frame_at(self, time: float, *, exact: bool, tile_side: int) -> DecodedFrame | None:
         """
