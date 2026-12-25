@@ -158,40 +158,27 @@ def _merge_copyright(document: TOMLDocument, values: GuiConfigValues) -> None:
     blank notice there would look like a setting rather than the absence of one. A table left with
     nothing in it goes too.
     """
-    if "copyright" not in document and not any(
-        (
-            values.artist,
-            values.copyright_notice,
-            values.rights,
-            values.marked is not None,
-            not values.preserve_copyright,
-            not values.preserve_copyright_from_photo,
-        ),
-    ):
+    settings: dict[str, str | bool | None] = {
+        "artist": values.artist or None,
+        "copyright_notice": values.copyright_notice or None,
+        "rights": values.rights or None,
+        "marked": values.marked,
+        # The default is to keep, so only the choice to replace is worth a line.
+        "preserve_copyright": None if values.preserve_copyright else False,
+        "preserve_copyright_from_photo": None if values.preserve_copyright_from_photo else False,
+    }
+    # A run reads these keys from [output] too, so one left there would undo an emptied field.
+    output = _config_table(document, "output")
+    for key in settings:
+        output.pop(key, None)
+    if "copyright" not in document and all(value is None for value in settings.values()):
         return
     table = _config_table(document, "copyright")
-    for key, value in (
-        ("artist", values.artist),
-        ("copyright_notice", values.copyright_notice),
-        ("rights", values.rights),
-    ):
-        if value:
-            table[key] = value
-        else:
+    for key, value in settings.items():
+        if value is None:
             table.pop(key, None)
-    if values.marked is None:
-        table.pop("marked", None)
-    else:
-        table["marked"] = values.marked
-    # The default is to keep, so only the choice to replace is worth a line.
-    if values.preserve_copyright:
-        table.pop("preserve_copyright", None)
-    else:
-        table["preserve_copyright"] = False
-    if values.preserve_copyright_from_photo:
-        table.pop("preserve_copyright_from_photo", None)
-    else:
-        table["preserve_copyright_from_photo"] = False
+        else:
+            table[key] = value
     if not table:
         document.pop("copyright", None)
 

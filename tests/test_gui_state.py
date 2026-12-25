@@ -244,6 +244,7 @@ from photo_tagger.metadata.write_plan import WriteTarget
 from photo_tagger.models import KeywordSet
 from photo_tagger.pacing import PacingPlan
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES
+from photo_tagger.settings import load_defaults
 from photo_tagger.vocabulary import Vocabulary
 
 
@@ -3395,6 +3396,40 @@ def test_merged_config_text_drops_a_copyright_table_left_empty() -> None:
 
     text = merged_config_text('[copyright]\nartist = "Old Name"\n', _config_values())
     assert "copyright" not in tomllib.loads(text)
+
+
+def test_merged_config_text_clears_copyright_keys_under_output() -> None:
+    """A run reads them from [output] too, so an emptied field must not leave them there."""
+    existing = (
+        "[output]\n"
+        'artist = "Old Name"\n'
+        'copyright_notice = "(c) Old"\n'
+        'rights = "Old"\n'
+        "marked = true\n"
+        "preserve_copyright = false\n"
+        "preserve_copyright_from_photo = false\n"
+        'set_tags = ["XMP-dc:Source=Scan"]\n'
+    )
+
+    cleared = load_defaults(tomllib.loads(merged_config_text(existing, _config_values()))).output
+
+    assert (cleared.artist, cleared.copyright_notice, cleared.rights) == (None, None, None)
+    assert cleared.marked is None
+    assert cleared.preserve_copyright is True
+    assert cleared.preserve_copyright_from_photo is True
+    # No dialog shows this one, so a save has no say in it.
+    assert cleared.set_tags == ["XMP-dc:Source=Scan"]
+
+
+def test_merged_config_text_moves_copyright_keys_out_of_output() -> None:
+    """What the dialog still shows is kept, in the one table that it saves to."""
+    existing = '[output]\nartist = "Ada"\npreserve_copyright = false\n'
+    values = _config_values(artist="Ada", preserve_copyright=False)
+
+    parsed = tomllib.loads(merged_config_text(existing, values))
+
+    assert parsed["copyright"] == {"artist": "Ada", "preserve_copyright": False}
+    assert "artist" not in parsed["output"]
 
 
 def test_merged_config_text_leaves_a_file_without_copyright_alone() -> None:

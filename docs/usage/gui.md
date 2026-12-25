@@ -563,7 +563,8 @@ The save menu's **Write Copyright** turns the whole block off for a while, witho
 fields. It is grayed out until there is something to write. When Title, Description, and Keywords
 are all unchecked, a save still writes the copyright. That is how you stamp photos that you do not
 want re-tagged. These choices persist through *Save Settings as Defaults*, into the configuration
-file's `[copyright]` table, so CLI runs credit your photos the same way.
+file's `[copyright]` table, so CLI runs credit your photos the same way. The same keys under
+`[output]`, which a run reads too, move to that table.
 
 ### Build a vocabulary from your own library
 
