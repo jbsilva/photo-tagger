@@ -9,6 +9,8 @@ import pytest
 from hypothesis import settings
 from pydantic_ai import Agent, BinaryContent
 
+lazy from photo_tagger import telemetry
+
 
 # The Hypothesis budgets. "default" keeps every commit fast, "thorough" is for a deliberate bug hunt
 # (HYPOTHESIS_PROFILE=thorough uv run poe test tests/test_properties_*.py), and "mutation" is what
@@ -165,3 +167,18 @@ def stub_jpeg_bytes() -> BinaryContent:
 def fake_agent() -> Agent:
     """Return a typed-but-bogus Agent placeholder for tests that mock every IO collaborator."""
     return cast("Agent", object())
+
+
+@pytest.fixture
+def beacons(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Capture every event the CLI hands to telemetry.emit, marking the process as having sent."""
+    sent: list[object] = []
+
+    def fake_emit(event: object, **_kwargs: object) -> None:
+        sent.append(event)
+        telemetry._mark_sent()  # noqa: SLF001 - what a real dispatch does.
+
+    monkeypatch.setattr(telemetry, "_sent_any", False)
+    monkeypatch.setattr(telemetry, "_notes", {})
+    monkeypatch.setattr(telemetry, "emit", fake_emit)
+    return sent

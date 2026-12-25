@@ -1,5 +1,6 @@
 """Tests for the report sinks of a CLI run: NDJSON, the CSV report, the summary, the alert."""
 
+import csv
 import dataclasses
 import errno
 import io
@@ -7,12 +8,17 @@ import json
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 from unittest.mock import MagicMock, patch
 lazy from pathlib import Path
 
 import pytest
+from cli_helpers import _make_jpeg, _patches, _point_config_at, _rich_outcome, _run_app
 
-from photo_tagger.cli import reports as cli_reports
+from photo_tagger.cli import (
+    reports as cli_reports,
+    run as cli_run,
+)
 from photo_tagger.pipeline import BatchTotals, ImageOutcome
 
 
@@ -30,31 +36,6 @@ def _outcome(file: Path, *, success: bool = True, from_cache: bool = False) -> I
         output_tokens=7,
         total_tokens=49,
         seconds=1.5,
-    )
-
-
-def _rich_outcome(file: Path) -> ImageOutcome:
-    """Build an ImageOutcome with the EXIF/merged-keyword fields the CSV report reads."""
-    return ImageOutcome(
-        file=file,
-        success=True,
-        from_cache=False,
-        retry=False,
-        title="A Title",
-        description="A description.",
-        keywords=["Beach", "Sunset"],
-        input_tokens=42,
-        output_tokens=7,
-        total_tokens=49,
-        seconds=1.5,
-        written_keywords=["Beach", "Sunset"],
-        hierarchical_keywords=["Nature|Beach"],
-        existing_keywords=["Old"],
-        existing_title="Old Title",
-        existing_description="Old description.",
-        camera_info={"EXIF:Model": "Canon EOS R5", "EXIF:LensModel": "RF 100mm"},
-        location_tags={"XMP:City": "Hamburg", "XMP:Country": "Germany"},
-        gps_position="53 N, 9 E",
     )
 
 
@@ -353,3 +334,374 @@ def test_write_summary_file_keeps_a_file_name_that_is_not_utf8(tmp_path: Path) -
     )
 
     assert json.loads(dest.read_text(encoding="utf-8"))["failed_files"] == ["photo-\udce9.jpg"]
+
+
+def test_cli_json_flag_installs_ndjson_emitter(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """--json makes run_batch's on_image_result callback print one NDJSON line per photo."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image), "--json"])
+    capsys.readouterr()
+
+    captured["on_image_result"](_rich_outcome(image))
+    assert json.loads(capsys.readouterr().out)["file"] == str(image)
+
+
+def test_cli_default_does_not_install_ndjson_emitter(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Without --json the callback only keeps telemetry figures: nothing reaches stdout."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image)])
+    capsys.readouterr()
+
+    captured["on_image_result"](_rich_outcome(image))
+    assert capsys.readouterr().out == ""
+
+
+def test_cli_csv_file_writes_streamed_report(tmp_path: Path) -> None:
+    """--csv-file produces a header plus one row per photo the pipeline reports."""
+    import csv as csv_module  # noqa: PLC0415 - test-local parser.
+
+    image = _make_jpeg(tmp_path / "img.cr3")
+    csv_path = tmp_path / "report.csv"
+
+    def fake_run_batch(
+        image_files: list[Path],
+        agent: object,
+        options: object,
+        **kwargs: object,
+    ) -> object:
+        callback = kwargs.get("on_image_result")
+        assert callback is not None
+        callback(_rich_outcome(image))  # type: ignore[operator, ty:not-callable]
+        return None
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+    ):
+        _run_app(["--input", str(image), "--csv-file", str(csv_path)])
+
+    with csv_path.open(encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv_module.DictReader(fh))
+    assert len(rows) == 1
+    assert rows[0]["filename"] == "img.cr3"
+    assert rows[0]["title"] == "A Title"
+    assert rows[0]["keywords"] == "Beach; Sunset"
+    assert rows[0]["camera_model"] == "Canon EOS R5"
+    assert rows[0]["city"] == "Hamburg"
+    assert rows[0]["status"] == "ok"
+
+
+def test_cli_csv_file_installs_csv_sink_and_writes_header(tmp_path: Path) -> None:
+    """--csv-file writes the header up front and a row for each photo run_batch reports."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    csv_path = tmp_path / "report.csv"
+
+    def fake_run_batch(*_args: object, **kwargs: Any) -> None:  # noqa: ANN401 - run_batch's kwargs.
+        kwargs["on_image_result"](_rich_outcome(image))
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+    ):
+        _run_app(["--input", str(image), "--csv-file", str(csv_path)])
+
+    rows = list(csv.DictReader(csv_path.read_text(encoding="utf-8-sig").splitlines()))
+    assert [row["filename"] for row in rows] == ["img.cr3"]
+
+
+def test_cli_csv_and_json_install_fan_out(tmp_path: Path) -> None:
+    """--json with --csv-file fans each outcome out to both sinks."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    csv_path = tmp_path / "report.csv"
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image), "--json", "--csv-file", str(csv_path)])
+
+    callback = captured["on_image_result"]
+    assert callable(callback)
+    # Neither single sink: the combiner wrapped both behind one callable.
+    assert not isinstance(callback, cli_reports.NDJSONEmitter)
+    assert not isinstance(callback, cli_reports.CsvImageResultSink)
+
+
+def test_cli_csv_writer_is_closed_after_the_batch(tmp_path: Path) -> None:
+    """The finally block closes the CSV writer, so the report handle never leaks."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    csv_path = tmp_path / "report.csv"
+    captured: dict[str, Any] = {}
+
+    from photo_tagger.csv_report import CsvReportWriter  # noqa: PLC0415 - test-local import.
+
+    spies: list[MagicMock] = []
+
+    def spying_writer(path: Path) -> MagicMock:
+        spy = MagicMock(wraps=CsvReportWriter(path))
+        spies.append(spy)
+        return spy
+
+    setup, create_agent, run_batch = _patches(captured)
+    with (
+        setup,
+        create_agent,
+        run_batch,
+        patch.object(cli_reports, "CsvReportWriter", spying_writer),
+    ):
+        _run_app(["--input", str(image), "--csv-file", str(csv_path)])
+
+    assert csv_path.exists()
+    spies[0].close.assert_called_once()
+
+
+def test_an_empty_batch_leaves_the_previous_report_and_the_provider_alone(tmp_path: Path) -> None:
+    """
+    Nothing to tag must cost nothing: no truncated report, no model validation.
+
+    Building the run opens the CSV report with mode "w", so doing it before discovery replaced the
+    last run's report with a bare header for a run that then processed no photos.
+    """
+    image = _make_jpeg(tmp_path / "img.cr3")
+    skip_file = tmp_path / "skip.txt"
+    skip_file.write_text("img.cr3\n", encoding="utf-8")
+    csv_path = tmp_path / "report.csv"
+    csv_path.write_text("previous run's report\n", encoding="utf-8")
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    with setup, create_agent as agent_mock, run_batch as batch_mock:
+        _run_app(
+            [
+                "--input",
+                str(image),
+                "--csv-file",
+                str(csv_path),
+                "--skip-from",
+                str(skip_file),
+            ],
+        )
+
+    assert csv_path.read_text(encoding="utf-8") == "previous run's report\n"
+    agent_mock.assert_not_called()
+    batch_mock.assert_not_called()
+
+
+_EXPECTED_TOTAL_TOKENS = 49
+
+
+def test_cli_summary_file_written_on_completion(tmp_path: Path) -> None:
+    """--summary-file receives a JSON payload with run totals after the batch finishes."""
+    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - test-local import.
+
+    image = _make_jpeg(tmp_path / "img.cr3")
+    summary = tmp_path / "summary.json"
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    fake_totals = BatchTotals(
+        total_files=1,
+        success=1,
+        successful_files=[image.name],
+        input_tokens=42,
+        output_tokens=7,
+        total_tokens=_EXPECTED_TOTAL_TOKENS,
+        inference_calls=1,
+    )
+
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image), "--summary-file", str(summary)])
+        # Simulate run_batch's on_complete callback firing with realistic totals.
+        on_complete = captured["on_complete"]
+        assert on_complete is not None
+        on_complete(fake_totals)
+
+    payload = json.loads(summary.read_text(encoding="utf-8"))
+    assert payload["total_tokens"] == _EXPECTED_TOTAL_TOKENS
+    assert payload["successful_files"] == [image.name]
+    assert payload["model"]  # provider/model fields are populated.
+    assert "started_at" in payload
+    assert "finished_at" in payload
+
+
+def test_cli_summary_file_creates_missing_parent_dir(tmp_path: Path) -> None:
+    """--summary-file pointing into a not-yet-existing folder is created transparently."""
+    from photo_tagger.pipeline import BatchTotals  # noqa: PLC0415 - test-local import.
+
+    image = _make_jpeg(tmp_path / "img.cr3")
+    nested = tmp_path / "reports" / "today" / "summary.json"
+    assert not nested.parent.exists()
+    captured: dict[str, Any] = {}
+
+    setup, create_agent, run_batch = _patches(captured)
+    fake_totals = BatchTotals(total_files=1, success=1, successful_files=[image.name])
+
+    with setup, create_agent, run_batch:
+        _run_app(["--input", str(image), "--summary-file", str(nested)])
+        captured["on_complete"](fake_totals)
+
+    assert nested.exists()
+    payload = json.loads(nested.read_text(encoding="utf-8"))
+    assert payload["total_files"] == 1
+
+
+def test_cli_summary_file_is_zeroed_when_nothing_is_left_to_tag(tmp_path: Path) -> None:
+    """An incremental rerun that skips every photo must not leave the last run's numbers."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    skip = tmp_path / "done.txt"
+    skip.write_text(f"{image}\n", encoding="utf-8")
+    summary = tmp_path / "summary.json"
+    summary.write_text('{"total_files": 40, "success": 40}', encoding="utf-8")
+
+    args = ["--input", str(image), "--skip-from", str(skip), "--summary-file", str(summary)]
+    _run_app([*args, "--workers", "2"])
+
+    payload = json.loads(summary.read_text(encoding="utf-8"))
+    assert payload["workers"] == 2  # noqa: PLR2004 - the --workers typed
+    assert payload["total_files"] == 0
+    assert payload["success"] == 0
+    assert payload["user_prompt_chars"] == 0
+
+
+def _run_with_notify(tmp_path: Path, args: list[str], totals: BatchTotals) -> dict[str, Any]:
+    """Run the CLI over one photo with *totals*, capturing the desktop alert it raises."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    raised: dict[str, Any] = {}
+
+    def fake_run_batch(image_files: list[Path], *_args: object, **kwargs: object) -> None:
+        on_complete = kwargs.get("on_complete")
+        if on_complete is not None:
+            on_complete(totals)  # type: ignore[operator, ty:not-callable]
+        assert image_files
+
+    def fake_notify(title: str, message: str, **kwargs: object) -> None:
+        raised["title"] = title
+        raised["message"] = message
+        raised.update(kwargs)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+        patch.object(cli_run, "notify", side_effect=fake_notify),
+    ):
+        _run_app(["--input", str(image), *args])
+    return raised
+
+
+def test_cli_raises_no_alert_by_default(tmp_path: Path) -> None:
+    """A run nobody asked to be told about passes enabled=False, so nothing is spawned."""
+    raised = _run_with_notify(tmp_path, [], BatchTotals(total_files=1, success=1))
+
+    assert raised["enabled"] is False
+
+
+def test_cli_notify_flag_announces_the_finished_batch(tmp_path: Path) -> None:
+    """--notify alerts with the run's tally, waiting for it because the CLI exits right after."""
+    raised = _run_with_notify(
+        tmp_path,
+        ["--notify"],
+        BatchTotals(total_files=4, success=4),
+    )
+
+    assert raised["enabled"] is True
+    assert raised["sound"] is False
+    assert raised["block"] is True
+    assert raised["title"] == "Photo Tagger"
+    assert raised["message"] == "4 of 4 photos tagged."
+
+
+def test_cli_notify_sound_implies_the_notification(tmp_path: Path) -> None:
+    """--notify-sound on its own asks for the notification that carries the sound."""
+    raised = _run_with_notify(
+        tmp_path,
+        ["--notify-sound"],
+        BatchTotals(total_files=1, success=1),
+    )
+
+    assert raised["enabled"] is True
+    assert raised["sound"] is True
+
+
+def test_cli_notify_reports_a_partly_failed_batch(tmp_path: Path) -> None:
+    """The alert fires for a run that half failed, which is the one worth being called back for."""
+    raised = _run_with_notify(
+        tmp_path,
+        ["--notify"],
+        BatchTotals(total_files=4, success=3, failed_files=["bad.cr3"]),
+    )
+
+    assert raised["message"] == "3 of 4 photos tagged, 1 failed."
+
+
+def test_cli_notify_can_be_switched_on_from_the_config_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[display] notify = true spares the user from typing the flag on every run."""
+    _point_config_at(tmp_path, monkeypatch, "[display]\nnotify = true\nnotify_sound = true\n")
+
+    raised = _run_with_notify(tmp_path, [], BatchTotals(total_files=1, success=1))
+
+    assert raised["enabled"] is True
+    assert raised["sound"] is True
+
+
+def test_cli_no_notify_flag_overrides_the_config_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flag still beats the config, so one quiet run does not mean editing the file."""
+    _point_config_at(tmp_path, monkeypatch, "[display]\nnotify = true\n")
+
+    raised = _run_with_notify(tmp_path, ["--no-notify"], BatchTotals(total_files=1, success=1))
+
+    assert raised["enabled"] is False
+
+
+def test_notify_sound_false_does_not_drop_saved_notify_setting(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saved notify = true still raises the alert when --notify-sound=false only mutes it."""
+    _point_config_at(
+        tmp_path,
+        monkeypatch,
+        "[display]\nnotify = true\nnotify_sound = true\n",
+    )
+    image = _make_jpeg(tmp_path / "img.jpg")
+
+    def fake_run_batch(
+        files: list[Path],
+        agent: object,
+        options: object,
+        **kwargs: Any,  # noqa: ANN401 - run_batch's keyword arguments, one of them the callback.
+    ) -> None:
+        kwargs["on_complete"](BatchTotals(total_files=1, success=1))
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+        patch.object(cli_run, "notify") as mock_notify,
+    ):
+        _run_app(["-i", str(image), "--notify-sound=false"])
+
+    mock_notify.assert_called_once()
+    assert mock_notify.call_args.kwargs["enabled"] is True
+    assert mock_notify.call_args.kwargs["sound"] is False
