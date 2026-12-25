@@ -60,10 +60,10 @@ def _keys_written(image: Path, cache: InferenceCache, stand_in: Path | None = No
         keys.append(key)
 
     with (
-        patch("photo_tagger.pipeline.analysis.safe_cache_put", side_effect=record),
+        patch("photo_tagger.pipeline.answers.safe_cache_put", side_effect=record),
         # The pixels reach the model only; a fake RAW would not decode, and need not.
         patch(
-            "photo_tagger.pipeline.analysis.prepare_image_for_agent",
+            "photo_tagger.pipeline.pixels.prepare_image_for_agent",
             return_value=BinaryContent(data=b"jpeg", media_type="image/jpeg"),
         ),
     ):

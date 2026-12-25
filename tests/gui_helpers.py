@@ -59,9 +59,11 @@ from photo_tagger.models import InferenceResult, KeywordSet
 from photo_tagger.pipeline import (
     analysis as pipeline_analysis,
     analyzer as pipeline_analyzer,
+    answers as pipeline_answers,
     batch as pipeline_batch,
     passes as pipeline_passes,
     photo as pipeline_photo,
+    pixels as pipeline_pixels,
     sessions as pipeline_sessions,
 )
 from photo_tagger.vocabulary import (
@@ -112,9 +114,11 @@ def _patch_gui(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> Non
         gui_previews,
         pipeline_analysis,
         pipeline_analyzer,
+        pipeline_answers,
         pipeline_batch,
         pipeline_passes,
         pipeline_photo,
+        pipeline_pixels,
         pipeline_sessions,
         vocabulary_build,
     ]

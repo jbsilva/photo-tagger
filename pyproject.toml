@@ -530,6 +530,15 @@ layers = [
     "photo_tagger.pipeline.context",
 ]
 
+[[tool.importlinter.contracts]]
+# What the model sees and how its answer is had meet only in analyze_photo: PixelSource is the seam.
+name = "The analysis joins the pixels and the answers, which do not know each other"
+type = "layers"
+layers = [
+    "photo_tagger.pipeline.analysis",
+    "photo_tagger.pipeline.answers | photo_tagger.pipeline.pixels",
+]
+
 [tool.pycroscope]
 # Directory to analyze (relative to pyproject.toml) and the import root for the src layout
 paths = ["src/photo_tagger"]

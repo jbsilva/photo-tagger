@@ -44,13 +44,8 @@ from photo_tagger.pipeline import (
     analyze_photo,
     run_batch,
 )
-from photo_tagger.pipeline.analysis import (
-    AnswerRequest,
-    CacheSlot,
-    _PhotoPixels,
-    _resolve_answer,
-)
 from photo_tagger.pipeline.analyzer import Analyzer
+from photo_tagger.pipeline.answers import AnswerRequest, CacheSlot, resolve_answer
 from photo_tagger.pipeline.batch import _may_hold_copies
 from photo_tagger.pipeline.context import (
     BatchContext,
@@ -61,6 +56,7 @@ from photo_tagger.pipeline.context import (
 )
 from photo_tagger.pipeline.passes import _drain_after_stop, _WorkerHelperPool
 from photo_tagger.pipeline.photo import _process_photo, execute_process
+from photo_tagger.pipeline.pixels import PhotoPixels
 from photo_tagger.settings import (
     InferenceSettings,
     OutputSettings,
@@ -132,16 +128,16 @@ def patched_pipeline(stub_image_bytes: BinaryContent) -> Any:  # noqa: ANN401
     """Patch every IO collaborator the pipeline uses with deterministic stubs."""
     with (
         patch(
-            "photo_tagger.pipeline.analysis.prepare_image_for_agent",
+            "photo_tagger.pipeline.pixels.prepare_image_for_agent",
             return_value=stub_image_bytes,
         ),
-        patch("photo_tagger.pipeline.analysis.decodes", return_value=True),
+        patch("photo_tagger.pipeline.pixels.decodes", return_value=True),
         patch(
             "photo_tagger.pipeline.analysis.read_image_context",
             return_value=ImageContext(),
         ),
         patch(
-            "photo_tagger.pipeline.analysis.analyze_image_with_ai",
+            "photo_tagger.pipeline.answers.analyze_image_with_ai",
             return_value=InferenceResult(
                 title="Title",
                 description="Description.",
@@ -980,7 +976,7 @@ def _resolve_for_ctx(
 ) -> tuple[InferenceResult, bool]:
     assert ctx.analyzer.cache is not None
     request = AnswerRequest(
-        source=_PhotoPixels(path, None, ctx.analyzer.config),
+        source=PhotoPixels(path, None, ctx.analyzer.config),
         agent=ctx.analyzer.agent,
         config=ctx.analyzer.config,
         prompt=contextual_prompt,
@@ -991,7 +987,7 @@ def _resolve_for_ctx(
             on_repair=ctx.usage.add_repair,
         ),
     )
-    resolution = _resolve_answer(
+    resolution = resolve_answer(
         request,
         CacheSlot(ctx.analyzer.cache, content_key),
         (ctx.analyzer.inflight, ctx.analyzer.inflight_lock),
@@ -1022,8 +1018,8 @@ def test_resolve_inference_coordinates_duplicate_content(tmp_path: Path) -> None
     ctx = _ctx(cache=_DictCache())
     ctx.analyzer.inflight = inflight = _InflightTable(followers=1)
     with (
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=slow_analyze),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.answers.analyze_image_with_ai", side_effect=slow_analyze),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         leader = pool.submit(
@@ -1072,8 +1068,8 @@ def test_resolve_inference_follower_falls_back_when_leader_fails(tmp_path: Path)
     cache = _DictCache()
     ctx = _ctx(cache=cache)
     with (
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=flaky_analyze),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.answers.analyze_image_with_ai", side_effect=flaky_analyze),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         leader = pool.submit(
@@ -1125,8 +1121,8 @@ def test_one_waiter_takes_over_from_a_failed_leader(tmp_path: Path) -> None:
     ctx = _ctx(cache=_DictCache())
     ctx.analyzer.inflight = inflight = _InflightTable(followers=3)
     with (
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=flaky_analyze),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.answers.analyze_image_with_ai", side_effect=flaky_analyze),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
         ThreadPoolExecutor(max_workers=4) as pool,
     ):
         leader = pool.submit(
@@ -1166,9 +1162,9 @@ def test_a_waiter_pays_its_own_call_when_the_leader_hangs(tmp_path: Path) -> Non
     ctx.analyzer.inflight["px"] = hung  # a leader that never finishes
     answer = InferenceResult(title="Own", description="D", keywords=[])
     with (
-        patch("photo_tagger.pipeline.analysis._leader_wait_seconds", return_value=0.01),
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", return_value=answer),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.answers._leader_wait_seconds", return_value=0.01),
+        patch("photo_tagger.pipeline.answers.analyze_image_with_ai", return_value=answer),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
     ):
         result, from_cache = _resolve_for_ctx(
             tmp_path / "b.cr3",
@@ -3436,7 +3432,7 @@ def test_a_repair_that_came_back_mixed_is_not_paid_for_again_on_a_rerun(
     options = ProcessingOptions(repair_language=True)
     with (
         InferenceCache(tmp_path / "cache.sqlite", model_name="m") as cache,
-        patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"),
+        patch("photo_tagger.pipeline.pixels.content_cache_key", return_value="key"),
     ):
         _process_photo(image, _ctx(options=options, cache=cache))
         assert cache.repair_tried("key") is True
@@ -3475,7 +3471,7 @@ def test_a_cached_mixed_answer_is_repaired_when_the_setting_is_on(
     ctx = _ctx(options=ProcessingOptions(repair_language=True), cache=cache)
     scratch = PhotoRecord()
 
-    with patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"):
+    with patch("photo_tagger.pipeline.pixels.content_cache_key", return_value="key"):
         _process_photo(image, ctx, record=scratch)
 
     assert patched_pipeline["analyze"].call_count == 1
@@ -3514,7 +3510,7 @@ def test_a_cached_mixed_answer_of_one_shot_is_repaired_once(
     patched_pipeline["analyze"].side_effect = repair
     with (
         InferenceCache(tmp_path / "cache.sqlite", model_name="m") as cache,
-        patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"),
+        patch("photo_tagger.pipeline.pixels.content_cache_key", return_value="key"),
     ):
         cache.put("key", _MIXED_SCRIPT_RESULT)
         totals = run_batch(
@@ -3541,7 +3537,7 @@ def test_a_cached_mixed_answer_is_replayed_as_is_without_the_setting(
     cache, stored = _mixed_cache()
     ctx = _ctx(options=ProcessingOptions(), cache=cache)
 
-    with patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"):
+    with patch("photo_tagger.pipeline.pixels.content_cache_key", return_value="key"):
         _process_photo(image, ctx)
 
     patched_pipeline["analyze"].assert_not_called()
@@ -3566,7 +3562,7 @@ def test_the_cache_stores_the_repaired_answer(
     )
     ctx = _ctx(options=ProcessingOptions(repair_language=True), cache=cache)
 
-    with patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"):
+    with patch("photo_tagger.pipeline.pixels.content_cache_key", return_value="key"):
         _process_photo(image, ctx)
 
     assert stored["key"].title == _REPAIRED_RESULT.title
@@ -3622,8 +3618,8 @@ def test_run_batch_analyzes_a_raw_jpeg_pair_once_from_the_jpeg(
 
     with (
         patch("photo_tagger.pipeline.pairs._camera_times", return_value=taken),
-        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent") as prepare,
+        patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent") as prepare,
     ):
         totals = run_batch([raw, jpeg], agent=_FAKE_AGENT, options=ProcessingOptions())
 
@@ -3646,7 +3642,7 @@ def test_run_batch_pays_one_call_for_a_pair_in_either_order(
 
     with (
         patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
-        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+        patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
     ):
         totals = run_batch(
             [jpeg, raw],
@@ -3669,8 +3665,8 @@ def test_a_raw_whose_jpeg_does_not_decode_is_analyzed_from_itself(
 
     with (
         patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
-        patch("photo_tagger.pipeline.analysis.decodes", return_value=False),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent") as prepare,
+        patch("photo_tagger.pipeline.pixels.decodes", return_value=False),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent") as prepare,
     ):
         analyzer = Analyzer(
             _FAKE_AGENT,
@@ -3714,7 +3710,7 @@ def _shared_sidecar_warnings(
     try:
         with (
             patch("photo_tagger.pipeline.pairs._camera_times", return_value=taken or {}),
-            patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+            patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
             contextlib.suppress(BatchError),  # a made-up clip does not decode
         ):
             run_batch(photos, agent=_FAKE_AGENT, options=options, earlier=earlier)
@@ -3852,7 +3848,7 @@ def test_a_raw_in_a_later_batch_replays_the_answer_its_jpeg_got(
     with (
         cache,
         patch("photo_tagger.pipeline.pairs._camera_times", return_value={raw: 1, jpeg: 1}),
-        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
+        patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
     ):
         run_batch([jpeg], agent=_FAKE_AGENT, options=ProcessingOptions(), cache=cache)
         totals = run_batch(
@@ -3911,8 +3907,8 @@ def test_analyzer_answers_a_raw_from_its_stand_in(
     )
 
     with (
-        patch("photo_tagger.pipeline.analysis.read_content_hash", return_value=None),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent") as prepare,
+        patch("photo_tagger.pipeline.pixels.read_content_hash", return_value=None),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent") as prepare,
         analyzer,
     ):
         analyzer.analyze(jpeg)
@@ -4591,8 +4587,8 @@ def _analyze(
 
     with (
         patch("photo_tagger.pipeline.analysis.read_image_context", return_value=_HASHED) as read,
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=fake_model),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.answers.analyze_image_with_ai", side_effect=fake_model),
     ):
         analysis = analyze_photo(
             tmp_path / "a.jpg",
@@ -4670,9 +4666,9 @@ def test_analyze_photo_hands_over_the_context_before_the_model_runs(tmp_path: Pa
 
     with (
         patch("photo_tagger.pipeline.analysis.read_image_context", return_value=_HASHED),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
         patch(
-            "photo_tagger.pipeline.analysis.analyze_image_with_ai",
+            "photo_tagger.pipeline.answers.analyze_image_with_ai",
             side_effect=TimeoutError("slow"),
         ),
         pytest.raises(TimeoutError),
@@ -4800,9 +4796,9 @@ def test_a_cached_answer_survives_a_repair_whose_image_cannot_be_prepared(
     cache, _stored = _mixed_cache()
     ctx = _ctx(options=ProcessingOptions(repair_language=True), cache=cache)
     with (
-        patch("photo_tagger.pipeline.analysis.content_cache_key", return_value="key"),
+        patch("photo_tagger.pipeline.pixels.content_cache_key", return_value="key"),
         patch(
-            "photo_tagger.pipeline.analysis.prepare_image_for_agent",
+            "photo_tagger.pipeline.pixels.prepare_image_for_agent",
             side_effect=OSError("decoder"),
         ),
     ):
@@ -4971,8 +4967,8 @@ def test_a_waiting_follower_repairs_the_answer_its_leader_could_not(tmp_path: Pa
         return InferenceResult(title="Ocarina", description="D", keywords=[])
 
     with (
-        patch("photo_tagger.pipeline.analysis.analyze_image_with_ai", side_effect=repair),
-        patch("photo_tagger.pipeline.analysis.prepare_image_for_agent", return_value=b"jpeg"),
+        patch("photo_tagger.pipeline.answers.analyze_image_with_ai", side_effect=repair),
+        patch("photo_tagger.pipeline.pixels.prepare_image_for_agent", return_value=b"jpeg"),
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         futures = [

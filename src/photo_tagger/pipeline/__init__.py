@@ -4,8 +4,12 @@ The photo pipeline shared by the CLI and the GUI: analyze each photo, then write
 The package has these parts:
 
 * :mod:`~photo_tagger.pipeline.types`: the options, the outcomes, and the batch totals.
-* :mod:`~photo_tagger.pipeline.analysis`: :func:`analyze_photo`, one photo's prompt, model call,
-  cache, language repair, and vocabulary.
+* :mod:`~photo_tagger.pipeline.pixels`: what the model sees of a photo or a video, and the cache
+  key of it.
+* :mod:`~photo_tagger.pipeline.answers`: one photo's answer, from the cache or the model, with the
+  language repair and the vocabulary.
+* :mod:`~photo_tagger.pipeline.analysis`: :func:`analyze_photo`, one photo's metadata read, prompt,
+  and answer.
 * :mod:`~photo_tagger.pipeline.analyzer`: :class:`Analyzer`, a run's agents (one per worker
   thread), cache, and in-flight table, and their teardown.
 * :mod:`~photo_tagger.pipeline.context`: the state a batch shares, and its per-photo records.

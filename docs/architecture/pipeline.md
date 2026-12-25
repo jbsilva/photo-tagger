@@ -107,7 +107,7 @@ With `--dry-run`, steps 1 through 7 still run: the model is queried and the cach
 ## Videos
 
 A video goes through the same steps as a photo. Only what the model sees differs, behind the
-`PixelSource` seam (in `pipeline/types.py`). `_VideoPixels` in `pipeline/analysis.py` builds the
+`PixelSource` seam (in `pipeline/types.py`). `VideoPixels` in `pipeline/pixels.py` builds the
 contact sheet with `prepare_video_for_agent()` (in `video/prepare.py`):
 
 1. `video/decode.py` reads the header and decodes single frames by time: a keyframe seek first, and
