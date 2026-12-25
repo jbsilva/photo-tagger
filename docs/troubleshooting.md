@@ -15,7 +15,7 @@ photo-tagger doctor
 
 ## "exiftool not found"
 
-Symptom: the photos of a run fail with the message
+Symptom: a run stops before its first photo with the message
 `exiftool is not on PATH: install it, or set exiftool_path in the config file`. Or `doctor` reports
 `'exiftool' not found`.
 

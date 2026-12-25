@@ -64,6 +64,7 @@ from photo_tagger.errors import (
 )
 from photo_tagger.locking import FileLock, LockHeldError
 from photo_tagger.logging_setup import setup_logging
+from photo_tagger.metadata.exiftool_io import find_exiftool
 from photo_tagger.metadata.undo import UndoJournal, open_journal
 from photo_tagger.notify import APP_NAME, notify
 from photo_tagger.observability import configure_tracing
@@ -373,6 +374,7 @@ def build_run_setup(
     open_initial_journal: bool = True,
 ) -> RunSetup:
     """Build the agent, cache, report sinks, pacer, and undo journal shared by every batch."""
+    find_exiftool()  # no photo can do without it: stop before the CSV report is replaced
     provider, inference, output, artifacts = run.provider, run.inference, run.output, run.artifacts
     # Raises VocabularyError (a PhotoTaggerError) on an unusable file, which the commands turn into
     # a clean exit 1. Loading it up front means a typo in the path fails before any model call.

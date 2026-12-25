@@ -78,6 +78,15 @@ class ExifToolStoppedError(PhotoTaggerError, OSError):
     """
 
 
+class ExifToolMissingError(PhotoTaggerError, FileNotFoundError):
+    """
+    No ExifTool to run: none on PATH, or a configured one that is not a program.
+
+    A domain error, so ``tag`` and ``watch`` end with exit 1 and this message instead of a traceback
+    and a crash report, and still a FileNotFoundError for the callers that ask what is missing.
+    """
+
+
 class ExifToolHelper(PyExifToolHelper):
     """The helper of pyexiftool, for an ExifTool that can stop at any time."""
 
@@ -236,32 +245,38 @@ def safe_exiftool_paths(paths: Sequence[str | Path]) -> list[str]:
     return [safe_exiftool_path(path) for path in paths]
 
 
+def find_exiftool() -> str:
+    """
+    Return the absolute path of the ExifTool to run, or raise :class:`ExifToolMissingError`.
+
+    Honors an explicit binary (``PHOTO_TAGGER_EXIFTOOL`` / config ``exiftool_path``); with none
+    configured, ``exiftool`` is looked up on PATH. A bare name is never handed on: Windows would
+    look for it in the current directory first (see :mod:`photo_tagger.programs`).
+    """
+    configured = exiftool_executable()
+    executable = find_program(configured or "exiftool")
+    if executable is not None:
+        return executable
+    if configured is not None:
+        msg = f"exiftool_path {configured!r} is not a program that can run"
+    else:
+        msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
+    raise ExifToolMissingError(msg)
+
+
 @contextlib.contextmanager
 def managed_helper(et: ExifToolLike | None) -> Generator[ExifToolLike]:
     """
     Yield *et* if supplied, otherwise spin up and tear down a one-shot helper.
 
-    Honors an explicit ExifTool binary (``PHOTO_TAGGER_EXIFTOOL`` / config ``exiftool_path``); with
-    none configured, ``exiftool`` is looked up on PATH and run by its absolute path. A bare name
-    would be looked up in the current directory first on Windows (see :mod:`photo_tagger.programs`),
-    so an ExifTool found nowhere else raises FileNotFoundError instead.
+    Raises what :func:`find_exiftool` raises when there is no ExifTool to start.
     """
     if et is not None:
         yield et
         return
-    # A bare name, configured or not, is searched for on PATH: pyexiftool would look in the
-    # current directory for it first. A path is checked as given, but only an absolute one.
-    configured = exiftool_executable()
-    executable = find_program(configured or "exiftool")
-    if executable is None:
-        if configured is not None:
-            msg = f"exiftool_path {configured!r} is not a program that can run"
-        else:
-            msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
-        raise FileNotFoundError(msg)
     # UTF-8 both ways, whatever the locale: a non-ASCII filename or keyword must not be mangled.
     with ExifToolHelper(
-        executable=executable,
+        executable=find_exiftool(),
         encoding="utf-8",
         common_args=list(EXIFTOOL_COMMON_ARGS),
     ) as own:

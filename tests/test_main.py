@@ -58,6 +58,7 @@ from photo_tagger.metadata import (
     WritePolicy,
 )
 from photo_tagger.metadata.exiftool_io import (
+    ExifToolMissingError,
     ExifToolStoppedError,
     ExifToolTooOldError,
     check_exiftool_version,
@@ -4691,7 +4692,7 @@ def test_undo_dry_run_prints_would_undo_heading(
 def _missing_exiftool(_et: object) -> Any:  # noqa: ANN401 - stands in for managed_helper.
     """Fail the way managed_helper does when ExifTool is on no PATH."""
     msg = "exiftool is not on PATH: install it, or set exiftool_path in the config file"
-    raise FileNotFoundError(msg)
+    raise ExifToolMissingError(msg)
 
 
 @pytest.mark.parametrize(
@@ -4717,6 +4718,67 @@ def test_show_and_set_name_a_missing_exiftool(
 
     assert exit_info.value.code == 1
     assert "ExifTool not found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", [["--workers", "1"], ["--session-gap", "60"], ["watch"]])
+def test_a_run_without_exiftool_stops_before_it_replaces_the_csv_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    """It ended in a traceback and a crash report, with only the header left in the last report."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    report = tmp_path / "report.csv"
+    report.write_text("the last run", encoding="utf-8")
+    monkeypatch.setattr("photo_tagger.metadata.exiftool_io.find_program", lambda _name: None)
+    crashes: list[object] = []
+
+    with (
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
+        patch.object(telemetry, "emit_crash", side_effect=lambda exc, **_k: crashes.append(exc)),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        main_module.main(
+            [*command, "-i", str(image), "--csv-file", str(report), "--log-folder", str(tmp_path)],
+        )
+
+    assert stopped.value.code == 1
+    assert crashes == []
+    assert report.read_text(encoding="utf-8") == "the last run"
+    assert "exiftool is not on PATH" in " ".join(capsys.readouterr().err.split())
+
+
+def test_a_watch_waits_for_an_exiftool_that_an_upgrade_took_away(tmp_path: Path) -> None:
+    """A package upgrade removes the program for a moment; that ended the watch overnight."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    photo = _settled_photo(inbox / "a.cr3")
+    offered: list[list[Path]] = []
+
+    def gone_once(image_files: list[Path], *_args: object, **_kwargs: object) -> None:
+        offered.append(list(image_files))
+        if len(offered) == 1:
+            _missing_exiftool(None)
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "process_batch", side_effect=gone_once),
+        patch.object(
+            cli_watch,
+            "watch_batches",
+            side_effect=lambda *args, **kwargs: _bounded_watch(
+                *args,
+                **kwargs,
+                retry_delay_seconds=0,
+            ),
+        ),
+    ):
+        _run_app(["watch", "--input", str(inbox)])
+
+    assert offered == [[photo], [photo]]
 
 
 @pytest.mark.parametrize(
