@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from photo_tagger.watch import (
     MAX_PHOTO_RETRIES,
@@ -251,6 +252,24 @@ def test_watch_honours_the_extension_filter_and_recursion(tmp_path: Path) -> Non
         watch_batches([tmp_path], "jpg", recursive=True, interval_seconds=0, max_polls=2),
     )
     assert deep == [[tmp_path / "keep.jpg", nested / "deep.jpg"]]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_long_watch_names_a_folder_it_leaves_out_once(tmp_path: Path) -> None:
+    """One line at every poll is 17,000 a day, and the lines about photos get lost among them."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (inbox / "linked").symlink_to(elsewhere, target_is_directory=True)
+    messages: list[str] = []
+    handler = logger.add(lambda line: messages.append(line.record["message"]), level="INFO")
+    try:
+        list(watch_batches([inbox], "jpg", recursive=True, interval_seconds=0, max_polls=5))
+    finally:
+        logger.remove(handler)
+
+    assert messages == ["directory_symlink_not_followed"]
 
 
 def test_watch_sleeps_between_polls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

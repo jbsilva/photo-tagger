@@ -92,7 +92,7 @@ def _directory_entries(directory: Path, *, recursive: bool) -> Iterator[Path]:
     :func:`_is_hidden_or_system`); a file the user names on the command line is not.
 
     The walk does not follow a symlinked folder, which could lead out of the library or back into
-    it. Each one it passes is logged, so a photo that is missing from a run can be traced.
+    it. Each one it passes is logged once, so a photo that is missing from a run can be traced.
     """
     if recursive:
         yield from _walk(directory)
@@ -129,11 +129,23 @@ def _walk(directory: Path) -> Iterator[Path]:
             if not _is_folder(entry):
                 yield path
             elif entry.is_symlink():
-                logger.info("directory_symlink_not_followed", path=str(path))
+                _log_left_out("directory_symlink_not_followed", path)
             else:
                 subfolders.append(path)
         # Reversed onto the stack, so the first subfolder listed is the next one walked.
         folders.extend(reversed(subfolders))
+
+
+# The folders already reported as left out. A watch walks the tree again every few seconds, and one
+# line per folder at each poll would bury the lines about photos.
+_reported_folders: set[Path] = set()
+
+
+def _log_left_out(event: str, folder: Path) -> None:
+    """Log that a scan left *folder* out, once per process."""
+    if folder not in _reported_folders:
+        _reported_folders.add(folder)
+        logger.info(event, path=str(folder))
 
 
 def _is_folder(entry: os.DirEntry[str]) -> bool:
