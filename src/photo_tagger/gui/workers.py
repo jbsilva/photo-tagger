@@ -62,6 +62,7 @@ from photo_tagger.metadata import (
     read_metadata_sources,
 )
 from photo_tagger.metadata.undo import UndoJournal, WriteRecord, settle_journal, undo_run
+from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
@@ -737,6 +738,7 @@ class MetadataScanWorker(QObject):
     """
 
     done = Signal(object)  # dict[str, set[str]]: path -> present fields, one batch at a time
+    sidecars = Signal(object)  # dict[str, bool]: path -> has an XMP sidecar, for the same batch
     progress = Signal(int, int)  # photos read so far, photos in this scan
     finished = Signal()
 
@@ -747,6 +749,9 @@ class MetadataScanWorker(QObject):
         self._dropped: frozenset[Path] = frozenset()
         self._position = 0  # how far _live_paths has walked the list
         self._skipped = 0  # of those, how many had been removed from the list
+        # Which photos of the batch being read have a sidecar. A paint of the list must not look: on
+        # a network share, that froze the window while thousands of photos were added.
+        self._sidecars: dict[str, bool] = {}
         self._stop = False
 
     def stop(self) -> None:
@@ -775,6 +780,7 @@ class MetadataScanWorker(QObject):
             if path in self._dropped:
                 self._skipped += 1
             else:
+                self._sidecars[str(path)] = existing_sidecar(path) is not None
                 yield path
 
     def _total(self) -> int:
@@ -797,6 +803,8 @@ class MetadataScanWorker(QObject):
         try:
             for batch in iter_field_presence(self._live_paths()):
                 scanned += batch.scanned
+                found, self._sidecars = self._sidecars, {}
+                self.sidecars.emit(found)
                 if batch.presence:
                     self.done.emit({str(p): set(f) for p, f in batch.presence.items()})
                 self.progress.emit(scanned, self._total())

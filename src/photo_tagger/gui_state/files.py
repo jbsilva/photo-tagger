@@ -6,7 +6,6 @@ lazy from pathlib import Path
 from photo_tagger.config import VIDEO_EXTENSIONS
 from photo_tagger.discovery import parse_extensions, resolve_image_files
 from photo_tagger.i18n import _
-from photo_tagger.metadata.write_plan import existing_sidecar
 from photo_tagger.programs import find_program
 from photo_tagger.settings import VideoScanSettings, scan_extensions
 lazy from photo_tagger.gui_state.items import PhotoItem
@@ -138,14 +137,7 @@ def reveal_command(path: Path, platform_name: str) -> list[str] | None:
 def file_type_label(item: PhotoItem) -> str:
     """Label a photo's Type column: its extension, and "+xmp" when an XMP sidecar sits beside it."""
     suffix = _extension(item.path)
-    return f"{suffix}+xmp" if sidecar_present(item) else suffix
-
-
-def sidecar_present(item: PhotoItem) -> bool:
-    """Say whether an XMP sidecar sits beside *item*, looking only the first time it is asked."""
-    if item.has_sidecar is None:
-        item.has_sidecar = existing_sidecar(item.path) is not None
-    return item.has_sidecar
+    return f"{suffix}+xmp" if item.has_sidecar else suffix
 
 
 # Image formats the picker always offers as hints, regardless of the user's configured file types.

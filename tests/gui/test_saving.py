@@ -1457,20 +1457,6 @@ def test_the_detail_pane_note_follows_the_photo_on_show(
     assert detail._destination.objectName() == "hint"  # noqa: SLF001
 
 
-def test_type_column_shows_extension_and_sidecar(window: gui.MainWindow, tmp_path: Path) -> None:
-    """The Type column shows the extension, plus +xmp when a sidecar sits next to the file."""
-    a = _jpeg(tmp_path / "a.jpg")
-    b = _jpeg(tmp_path / "b.jpg")
-    (tmp_path / "a.xmp").write_text("<x/>", encoding="utf-8")
-    _add_dir(window, {"a": a, "b": b})
-    leaf_a = window._tree.leaf_for(a)  # noqa: SLF001
-    leaf_b = window._tree.leaf_for(b)  # noqa: SLF001
-    assert leaf_a is not None
-    assert leaf_b is not None
-    assert leaf_a.text(1) == "jpg+xmp"
-    assert leaf_b.text(1) == "jpg"
-
-
 def test_worker_cache_survives_metadata_rewrites(
     qapp: QApplication,
     tmp_path: Path,
@@ -1743,6 +1729,7 @@ def test_undo_puts_back_what_a_save_wrote(
     assert "Put back 2 files." in window._status.text()  # noqa: SLF001
     assert window._items[str(a)].status == READY  # noqa: SLF001 - the proposal is still there
     assert window._items[str(a)].known_fields is None  # noqa: SLF001 - and will be re-scanned
+    assert window._tree.leaf_for(a).text(COL_TYPE) == "jpg"  # noqa: SLF001
     assert list_journals() == []  # the run is retired, so the list steps back past it
     # The report of what was put back stays, though the list is now empty.
     details = window._undo_dialog._details.toPlainText()  # noqa: SLF001

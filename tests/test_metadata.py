@@ -39,6 +39,7 @@ from photo_tagger.metadata import (
     TAG_EXIF_PROCESSING_SOFTWARE,
     CaptionValue,
     PhotoChanges,
+    PresenceBatch,
     WritePolicy,
     WriteResult,
     find_field_presence,
@@ -1344,6 +1345,39 @@ def test_iter_field_presence_stops_reading_when_abandoned(tmp_path: Path) -> Non
     helper.__exit__.assert_called_once()  # the shared process is torn down on the way out
 
 
+def test_iter_field_presence_ends_when_exiftool_fails_to_close(tmp_path: Path) -> None:
+    """The scan that was abandoned reported its last batch again."""
+    helper = _fake_helper([])
+    helper.__exit__.side_effect = OSError("broken pipe")
+    with (
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=helper),
+    ):
+        batches = iter_field_presence(_presence_images(tmp_path, 4), batch_size=2)
+        next(batches)
+        batches.close()
+
+    assert list(batches) == []
+
+
+def test_iter_field_presence_reports_no_batch_twice(tmp_path: Path) -> None:
+    """A share that goes away while the photos are listed ends the scan after what was read."""
+    paths = _presence_images(tmp_path, 2)
+
+    def feed() -> Iterator[Path]:
+        yield from paths
+        msg = "share gone"
+        raise OSError(msg)
+
+    with (
+        patch("photo_tagger.metadata.exiftool_io.metadata_targets", side_effect=lambda p: [str(p)]),
+        patch("photo_tagger.metadata.exiftool_io.ExifToolHelper", return_value=_fake_helper([])),
+    ):
+        batches = list(iter_field_presence(feed(), batch_size=2))
+
+    assert [batch.scanned for batch in batches] == [2]
+
+
 def test_iter_field_presence_pulls_its_input_one_batch_at_a_time(tmp_path: Path) -> None:
     """
     The generator it is fed is consumed batch by batch, not drained up front.
@@ -1372,13 +1406,14 @@ def test_iter_field_presence_pulls_its_input_one_batch_at_a_time(tmp_path: Path)
 
 
 def test_iter_field_presence_degrades_when_exiftool_cannot_start(tmp_path: Path) -> None:
-    """With no exiftool binary the read yields nothing, so every photo stays unknown."""
-    paths = _presence_images(tmp_path, 2)
+    """With no exiftool binary every photo stays unknown, and each batch still counts."""
+    paths = _presence_images(tmp_path, 3)
     with patch(
         "photo_tagger.metadata.exiftool_io.ExifToolHelper",
         side_effect=FileNotFoundError("exiftool"),
     ):
-        assert list(iter_field_presence(paths)) == []
+        batches = list(iter_field_presence(paths, batch_size=2))
+        assert batches == [PresenceBatch(2, {}), PresenceBatch(1, {})]
         assert find_field_presence(paths) == {}
 
 

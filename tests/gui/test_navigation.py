@@ -60,10 +60,10 @@ from photo_tagger.gui import (
     viewer,
     workers,
 )
-from photo_tagger.gui.common import IS_DIR_ROLE, PATH_ROLE, VIEW_LIST, VIEW_TREE
+from photo_tagger.gui.common import COL_TYPE, IS_DIR_ROLE, PATH_ROLE, VIEW_LIST, VIEW_TREE
 from photo_tagger.gui.run_coordinator import RunCoordinator
 from photo_tagger.gui.window_menus import open_logs
-from photo_tagger.gui_state.columns import SORT_STATUS
+from photo_tagger.gui_state.columns import SORT_STATUS, SORT_TYPE
 from photo_tagger.gui_state.items import (
     FAILED,
     PENDING,
@@ -1341,6 +1341,47 @@ def test_opening_a_photo_decodes_its_preview_in_the_background(
     assert window._detail._preview.pixmap() is not None  # noqa: SLF001
     assert not window._detail._preview.pixmap().isNull()  # noqa: SLF001
     assert str(a) in window._detail._preview_cache  # noqa: SLF001
+
+
+def test_the_scan_marks_the_photos_with_a_sidecar(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Looked for as the list was drawn, 3000 sidecars on a slow share froze the window."""
+    bare, tagged = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    (tmp_path / "b.xmp").write_text("<x/>", encoding="utf-8")
+    _open_grid(window, tmp_path, monkeypatch)
+    grid = window._folder_grid  # noqa: SLF001
+    grid._sort_combo.setCurrentIndex(grid._sort_combo.findData(SORT_TYPE))  # noqa: SLF001
+    grid._sort_dir.setChecked(True)  # noqa: SLF001 - descending
+    window._tree.sortByColumn(COL_TYPE, Qt.SortOrder.DescendingOrder)  # noqa: SLF001
+
+    def types() -> list[str]:
+        return [window._tree.leaf_for(path).text(COL_TYPE) for path in (bare, tagged)]  # noqa: SLF001
+
+    assert types() == ["jpg", "jpg"]  # nothing looked at the disk yet
+
+    window._scan._on_sidecars({str(bare): False, str(tagged): True})  # noqa: SLF001
+
+    assert types() == ["jpg", "jpg+xmp"]
+    assert "sidecar" in grid._cells[str(tagged)].toolTip()  # noqa: SLF001
+    assert _leaf_order(window) == ["b.jpg", "a.jpg"]
+    assert _grid_order(window) == ["b.jpg", "a.jpg"]
+
+
+def test_a_scan_that_looked_before_a_save_keeps_the_sidecar_it_made(
+    window: gui.MainWindow,
+    tmp_path: Path,
+) -> None:
+    """The scan reports late: the photo had no sidecar when it looked, and has one now."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    window.library.add_inputs([photo])
+    window._items[str(photo)].has_sidecar = True  # noqa: SLF001 - what the save noted
+
+    window._scan._on_sidecars({str(photo): False})  # noqa: SLF001
+
+    assert window._items[str(photo)].has_sidecar  # noqa: SLF001
 
 
 def test_a_late_preview_is_not_drawn_over_the_photo_on_show(

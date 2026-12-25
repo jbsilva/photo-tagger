@@ -48,6 +48,7 @@ from photo_tagger.gui.style import svg_icon
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import hint_label, leave_files_to_window
 from photo_tagger.gui.workers import LivePhotoWorker
+from photo_tagger.gui_state.columns import SORT_TYPE
 from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
     expand_inputs,
@@ -246,6 +247,7 @@ class LibraryPanel(QWidget):
             photo=self._host.items.get,
             closing=lambda: self._host.closing,
         )
+        self.scan.sidecars_found.connect(self._on_sidecars_found)
         self.scan.fields_read.connect(self._on_fields_read)
         self.scan.uncheck_requested.connect(self._apply_tagged_criterion)
         box.addWidget(self.scan.row)
@@ -1272,6 +1274,17 @@ class LibraryPanel(QWidget):
         )
         return reply == QMessageBox.StandardButton.Yes
 
+    def _on_sidecars_found(self, found: dict[str, bool]) -> None:
+        """Mark the photos that have an XMP sidecar in the Type column and the grid."""
+        # Only the ones with a sidecar: a save may have made one after the scan looked.
+        for key in (key for key, present in found.items() if present):
+            item = self._host.items.get(key)
+            if item is not None:
+                item.has_sidecar = True
+                self._host.refresh_status_cell(item)
+        if self._host.folder_grid.sort == SORT_TYPE:
+            self._host.refilter_grid_now()
+
     def _on_fields_read(self, presence: dict[str, set[str]]) -> None:
         """Record the scanned field sets and repaint the Tagged column."""
         for key, fields in presence.items():
@@ -1321,6 +1334,7 @@ class LibraryPanel(QWidget):
             item.save_failed = False
             item.error = ""
             item.known_fields = None
+            item.has_sidecar = False
             self.scan.reread(key)  # the file changed, so read it again
             mark_for_reread(item)
             item.metadata_unreadable = False

@@ -5,6 +5,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from itertools import batched
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1158,6 +1159,58 @@ def test_metadata_scan_worker_emits_each_batch_with_progress(
 
     assert results == [{"/a.jpg": {FIELD_TITLE}}, {"/c.jpg": {FIELD_TITLE}}]
     assert ticks == [(0, 3), (1, 3), (2, 3), (3, 3)]  # the unread batch still advances the bar
+
+
+def test_metadata_scan_worker_looks_for_the_sidecar_of_each_photo(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo that ExifTool cannot read may have a sidecar all the same."""
+    paths = [_jpeg(tmp_path / f"{name}.jpg") for name in "abc"]
+    (tmp_path / "b.xmp").write_text("<x/>", encoding="utf-8")
+    _patch_gui(
+        monkeypatch,
+        "iter_field_presence",
+        lambda scanned: (
+            metadata.PresenceBatch(len(batch), {}) for batch in batched(scanned, 2, strict=False)
+        ),
+    )
+    found: list[dict[str, bool]] = []
+    worker = workers.MetadataScanWorker(paths)
+    worker.sidecars.connect(found.append)
+
+    worker.run()
+
+    a, b, c = map(str, paths)
+    assert found == [{a: False, b: True}, {c: False}]
+
+
+def test_the_scan_finds_the_sidecars_without_exiftool(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ExifTool ended the scan at its first batch, and no photo got its mark."""
+    paths = [
+        _jpeg(tmp_path / f"{number}.jpg") for number in range(metadata.PRESENCE_BATCH_SIZE + 1)
+    ]
+    paths[0].with_suffix(".xmp").write_text("<x/>", encoding="utf-8")
+    paths[-1].with_suffix(".xmp").write_text("<x/>", encoding="utf-8")
+
+    def missing() -> str:
+        message = "exiftool"
+        raise FileNotFoundError(message)
+
+    monkeypatch.setattr(metadata.exiftool_io, "find_exiftool", missing)
+    found: dict[str, bool] = {}
+    worker = workers.MetadataScanWorker(paths)
+    worker.sidecars.connect(found.update)
+
+    worker.run()
+
+    assert found.keys() == set(map(str, paths))
+    assert [path for path, present in found.items() if present] == [str(paths[0]), str(paths[-1])]
 
 
 def test_metadata_scan_worker_stops_after_the_batch_in_flight(

@@ -155,10 +155,10 @@ class PhotoItem:
     # Counts the times what was read of the file stopped being current (a save, an undo, new
     # template tags). A read still in flight from before then must not land on the photo.
     reads_epoch: int = 0
-    # Whether an XMP sidecar sits beside the photo, or None until something asks. The Type column,
-    # its sort, and the grid's badge each stat the disk otherwise, on every paint: thousands of
-    # calls over a network share. A save or an undo can make or delete one, so both clear it.
-    has_sidecar: bool | None = None
+    # Whether an XMP sidecar sits beside the photo, as far as the metadata scan or a save has seen.
+    # The Type column, its sort, and the grid's badge only read it: a look at the disk on a paint
+    # is thousands of calls over a network share, on the UI thread.
+    has_sidecar: bool = False
     proposal: ProposalSnapshot | None = None
     from_cache: bool = False
     title: str = ""
@@ -452,7 +452,6 @@ def normalized_text(text: str | None) -> str:
 
 def mark_for_reread(item: PhotoItem) -> None:
     """Have the next opening of *item* read its file again: the file changed since the last read."""
-    item.has_sidecar = None
     item.loaded = False
     item.caption_sources_read = False
     item.field_sources_read = False

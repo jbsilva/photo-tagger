@@ -1087,32 +1087,29 @@ def test_reveal_label_names_the_platform_browser() -> None:
     assert reveal_label("linux") == "Show in File Manager"
 
 
-def test_file_type_label_flags_sidecars(tmp_path: Path) -> None:
-    """The Type label is the lowercased extension, with +xmp when a sidecar exists."""
+def test_file_type_label_flags_a_sidecar_without_a_look_at_the_disk(tmp_path: Path) -> None:
+    """The list and the grid ask for each photo on every paint, over a network share too."""
     photo = tmp_path / "IMG_0001.CR3"
-    photo.write_text("x", encoding="utf-8")
-    assert file_type_label(PhotoItem(path=photo)) == "cr3"
     (tmp_path / "IMG_0001.xmp").write_text("<x/>", encoding="utf-8")
-    assert file_type_label(PhotoItem(path=photo)) == "cr3+xmp"
+    assert file_type_label(PhotoItem(path=photo)) == "cr3"
+    assert file_type_label(PhotoItem(path=photo, has_sidecar=True)) == "cr3+xmp"
 
 
-def test_the_sidecar_check_looks_once_until_a_write_or_an_undo(tmp_path: Path) -> None:
-    """The Type column, its sort, and the grid asked the disk on every paint, over a NAS too."""
+def test_a_save_notes_the_sidecar_it_made(tmp_path: Path) -> None:
+    """No scan reads a saved photo again, so the save looks, off the window's thread."""
     photo = tmp_path / "IMG_0001.CR3"
     photo.write_text("x", encoding="utf-8")
     item = PhotoItem(path=photo)
-    assert file_type_label(item) == "cr3"
+    job = build_save_job(item, SaveOptions())
     sidecar = tmp_path / "IMG_0001.xmp"
     sidecar.write_text("<x/>", encoding="utf-8")
-    assert file_type_label(item) == "cr3"  # cached: nothing told it the file changed
 
-    mark_for_reread(item)  # what an undo does
+    # No file written: the JPEG of the pair had put the same values in the sidecar they share.
+    written = with_targets_written(job, [])
+    sidecar.unlink()  # the result is folded in on the UI thread, with no look at the disk
+    apply_write_result(item, written, ok=True)
+
     assert file_type_label(item) == "cr3+xmp"
-
-    sidecar.unlink()
-    job = build_save_job(item, SaveOptions())
-    apply_write_result(item, job, ok=True)
-    assert file_type_label(item) == "cr3"
 
 
 def test_file_dialog_name_filters_puts_configured_types_first() -> None:
@@ -4403,7 +4400,6 @@ def _captions(title: str) -> dict[str, list[CaptionValue]]:
 
 def test_open_needs_names_the_reads_a_photo_still_owes() -> None:
     """A new photo owes every read; one read before owes none, until its file changes."""
-    from photo_tagger.gui_state.items import mark_for_reread  # noqa: PLC0415
     from photo_tagger.gui_state.opening import open_needs  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"))
@@ -4419,7 +4415,6 @@ def test_open_needs_names_the_reads_a_photo_still_owes() -> None:
 
 def test_apply_open_reads_seeds_the_working_copy_once() -> None:
     """The first read seeds the fields to edit; a reread after a save leaves edits alone."""
-    from photo_tagger.gui_state.items import mark_for_reread  # noqa: PLC0415
     from photo_tagger.gui_state.opening import OpenReads, apply_open_reads  # noqa: PLC0415
 
     item = PhotoItem(path=Path("/a.jpg"))

@@ -269,6 +269,8 @@ This file lists all notable changes to this project. The format follows the
   bar swallowed it.
 - `vocabulary --help` names the `--from-export` flag. It named `--export`, which does not exist.
 - GUI: the status line no longer counts the last photo after you remove it.
+- GUI: photos added from a slow network share show in the list at once. The window looked for the
+  sidecar of each one first, and froze meanwhile.
 
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 

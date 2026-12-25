@@ -53,7 +53,6 @@ from photo_tagger.gui_state.columns import (
     thumb_badges,
     thumb_tooltip,
 )
-from photo_tagger.gui_state.files import sidecar_present
 from photo_tagger.gui_state.navigation import paths_under
 from photo_tagger.gui_state.selection import FILTER_ALL, FILTER_CHOICES, filter_photos
 from photo_tagger.gui_state.text import tooltip
@@ -205,6 +204,11 @@ class FolderGrid(QWidget):
     def filter(self) -> str:
         """Return the Show filter in force, one of the FILTER_* criteria."""
         return self._filter
+
+    @property
+    def sort(self) -> str:
+        """Return the Sort by choice in force, one of the SORT_* criteria."""
+        return self._sort
 
     @property
     def view(self) -> QListWidget:
@@ -367,7 +371,7 @@ class FolderGrid(QWidget):
                 base = self._thumbs[key]
             else:
                 base = self._placeholder
-            badges = thumb_badges(item, has_sidecar=sidecar_present(item))
+            badges = thumb_badges(item, has_sidecar=item.has_sidecar)
             cell.setIcon(QIcon(_badged_pixmap(base, badges)))
             cell.setToolTip(safe_tooltip(thumb_tooltip(item, badges)))
         finally:

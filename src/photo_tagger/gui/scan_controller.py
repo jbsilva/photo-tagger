@@ -31,13 +31,15 @@ class ScanController(QObject):
     Read which fields each photo already carries, off the UI thread, one batch at a time.
 
     The window owns the photos, so the scan reads them through the callables its constructor takes,
-    and hands back what it read with :attr:`fields_read`. An "Uncheck Already Tagged" pick that
-    needs the scan to cover every photo first waits here (:meth:`wait_for`), and comes back through
-    :attr:`uncheck_requested` once it has. It reports a status line with :attr:`status`.
+    and hands back what it read with :attr:`fields_read` and :attr:`sidecars_found`. An "Uncheck
+    Already Tagged" pick that needs the scan to cover every photo first waits here
+    (:meth:`wait_for`), and comes back through :attr:`uncheck_requested` once it has. It reports a
+    status line with :attr:`status`.
     """
 
     status = Signal(str)
     fields_read = Signal(object)  # dict[str, set[str]]: the fields found on each photo, by key
+    sidecars_found = Signal(object)  # dict[str, bool]: whether each photo has a sidecar, by key
     uncheck_requested = Signal(object)  # the TaggedCriterion that waited for the scan
 
     def __init__(
@@ -127,6 +129,7 @@ class ScanController(QObject):
         self._batch = {str(path) for path in pending}
         self._stale = set()
         worker = MetadataScanWorker(pending)
+        worker.sidecars.connect(self._on_sidecars)
         worker.done.connect(self._on_done)
         worker.progress.connect(self._on_progress)
         worker.finished.connect(self._on_finished)
@@ -197,6 +200,12 @@ class ScanController(QObject):
         """Hand on the scanned field sets, leaving out the photos an undo made stale."""
         self.fields_read.emit(
             {key: fields for key, fields in presence.items() if key not in self._stale},
+        )
+
+    def _on_sidecars(self, found: dict[str, bool]) -> None:
+        """Hand on which photos have a sidecar, leaving out the photos an undo made stale."""
+        self.sidecars_found.emit(
+            {key: present for key, present in found.items() if key not in self._stale},
         )
 
     def _on_finished(self) -> None:

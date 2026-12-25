@@ -182,12 +182,19 @@ def iter_field_presence(
         with managed_helper(et) as helper:
             while batch is not None:
                 present = _read_field_presence(list(batch), tags=tags, et=helper)
-                yield PresenceBatch(len(batch), present)
+                # Reported now: the except below must not report it again when the caller stops here
+                # and ExifTool fails to close, or when the next images cannot be listed.
+                scanned, batch = len(batch), None
+                yield PresenceBatch(scanned, present)
                 batch = next(batches, None)
     except EXIFTOOL_ERRORS as exc:
         # Opening the shared helper failed (a missing binary, most likely), so no batch can be
-        # read. Yielding nothing leaves every image absent from the results: unknown, not untagged.
+        # read. Empty batches leave every image absent from the results: unknown, not untagged. The
+        # caller still walks its images, for what it can tell of them without exiftool.
         logger.exception("failed_to_open_exiftool_for_field_presence", error=exiftool_reason(exc))
+        while batch is not None:
+            yield PresenceBatch(len(batch), {})
+            batch = next(batches, None)
 
 
 def find_field_presence(

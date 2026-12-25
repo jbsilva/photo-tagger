@@ -100,7 +100,8 @@ header. To reverse the order, click the header again. In both orders, the folder
 their sibling files. The columns are:
 
 - **Photos**: the file name.
-- **Type**: the extension. If an XMP sidecar is next to the file, `+xmp` follows the extension.
+- **Type**: the extension. If an XMP sidecar is next to the file, `+xmp` follows the extension. The
+    background scan of the **Tagged** column finds the sidecars.
 - **Status**: blank (pending), `working...`, `ready`, `saved ✓` (green), or `failed ✗` (red). If the
     GUI replayed the proposal from the result cache, the status is `ready (cached)`. A `⚠` at the
     end means that the generated text mixes writing systems. Hover over the `⚠` to see the words.

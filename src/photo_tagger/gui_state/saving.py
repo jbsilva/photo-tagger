@@ -47,7 +47,12 @@ from photo_tagger.metadata import (
     first_caption,
     write_photo,
 )
-from photo_tagger.metadata.write_plan import WriteTarget, parse_sidecar_overrides, plan_writes
+from photo_tagger.metadata.write_plan import (
+    WriteTarget,
+    existing_sidecar,
+    parse_sidecar_overrides,
+    plan_writes,
+)
 from photo_tagger.models import KeywordSet
 from photo_tagger.prompt_context import select_camera_fields, select_location
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
@@ -140,6 +145,8 @@ class SaveJob:
     # Existing column follows a save without reading the photo again.
     notice: str | None = None
     written: tuple[WriteTarget, ...] = ()
+    # Whether an XMP sidecar was beside the photo after the write.
+    has_sidecar: bool = False
     # The photo's edit revision when the job was built: a save finishing after a newer edit did
     # not write that edit, so it must not clear it.
     edit_revision: int = 0
@@ -397,8 +404,18 @@ def with_changes_landed(job: SaveJob, changes: PhotoChanges) -> SaveJob:
 
 
 def with_targets_written(job: SaveJob, targets: Iterable[WriteTarget]) -> SaveJob:
-    """Return *job* with the files its write touched, for :func:`apply_write_result`."""
-    return replace(job, written=tuple(targets))  # NOSONAR S5886 - replace() returns the type of job
+    """
+    Return *job* with what its write left on the disk, for :func:`apply_write_result`.
+
+    That is the files it touched, and whether the photo has a sidecar now. *targets* cannot tell the
+    second: a sidecar that held every value already is not among them. This looks at the disk, so it
+    runs on the save's own thread, never on the UI thread.
+    """
+    return replace(  # NOSONAR S5886 - replace() returns the type of job
+        job,
+        written=tuple(targets),
+        has_sidecar=existing_sidecar(job.path) is not None,
+    )
 
 
 def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
@@ -426,8 +443,8 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
             # photo read as a failed generation, and Retry Failed regenerated it over the edits.
             item.error = _("Could not save this photo. The log says why. Save it again to retry.")
     if ok:
-        # The write may have made a sidecar: the next Type label or badge looks again.
-        item.has_sidecar = None
+        # The write may have made a sidecar, and no scan reads this photo again.
+        item.has_sidecar = job.has_sidecar
         _note_what_the_file_holds(item, job)
 
 
