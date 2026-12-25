@@ -54,7 +54,7 @@ uv run pybabel init -i src/photo_tagger/locale/photo_tagger.pot \
 
 # 2. Fill in the msgstr entries in src/photo_tagger/locale/de/LC_MESSAGES/photo_tagger.po
 
-# 3. Compile the runtime catalog (a pre-commit hook fails if you forget)
+# 3. Compile the runtime catalog (a pre-commit hook fails if you forget, or if a msgstr is empty)
 uv run scripts/compile_translations.py
 ```
 
@@ -70,3 +70,7 @@ leave as placeholders:
 ```bash
 uv run poe translations    # Runs extract_translations.py, then compile_translations.py
 ```
+
+Then translate the new messages. Babel marks a translation that it guessed from a similar message as
+`fuzzy`, and the GUI does not use it: correct it, then delete the mark. Run the command again to
+compile the result.

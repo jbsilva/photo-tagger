@@ -176,7 +176,7 @@ The configured hooks are:
 | import-linter (local)      | Checks the import layering contracts.                         |
 | check-version-sync (local) | Keeps the package version consistent across project files.    |
 | check-docs-sync (local)    | Keeps the documented CLI surface matching the real app.       |
-| check-translations (local) | Fails on a `.po` change that has no recompiled catalog.       |
+| check-translations (local) | Fails on an empty translation or a catalog not recompiled.    |
 
 The local hooks all run through `uv run`. As a result, they use the versions pinned in `uv.lock`,
 not whatever version is first on `PATH`.

@@ -228,6 +228,49 @@ def test_compiling_reports_fuzzy_entries_and_refuses_an_orphan_catalog(
     assert str(Path("de/LC_MESSAGES/photo_tagger.mo")) in output.err
 
 
+_PO_HEADER = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+_PLURAL_HEADER = (
+    f'{_PO_HEADER.rstrip()}\n"Plural-Forms: nplurals=2; plural=(n > 1);\\n"\n\n'
+    'msgid "{n} file"\nmsgid_plural "{n} files"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("entries", "named"),
+    [
+        (f'{_PO_HEADER}msgid "File"\nmsgstr "Arquivo"\n', None),
+        (f'{_PO_HEADER}msgid "File"\nmsgstr ""\n', "File"),
+        (f'{_PLURAL_HEADER}msgstr[0] "{{n}} arquivo"\nmsgstr[1] "{{n}} arquivos"\n', None),
+        (f'{_PLURAL_HEADER}msgstr[0] "{{n}} arquivo"\nmsgstr[1] ""\n', "{n} file"),
+        (f'{_PLURAL_HEADER}msgstr[0] ""\nmsgstr[1] ""\n', "{n} file"),
+    ],
+    ids=["translated", "empty", "plural", "plural with one empty form", "empty plural"],
+)
+def test_checking_refuses_a_message_with_no_translation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entries: str,
+    named: str | None,
+) -> None:
+    """An empty translation shows English in a translated window, so the check names it."""
+    mod = _load_script("compile_translations")
+    catalog = tmp_path / "src" / "photo_tagger" / "locale" / "pt_BR" / "LC_MESSAGES"
+    catalog.mkdir(parents=True)
+    (catalog / "photo_tagger.po").write_text(entries, encoding="utf-8")
+    monkeypatch.setattr(mod, "LOCALE_DIR", catalog.parent.parent)
+
+    # A translator compiles a catalog that is only partly done to look at it in the window.
+    monkeypatch.setattr(sys, "argv", ["compile_translations.py"])
+    assert mod.main() == 0
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", ["compile_translations.py", "--check"])
+    assert mod.main() == (0 if named is None else 1)
+    error = capsys.readouterr().err
+    assert error == "" if named is None else f"pt_BR: no translation for '{named}'" in error
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the script sets up Linux and macOS")
 @pytest.mark.parametrize(
     ("version", "warned"),

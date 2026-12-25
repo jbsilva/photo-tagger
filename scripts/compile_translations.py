@@ -9,7 +9,8 @@ step); this script keeps them in sync with the editable .po sources. Run it afte
 uv run scripts/compile_translations.py
 
 ``--check`` recompiles in memory and fails when a committed .mo is stale or missing, which is how
-the pre-commit hook guards against editing a .po and forgetting to recompile.
+the pre-commit hook guards against editing a .po and forgetting to recompile. It also fails on a
+message with an empty translation, which the window would show in English.
 """
 
 import sys
@@ -18,6 +19,7 @@ from pathlib import Path
 
 from babel.messages.mofile import write_mo
 from babel.messages.pofile import read_po
+lazy from babel.messages.catalog import Message
 
 
 LOCALE_DIR = Path(__file__).parent.parent / "src" / "photo_tagger" / "locale"
@@ -29,14 +31,27 @@ def compiled_bytes(po_path: Path) -> bytes:
     return _compile(po_path)[0]
 
 
-def _compile(po_path: Path) -> tuple[bytes, int]:
-    """Return the .mo bytes for *po_path*'s catalog, and how many fuzzy entries it left out."""
+def _compile(po_path: Path) -> tuple[bytes, int, list[str]]:
+    """Return *po_path*'s .mo bytes, its number of fuzzy entries, and its untranslated messages."""
     with po_path.open("rb") as fh:
         catalog = read_po(fh)
     buffer = BytesIO()
     write_mo(buffer, catalog)  # fuzzy entries are left out, so the app shows the English text
     fuzzy = sum(1 for message in catalog if message.id and message.fuzzy)
-    return buffer.getvalue(), fuzzy
+    untranslated = [_source_text(message) for message in catalog if _is_untranslated(message)]
+    return buffer.getvalue(), fuzzy, untranslated
+
+
+def _is_untranslated(message: Message) -> bool:
+    """Say whether *message* lacks its translation, or one plural form of it."""
+    forms = message.string if isinstance(message.string, tuple) else (message.string,)
+    # The header is the entry with an empty id.
+    return bool(message.id) and not all(forms)
+
+
+def _source_text(message: Message) -> str:
+    """Return the English text of *message*: the singular one if it has a plural."""
+    return message.id if isinstance(message.id, str) else message.id[0]
 
 
 def _orphans(po_files: list[Path]) -> list[Path]:
@@ -54,11 +69,16 @@ def main() -> int:
         return 1
 
     stale: list[Path] = []
+    incomplete = False
     for po_path in po_files:
         mo_path = po_path.with_suffix(".mo")
-        expected, fuzzy = _compile(po_path)
+        expected, fuzzy, untranslated = _compile(po_path)
+        locale = po_path.parent.parent.name
+        if check:
+            incomplete = incomplete or bool(untranslated)
+            for text in untranslated:
+                print(f"{locale}: no translation for {text!r}", file=sys.stderr)
         if fuzzy:
-            locale = po_path.parent.parent.name
             print(f"{locale}: {fuzzy} fuzzy message(s) left out, shown in English")
         current = mo_path.read_bytes() if mo_path.exists() else None
         if current == expected:
@@ -80,7 +100,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    return 0
+    return int(incomplete)
 
 
 if __name__ == "__main__":
