@@ -145,6 +145,8 @@ This file lists all notable changes to this project. The format follows the
   quietly, as on macOS and Linux, instead of with a traceback and a crash beacon.
 - `packaging/build_macos_app.sh` works with GNU coreutils first in `PATH`, and stops when it cannot
   make the icon. It built an app with the icon of PyInstaller.
+- `--notify-sound` rings the terminal bell again on a machine that has no sound player. The progress
+  bar swallowed it.
 
 ## [0.12.0](https://github.com/jbsilva/photo-tagger/compare/v0.11.1...v0.12.0) - 2026-12-22
 

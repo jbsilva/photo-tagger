@@ -7,6 +7,7 @@ picks per platform, how the message reaches that process without being able to c
 when the sound is chased separately, and that every failure mode stays silent.
 """
 
+import io
 import pathlib
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ from photo_tagger.notify import (
     notify,
     sound_command,
 )
+from photo_tagger.progress import batch_progress
 
 
 def _fake_which(available: dict[str, str]) -> Callable[[str], str | None]:
@@ -338,6 +340,25 @@ def test_deliver_rings_the_bell_when_nothing_can_make_a_sound(
     deliver("Photo Tagger", "done", sound=True, platform_name="linux")
 
     assert "\a" in capsys.readouterr().err
+
+
+def test_deliver_rings_the_bell_while_the_progress_bar_is_drawn(
+    no_programs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bar's stand-in for stderr drops control characters, and the bell is one."""
+
+    class _Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    terminal = _Terminal()
+    monkeypatch.setattr(sys, "stderr", terminal)
+
+    with batch_progress(1):
+        deliver("Photo Tagger", "done", sound=True, platform_name="linux")
+
+    assert terminal.getvalue().count("\a") == 1
 
 
 def test_deliver_does_not_litter_a_redirected_stderr_with_a_bell(

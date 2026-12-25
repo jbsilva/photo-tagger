@@ -253,12 +253,14 @@ def _terminal_bell() -> bool:
     The last resort when the platform offers nothing better. Skipped when stderr is redirected: a
     BEL byte in a log file is litter nobody hears.
     """
+    # rich's progress bar puts a proxy in place of stderr, and it strips control characters.
+    stream = getattr(sys.stderr, "rich_proxied_file", sys.stderr)
     try:
         # None under pythonw, which has no console at all.
-        if sys.stderr is None or not sys.stderr.isatty():
+        if stream is None or not stream.isatty():
             return False
-        sys.stderr.write("\a")
-        sys.stderr.flush()
+        stream.write("\a")
+        stream.flush()
     except OSError, ValueError:
         # A closed or detached stderr. Nothing to do about it, and nothing worth reporting.
         return False
