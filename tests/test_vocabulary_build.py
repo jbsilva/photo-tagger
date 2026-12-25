@@ -78,6 +78,22 @@ def test_census_from_photos_counts_one_vote_per_photo(monkeypatch: pytest.Monkey
     assert list(census.chains["Osprey"]) == [("Animal", "Bird", "Osprey")]
 
 
+def test_census_counts_a_keyword_once_however_its_accent_is_typed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The flat copy of a path is no second use, and no second spelling, of its keyword."""
+    keywords = KeywordSet(subject=["Cafe\u0301"], hierarchical=["Place|Café"])
+    photo = Path("a.jpg")
+    monkeypatch.setattr(
+        "photo_tagger.vocabulary.build.read_keyword_sets",
+        lambda *_a, **_kw: {photo: keywords},
+    )
+
+    census = census_from_photos([photo], et=MagicMock())
+
+    assert dict(census.uses) == {"Place": 1, "Café": 1}
+
+
 def test_census_counts_a_raw_and_jpeg_pair_as_one_photo(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     A RAW+JPEG pair is one shot, so its keywords get one vote, whatever each file carries.

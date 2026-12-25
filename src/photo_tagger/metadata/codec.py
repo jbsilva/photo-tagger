@@ -1,6 +1,7 @@
 """Pure metadata value models, payload builders, IPTC recoding, and diff logic (no I/O)."""
 
 import html
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -15,6 +16,7 @@ from photo_tagger.config import (
     TAG_IPTC_KEYWORDS,
     TAG_XMP_HIERARCHICAL_SUBJECT,
 )
+from photo_tagger.keywords import fold_key
 from photo_tagger.metadata.tags import (
     BINARY_MARKER,
     DESCRIPTION_FIELD,
@@ -181,17 +183,17 @@ def _coerce_to_list(raw_value: Any) -> list[str]:  # noqa: ANN401
 
 def _dedup_preserving_first_case(values: list[str]) -> list[str]:
     """
-    Return *values* with case-insensitive duplicates collapsed, first-seen casing kept.
+    Return *values* without duplicates (see :func:`fold_key`), the first-seen spelling kept.
 
     Photos often carry the same keyword in both XMP-dc:Subject and IPTC:Keywords with different
     casing (``Bird`` vs ``bird``). Exact-match dedup leaves both, and the writer faithfully replays
-    the duplicate back to disk. Compare on casefold instead so the output keyword list reflects what
-    Lightroom would consider distinct.
+    the duplicate back to disk. Compared by :func:`fold_key` instead, the list holds what Lightroom
+    would consider distinct.
     """
     out: list[str] = []
     seen: set[str] = set()
     for value in values:
-        key = value.casefold()
+        key = fold_key(value)
         if key in seen:
             continue
         seen.add(key)
@@ -227,22 +229,20 @@ def _drop_iptc_cuts(values: list[str]) -> list[str]:
     is a real keyword that happens to be exactly the cut of another one.
     """
     limit = IPTC_LIMITS_BY_NAME["keywords"]
+    # In each way to type an accent: as a mark of its own it takes more bytes than in its letter, so
+    # the cut leaves less of the keyword. A form that fits is no cut, but the keyword itself.
     cuts = {
-        _fit_bytes(value, limit).casefold()
+        fold_key(_fit_bytes(form, limit))
         for value in values
         if len(value.encode("utf-8")) > limit
+        for form in (value, *(unicodedata.normalize(way, value) for way in ("NFC", "NFD")))
+        if len(form.encode("utf-8")) > limit
     }
-    if not cuts:
-        return values
-    return [
-        value
-        for value in values
-        if len(value.encode("utf-8")) > limit or value.casefold() not in cuts
-    ]
+    return [value for value in values if fold_key(value) not in cuts] if cuts else values
 
 
 def dedup_keyword_set(keywords: KeywordSet) -> None:
-    """Collapse case-insensitive duplicates in every view of *keywords* in place."""
+    """Collapse the duplicates in every view of *keywords* in place, as the merge compares them."""
     keywords.subject = _drop_iptc_cuts(_dedup_preserving_first_case(keywords.subject))
     keywords.hierarchical = _dedup_preserving_first_case(keywords.hierarchical)
     keywords.weighted = _dedup_preserving_first_case(keywords.weighted)
@@ -896,14 +896,14 @@ def _already_said(
     "Animal|Bird|Duck". A lone "Animal" is no path but a keyword of its own, so it is never implied.
     """
     if key == TAG_XMP_HIERARCHICAL_SUBJECT.casefold():
-        present = {entry.casefold() for entry in found}
+        present = {fold_key(entry) for entry in found}
         implied = {
             entry[:end]
             for entry in present
             for end, character in enumerate(entry)
             if character == "|" and "|" in entry[:end]
         } - present
-        return [entry for entry in _as_values(value) if entry.casefold() not in implied] == found
+        return [entry for entry in _as_values(value) if fold_key(entry) not in implied] == found
     return not found and any(
         fit_iptc({tag: _as_values(held[main])}) == fit_iptc({tag: _as_values(value)})
         for main in MAIN_TAGS_OF_COPY.get(key, ())

@@ -8,12 +8,14 @@ ExifTool as it was given.
 """
 
 import html
+import unicodedata
 
 from hypothesis import (
     given,
     strategies as st,
 )
 
+from photo_tagger.keywords import fold_key
 from photo_tagger.metadata.codec import (
     accumulate_keyword_blocks,
     build_write_payload,
@@ -32,12 +34,19 @@ _TERM = st.builds(
     st.sampled_from(["", "a" * 62, "é" * 31, "鳥" * 21, "🦆" * 15]),
     st.text(alphabet="abé鳥🦆 ", min_size=1, max_size=8),
 ).filter(bool)
+
+
+def _cut(term: str) -> str:
+    """Return what two terms share when one is the IPTC cut of the other, whatever the case."""
+    return fold_key(term.encode()[:64].decode(errors="ignore"))
+
+
 # No two alike once cut: the reader takes the shorter for the IPTC copy of the longer, on purpose
-# (see ``_drop_iptc_cuts``).
+# (see ``_drop_iptc_cuts``). It cuts each accent also as a mark of its own, which takes more bytes.
 _terms = st.lists(
     _TERM,
     max_size=6,
-    unique_by=(str.casefold, lambda term: term.encode()[:64].decode(errors="ignore").casefold()),
+    unique_by=(str.casefold, _cut, lambda term: _cut(unicodedata.normalize("NFD", term))),
 )
 keyword_sets = st.builds(KeywordSet, subject=_terms, hierarchical=_terms, weighted=_terms)
 _caption = st.none() | st.text(alphabet="abé鳥 ", max_size=80).map(str.strip)

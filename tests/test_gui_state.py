@@ -1566,6 +1566,31 @@ def test_keyword_diff_overwrite_marks_removed() -> None:
     assert ("Beach", REMOVED) in diff
 
 
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_a_keyword_whose_accent_is_typed_apart_is_unchanged(
+    overwrite: bool,  # noqa: FBT001 - a parametrized value and not a switch.
+) -> None:
+    """The diff says what the save does: it keeps the photo's own keyword and adds no second."""
+    apart, flat = "Cafe\u0301", "cre\u0300me"
+    words = ["Place", apart, flat]
+    existing = KeywordSet(subject=words, hierarchical=[f"Place|{apart}"], weighted=[*words])
+
+    written = keywords_to_save(existing, ["Café<Place", "crème"], overwrite=overwrite)
+
+    assert written == replace(existing, replace=overwrite)
+    assert keyword_diff(existing, written) == [(word, UNCHANGED) for word in words]
+
+
+def test_keyword_lines_folds_a_parent_whose_accent_is_typed_apart() -> None:
+    """The photo's own path and the model's longer one name the same parent, so it shows once."""
+    existing = KeywordSet(
+        subject=["Place", "Cafe\u0301", "Espresso"],
+        hierarchical=["Place|Cafe\u0301", "Place|Café|Espresso"],
+    )
+
+    assert keyword_lines(existing) == ["Espresso<Café<Place"]
+
+
 def test_keyword_diff_html_styles_each_state_and_escapes_keywords() -> None:
     """Added, removed, and kept keywords each read differently, and a keyword is never markup."""
     rendered = keyword_diff_html([("Eagle", ADDED), ("Beach", REMOVED), ("<Bird>", UNCHANGED)])

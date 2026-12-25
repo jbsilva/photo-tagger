@@ -62,6 +62,10 @@ This file lists all notable changes to this project. The format follows the
   through it (`Animal|Bird|Crane|White Crane`) took even `Crane<Machine` to the birds.
 - Vocabulary: `Bird|Crane` lands under `Animal` also when `Animal|Bird|Crane|White Crane` comes
   later in the file. A photo with both cranes got two trees.
+- A keyword that the photo stores with its accent as a mark of its own (`Café` from a macOS folder
+  name) is the same keyword as the model's `Café`. The photo got both.
+- The cut copy that IPTC holds of a keyword over 64 bytes is dropped also when a mark for its accent
+  makes the copy itself longer than that. The next save wrote it into XMP.
 - The `vocabulary_dropped` list of a strict run holds the 200 terms rejected most, busiest first. It
   stopped at the first 200 of the run, as did the search for near matches.
 - `vocabulary --organize` reads a `null` in the model's reply as empty. One of them failed the whole

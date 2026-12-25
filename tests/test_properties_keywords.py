@@ -14,13 +14,20 @@ from hypothesis import (
     strategies as st,
 )
 
-from photo_tagger.keywords import dedupe_keywords, merge_keywords, parse_hierarchical_keyword
+from photo_tagger.keywords import (
+    dedupe_keywords,
+    fold_key,
+    merge_keywords,
+    parse_hierarchical_keyword,
+)
 from photo_tagger.models import KeywordSet
 
 
-# Letters in both cases, a few outside ASCII (casefold turns "ß" into "ss"), spacing, and the
-# "|" of a Lightroom path, which the model sometimes writes inside a level.
-_WORD = st.text(alphabet="abcABCßSsÉé鳥 |", min_size=0, max_size=6)
+# Letters in both cases, a few outside ASCII (casefold turns "ß" into "ss"), an accent inside its
+# letter and as a mark of its own, spacing, and the "|" of a Lightroom path, which the model
+# sometimes writes inside a level.
+_LETTERS = [*"abcABCßSsÉé鳥 |", "e\u0301", "E\u0301"]
+_WORD = st.lists(st.sampled_from(_LETTERS), max_size=6).map("".join)
 # A keyword as the model writes it: flat, or a chain with "<" (sometimes ">") between the levels.
 keywords = st.lists(_WORD, min_size=1, max_size=4).flatmap(
     lambda parts: st.sampled_from(["<", ">"]).map(lambda sep: sep.join(parts)),
@@ -36,11 +43,11 @@ keyword_sets = st.builds(
 
 
 def _folded(values: list[str]) -> list[str]:
-    return [value.casefold() for value in values]
+    return [fold_key(value) for value in values]
 
 
 def _spaced(value: str) -> str:
-    return " ".join(value.split()).casefold()
+    return fold_key(" ".join(value.split()))
 
 
 @given(st.text())
@@ -59,7 +66,7 @@ def test_dedupe_keeps_the_first_spelling_of_each_term_once(values: list[str]) ->
     out = dedupe_keywords(values)
 
     assert len(set(_folded(out))) == len(out)
-    assert {v.strip().casefold() for v in values if v.strip()} == set(_folded(out))
+    assert {fold_key(v.strip()) for v in values if v.strip()} == set(_folded(out))
     assert dedupe_keywords(out) == out
 
 
@@ -126,7 +133,7 @@ def test_every_new_path_comes_with_its_parents(new: list[str]) -> None:
 
     for path in merged.hierarchical:
         levels = path.split("|")
-        assert {"|".join(levels[:depth]).casefold() for depth in range(2, len(levels))} <= written
+        assert {fold_key("|".join(levels[:depth])) for depth in range(2, len(levels))} <= written
 
 
 @given(keyword_sets, st.lists(keywords, max_size=6), st.lists(keywords, max_size=3))

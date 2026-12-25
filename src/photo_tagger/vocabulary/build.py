@@ -104,9 +104,9 @@ def _chains_of(keywords: KeywordSet) -> list[list[str]]:
     between them, so a flat keyword is dropped when some path already ends in it.
     """
     chains = [_split_chain(entry) for entry in keywords.hierarchical]
-    covered = {segment.casefold() for chain in chains for segment in chain}
+    covered = {fold_key(segment) for chain in chains for segment in chain}
     flat = dict.fromkeys(keywords.subject + keywords.weighted)
-    chains.extend([term] for term in flat if term.strip() and term.casefold() not in covered)
+    chains.extend([term] for term in flat if term.strip() and fold_key(term) not in covered)
     return [chain for chain in chains if chain]
 
 

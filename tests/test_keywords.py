@@ -232,6 +232,18 @@ def test_the_prompt_names_which_gps_number_is_which(position: str, line: str) ->
     assert line in prompt.splitlines()
 
 
+def test_merge_keywords_knows_a_keyword_whose_accent_is_typed_apart() -> None:
+    """A keyword made from a macOS folder name has the accent as a mark of its own."""
+    apart = "Cafe\u0301"
+    photo = KeywordSet(subject=["Place", apart], hierarchical=[f"Place|{apart}"], weighted=[apart])
+
+    merged = merge_keywords(photo, ["Café<Place", "Café"])
+
+    assert merged.subject == photo.subject
+    assert merged.hierarchical == photo.hierarchical
+    assert merged.weighted == [apart, "Place"]
+
+
 def test_merge_keywords_keeps_the_longer_chain_the_photo_already_has() -> None:
     """A shorter generated chain for a leaf the photo already files deeper adds no second path."""
     existing = KeywordSet(subject=["Duck"], hierarchical=["Animal|Bird", "Animal|Bird|Duck"])

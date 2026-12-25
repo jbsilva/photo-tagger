@@ -64,8 +64,8 @@ def parse_hierarchical_keyword(keyword: str) -> tuple[str, list[str]]:
     levels: list[str] = []
     seen: set[str] = set()
     for name in reversed(names):
-        if name.casefold() not in seen:
-            seen.add(name.casefold())
+        if (key := fold_key(name)) not in seen:
+            seen.add(key)
             levels.append(name)
     levels.reverse()
     return ("|".join(levels), levels)
@@ -130,7 +130,7 @@ def cap_keywords(keywords: list[str], cap: int | None) -> list[str]:
 
 def dedupe_keywords(keywords: Iterable[str]) -> list[str]:
     """
-    Drop blank entries and case-insensitive duplicates, keeping first-occurrence order.
+    Drop blank entries and duplicates (see :func:`fold_key`), keeping first-occurrence order.
 
     Models sometimes repeat a keyword (or emit it both flat and as a hierarchy leaf); showing or
     counting the repeats is noise, so callers collapse them as early as possible.
@@ -143,7 +143,7 @@ def dedupe_keywords(keywords: Iterable[str]) -> list[str]:
     out: list[str] = []
     for keyword in keywords:
         stripped = keyword.strip()
-        key = stripped.casefold()
+        key = fold_key(stripped)
         if stripped and key not in seen:
             seen.add(key)
             out.append(stripped)
@@ -224,7 +224,7 @@ def _register_chain(registry: dict[str, list[str]], chain: list[str]) -> None:
     """
     if len(chain) < MIN_HIERARCHICAL_DEPTH:
         return
-    leaf_key = chain[-1].casefold()
+    leaf_key = fold_key(chain[-1])
     current = registry.get(leaf_key)
     if current is None or len(chain) > len(current):
         registry[leaf_key] = chain
@@ -268,12 +268,12 @@ class _FlatKeywords:
 
     def __post_init__(self) -> None:
         """Index what the photo already carries, so an existing term is never re-appended."""
-        self._subject_seen = {keyword.casefold() for keyword in self.subject}
-        self._weighted_seen = {keyword.casefold() for keyword in self.weighted}
+        self._subject_seen = {fold_key(keyword) for keyword in self.subject}
+        self._weighted_seen = {fold_key(keyword) for keyword in self.weighted}
 
     def add(self, keyword: str) -> bool:
         """Append *keyword* to whichever view lacks it; report whether it is new to ``subject``."""
-        key = keyword.casefold()
+        key = fold_key(keyword)
         if key not in self._weighted_seen:
             self._weighted_seen.add(key)
             self.weighted.append(keyword)
@@ -300,9 +300,9 @@ def _process_new_keywords(
     Args:
         new_keywords: Flat subjects (e.g., "bird") or chains (e.g., "Duck<Bird<Animal").
         flat: The subject/weighted accumulators, each de-duplicated against its own contents.
-        chain_registry: Maps casefolded leaf to longest observed chain (root-to-leaf list).
+        chain_registry: Maps folded leaf to longest observed chain (root-to-leaf list).
             A *fixed* chain also gets an entry of its own, under its path.
-        verbatim: Exact spellings a controlled vocabulary declared, keyed by casefolded term.
+        verbatim: Exact spellings a controlled vocabulary declared, keyed by folded term.
         fixed: The new keywords whose chain is written in any case (see merge_keywords).
 
     Returns:
@@ -318,7 +318,7 @@ def _process_new_keywords(
         added_subjects.extend(flat_kw for flat_kw in normalized if flat.add(flat_kw))
         if keyword in fixed and len(normalized) >= MIN_HIERARCHICAL_DEPTH:
             # No leaf holds a "|", so the path stands beside the longest chain of its leaf.
-            chain_registry["|".join(normalized).casefold()] = normalized
+            chain_registry[fold_key("|".join(normalized))] = normalized
             fixed_chains.append(normalized)
         else:
             _register_chain(chain_registry, normalized)
@@ -342,7 +342,7 @@ def _collect_cumulative_entries(
 
     Args:
         chain_registry: Maps each leaf keyword (or fixed path) to its full root-to-leaf path.
-        hierarchical_seen: Casefolded set for de-duplicating cumulative paths.
+        hierarchical_seen: Folded set for de-duplicating cumulative paths.
 
     Returns:
         New cumulative paths like "A|B", "A|B|C", starting at MIN_HIERARCHICAL_DEPTH.
@@ -355,7 +355,7 @@ def _collect_cumulative_entries(
     for canonical_chain in chain_registry.values():
         for depth in range(MIN_HIERARCHICAL_DEPTH, len(canonical_chain) + 1):
             cumulative = "|".join(canonical_chain[:depth])
-            key = cumulative.casefold()
+            key = fold_key(cumulative)
             if key in hierarchical_seen:
                 continue
             hierarchical_seen.add(key)
@@ -376,7 +376,7 @@ def merge_keywords(
     Args:
         existing_kw: Existing keywords read off the photo (via read_image_context).
         new_keywords: List of new keywords from AI (may include hierarchical format).
-        verbatim: Exact spellings to keep as-is, keyed by casefolded term. A controlled
+        verbatim: Exact spellings to keep as-is, keyed by folded term. A controlled
             vocabulary passes its terms here so the catalog's capitalization survives, but not its
             synonyms: they would turn a keyword of the photo into another one.
         fixed: The *new_keywords* whose chain is always written, beside whatever the photo has: a
@@ -391,9 +391,10 @@ def merge_keywords(
         - ``weighted``: weighted flat keywords, de-duplicated on its own (usually the subject terms)
 
     Note:
-        Duplicate detection is case-insensitive (using casefold). Hierarchical keywords
-        are flattened for Subject/WeightedFlatSubject; original hierarchy is preserved
-        in HierarchicalSubject. The *existing_kw* argument is never mutated.
+        Duplicates are found by :func:`fold_key`: case and the way an accent is typed do not
+        count, and the photo's own spelling stays. Hierarchical keywords are flattened for
+        Subject/WeightedFlatSubject; original hierarchy is preserved in HierarchicalSubject. The
+        *existing_kw* argument is never mutated.
 
     Examples:
         >>> merge_keywords(
@@ -411,7 +412,7 @@ def merge_keywords(
     # A root-level entry (no "|") is a top keyword Lightroom wrote, such as "Places": kept, not
     # dropped, or the next save would remove it from the photo.
     existing_hierarchical = list(existing_kw.hierarchical)
-    hierarchical_seen = {kw.casefold() for kw in existing_hierarchical}
+    hierarchical_seen = {fold_key(kw) for kw in existing_hierarchical}
 
     chain_registry = _seed_longest_from_existing(existing_hierarchical, verbatim=verbatim)
     new_subjects = _process_new_keywords(
@@ -441,11 +442,11 @@ def merge_keywords(
 
 
 def _with_missing(planned: list[str], current: Iterable[str]) -> list[str]:
-    """Return *planned* followed by the entries of *current* it lacks, compared by casefold."""
+    """Return *planned* and then what *current* has beyond it, by :func:`fold_key`."""
     merged = list(planned)
-    seen = {value.casefold() for value in planned}
+    seen = {fold_key(value) for value in planned}
     for value in current:
-        key = value.casefold()
+        key = fold_key(value)
         if key not in seen:
             seen.add(key)
             merged.append(value)

@@ -267,6 +267,16 @@ def test_dedup_preserving_first_case_collapses_case_duplicates() -> None:
     assert out == ["Bird", "Beach"]
 
 
+def test_a_keyword_that_two_tags_spell_with_another_accent_is_read_once() -> None:
+    """XMP with the accent as a mark of its own beside IPTC without: a save wrote both to each."""
+    apart = "Cafe\u0301"
+    keywords = KeywordSet(subject=[apart, "Café"], hierarchical=[f"Place|{apart}", "Place|Café"])
+
+    dedup_keyword_set(keywords)
+
+    assert keywords == KeywordSet(subject=[apart], hierarchical=[f"Place|{apart}"])
+
+
 def test_dedup_preserving_first_case_preserves_order() -> None:
     """Unique entries appear in their original order."""
     assert _dedup_preserving_first_case(["b", "a", "c"]) == ["b", "a", "c"]
@@ -286,6 +296,42 @@ def test_dedup_drops_the_iptc_cut_of_a_long_keyword_and_keeps_a_short_one() -> N
     dedup_keyword_set(keywords)
 
     assert keywords.subject == [long_keyword, "Beach", "Ж"]
+
+
+@pytest.mark.parametrize(
+    ("whole", "cut"),
+    [
+        ("Cafe\u030112345", "Café12"),  # cut with the mark, which later became one letter
+        ("Cafe\u030112345", "Café123"),
+        ("Café12345", "Cafe\u030112"),
+        ("Café12345", "Cafe\u0301123"),  # 64 bytes when it was cut, 65 with the mark of today
+    ],
+)
+def test_dedup_drops_an_iptc_cut_that_types_the_accent_in_another_way(whole: str, cut: str) -> None:
+    """A mark of its own takes a byte more than one letter, so the two are cut at other places."""
+    start = "A" * 56
+    keywords = KeywordSet(subject=[start + whole, start + cut, f"{start}Café1"])
+
+    dedup_keyword_set(keywords)
+
+    assert keywords.subject == [start + whole, f"{start}Café1"]
+
+
+@pytest.mark.parametrize(
+    "keywords",
+    [
+        ["A" * 56 + "Cafe\u0301123"],  # 65 bytes, and 64 with the accent in its letter
+        # The museum, and its children's one: a cut only as Hangul letters, which take more bytes.
+        ["국립중앙박물관", "국립중앙박물관어린이"],
+    ],
+)
+def test_dedup_keeps_a_keyword_that_is_no_cut_of_another(keywords: list[str]) -> None:
+    """What fits into IPTC in one Unicode form was not cut there, so it is no copy to drop."""
+    found = KeywordSet(subject=list(keywords))
+
+    dedup_keyword_set(found)
+
+    assert found.subject == keywords
 
 
 def test_fit_iptc_folds_two_long_keywords_that_share_their_first_bytes() -> None:
@@ -2729,6 +2775,8 @@ def test_changed_payload_keeps_a_value_that_really_differs(
         # A short path taken away on purpose, and one spelled in another case.
         (["A|B|C"], ["A|B", "A|B|C"], True),
         (["a|b", "A|B|C"], ["A|B", "A|B|C"], True),
+        # The short path has the accent in its letter, and the file as a mark of its own.
+        (["A|Cafe\u0301|C", "A|Café"], ["A|Cafe\u0301|C"], False),
     ],
 )
 def test_changed_payload_compares_hierarchies_branch_by_branch(

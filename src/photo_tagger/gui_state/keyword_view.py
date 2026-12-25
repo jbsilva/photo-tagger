@@ -1,6 +1,7 @@
 """The editable keyword field: parsing it, showing hierarchies, and the diff against the photo."""
 
 import html
+import unicodedata
 lazy from collections.abc import Collection, Iterable, Mapping
 
 from photo_tagger.i18n import _
@@ -56,22 +57,28 @@ def _still_named(existing: KeywordSet, lines: Collection[str]) -> KeywordSet:
     Return the part of *existing* that *lines* still name, each entry as the photo spells it.
 
     A line names a hierarchy (with its parents) or a flat keyword that it shows exactly, as
-    :func:`keyword_lines` renders the photo. The merge is made for a model's answer: it capitalizes
-    lower-case words and starts a hierarchy at its second level. An overwrite that ran the photo's
-    own keywords through it changed keywords that nobody touched.
+    :func:`keyword_lines` renders the photo. Only the way an accent is typed does not count, as a
+    person cannot see it; a line in another case is an edit. The merge is made for a model's answer:
+    it capitalizes lower-case words and starts a hierarchy at its second level. An overwrite that
+    ran the photo's own keywords through it changed keywords that nobody touched.
     """
-    chains = [entry for entry in existing.hierarchical if chain_to_display(entry) in lines]
-    levels = {level.casefold() for chain in chains for level in chain.split("|")}
+    composed = {unicodedata.normalize("NFC", line) for line in lines}
+
+    def shown(line: str) -> bool:
+        return unicodedata.normalize("NFC", line) in composed
+
+    chains = [entry for entry in existing.hierarchical if shown(chain_to_display(entry))]
+    levels = {fold_key(level) for chain in chains for level in chain.split("|")}
 
     def flat(keywords: list[str]) -> list[str]:
-        return [word for word in keywords if word in lines or word.casefold() in levels]
+        return [word for word in keywords if shown(word) or fold_key(word) in levels]
 
     return KeywordSet(
         subject=flat(existing.subject),
         hierarchical=[
             entry
             for entry in existing.hierarchical
-            if any(f"{chain}|".casefold().startswith(f"{entry}|".casefold()) for chain in chains)
+            if any(fold_key(f"{chain}|").startswith(fold_key(f"{entry}|")) for chain in chains)
         ],
         weighted=flat(existing.weighted),
     )
@@ -136,14 +143,15 @@ def keyword_lines(keywords: KeywordSet) -> list[str]:
     same line in both. The '<' notation is leaf-first, so sorting the rendered line sorts by leaf.
     """
     chains = [entry for entry in keywords.hierarchical if "|" in entry]
+    folded = [fold_key(entry) for entry in chains]
     deepest = [
         entry
-        for entry in chains
-        if not any(other.startswith(entry + "|") for other in chains if other != entry)
+        for entry, path in zip(chains, folded, strict=True)
+        if not any(other.startswith(f"{path}|") for other in folded)
     ]
-    covered = {segment.casefold() for entry in chains for segment in entry.split("|")}
+    covered = {fold_key(segment) for entry in chains for segment in entry.split("|")}
     lines = [chain_to_display(entry) for entry in deepest]
-    lines += [kw for kw in keywords.subject if kw.casefold() not in covered]
+    lines += [kw for kw in keywords.subject if fold_key(kw) not in covered]
     return sorted(lines, key=str.casefold)
 
 
@@ -215,12 +223,12 @@ def keyword_diff(existing: KeywordSet, written: KeywordSet) -> list[tuple[str, s
 
     Returns ``(keyword, state)`` pairs where state is :data:`ADDED`, :data:`REMOVED`, or
     :data:`UNCHANGED`. The keywords that will be written come first in write order, then any that
-    would be dropped (only possible with an overwrite). Comparison is case-insensitive.
+    would be dropped (only possible with an overwrite). Compared as the merge compares.
     """
-    existing_folds = {kw.casefold() for kw in existing.subject}
-    result_folds = {kw.casefold() for kw in written.subject}
-    diff = [(kw, UNCHANGED if kw.casefold() in existing_folds else ADDED) for kw in written.subject]
-    diff += [(kw, REMOVED) for kw in existing.subject if kw.casefold() not in result_folds]
+    existing_folds = {fold_key(kw) for kw in existing.subject}
+    result_folds = {fold_key(kw) for kw in written.subject}
+    diff = [(kw, UNCHANGED if fold_key(kw) in existing_folds else ADDED) for kw in written.subject]
+    diff += [(kw, REMOVED) for kw in existing.subject if fold_key(kw) not in result_folds]
     return diff
 
 
