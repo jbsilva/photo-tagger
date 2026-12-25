@@ -27,7 +27,7 @@ from photo_tagger.cache import (
 )
 from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, MediaKind, ProviderName
 from photo_tagger.discovery import skip_live_photos
-from photo_tagger.errors import MetadataReadError, PhotoTaggerError
+from photo_tagger.errors import MetadataReadError, PhotoTaggerError, ProviderError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
 from photo_tagger.gui.services import GuiServices
 from photo_tagger.gui_state.files import takes_videos
@@ -963,6 +963,35 @@ class VocabularyBuildWorker(QObject):
             # The organize pass closed its clients on this thread's loop; the loop goes too.
             close_thread_loop()
             # Whatever happened above, the dialog must hear that the build is over.
+            self.finished.emit()
+
+
+class ServerQueryWorker(QObject):
+    """
+    Asks the model server one question for the connection row, off the UI thread.
+
+    A server that does not answer holds a request until it times out, which froze the window.
+    """
+
+    done = Signal(object)  # what the question returned
+    failed = Signal(str)  # why there is no answer
+    finished = Signal()
+
+    def __init__(self, ask: Callable[[], object]) -> None:
+        """Store the question; *ask* runs on the worker's thread, so it must touch no widget."""
+        super().__init__()
+        self._ask = ask
+
+    def run(self) -> None:
+        """Ask, and report the answer or why there is none."""
+        try:
+            self.done.emit(self._ask())
+        except ProviderError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001 - a crash here must still end the job
+            logger.exception("gui_server_query_failed", error=str(exc))
+            self.failed.emit(str(exc))
+        finally:
             self.finished.emit()
 
 

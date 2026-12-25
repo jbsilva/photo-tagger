@@ -55,9 +55,6 @@ class WindowMenus:
     go: QMenu
     tools: QMenu
     help: QMenu
-    # Held back during a run, with the Test button: a second model request beside the run's
-    # competes for a local server, and its modal answer covers the window mid-run.
-    test_action: QAction
     # Harmonizing rewrites the proposals a run is still producing, so it waits its turn.
     harmonize_action: QAction
 
@@ -69,13 +66,12 @@ def build_window_menus(window: QMainWindow, parts: MenuParts) -> WindowMenus:
     go_menu = _build_go_menu(menubar, parts.review)
     tools_menu, harmonize = _build_tools_menu(menubar, parts)
     menubar.addMenu(parts.settings_menu)
-    help_menu, test_action = _build_help_menu(window, menubar, parts)
+    help_menu = _build_help_menu(window, menubar, parts)
     return WindowMenus(
         file=file_menu,
         go=go_menu,
         tools=tools_menu,
         help=help_menu,
-        test_action=test_action,
         harmonize_action=harmonize,
     )
 
@@ -157,18 +153,18 @@ def _build_help_menu(
     window: QMainWindow,
     menubar: QMenuBar,
     parts: MenuParts,
-) -> tuple[QMenu, QAction]:
+) -> QMenu:
     """Build the Help menu: the docs, Test Connection, the logs, and About."""
     count = parts.count
     menu = menubar.addMenu(_("Help"))
     menu.addAction(_("Documentation"), lambda: open_docs(count))
     menu.addSeparator()
-    test_action = menu.addAction(_("Test Connection"), parts.connection_bar.test_connection)
+    menu.addAction(parts.connection_bar.test_action)
     menu.addAction(_("Open Logs"), lambda: open_logs(count))
     menu.addSeparator()
     about_action = menu.addAction(_("About Photo Tagger"), lambda: show_about(window, count))
     about_action.setMenuRole(QAction.MenuRole.AboutRole)
-    return menu, test_action
+    return menu
 
 
 def open_docs(count: Callable[[str], None]) -> None:

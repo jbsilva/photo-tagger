@@ -3,8 +3,10 @@
 """The header row that picks the model, and the Connection dialog behind it."""
 
 from typing import cast
+lazy from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -18,14 +20,20 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger.diagnostics import run_checks
-from photo_tagger.errors import ProviderError
 from photo_tagger.gui.common import show_warning
-from photo_tagger.gui.widgets import busy_cursor, close_row
+from photo_tagger.gui.threads import WorkerRunner
+from photo_tagger.gui.widgets import close_row
+from photo_tagger.gui.workers import ServerQueryWorker
 from photo_tagger.gui_state.connection import Connection, check_results_html, rank_vision_models
 from photo_tagger.gui_state.text import tooltip
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.providers import PROVIDER_LABELS, PROVIDER_NAMES, ProviderName, get_backend
+lazy from photo_tagger.diagnostics import CheckResult
 lazy from photo_tagger.settings import ProviderSettings as ProviderConfig
+
+
+# How long closing waits for a question to the server. It only reads, so it may finish on its own.
+_STOP_TIMEOUT_MS = 1000
 
 
 class ConnectionBar(QWidget):
@@ -34,8 +42,10 @@ class ConnectionBar(QWidget):
 
     One compact row holds the choice people change often (the provider and the model) and a button
     for the set-once settings (the server URL and the API key), which live in a dialog of their own
-    with a connection test. Every job reads :meth:`connection` when it starts. The bar reports a
-    status line with :attr:`status` and each feature used with :attr:`used`.
+    with a connection test. Every job reads :meth:`connection` when it starts. The model list and
+    the test ask the server on a background thread, one at a time. The bar reports a status line
+    with :attr:`status` and each feature used with :attr:`used`. The Help menu shows
+    :attr:`test_action`, which is held back together with the two buttons.
     """
 
     status = Signal(str)
@@ -44,6 +54,10 @@ class ConnectionBar(QWidget):
     def __init__(self, parent: QWidget, provider: ProviderConfig) -> None:
         """Build the row and its dialog, pre-filled from the config file's provider settings."""
         super().__init__(parent)
+        self._job = WorkerRunner[ServerQueryWorker](self)
+        # What the server was asked about: the row may name another one by the time it answers.
+        self._asked: Connection | None = None
+        self._testable = True
         self._provider = QComboBox()
         for name in PROVIDER_NAMES:
             self._provider.addItem(PROVIDER_LABELS.get(name, name), name)
@@ -75,6 +89,8 @@ class ConnectionBar(QWidget):
         refresh = self._refresh_button = QPushButton(_("Refresh"))
         refresh.setToolTip(tooltip("Query the provider for the models it currently serves."))
         refresh.clicked.connect(self.refresh_models)
+        self.test_action = QAction(_("Test Connection"), self)
+        self.test_action.triggered.connect(self.test_connection)
 
         self._dialog = self._build_dialog(provider)
         self._provider.currentIndexChanged.connect(self._on_provider_changed)
@@ -165,49 +181,157 @@ class ConnectionBar(QWidget):
         )
 
     def set_testable(self, *, enabled: bool) -> None:
-        """Offer the connection test and the model list, or hold them back while a run uses them."""
+        """
+        Offer the connection test and the model list, or hold them back while a run uses the server.
+
+        A second model request beside the run's competes for a local server. An answer that comes
+        during the run shows nothing: its box would cover Cancel, and its status line the run's.
+        """
+        self._testable = enabled
+        self._refresh_buttons()
+
+    def _refresh_buttons(self) -> None:
+        """Offer the two questions while no run holds them back and none is being answered."""
+        enabled = self._testable and not self._job.running
         self._test_button.setEnabled(enabled)
         self._refresh_button.setEnabled(enabled)
+        self.test_action.setEnabled(enabled)
+
+    def _ask(
+        self,
+        ask: Callable[[], object],
+        *,
+        on_done: Callable[..., None],
+        on_failed: Callable[[str], None],
+    ) -> None:
+        """Run *ask* on a background thread; *on_done* or *on_failed* gets the outcome."""
+        worker = ServerQueryWorker(ask)
+        worker.done.connect(on_done)
+        worker.failed.connect(on_failed)
+        worker.finished.connect(self._on_answered)
+        self._job.start(worker)
+        self._refresh_buttons()
+
+    def _on_answered(self) -> None:
+        """Free the finished thread and offer the two questions again."""
+        self._job.join()
+        self._refresh_buttons()
+
+    def shutdown(self) -> None:
+        """
+        Let go of a question still open as the window closes: nobody waits for the answer.
+
+        An answer that was queued by then still arrives, so each handler checks that the job still
+        runs (see :meth:`_may_report`): its message box would open for a window that is gone.
+        """
+        self._job.release(
+            timeout_ms=_STOP_TIMEOUT_MS,
+            detached_event="gui_server_query_stop_timed_out",
+        )
+
+    def _may_report(self) -> bool:
+        """Whether an answer may show itself: the window is open, and no run is going."""
+        return self._job.running and self._testable
 
     def refresh_models(self) -> None:
         """Ask the provider for the models it serves and list the likely vision models first."""
+        if self._job.running:
+            return
         self.used.emit("refresh_models")
-        connection = self.connection()
+        connection = self._asked = self.connection()
         backend = get_backend(connection.provider)
         base_url = connection.api_base_url or backend.default_base_url
-        try:
-            with busy_cursor():
-                models = backend.list_models(base_url, backend.resolve_api_key(connection.api_key))
-        except ProviderError as exc:
-            show_warning(self.window(), _("Could not list models"), str(exc))
+        self.status.emit(
+            _("Asking {provider} for its models...").format(
+                provider=PROVIDER_LABELS.get(connection.provider, ""),
+            ),
+        )
+        self._ask(
+            lambda: backend.list_models(base_url, backend.resolve_api_key(connection.api_key)),
+            on_done=self._on_models_listed,
+            on_failed=self._on_listing_failed,
+        )
+
+    def _left_server(self) -> bool:
+        """Say whether the row names another server than the one asked, and if so what to do."""
+        asked, connection = self._asked, self.connection()
+        if asked is not None and (asked.provider, asked.api_base_url) == (
+            connection.provider,
+            connection.api_base_url,
+        ):
+            return False
+        if self._may_report():
+            self.status.emit(
+                _("The provider or its URL changed. Press Refresh to list its models."),
+            )
+        return True
+
+    def _on_models_listed(self, models: list[str]) -> None:
+        """Fill the model list, unless the row names another server by now."""
+        if not self._job.running or self._left_server():
             return
         current = self._model.currentText()
         self._model.clear()
         self._model.addItems(rank_vision_models(models))
         self._model.setCurrentText(current)
+        if not self._may_report():
+            return
         self.status.emit(
             ngettext(
                 "Found {n} model on {provider}.",
                 "Found {n} models on {provider}.",
                 len(models),
-            ).format(n=len(models), provider=PROVIDER_LABELS.get(connection.provider, "")),
+            ).format(
+                n=len(models),
+                provider=PROVIDER_LABELS.get(self.connection().provider, ""),
+            ),
         )
+
+    def _on_listing_failed(self, error: str) -> None:
+        """Say why there is no model list, unless the row names another server by now."""
+        if not self._may_report() or self._left_server():
+            return
+        self.status.emit(_("Could not list models"))
+        show_warning(self.window(), _("Could not list models"), error)
 
     def test_connection(self) -> None:
         """Check ExifTool and the provider, and show what passed and what did not."""
+        if self._job.running:
+            return
         self.used.emit("test_connection")
         connection = self.connection()
-        with busy_cursor():
-            results = run_checks(
+        self.status.emit(_("Checking the connection..."))
+        self._ask(
+            lambda: run_checks(
                 connection.provider,
                 connection.model,
                 api_base_url=connection.api_base_url,
                 api_key=connection.api_key,
-            )
+            ),
+            on_done=self._on_checked,
+            on_failed=self._on_check_failed,
+        )
+
+    def _on_checked(self, results: list[CheckResult]) -> None:
+        """Show what passed and what did not."""
+        if not self._may_report():
+            return
+        all_ok = all(r.ok for r in results)
+        self.status.emit(
+            _("The connection check passed.")
+            if all_ok
+            else _("The connection check found a problem."),
+        )
         box = QMessageBox(self.window())
         box.setWindowTitle(_("Connection check"))
         box.setTextFormat(Qt.TextFormat.RichText)
         box.setText(check_results_html(results))
-        all_ok = all(r.ok for r in results)
         box.setIcon(QMessageBox.Icon.Information if all_ok else QMessageBox.Icon.Warning)
         box.exec()
+
+    def _on_check_failed(self, error: str) -> None:
+        """Say why the check itself broke off."""
+        if not self._may_report():
+            return
+        self.status.emit(_("The connection check found a problem."))
+        show_warning(self.window(), _("Connection check"), error)

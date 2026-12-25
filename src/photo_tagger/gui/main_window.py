@@ -208,7 +208,6 @@ class MainWindow(QMainWindow):
                 count=self._count,
             ),
         )
-        self._test_action = self._menus.test_action
         self._harmonize_action = self._menus.harmonize_action
         self._wire_settings_menu()
         self._refresh_save_tooltips()
@@ -393,11 +392,6 @@ class MainWindow(QMainWindow):
     def undo_dialog(self) -> UndoDialog:
         """Return `_undo_dialog`, for the window's parts."""
         return self._undo_dialog
-
-    @property
-    def test_action(self) -> QAction:
-        """Return `_test_action`, for the window's parts."""
-        return self._test_action
 
     @property
     def harmonize_action(self) -> QAction:
@@ -812,6 +806,7 @@ class MainWindow(QMainWindow):
         self._library.stop_live_check()
         self._runs.shutdown()
         self._watch.teardown()
+        self._connection_bar.shutdown()
         self._builder_dialog.shutdown()
         # An undo in flight is writing photos back: closing must wait for it, or the QThread is
         # destroyed while it runs, which aborts the process.

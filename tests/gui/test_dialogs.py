@@ -2,6 +2,7 @@
 """Headless tests of the PySide6 window: the dialogs, the menus, and the settings."""
 
 import os
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -18,6 +19,7 @@ from gui_helpers import (
     _add_dir,
     _jpeg,
     _patch_gui,
+    _pump_until,
     _services,
     _stub_reads,
     _use_services,
@@ -30,6 +32,8 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import gui
+from photo_tagger.diagnostics import CheckResult
+from photo_tagger.errors import ProviderError
 from photo_tagger.gui import (
     select_menu,
 )
@@ -80,9 +84,229 @@ def test_refresh_models_populates_combo_vision_first(
     _patch_gui(monkeypatch, "get_backend", lambda _name: fake)
     window._connection_bar.refresh_models()  # noqa: SLF001
     combo = window._connection_bar._model  # noqa: SLF001
+    _pump_until(lambda: combo.count() > 0)
     items = [combo.itemText(i) for i in range(combo.count())]
     assert items[0] == "qwen3-vl-30b"
     assert "llama3" in items
+
+
+def _slow_server(
+    monkeypatch: pytest.MonkeyPatch,
+    models: list[str] | ProviderError,
+) -> threading.Event:
+    """Stand in a model server that answers a listing only once the returned event is set."""
+    gate = threading.Event()
+
+    def list_models(_base: str, _key: str | None) -> list[str]:
+        gate.wait(2.0)
+        if isinstance(models, ProviderError):
+            raise models
+        return models
+
+    fake = SimpleNamespace(
+        default_base_url="http://localhost/v1",
+        resolve_api_key=lambda _k: None,
+        list_models=list_models,
+    )
+    _patch_gui(monkeypatch, "get_backend", lambda _name: fake)
+    return gate
+
+
+def test_the_window_stays_usable_while_the_server_lists_its_models(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A server that did not answer held the whole window until the request timed out."""
+    bar = window._connection_bar  # noqa: SLF001
+    gate = _slow_server(monkeypatch, ["qwen3-vl-30b"])
+
+    bar.refresh_models()
+
+    assert bar._model.count() == 0  # noqa: SLF001 - back before the answer
+    assert not bar._refresh_button.isEnabled()  # noqa: SLF001 - one question at a time
+    window.runs.set_running(running=False)  # a run that ends meanwhile must not free it
+    assert not bar._refresh_button.isEnabled()  # noqa: SLF001
+    bar._model.setCurrentText("typed-meanwhile")  # noqa: SLF001
+    gate.set()
+    _pump_until(bar._refresh_button.isEnabled)  # noqa: SLF001
+    assert bar._model.findText("qwen3-vl-30b") == 0  # noqa: SLF001
+    assert bar._model.currentText() == "typed-meanwhile"  # noqa: SLF001
+    assert "Found 1 model" in window._status.text()  # noqa: SLF001
+
+
+def test_a_listing_of_the_provider_just_left_does_not_fill_the_list(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its names are of models that the server now picked may not serve."""
+    bar = window._connection_bar  # noqa: SLF001
+    gate = _slow_server(monkeypatch, ["left-behind"])
+
+    bar.refresh_models()
+    bar._provider.setCurrentIndex((bar._provider.currentIndex() + 1) % 2)  # noqa: SLF001
+    gate.set()
+    _pump_until(bar._refresh_button.isEnabled)  # noqa: SLF001
+
+    assert bar._model.count() == 0  # noqa: SLF001
+    assert "Press Refresh" in window._status.text()  # noqa: SLF001
+
+
+def test_a_provider_just_left_that_cannot_list_its_models_opens_no_box(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user has moved on from a dead server, and its error reads as the new one's."""
+    warnings: list[tuple[object, ...]] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    bar = window._connection_bar  # noqa: SLF001
+    gate = _slow_server(monkeypatch, ProviderError("connection refused"))
+
+    bar.refresh_models()
+    bar._url.setText("http://elsewhere/v1")  # noqa: SLF001
+    gate.set()
+    _pump_until(bar._refresh_button.isEnabled)  # noqa: SLF001
+
+    assert warnings == []
+    assert "Press Refresh" in window._status.text()  # noqa: SLF001
+
+
+@pytest.mark.parametrize("question", ["refresh_models", "test_connection"])
+@pytest.mark.parametrize("works", [True, False], ids=["answer", "error"])
+def test_an_answer_that_comes_during_a_run_leaves_the_run_alone(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    question: str,
+    works: bool,  # noqa: FBT001 - a parametrized case
+) -> None:
+    """Its box covered Cancel, and its status line replaced the run's."""
+    error = ProviderError("connection refused")
+    gate = _slow_server(monkeypatch, ["qwen3-vl-30b"] if works else error)
+
+    def slow_checks(*_args: object, **_kwargs: object) -> list[CheckResult]:
+        gate.wait(2.0)
+        if not works:
+            raise error
+        return []
+
+    _patch_gui(monkeypatch, "run_checks", slow_checks)
+    boxes: list[object] = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: boxes.append(box))  # noqa: PLW0108 - binds
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: boxes.append(args))
+    bar = window._connection_bar  # noqa: SLF001
+
+    getattr(bar, question)()
+    window.runs.set_running(running=True)
+    window.runs.status.emit("Generating 2 photos...")
+    gate.set()
+    _pump_until(lambda: not bar._job.running)  # noqa: SLF001
+
+    assert boxes == []
+    assert window._status.text() == "Generating 2 photos..."  # noqa: SLF001
+    # The list is still worth having once the run is over.
+    listed = works and question == "refresh_models"
+    assert bar._model.count() == int(listed)  # noqa: SLF001
+    window.runs.set_running(running=False)
+    assert bar.test_action.isEnabled()
+
+
+def test_a_server_that_cannot_list_its_models_is_reported(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The error comes back to the window, and the button with it."""
+    warnings: list[tuple[object, ...]] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    bar = window._connection_bar  # noqa: SLF001
+    _slow_server(monkeypatch, ProviderError("connection refused")).set()
+
+    bar.refresh_models()
+    _pump_until(bar._refresh_button.isEnabled)  # noqa: SLF001
+
+    assert len(warnings) == 1
+    assert warnings[0][1] == "Could not list models"
+    assert "connection refused" in str(warnings[0][2])
+
+
+def test_the_window_stays_usable_during_a_connection_test(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The report comes once the checks are over; until then the window works on."""
+    gate = threading.Event()
+
+    def slow_checks(*_args: object, **_kwargs: object) -> list[CheckResult]:
+        gate.wait(2.0)
+        return [CheckResult("ExifTool", ok=True, detail="13.40")]
+
+    _patch_gui(monkeypatch, "run_checks", slow_checks)
+    shown: list[str] = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: shown.append(box.text()))
+    bar = window._connection_bar  # noqa: SLF001
+
+    bar.test_connection()
+
+    assert shown == []
+    assert not bar._test_button.isEnabled()  # noqa: SLF001
+    [entry] = [act for act in window._menus.help.actions() if act.text() == "Test Connection"]  # noqa: SLF001
+    assert not entry.isEnabled()  # a click there did nothing, without a word
+    gate.set()
+    _pump_until(bar._test_button.isEnabled)  # noqa: SLF001
+    assert entry.isEnabled()
+    assert len(shown) == 1
+    assert "ExifTool" in shown[0]
+
+
+def test_closing_the_window_does_not_wait_for_a_server_that_does_not_answer(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer has nowhere to go any more, so the thread is let go."""
+    gate = _slow_server(monkeypatch, ["late"])
+    bar = window._connection_bar  # noqa: SLF001
+    bar.refresh_models()
+    thread = bar._job.thread  # noqa: SLF001
+
+    window.close()
+
+    assert thread.isRunning()  # still waiting for the server
+    gate.set()
+    assert thread.wait(5000)
+    QApplication.processEvents()  # a late answer would arrive here
+    assert bar._model.count() == 0  # noqa: SLF001
+
+
+@pytest.mark.parametrize("question", ["refresh_models", "test_connection"])
+def test_an_answer_that_was_on_its_way_as_the_window_closed_opens_no_box(
+    window: gui.MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    question: str,
+) -> None:
+    """Qt still delivers a queued answer, and its box would open for a window that is gone."""
+    gate = _slow_server(monkeypatch, ProviderError("connection refused"))
+
+    def slow_checks(*_args: object, **_kwargs: object) -> list[CheckResult]:
+        gate.wait(2.0)
+        return []
+
+    _patch_gui(monkeypatch, "run_checks", slow_checks)
+    boxes: list[object] = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: boxes.append(box))  # noqa: PLW0108 - binds
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: boxes.append(args))
+    bar = window._connection_bar  # noqa: SLF001
+    answered = threading.Event()
+
+    getattr(bar, question)()
+    # Direct: it runs on the worker's thread, while the answer waits for the event loop.
+    bar._job.worker.finished.connect(  # noqa: SLF001
+        answered.set,
+        Qt.ConnectionType.DirectConnection,
+    )
+    gate.set()
+    assert answered.wait(5)
+    window.close()
+    QApplication.processEvents()
+
+    assert boxes == []
 
 
 def test_api_key_value_strips_and_blank_is_none(window: gui.MainWindow) -> None:

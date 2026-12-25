@@ -171,11 +171,6 @@ class RunHost(Protocol):
         ...
 
     @property
-    def test_action(self) -> QAction:
-        """Tools > Test Connection."""
-        ...
-
-    @property
     def harmonize_action(self) -> QAction:
         """Tools > Harmonize Shoots."""
         ...
@@ -1092,7 +1087,6 @@ class RunCoordinator(QObject):
         ):
             button.setEnabled(False)
         self._host.connection_bar.set_testable(enabled=False)
-        self._host.test_action.setEnabled(False)
         self._host.harmonize_action.setEnabled(False)
         self._host.run_bar.cancel_button.setEnabled(True)
 
@@ -1297,7 +1291,6 @@ class RunCoordinator(QObject):
         self._host.run_bar.save_button.setEnabled(not running)
         self._host.run_bar.retry_button.setEnabled(not running and self.has_failures())
         self._host.connection_bar.set_testable(enabled=not running)
-        self._host.test_action.setEnabled(not running)
         self._host.run_bar.cancel_button.setEnabled(running)
         self._host.run_bar.set_save_marks_enabled(enabled=not running)
         # Harmonizing rewrites the proposals a run is still producing, so it waits its turn.

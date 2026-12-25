@@ -121,6 +121,7 @@ def test_refresh_models_passes_typed_api_key(
     )
     _patch_gui(monkeypatch, "get_backend", lambda _name: fake)
     window._connection_bar.refresh_models()  # noqa: SLF001
+    _pump_until(window._connection_bar._refresh_button.isEnabled)  # noqa: SLF001
     assert seen["key"] == "sk-refresh"
 
 
@@ -3357,10 +3358,10 @@ def test_typing_in_the_open_photo_survives_its_proposal(
 def test_a_run_holds_back_the_connection_test_and_the_model_list(window: gui.MainWindow) -> None:
     """A second model request beside the run's competes for a local server."""
     window.runs.set_running(running=True)
-    assert not window._test_action.isEnabled()  # noqa: SLF001
+    assert not window._connection_bar.test_action.isEnabled()  # noqa: SLF001
     assert not window._connection_bar._refresh_button.isEnabled()  # noqa: SLF001
     window.runs.set_running(running=False)
-    assert window._test_action.isEnabled()  # noqa: SLF001
+    assert window._connection_bar.test_action.isEnabled()  # noqa: SLF001
     assert window._connection_bar._refresh_button.isEnabled()  # noqa: SLF001
     window.runs._hold_for_chain()  # noqa: SLF001 - the pause before an extra pass
-    assert not window._test_action.isEnabled()  # noqa: SLF001
+    assert not window._connection_bar.test_action.isEnabled()  # noqa: SLF001

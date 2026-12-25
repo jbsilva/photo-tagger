@@ -207,6 +207,8 @@ This file lists all notable changes to this project. The format follows the
   top level. It refused to save anything. The opt-out stays.
 - GUI: **Save After Generating** writes a photo that mixes writing systems also when the second
   request for it fails. It counted as failed and stayed unsaved, although its first answer was good.
+- GUI: **Refresh** and **Test Connection** no longer freeze the window while the model server does
+  not answer.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the
   report over the new file. The keywords that a build dropped were gone from the export.
 - `watch` refuses an `--interval` or a `--settle` above a day. `--interval inf` ended in a

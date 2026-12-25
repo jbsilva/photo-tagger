@@ -225,6 +225,9 @@ instead of typing its name. The dropdown lists the likely vision-capable models 
     provider.
 - **Test Connection**, which tests ExifTool and the model.
 
+**Refresh** and **Test Connection** wait for the server in the background. You can keep working
+until the answer comes. If a run or a save starts before that, the result of the test is not shown.
+
 **Generate Selected** (in the bottom bar) then runs the model on the checked photos on a background
 thread. It builds the same contextual prompt as the CLI (existing keywords, location, GPS, camera).
 
