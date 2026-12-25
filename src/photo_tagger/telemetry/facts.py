@@ -26,7 +26,14 @@ lazy from types import TracebackType
 
 lazy from _typeshed import DataclassInstance
 
-from photo_tagger.config import VIDEO_EXTENSIONS
+from photo_tagger.config import (
+    OTEL_ENDPOINT_ENV,
+    OTEL_TRACES_ENDPOINT_ENV,
+    PROVIDER_API_KEY_ENV,
+    PROVIDER_BASE_URL_ENV,
+    SETTING_ENV_VARS,
+    VIDEO_EXTENSIONS,
+)
 
 
 # Where a model server runs, when it is not a known public service.
@@ -96,36 +103,18 @@ _CI_VARIABLES = (
 )
 
 # The environment variables photo-tagger reads. Only their names are reported, never a value: an
-# API key variable says "a key is configured", nothing more.
+# API key variable says "a key is configured", nothing more. A new settings variable is reported
+# from the day it joins a table in config.py. The test suite clears all of these.
 KNOWN_ENV_VARS = (
-    "LLAMA_CPP_API_KEY",
-    "LLAMA_CPP_BASE_URL",
-    "LM_STUDIO_API_KEY",
-    "LM_STUDIO_BASE_URL",
-    "OLLAMA_API_KEY",
-    "OLLAMA_BASE_URL",
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-    "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-    "PHOTO_TAGGER_BATTERY_FLOOR",
-    "PHOTO_TAGGER_BATTERY_RESUME",
+    *SETTING_ENV_VARS,
+    *PROVIDER_BASE_URL_ENV.values(),
+    *PROVIDER_API_KEY_ENV.values(),
+    OTEL_ENDPOINT_ENV,
+    OTEL_TRACES_ENDPOINT_ENV,
+    # Read where they are used, so no table holds them.
     "PHOTO_TAGGER_CONFIG",
-    "PHOTO_TAGGER_DUTY_PERCENT",
     "PHOTO_TAGGER_EXIFTOOL",
-    "PHOTO_TAGGER_FREQUENCY_PENALTY",
-    "PHOTO_TAGGER_JPEG_DIMENSIONS",
-    "PHOTO_TAGGER_JPEG_QUALITY",
     "PHOTO_TAGGER_LANG",
-    "PHOTO_TAGGER_MAX_PAUSE_MINUTES",
-    "PHOTO_TAGGER_MAX_TOKENS",
-    "PHOTO_TAGGER_MODEL",
-    "PHOTO_TAGGER_RETRIES",
-    "PHOTO_TAGGER_TEMPERATURE",
-    "PHOTO_TAGGER_TIMEOUT_SECONDS",
-    "PHOTO_TAGGER_VIDEO_FRAMES",
-    "PHOTO_TAGGER_VIDEO_SHEET_SIZE",
-    "PHOTO_TAGGER_WORK_MINUTES",
 )
 
 # Image and video formats worth naming. Any other extension a batch or an --ext value holds is only

@@ -750,18 +750,15 @@ def test_marked_label_names_the_three_choices(*, marked: bool | None, label: str
     assert facts.marked_label(marked) == label
 
 
-def test_known_env_vars_names_every_variable_the_config_reads() -> None:
-    """A renamed or new settings variable must reach the telemetry list, or it goes unreported."""
-    from photo_tagger import config  # noqa: PLC0415 - only this test needs the tables.
-
-    read = {
-        *config.SETTING_ENV_VARS,
-        *config.PROVIDER_BASE_URL_ENV.values(),
-        *config.PROVIDER_API_KEY_ENV.values(),
-        config.OTEL_ENDPOINT_ENV,
-        config.OTEL_TRACES_ENDPOINT_ENV,
-    }
-    assert read <= set(facts.KNOWN_ENV_VARS)
+def test_known_env_vars_hold_the_ones_that_no_table_has_and_the_keys() -> None:
+    """The suite clears the developer's shell through this list, so it must not come out empty."""
+    assert {
+        "OPENAI_API_KEY",
+        "PHOTO_TAGGER_CONFIG",
+        "PHOTO_TAGGER_EXIFTOOL",
+        "PHOTO_TAGGER_LANG",
+        "PHOTO_TAGGER_MODEL",
+    } <= set(facts.KNOWN_ENV_VARS)
 
 
 @pytest.mark.parametrize(
