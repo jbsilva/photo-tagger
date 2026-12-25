@@ -21,6 +21,7 @@ from photo_tagger.pipeline.context import (
     OnSuccess,
     ProgressCallback,
     UsageAccumulator,
+    emit_outcome,
 )
 from photo_tagger.pipeline.pairs import raw_jpeg_pairs
 from photo_tagger.pipeline.passes import Crew, run_pass
@@ -364,6 +365,10 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     finished photos. Dry runs never fire it: nothing was written, so nothing may be recorded as
     done.
 
+    The optional *on_image_result* callback fires once per photo that was tried, with its final
+    result. A photo that waits for the retry pass is reported by that pass, or at the end when the
+    run stops before it.
+
     The optional *progress* callback fires once per image when the pipeline is finally done with it:
     on first-pass success, on a permanent first-pass failure (which skips the retry), on retry-pass
     success or failure, or, in session mode, at the write. Other first-pass failures are silent
@@ -449,6 +454,10 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     rested_seconds, rests_taken = _rests_since(pacer, rested_before, rests_before)
     # Session-mode write failures never entered the retry pass, so fold them in here.
     still_failing = passes.still_failing + passes.unrecoverable
+    for path in still_failing:
+        # A stopped run never gave these their second try, so the first failure is their result.
+        if (record := ctx.held_failures.get(path)) is not None:
+            emit_outcome(ctx, path, record, success=False, retry=False)
     totals = BatchTotals(
         total_files=len(image_files),
         videos=sum(1 for path in image_files if is_video(path)),

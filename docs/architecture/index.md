@@ -98,7 +98,8 @@ The CLI ([`cli/run.py`][cli_run]) drives the batch through `run_batch()`. This f
 boundary between the pipeline and a UI, and it does not depend on any UI. `run_batch()` takes a
 `ProcessingOptions` bundle and reports back only through callbacks:
 
-- `on_image_result` streams one `ImageOutcome` for each photo, as the photo finishes.
+- `on_image_result` streams one `ImageOutcome` for each photo, as the photo finishes. A photo that
+    fails is finished after its retry.
 - `progress` ticks once for each completed file.
 - `on_complete` delivers the final `BatchTotals`.
 

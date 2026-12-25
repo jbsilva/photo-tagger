@@ -176,6 +176,9 @@ class BatchContext:
     pending_lock: threading.Lock = field(default_factory=threading.Lock)
     # Answers whose write failed, kept so the retry pass writes them again without a model call.
     unwritten: dict[Path, PendingWrite] = field(default_factory=dict)
+    # What a photo that waits for the retry pass learned in the first one. Its report waits too, so
+    # that each photo has one: the retry's, or this one if the run stops before it.
+    held_failures: dict[Path, PhotoRecord] = field(default_factory=dict)
     # Records every file this run writes, so `photo-tagger undo` can put it back.
     journal: UndoJournal | None = None
     # Set when the run is paced (see photo_tagger.pacing): it decides, at each photo boundary,
@@ -293,6 +296,7 @@ def emit_outcome(
     """
     if ctx.on_image_result is None:
         return
+    ctx.held_failures.pop(image_file, None)
     outcome = record.outcome(image_file, success=success, retry=retry)
     try:
         ctx.on_image_result(outcome)
@@ -300,6 +304,20 @@ def emit_outcome(
         ctx.output_closed = True
     except Exception as exc:  # noqa: BLE001 - callback errors must not break the batch.
         logger.exception("on_image_result_callback_failed", file=image_file.name, error=str(exc))
+
+
+def report_failure(
+    ctx: BatchContext,
+    image_file: Path,
+    record: PhotoRecord,
+    *,
+    retry: bool,
+) -> None:
+    """Report a failed photo, or hold its report while the retry pass may still save the photo."""
+    if retry or image_file in ctx.permanently_failed:
+        emit_outcome(ctx, image_file, record, success=False, retry=retry)
+    else:
+        ctx.held_failures[image_file] = record
 
 
 def notify_success(ctx: BatchContext, image_file: Path) -> None:

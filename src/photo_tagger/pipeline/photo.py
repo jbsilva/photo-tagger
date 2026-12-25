@@ -25,7 +25,13 @@ from photo_tagger.metadata.codec import caption_in_targets
 from photo_tagger.metadata.tags import FIELD_DESCRIPTION, FIELD_TITLE
 from photo_tagger.metadata.write_plan import WriteTarget, plan_writes
 from photo_tagger.models import KeywordSet
-from photo_tagger.pipeline.context import BatchContext, PendingWrite, PhotoRecord, emit_outcome
+from photo_tagger.pipeline.context import (
+    BatchContext,
+    PendingWrite,
+    PhotoRecord,
+    emit_outcome,
+    report_failure,
+)
 from photo_tagger.pipeline.types import AnalysisCallbacks, ProcessingOptions
 from photo_tagger.providers import redact_urls_in, scrubbed_traceback
 from photo_tagger.vocabulary.sessions import join_shoot
@@ -398,7 +404,7 @@ def _record_processing_exception(
             ctx.permanently_failed[image_file] = kind
             if is_out_of_reach(exc):
                 ctx.out_of_reach.add(image_file)
-    emit_outcome(ctx, image_file, record, success=False, retry=retry)
+    report_failure(ctx, image_file, record, retry=retry)
 
 
 def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hooks.
@@ -460,5 +466,5 @@ def execute_process(  # noqa: PLR0913 - photo context plus retry and helper hook
             logger.error("processing_failed", index=index, queued_for_retry=False)
         else:
             logger.error("processing_failed", index=index, queued_for_retry=True)
-        emit_outcome(ctx, image_file, record, success=False, retry=retry)
+        report_failure(ctx, image_file, record, retry=retry)
         return False

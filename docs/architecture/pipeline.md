@@ -187,7 +187,9 @@ false, or if any step raises, the photo "fails". First-pass failures are logged 
 `file_queued_for_retry`. If the retry also fails, the photo is logged as `file_failed_after_retry`
 and listed in the final summary. When a photo is truly done, whether by first-pass success or any
 retry-pass outcome, the progress bar advances. This stops a flaky file that recovers on retry from
-making the bar overshoot.
+making the bar overshoot. `on_image_result` waits in the same way, so a photo that recovers has one
+report, not a failed one and a good one. If the run stops before the retry pass gets to a photo, its
+first failure is reported at the end.
 
 The two-pass structure is separate from the model's own `--retries`. When the model output fails
 schema validation, those retries happen inside a single `analyze_image_with_ai` call. The pipeline's

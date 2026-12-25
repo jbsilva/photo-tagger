@@ -667,6 +667,110 @@ def test_run_batch_still_reports_on_ctrl_c_during_the_retry_pause(
     assert totals.retry_successes == 0
 
 
+def _outcomes_of_a_batch(images: list[Path], process: Any, **kwargs: Any) -> list[ImageOutcome]:  # noqa: ANN401
+    """Run a batch over *images*, whatever it comes to, and return the outcomes it reported."""
+    for image in images:
+        image.write_text("x")
+    outcomes: list[ImageOutcome] = []
+    with (
+        patch("photo_tagger.pipeline.photo._process_photo", side_effect=process),
+        contextlib.suppress(BatchError),
+    ):
+        run_batch(
+            images,
+            agent=_FAKE_AGENT,
+            options=ProcessingOptions(),
+            on_image_result=outcomes.append,
+            **kwargs,
+        )
+    return outcomes
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("on_retry", [True, False])
+def test_a_retried_photo_is_reported_once(
+    tmp_path: Path,
+    *,
+    on_retry: bool,
+    workers: int,
+) -> None:
+    """The CSV and --json listed a photo that the retry pass saved as failed, and then as ok."""
+    flaky, steady = images = [tmp_path / "flaky.cr3", tmp_path / "steady.cr3"]
+    tries: list[Path] = []
+
+    def process(path: Path, *_a: Any, **_kw: Any) -> bool:  # noqa: ANN401
+        tries.append(path)
+        if path == flaky and tries.count(flaky) == 1:
+            raise ModelHTTPError(status_code=500, model_name="test-model")
+        return path == steady or on_retry
+
+    outcomes = _outcomes_of_a_batch(images, process, workers=workers, retry_delay=0)
+
+    assert [(o.file, o.success, o.retry) for o in outcomes] == [
+        (steady, True, False),
+        (flaky, on_retry, True),
+    ]
+
+
+def test_a_photo_that_failed_before_a_ctrl_c_is_still_reported(tmp_path: Path) -> None:
+    """
+    The retry pass it waited for never comes.
+
+    A photo the run never tried has no report.
+    """
+    failed, _in_flight, _queued = images = [tmp_path / f"{i}.cr3" for i in range(3)]
+
+    outcomes = _outcomes_of_a_batch(images, [RuntimeError("no answer"), KeyboardInterrupt])
+
+    assert [(o.file, o.success, o.error) for o in outcomes] == [(failed, False, "no answer")]
+
+
+def test_a_ctrl_c_in_the_retry_pause_reports_the_failed_photo_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The photo has its first failure to report, and no retry."""
+    monkeypatch.setattr(
+        "photo_tagger.pipeline.batch.time.sleep",
+        MagicMock(side_effect=KeyboardInterrupt),
+    )
+
+    outcomes = _outcomes_of_a_batch(
+        [tmp_path / "a.cr3"],
+        [RuntimeError("no answer")],
+        retry_delay=5.0,
+    )
+
+    assert [(o.success, o.retry, o.error) for o in outcomes] == [(False, False, "no answer")]
+
+
+def test_a_ctrl_c_in_the_retry_pass_reports_each_failed_photo_once(tmp_path: Path) -> None:
+    """One was tried again and one was not: each has one report."""
+    retried, waiting = images = [tmp_path / "a.cr3", tmp_path / "b.cr3"]
+    error = RuntimeError("no answer")
+
+    outcomes = _outcomes_of_a_batch(
+        images,
+        [error, error, error, KeyboardInterrupt],
+        retry_delay=0,
+    )
+
+    assert [(o.file, o.success, o.retry) for o in outcomes] == [
+        (retried, False, True),
+        (waiting, False, False),
+    ]
+
+
+def test_a_failure_that_no_retry_can_fix_is_reported_at_once(tmp_path: Path) -> None:
+    """Its report does not wait for the end of the batch."""
+    refused, fine = images = [tmp_path / "a.cr3", tmp_path / "b.cr3"]
+    error = ModelHTTPError(status_code=401, model_name="test-model")
+
+    outcomes = _outcomes_of_a_batch(images, [error, True])
+
+    assert [(o.file, o.success) for o in outcomes] == [(refused, False), (fine, True)]
+
+
 def test_run_batch_calls_on_success_for_each_completed_file(tmp_path: Path) -> None:
     """on_success fires for first-pass and retry-pass successes, never for failures."""
     success_first = tmp_path / "ok.cr3"

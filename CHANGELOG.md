@@ -118,6 +118,8 @@ This file lists all notable changes to this project. The format follows the
   `SUV`) is no longer flagged as mixed, and `--repair-language` no longer pays for a second call.
 - Two runs that create the same `--cache-file` at the same moment both use it. One of them ran
   without a cache.
+- `--csv-file` and `--json` list each photo once. One that failed and then came back in the retry
+  pass had two rows, the first of them `failed`.
 - A second Ctrl-C, with `--workers` above 1, no longer costs a run its summary, or the photos then
   in flight their lines in the skip list.
 - GUI: **Build Vocabulary** asks before it replaces an existing file. A second build wiped the edits
