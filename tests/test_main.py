@@ -92,10 +92,16 @@ def _make_jpeg(path: Path) -> Path:
     return path
 
 
-def _run_app(args: list[str]) -> None:
-    """Invoke the cyclopts app while absorbing the SystemExit it always raises."""
-    with contextlib.suppress(SystemExit):
+def _run_app(args: list[str]) -> object:
+    """
+    Invoke the cyclopts app, and return the exit code of the SystemExit it always raises.
+
+    A test that only checks what did not happen must check the code too: a refused command line
+    also starts nothing.
+    """
+    with pytest.raises(SystemExit) as stopped:
         main_module.app(args)
+    return stopped.value.code
 
 
 def _patches(captured: dict[str, Any]) -> Any:  # noqa: ANN401 - context manager juggling.
@@ -236,8 +242,9 @@ def test_cli_short_circuits_when_skip_filters_remove_everything(tmp_path: Path) 
         run_batch,
         patch("photo_tagger.discovery.find_tagged_images", return_value={image.resolve()}),
     ):
-        _run_app(["--input", str(image), "--skip-tagged"])
+        exit_code = _run_app(["--input", str(image), "--skip-tagged"])
 
+    assert exit_code == 0
     assert "image_files" not in captured  # run_batch never invoked
 
 
@@ -516,9 +523,10 @@ def test_cli_newer_than_filters_input_batch(tmp_path: Path) -> None:
 
     setup, create_agent, run_batch = _patches(captured)
     with setup, create_agent, run_batch:
-        _run_app(["--input", str(image), "--newer-than", "2024-01-01"])
+        exit_code = _run_app(["--input", str(image), "--newer-than", "2024-01-01"])
 
     # The lone file is older than the bound so run_batch should never be invoked.
+    assert exit_code == 0
     assert "image_files" not in captured
 
 
@@ -540,9 +548,10 @@ def test_cli_older_than_filters_input_batch(tmp_path: Path) -> None:
 
     setup, create_agent, run_batch = _patches(captured)
     with setup, create_agent, run_batch:
-        _run_app(["--input", str(image), "--older-than", "2024-01-01"])
+        exit_code = _run_app(["--input", str(image), "--older-than", "2024-01-01"])
 
     # The lone file is newer than the bound so run_batch should never be invoked.
+    assert exit_code == 0
     assert "image_files" not in captured
 
 
@@ -3000,16 +3009,20 @@ def test_watch_stops_cleanly_on_ctrl_c(tmp_path: Path) -> None:
     inbox.mkdir()
     _settled_photo(inbox / "a.cr3")
 
-    def interrupt(*_args: Any, **_kwargs: Any) -> None:  # noqa: ANN401
-        raise KeyboardInterrupt
+    report = MagicMock()
 
     with (
         patch.object(cli_run, "setup_logging"),
         patch.object(cli_run, "create_agent", return_value=object()),
-        patch.object(cli_run, "process_batch", side_effect=interrupt),
+        patch.object(cli_run, "open_csv_report", return_value=report),
+        patch.object(cli_run, "process_batch", side_effect=KeyboardInterrupt) as process,
         patch.object(cli_watch, "watch_batches", side_effect=_bounded_watch),
     ):
-        _run_app(["watch", "--input", str(inbox)])
+        exit_code = _run_app(["watch", "--input", str(inbox), "--csv-file", "report.csv"])
+
+    assert exit_code == 0
+    process.assert_called_once()
+    report.close.assert_called_once()
 
 
 def test_watch_requires_an_input(tmp_path: Path) -> None:
