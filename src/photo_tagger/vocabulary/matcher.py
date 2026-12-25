@@ -216,6 +216,9 @@ class Vocabulary:
     chains: dict[str, list[str]] = field(default_factory=dict)
     # Exact folded term or synonym to the canonical term.
     exact: dict[str, str] = field(default_factory=dict)
+    # Exact folded term to its spelling, without the synonyms: what the merge step may respell. A
+    # field, as the merge asks for it once per photo and per edit in the GUI.
+    spellings: dict[str, str] = field(default_factory=dict)
     # Punctuation-insensitive (and, for English, plural-insensitive) key to the canonical term.
     loose: dict[str, str] = field(default_factory=dict)
     fold_plurals: bool = True
@@ -279,6 +282,7 @@ class Vocabulary:
             if parsed.synonyms:
                 deferred_synonyms.append((parsed.synonyms, canonical_chain[-1]))
 
+        spellings = dict(exact)
         _register_synonyms(deferred_synonyms, exact, loose, fold_plurals=fold_plurals)
 
         compact, unaccented = _derived_indexes(loose)
@@ -286,6 +290,7 @@ class Vocabulary:
             terms=tuple(terms),
             chains=chains,
             exact=exact,
+            spellings=spellings,
             loose=loose,
             fold_plurals=fold_plurals,
             compact=compact,

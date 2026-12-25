@@ -279,7 +279,7 @@ def write_pending(
         merge_keywords(
             pending.existing,
             pending.keywords,
-            verbatim=vocabulary.exact if vocabulary else None,
+            verbatim=vocabulary.spellings if vocabulary else None,
             fixed=(
                 vocabulary.own_chains(pending.keywords, pending.existing.hierarchical)
                 if vocabulary

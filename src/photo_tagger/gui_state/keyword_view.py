@@ -46,7 +46,7 @@ def _merge(
     return merge_keywords(
         base,
         lines,
-        verbatim={**spelled, **vocabulary.exact},
+        verbatim={**spelled, **vocabulary.spellings},
         fixed=vocabulary.own_chains(lines, base.hierarchical).union(typed),
     )
 

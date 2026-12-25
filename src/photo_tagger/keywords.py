@@ -377,7 +377,8 @@ def merge_keywords(
         existing_kw: Existing keywords read off the photo (via read_image_context).
         new_keywords: List of new keywords from AI (may include hierarchical format).
         verbatim: Exact spellings to keep as-is, keyed by casefolded term. A controlled
-            vocabulary passes its own index here so the catalog's capitalization survives.
+            vocabulary passes its terms here so the catalog's capitalization survives, but not its
+            synonyms: they would turn a keyword of the photo into another one.
         fixed: The *new_keywords* whose chain is always written, beside whatever the photo has: a
             controlled vocabulary's own, or one a person typed. Any other chain is the model's
             guess, and only the longest one per leaf is written: its parents shift from run to

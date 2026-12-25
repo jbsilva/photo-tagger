@@ -2676,6 +2676,30 @@ def test_process_photo_files_a_term_under_the_vocabulary_beside_an_older_chain(
     assert written.hierarchical == [*old, *path]
 
 
+@pytest.mark.parametrize("on_photo", [["Animal|Bird|Sea Hawk"], ["Wildlife|Sea Hawk"]])
+def test_process_photo_adds_no_term_for_a_synonym_the_photo_has(
+    tmp_path: Path,
+    patched_pipeline: dict[str, Any],
+    on_photo: list[str],
+) -> None:
+    """A photo tagged Wildlife|Sea Hawk gained Wildlife|Osprey, which nothing had generated."""
+    image = tmp_path / "img.cr3"
+    image.write_text("x")
+    context = ImageContext(existing_keywords=KeywordSet(hierarchical=list(on_photo)))
+    patched_pipeline["analyze"].return_value = InferenceResult(
+        title="T",
+        description="D",
+        keywords=["Sky"],
+    )
+    vocabulary = Vocabulary.from_entries(["Animal|Bird|Osprey {Sea Hawk}"])
+
+    with patch("photo_tagger.pipeline.analysis.read_image_context", return_value=context):
+        assert _process_photo(image, _ctx(options=ProcessingOptions(vocabulary=vocabulary))) is True
+
+    written = patched_pipeline["write"].call_args.args[1].hierarchical
+    assert not [path for path in written if path.endswith("Osprey")]
+
+
 @pytest.mark.parametrize(
     ("line", "on_photo", "added"),
     [

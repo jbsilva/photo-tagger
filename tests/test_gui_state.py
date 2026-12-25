@@ -2805,6 +2805,15 @@ def test_keywords_to_save_keeps_the_vocabulary_spelling_verbatim() -> None:
     assert keywords_to_save(KeywordSet(), ["gegenlicht"], overwrite=False).subject == ["Gegenlicht"]
 
 
+def test_keywords_to_save_keeps_a_synonym_that_a_person_typed() -> None:
+    """The snap maps what the model says; a line typed by hand was saved as another word."""
+    vocabulary = Vocabulary.from_entries(["Animal|Bird|Osprey {Sea Hawk}"])
+
+    written = keywords_to_save(KeywordSet(), ["Sea Hawk"], overwrite=False, vocabulary=vocabulary)
+
+    assert written.subject == ["Sea Hawk"]
+
+
 def test_build_save_job_writes_the_declared_spelling() -> None:
     """The save toggles carry the vocabulary through to what ExifTool is handed."""
     vocabulary = Vocabulary.from_entries(["gegenlicht"])

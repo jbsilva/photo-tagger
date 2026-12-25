@@ -56,6 +56,8 @@ This file lists all notable changes to this project. The format follows the
   or one whose parents fit both trees, also put it in the first tree.
 - Vocabulary: a flat keyword goes with its parent where the file has both in two trees. With
   `Crane<Machine` on the photo, a flat `White Crane` was still filed under the bird.
+- A `{synonym}` of the vocabulary that a photo has, or that you type in the GUI, stays as it is. A
+  save added its term too, under parents that neither the photo nor the file had.
 - `vocabulary --from-export` keeps each tree (up to 5) that the export files a keyword under; it
   kept one. The drop report lists the places left out, also for a build from photos.
 - The vocabulary's hierarchy, and one typed in the GUI, is written also when the photo already has

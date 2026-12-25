@@ -153,8 +153,7 @@ def _is_term(word: str, vocabulary: Vocabulary | None) -> bool:
     The user keeps such a word apart from every other, and the snap onto that vocabulary has filed
     it already, so a shoot has nothing to settle about it.
     """
-    key = fold_key(word)
-    return vocabulary is not None and fold_key(vocabulary.exact.get(key, "")) == key
+    return vocabulary is not None and fold_key(word) in vocabulary.spellings
 
 
 def _count_keywords(
