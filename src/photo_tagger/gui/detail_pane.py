@@ -79,6 +79,7 @@ class DetailPane(QScrollArea):
     save_requested = Signal()
     used = Signal(str)
     status = Signal(str)
+    status_over = Signal(str)  # a status line that is no longer true
 
     def __init__(  # noqa: PLR0913 - a callable per need keeps the window out.
         self,
@@ -118,6 +119,7 @@ class DetailPane(QScrollArea):
         self.preview = PhotoPreview(video_frames=video_frames)
         self.preview.used.connect(self.used)
         self.preview.status.connect(self.status)
+        self.preview.status_over.connect(self.status_over)
         box.addWidget(self.preview)
         box.addLayout(self._build_compare_grid())
         box.addLayout(self._build_details_section())

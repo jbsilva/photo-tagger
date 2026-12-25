@@ -141,6 +141,8 @@ This file lists all notable changes to this project. The format follows the
   read the notices of all photos at its start, and wrote yours over the new one.
 - GUI: a grid sorted by **Tagged** is in order again when the metadata scan is done.
 - GUI: Enter closes the photo viewer; it zoomed out.
+- GUI: the photo viewer no longer opens over a dialog that you opened while it loaded, and the
+  status line about the contact sheet of a video goes away when the sheet is built.
 - GUI: a save of a photo that you generated but never opened writes its title and description when
   only a sidecar that the save leaves alone holds them. It skipped both, unlike `tag`.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more

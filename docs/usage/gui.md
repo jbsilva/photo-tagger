@@ -319,7 +319,7 @@ Click a photo to open it on the right. The detail pane shows two columns side by
 - a **preview** (RAW files are decoded just like a real run). Click it, or press ++enter++ on it, to
     open the photo in its own window, large enough to judge what the model saw. The window opens
     when the photo is decoded: until then, you can go on with your work, and opening another photo
-    cancels it. Inside that window:
+    or a dialog cancels it. Inside that window:
     - It starts fitted to the window.
     - **Zoom in** and **Zoom out** (or `+` / `-`, or Ctrl+scroll and the trackpad pinch) magnify up to
         8:1. A large photo stops earlier, at about 4:1, to save memory.

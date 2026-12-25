@@ -8,7 +8,7 @@ lazy from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QSizePolicy
+from PySide6.QtWidgets import QApplication, QSizePolicy
 
 from photo_tagger.config import is_video
 from photo_tagger.gui.threads import WorkerRunner
@@ -16,7 +16,7 @@ from photo_tagger.gui.viewer import ImageViewerDialog
 from photo_tagger.gui.widgets import ClickableLabel, scale_for_screen
 from photo_tagger.gui.workers import ThumbnailWorker
 from photo_tagger.gui_state.text import tooltip
-from photo_tagger.i18n import _
+from photo_tagger.i18n import _, gettext_noop
 
 
 # The on-screen preview in the detail pane. Not what the model sees: that is
@@ -30,6 +30,7 @@ _VIEWER_MAX = 3200
 # How long a photo change waits for the preview decode in flight before it lets it go: the decode
 # of one big RAW takes seconds, and the result is no longer wanted.
 _STOP_TIMEOUT_MS = 250
+_BUILDING_SHEET = gettext_noop("Building the contact sheet to view...")
 
 
 class PhotoPreview(ClickableLabel):
@@ -38,11 +39,13 @@ class PhotoPreview(ClickableLabel):
 
     Both pictures decode on threads of their own, because a big RAW takes seconds, and the last ones
     are kept. The box shows the photo handed to :meth:`show_photo` until :meth:`close_photo`. It
-    reports each feature used with :attr:`used` and a status line with :attr:`status`.
+    reports each feature used with :attr:`used`, a status line with :attr:`status`, and with
+    :attr:`status_over` one that is no longer true.
     """
 
     used = Signal(str)
     status = Signal(str)
+    status_over = Signal(str)
 
     def __init__(self, *, video_frames: Callable[[], int]) -> None:
         """
@@ -254,6 +257,8 @@ class PhotoPreview(ClickableLabel):
     def _want_viewer(self, key: str | None) -> None:
         """Note the photo that the viewer is to open on, with a busy cursor over the preview."""
         self._viewer_wanted = key
+        if key is None:
+            self.status_over.emit(_(_BUILDING_SHEET))
         self.setCursor(
             Qt.CursorShape.PointingHandCursor if key is None else Qt.CursorShape.BusyCursor,
         )
@@ -262,7 +267,7 @@ class PhotoPreview(ClickableLabel):
         """Decode *path* at viewer size on a thread; the viewer opens when it is done."""
         self._want_viewer(str(path))
         if is_video(path):
-            self.status.emit(_("Building the contact sheet to view..."))
+            self.status.emit(_(_BUILDING_SHEET))
         if self._viewer_job.running:
             return
         self._viewer_building = str(path)
@@ -287,6 +292,10 @@ class PhotoPreview(ClickableLabel):
         wanted = self._viewer_wanted
         self._want_viewer(None)
         if self._path is None or not self._shows(wanted):
+            return
+        if QApplication.activeModalWidget() is not None:
+            # The user opened a dialog meanwhile, and the viewer would cover it. A picture that is
+            # ready is kept, so another click opens it at once.
             return
         if self._viewer_cache is not None and self._viewer_cache[0] == wanted:
             self._show_viewer(self._path, self._viewer_cache[1])

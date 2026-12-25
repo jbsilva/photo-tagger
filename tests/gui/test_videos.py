@@ -478,9 +478,11 @@ def test_the_viewer_builds_a_video_sheet_off_the_window_thread(
 
         window._detail.preview.clicked.emit()  # noqa: SLF001
         assert opened == []
+        assert "contact sheet" in window.status_text()
         _drain_viewer(window)
 
         assert opened == ["CLIP.mp4"]
+        assert "contact sheet" not in window.status_text()  # it is built
         assert (photo_preview._VIEWER_MAX, _FRAMES) in seen  # noqa: SLF001
         assert all(frames == _FRAMES for _size, frames in seen)
     finally:
@@ -511,6 +513,23 @@ def test_the_viewer_stays_shut_for_a_video_left_while_its_sheet_was_built(
     _drain_viewer(window)
 
     assert opened == []
+
+
+def test_a_message_that_came_while_a_sheet_was_built_stays(
+    window: gui.MainWindow,
+    card: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the line about the sheet goes when the sheet is done."""
+    monkeypatch.setattr(viewer.ImageViewerDialog, "exec", lambda _self: None)
+    window.library.add_inputs([card / "CLIP.mp4"], picked=True)
+    _select(window, window._tree.leaf_for((card / "CLIP.mp4").resolve()))  # noqa: SLF001
+    window._detail.preview.clicked.emit()  # noqa: SLF001
+    window._detail.status.emit("Saved 1 photo.")  # noqa: SLF001
+
+    _drain_viewer(window)
+
+    assert window.status_text() == "Saved 1 photo."
 
 
 def test_a_sheet_built_for_a_removed_video_is_not_kept(

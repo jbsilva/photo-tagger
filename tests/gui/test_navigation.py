@@ -57,6 +57,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -2770,6 +2771,35 @@ def test_preview_click_opens_the_viewer(
     _drain_viewer(window)
     assert [title for title, _width in opened] == ["a.jpg"]
     assert preview.cursor().shape() == Qt.CursorShape.PointingHandCursor
+
+
+def test_the_viewer_does_not_open_over_a_dialog_opened_meanwhile(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    It covered the dialog the user was busy with.
+
+    The picture is ready for the next click.
+    """
+    a = _jpeg(tmp_path / "a.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _add_dir(window, {"a": a})
+    _select(window, window._tree.leaf_for(a))  # noqa: SLF001
+    preview = window._detail.preview  # noqa: SLF001
+    opened = _opened_viewers(monkeypatch)
+    preview.clicked.emit()
+    dialog = QDialog(window)
+    dialog.setModal(True)
+    dialog.show()
+
+    _drain_viewer(window)
+    assert opened == []
+
+    dialog.close()
+    preview.clicked.emit()
+    assert [title for title, _width in opened] == ["a.jpg"]
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])

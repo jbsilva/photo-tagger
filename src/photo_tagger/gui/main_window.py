@@ -246,6 +246,7 @@ class MainWindow(QMainWindow):
         self._connection_bar.used.connect(self._count)
         self._folder_grid.status.connect(self._status.setText)
         self._detail.status.connect(self._status.setText)
+        self._detail.status_over.connect(self._on_status_over)
         self._scan.status.connect(self._status.setText)
         self._runs.status.connect(self._status.setText)
         self._library.status.connect(self._status.setText)
@@ -548,6 +549,11 @@ class MainWindow(QMainWindow):
         # window: a click in the pause before an extra pass would be ignored.
         if not self._runs.busy():
             self._run_bar.retry_button.setEnabled(self._runs.has_failures())
+
+    def _on_status_over(self, line: str) -> None:
+        """Go back to the photo counts, unless a newer message took the place of *line*."""
+        if self._status.text() == line:
+            self.update_status()
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt override.
         """Accept a drag that carries file/folder URLs."""
