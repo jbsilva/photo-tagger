@@ -139,6 +139,7 @@ class GenerateWorker(QObject):
         """
         super().__init__()
         options = options or GenerateOptions()
+        self._options = options
         self._services = services or GuiServices.real()
         self._provider = provider
         self._model = model
@@ -146,40 +147,17 @@ class GenerateWorker(QObject):
         self._paths = paths
         self._api_key = api_key
         self._cache_file = cache_file
-        self._output_language = options.output_language
-        self._hints = dict(options.hints)
-        self._vocabulary = options.vocabulary
-        self._vocabulary_strict = options.vocabulary_strict
-        self._repair_language = options.repair_language
-        self._refresh = options.refresh
-        self._pair_raw_jpeg = options.pair_raw_jpeg
-        self._earlier = options.earlier
-        # Borrowed from the watch, which closes it: the analyzer must not (see run).
-        self._shared_cache = options.shared_cache
         self._namespace = cache_namespace(model, options)
         self._video_namespace = video_cache_namespace(model, options)
-        self._video_frames = options.video_frames
-        self._video_sheet_size = options.video_sheet_size
-        self._video_layout = options.video_layout
         # The photos whose own answer this run got (no hint), so their paired RAWs can replay it.
         self._answered: set[Path] = set()
-        self._jpeg_dimensions = options.jpeg_dimensions
-        self._jpeg_quality = options.jpeg_quality
-        self._temperature = options.temperature
-        self._max_tokens = options.max_tokens
-        self._timeout_seconds = options.timeout_seconds
-        self._frequency_penalty = options.frequency_penalty
         self._retries = GUI_GENERATE_RETRIES if options.retries is None else options.retries
-        self._max_new_keywords = options.max_new_keywords
-        self._max_keyword_depth = options.max_keyword_depth
         # A photo's own hint goes after this one (see _config).
         self._base_prompt = prompt_with_hint(options.user_prompt, options.run_hint)
         # The vocabulary listing rides in the user prompt (so the model prefers those terms in the
         # first place), which also puts it in the cache namespace below: swapping vocabularies
         # starts a fresh slice instead of replaying keywords chosen under the old one.
         self._prompt = prompt_with_vocabulary(self._base_prompt, options.vocabulary)
-        self._pacing = options.pacing
-        self._shared_pacer = options.pacer
         self._pacer: Pacer | None = None
         # What a shared pacer had already rested before this run, so the run reports its own share.
         self._rested_before = (0.0, 0)
@@ -207,7 +185,7 @@ class GenerateWorker(QObject):
 
     def _announce_rest(self, reason: str, seconds: float) -> None:
         """Tell the window a rest has started, so it can say so instead of looking wedged."""
-        plan = self._pacing or PacingPlan()
+        plan = self._options.pacing or PacingPlan()
         self._rest_announced = True
         self.resting.emit(
             pacing_status_text(
@@ -220,12 +198,12 @@ class GenerateWorker(QObject):
 
     def _start_pacer(self) -> None:
         """Take up the watch's pacer, or build this run's own when it is paced at all."""
-        if self._shared_pacer is not None:
-            self._pacer = self._shared_pacer
+        if self._options.pacer is not None:
+            self._pacer = self._options.pacer
             self._pacer.listen(self._announce_rest)
             self._rested_before = (self._pacer.rested_seconds, self._pacer.rests_taken)
-        elif self._pacing is not None:
-            self._pacer = build_pacer(self._pacing, on_rest=self._announce_rest)
+        elif self._options.pacing is not None:
+            self._pacer = build_pacer(self._options.pacing, on_rest=self._announce_rest)
 
     def _may_start_next(self) -> bool:
         """
@@ -275,9 +253,9 @@ class GenerateWorker(QObject):
         A pair shares its answer through the cache, as in the CLI, so a run without a cache file
         opens one in memory. The analyzer owns it and closes it with the rest.
         """
-        if not self._pair_raw_jpeg:
+        if not self._options.pair_raw_jpeg:
             return
-        stand_ins = raw_jpeg_pairs(self._paths, earlier=self._earlier, et=et)
+        stand_ins = raw_jpeg_pairs(self._paths, earlier=self._options.earlier, et=et)
         if not stand_ins:
             return
         analyzer.stand_ins = stand_ins
@@ -323,7 +301,7 @@ class GenerateWorker(QObject):
             api_base_url=self._api_base_url,
             api_key=self._api_key,
             retries=self._retries,
-            output_language=self._output_language,
+            output_language=self._options.output_language,
             media=media,
         )
 
@@ -344,6 +322,8 @@ class GenerateWorker(QObject):
             self.finished.emit()
             return
 
+        # Borrowed from the watch, which closes it: the analyzer must not.
+        shared_cache = self._options.shared_cache
         # Owned: the analyzer closes the cache, the agent's client, and this thread's loop.
         analyzer = Analyzer(
             agent,
@@ -354,21 +334,21 @@ class GenerateWorker(QObject):
         )
         self._start_pacer()
         try:
-            analyzer.cache = self._open_cache() or self._shared_cache
+            analyzer.cache = self._open_cache() or shared_cache
             if analyzer.cache is not None:
                 # A view on the same file or memory: closing it closes nothing.
                 analyzer.video_cache = analyzer.cache.in_namespace(self._video_namespace)
             self.started.emit(len(self._paths))
             self._run_batch(analyzer)
         finally:
-            if analyzer.cache is self._shared_cache:
-                analyzer.cache = None  # the watch's own, closed when the watch stops
+            if analyzer.cache is shared_cache:
+                analyzer.cache = None
             analyzer.close()
-            if self._shared_pacer is not None:
+            if self._options.pacer is not None:
                 # Detach this worker's callback before releasing it so the watch's pacer never
                 # calls into a deleted QObject, and pause the work clock until the next batch.
-                self._shared_pacer.listen(None)
-                self._shared_pacer.pause()
+                self._options.pacer.listen(None)
+                self._options.pacer.pause()
             # Unconditional, for the reason given above: whatever went wrong, the window has to
             # hear that the run is over, or it stays in the "running" state (buttons disabled,
             # photos stuck at "working...") for the rest of the session. Opening the cache and
@@ -388,28 +368,29 @@ class GenerateWorker(QObject):
         *refresh* replaces the run's own for one photo: a RAW whose JPEG this run already asked
         replays that fresh answer instead of reading past it.
         """
+        options = self._options
         return AnalysisConfig(
             user_prompt=self._prompt,
             raw_user_prompt=self._base_prompt,
-            output_language=self._output_language,
-            temperature=self._temperature,
-            max_tokens=self._max_tokens,
-            timeout_seconds=self._timeout_seconds,
-            frequency_penalty=self._frequency_penalty,
-            jpeg_dimensions=self._jpeg_dimensions,
-            jpeg_quality=self._jpeg_quality,
+            output_language=options.output_language,
+            temperature=options.temperature,
+            max_tokens=options.max_tokens,
+            timeout_seconds=options.timeout_seconds,
+            frequency_penalty=options.frequency_penalty,
+            jpeg_dimensions=options.jpeg_dimensions,
+            jpeg_quality=options.jpeg_quality,
+            video_frames=options.video_frames,
+            video_sheet_size=options.video_sheet_size,
+            video_layout=options.video_layout,
             retries=self._retries,
-            repair_language=self._repair_language,
-            vocabulary=self._vocabulary,
-            vocabulary_strict=self._vocabulary_strict,
-            max_new_keywords=self._max_new_keywords,
-            max_keyword_depth=self._max_keyword_depth,
+            repair_language=options.repair_language,
+            vocabulary=options.vocabulary,
+            vocabulary_strict=options.vocabulary_strict,
+            max_new_keywords=options.max_new_keywords,
+            max_keyword_depth=options.max_keyword_depth,
             hint=hint,
-            bypass_cache_read=self._refresh if refresh is None else refresh,
+            bypass_cache_read=options.refresh if refresh is None else refresh,
             bypass_cache_all=bool(hint),
-            video_frames=self._video_frames,
-            video_sheet_size=self._video_sheet_size,
-            video_layout=self._video_layout,
         )
 
     def _generate_one(
@@ -420,7 +401,7 @@ class GenerateWorker(QObject):
         et: ExifToolLike | None = None,
     ) -> Proposal:
         """Analyze *path* through the shared core pipeline and wrap the result as a Proposal."""
-        hint = self._hints.get(str(path), "").strip()
+        hint = self._options.hints.get(str(path), "").strip()
         config = self._config(hint) if hint else None
         if analyzer.stand_ins.get(path) in self._answered:
             config = self._config(hint, refresh=False)

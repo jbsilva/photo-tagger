@@ -243,7 +243,7 @@ def test_run_generation_hands_the_metadata_language_to_the_worker(
 
     worker = window.runs._generate_job.worker  # noqa: SLF001
     assert worker is not None
-    assert worker._output_language == "German"  # noqa: SLF001
+    assert worker._options.output_language == "German"  # noqa: SLF001
     window.runs._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
 
 
@@ -267,7 +267,7 @@ def test_an_extra_pass_asks_in_the_language_its_batch_began_with(
 
     worker = window.runs._generate_job.worker  # noqa: SLF001
     assert worker is not None
-    assert worker._output_language == "German"  # noqa: SLF001
+    assert worker._options.output_language == "German"  # noqa: SLF001
     window.runs._teardown_thread()  # noqa: SLF001
 
 
@@ -289,7 +289,7 @@ def test_run_generation_commits_and_passes_the_open_photos_hint(
     assert window._items[str(img)].hint == "The animal is a deer"  # noqa: SLF001
     worker = window.runs._generate_job.worker  # noqa: SLF001
     assert worker is not None
-    assert worker._hints == {str(img): "The animal is a deer"}  # noqa: SLF001
+    assert worker._options.hints == {str(img): "The animal is a deer"}  # noqa: SLF001
     window.runs._teardown_thread()  # noqa: SLF001 - join the worker thread the run started
 
 
@@ -1909,9 +1909,9 @@ def test_run_generation_hands_the_vocabulary_to_the_worker(
 
     worker = window.runs._generate_job.worker  # noqa: SLF001
     assert worker is not None
-    assert worker._vocabulary is not None  # noqa: SLF001
-    assert worker._vocabulary.match("ospreys") == "Osprey"  # noqa: SLF001
-    assert worker._vocabulary_strict is True  # noqa: SLF001
+    assert worker._options.vocabulary is not None  # noqa: SLF001
+    assert worker._options.vocabulary.match("ospreys") == "Osprey"  # noqa: SLF001
+    assert worker._options.vocabulary_strict is True  # noqa: SLF001
 
 
 def test_loading_an_unusable_vocabulary_says_why(
