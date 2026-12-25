@@ -178,7 +178,7 @@ def test_language_choice_persists_to_the_config_file(
     """Picking a language writes the config key; picking System Default removes it."""
     target = tmp_path / "config.toml"
     target.write_text('# keep me\nextensions = "jpg"\n', encoding="utf-8")
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
 
     window._settings_menu.set_language("pt_BR")  # noqa: SLF001
     text = target.read_text(encoding="utf-8")
@@ -198,7 +198,7 @@ def test_a_config_file_that_is_not_utf8_is_reported_not_raised(
     """A Latin-1 comment made the read raise out of the Qt slot instead of showing a warning."""
     target = tmp_path / "config.toml"
     target.write_bytes(b"# \xa9 2025\nextensions = 'jpg'\n")
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     warned: list[str] = []
     _patch_gui(
         monkeypatch,
@@ -237,7 +237,7 @@ def test_output_language_defaults_to_english_and_persists(
     assert window._settings_menu.output_language == "English"  # noqa: SLF001
     target = tmp_path / "config.toml"
     target.write_text('# keep me\nextensions = "jpg"\n', encoding="utf-8")
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
 
     window._settings_menu.set_output_language("Brazilian Portuguese")  # noqa: SLF001
     text = target.read_text(encoding="utf-8")
@@ -263,7 +263,7 @@ def test_output_language_blank_means_the_default(
     entry falls back to English instead of sending an empty language.
     """
     target = tmp_path / "config.toml"
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     window._settings_menu.set_output_language("German")  # noqa: SLF001
     window._settings_menu.set_output_language("   ")  # noqa: SLF001
     assert window._settings_menu.output_language == "English"  # noqa: SLF001

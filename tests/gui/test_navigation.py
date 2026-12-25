@@ -1684,7 +1684,7 @@ def test_output_language_custom_value_gets_its_own_checked_entry(
     joins the menu as a new checked entry above Other.
     """
     target = tmp_path / "config.toml"
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
 
     window._settings_menu.set_output_language("Swahili")  # noqa: SLF001
 

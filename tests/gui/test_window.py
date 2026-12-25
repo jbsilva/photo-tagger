@@ -58,7 +58,7 @@ from photo_tagger.gui import (
     widgets,
     workers,
 )
-from photo_tagger.gui.common import IS_DIR_ROLE, VIEW_LIST
+from photo_tagger.gui.common import IS_DIR_ROLE, VIEW_LIST, config_target
 from photo_tagger.gui.scan_controller import ScanController
 from photo_tagger.gui_state.files import DEFAULT_GUI_EXTENSIONS
 from photo_tagger.gui_state.items import (
@@ -593,6 +593,19 @@ def test_the_app_returns_normally_once_every_thread_stopped(
     gui_app._drain_threads_or_exit(0)  # noqa: SLF001
 
     assert exits == []
+
+
+def test_settings_are_saved_into_the_file_the_environment_names(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """With the named file missing, a save went into the user's own config file instead."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(tmp_path / "named.toml"))
+    assert config_target() == tmp_path / "named.toml"
+
+    monkeypatch.delenv("PHOTO_TAGGER_CONFIG")
+    assert config_target() == tmp_path / "xdg" / "photo-tagger" / "config.toml"
 
 
 def test_a_runner_runs_its_job_and_join_empties_the_slot(qapp: QApplication) -> None:

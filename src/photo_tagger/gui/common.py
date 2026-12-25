@@ -8,12 +8,14 @@ labels more than one dialog uses, and the config file a setting is written into.
 """
 
 import html
+import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QWidget
 
-from photo_tagger.config_file import find_config_file, user_config_path
+from photo_tagger.config import expand_tilde
+from photo_tagger.config_file import user_config_path
 from photo_tagger.errors import ConfigFileError
 from photo_tagger.i18n import gettext_noop
 
@@ -77,8 +79,13 @@ SESSION_NOTE = gettext_noop(
 
 
 def config_target() -> Path:
-    """Return the config file a setting is saved into: the one in effect, or the user default."""
-    return find_config_file() or user_config_path()
+    """
+    Return the config file a setting is saved into: the one the environment names, or the user's.
+
+    A named file that is missing is created there: the user's own file is not the one they chose.
+    """
+    named = os.getenv("PHOTO_TAGGER_CONFIG")
+    return expand_tilde(named) if named else user_config_path()
 
 
 def show_warning(parent: QWidget | None, title: str, text: str) -> None:

@@ -1337,8 +1337,7 @@ def test_a_secret_in_the_base_url_is_asked_about_before_it_is_saved(
 ) -> None:
     """The warning came after the write, when the password was already in the file."""
     target = tmp_path / "config.toml"
-    _patch_gui(monkeypatch, "find_config_file", lambda: None)
-    _patch_gui(monkeypatch, "user_config_path", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     asked: list[str] = []
 
     def ask(*_args: object, **_kwargs: object) -> object:
@@ -1364,9 +1363,8 @@ def test_save_config_writes_the_gui_choices(
     import tomllib  # noqa: PLC0415 - test-local parser.
 
     target = tmp_path / "config.toml"
-    # No config in effect, so the save creates the user config from the template.
-    _patch_gui(monkeypatch, "find_config_file", lambda: None)
-    _patch_gui(monkeypatch, "user_config_path", lambda: target)
+    # The file does not exist yet, so the save creates it from the template.
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     window._connection_bar._model.setCurrentText("qwen/qwen3-vl-30b")  # noqa: SLF001
     window._connection_bar._api_key.setText("sk-secret")  # noqa: SLF001 - must NOT be written
     window.library.extensions.setText("jpg,cr3")
@@ -1393,8 +1391,7 @@ def test_save_config_refuses_a_copyright_template_with_an_error(
 ) -> None:
     """A template the CLI would refuse is never saved, or every later CLI run would stop."""
     target = tmp_path / "config.toml"
-    _patch_gui(monkeypatch, "find_config_file", lambda: None)
-    _patch_gui(monkeypatch, "user_config_path", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     warned: list[str] = []
     _patch_gui(
         monkeypatch,
@@ -1419,7 +1416,7 @@ def test_a_config_that_starts_with_a_bom_can_be_saved_over(
     import tomllib  # noqa: PLC0415 - test-local parser.
 
     target = tmp_path / "config.toml"
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     warned: list[str] = []
     _patch_gui(
         monkeypatch,
@@ -1452,7 +1449,7 @@ def test_save_config_merges_into_the_config_in_effect(
         '# hands off\nextensions = "cr3"\n\n[filter]\nskip_tagged = true\n',
         encoding="utf-8",
     )
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
     window.library.extensions.setText("jpg")
 
     window._config_saver.save()  # noqa: SLF001
@@ -1476,7 +1473,7 @@ def test_save_config_says_that_it_removed_the_key_of_another_provider(
         '[provider]\nprovider_name = "openai"\napi_key = "sk-test"\n',
         encoding="utf-8",
     )
-    _patch_gui(monkeypatch, "find_config_file", lambda: target)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(target))
 
     window._config_saver.save()  # noqa: SLF001 - the window is on LM Studio
 
@@ -2494,8 +2491,7 @@ def test_saving_settings_persists_the_copyright(
 ) -> None:
     """Save Settings as Defaults writes the [copyright] table CLI runs read too."""
     config = tmp_path / "config.toml"
-    _patch_gui(monkeypatch, "user_config_path", lambda: config)
-    _patch_gui(monkeypatch, "find_config_file", lambda: None)
+    monkeypatch.setenv("PHOTO_TAGGER_CONFIG", str(config))
     _fill_copyright(window, rights="© {year} {artist}")
     window._copyright_dialog._preserve_copyright_box.setChecked(False)  # noqa: SLF001
 
