@@ -205,7 +205,8 @@ cmd = "python scripts/make_video_fixtures.py"
 [tool.poe.tasks.mutate]
 help = "Mutation-test the suite with mutmut (slow; extra arguments name the mutants to run)"
 cmd = "mutmut run"
-executor = { group = ["test", "mutation"] }
+# The video extra, or the video tests skip and every mutant of the video code survives.
+executor = { extra = "video", group = ["test", "mutation"] }
 
 [tool.poe.tasks.docs]
 help = "Serve the docs site locally with live reload"
@@ -609,13 +610,14 @@ markers = [
 filterwarnings = ["error"]
 
 [tool.mutmut]
-paths_to_mutate = ["src/photo_tagger/"]
+source_paths = ["src/photo_tagger/"]
 # The Qt shell has no tests in the normal run (see [tool.coverage.run]), so each of its mutants
 # would survive and say nothing.
 do_not_mutate = ["src/photo_tagger/gui/*"]
-tests_dir = ["tests/"]
-# mutmut runs the suite in a copy under mutants/, and some tests read the docs and the collector.
-also_copy = ["docs/", "telemetry/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+# mutmut runs the suite in a copy under mutants/, and stops before the first mutant if a test fails
+# there. So the copy needs every file outside src/ and tests/ that a test reads.
+also_copy = [".photo-tagger.example.toml", "docs/", "packaging/", "scripts/", "telemetry/"]
 # The suite runs once per mutant: coverage and the xdist workers only slow each run down, and a
 # smaller Hypothesis budget keeps the whole run in minutes.
 pytest_add_cli_args = [
