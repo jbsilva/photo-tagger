@@ -2470,6 +2470,84 @@ def test_save_worker_dates_each_photo_in_the_batch(
     assert written["new.jpg"]["EXIF:Copyright"] == "(c) 2025 Ada"  # type: ignore[index]
 
 
+def test_a_long_save_keeps_a_notice_added_to_a_later_photo_meanwhile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The save read the tags of every photo at its start, and wrote over the newer notice."""
+    _patch_gui(monkeypatch, "managed_helper", lambda _et: nullcontext(None))
+    photos = [tmp_path / f"{number}.jpg" for number in range(100)]
+    held = {path: _taken(2011) for path in photos}
+    written: dict[Path, dict[str, object]] = {}
+
+    def fake_sources(paths: list[Path], _tags: object, **_kwargs: object) -> dict[Path, object]:
+        return {path: held[path] for path in paths}
+
+    def fake_write(path: Path, _keywords: object, **kwargs: object) -> bool:
+        written[path] = kwargs["extra"]  # type: ignore[assignment]
+        # Another app gives the last photo a notice while the first ones are written.
+        held[photos[-1]] = _taken(2011, EXIF_Copyright="(c) 2011 Grace")
+        return True
+
+    _patch_gui(monkeypatch, "read_field_sources", fake_sources)
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
+    fields, _error = build_copyright_fields(
+        artist="Ada",
+        notice="(c) {year} {artist}",
+        rights="",
+        marked=None,
+    )
+    jobs = [
+        SaveJob(path=path, keywords=KeywordSet(), title=None, description=None) for path in photos
+    ]
+
+    workers.SaveWorker(jobs, options=SaveOptions(extra_fields=fields)).run()
+
+    assert written[photos[0]]["EXIF:Copyright"] == "(c) 2011 Ada"
+    assert "EXIF:Copyright" not in written[photos[-1]]
+
+
+def test_a_save_stopped_while_it_reads_the_copyright_tags_ends_there(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancel and closing waited until the tags of every photo in the save had been read."""
+    _patch_gui(monkeypatch, "managed_helper", lambda _et: nullcontext(None))
+    photos = [tmp_path / f"{number}.jpg" for number in range(1000)]
+    fields, _error = build_copyright_fields(
+        artist="Ada",
+        notice="(c) {year}",
+        rights="",
+        marked=None,
+    )
+    worker = workers.SaveWorker(
+        [
+            SaveJob(path=path, keywords=KeywordSet(), title=None, description=None)
+            for path in photos
+        ],
+        options=SaveOptions(extra_fields=fields),
+    )
+    read: list[Path] = []
+
+    def fake_sources(paths: list[Path], _tags: object, **_kwargs: object) -> dict[Path, object]:
+        read.extend(paths)
+        worker.stop()  # Cancel, pressed during the first read
+        return {path: _taken(2011) for path in paths}
+
+    _patch_gui(monkeypatch, "read_field_sources", fake_sources)
+    written: list[Path] = []
+    monkeypatch.setattr(
+        metadata.photo_write,
+        "write_metadata",
+        lambda path, *_args, **_kwargs: bool(written.append(path)) or True,
+    )
+
+    worker.run()
+
+    assert 0 < len(read) < 100  # noqa: PLR2004 - a small part of the save
+    assert written == []
+
+
 def test_save_worker_skips_only_the_photo_whose_notice_cannot_be_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

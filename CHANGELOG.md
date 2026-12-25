@@ -129,6 +129,8 @@ This file lists all notable changes to this project. The format follows the
   in the sidecar the two share. The JPEG's replaced them there; the RAW file itself was not touched.
 - `--preserve-title` and `--preserve-description` keep a caption that a RAW holds in IPTC or EXIF
   also when the RAW is saved first. The JPEG's went into the shared sidecar, which hid it.
+- GUI: a long save keeps a copyright notice that another app gave a later photo in the meantime. It
+  read the notices of all photos at its start, and wrote yours over the new one.
 - A locked photo that refuses a write no longer collects locked copies of itself beside it, one more
   with each try.
 - A JPEG keeps the creator and the copyright notice of its RAW in the sidecar the two share, also
@@ -215,6 +217,8 @@ This file lists all notable changes to this project. The format follows the
   top level. It refused to save anything. The opt-out stays.
 - GUI: **Save After Generating** writes a photo that mixes writing systems also when the second
   request for it fails. It counted as failed and stayed unsaved, although its first answer was good.
+- GUI: with a copyright set, **Cancel** and closing the window stop a save also before its first
+  write. Both waited until the tags of every photo in the save were read.
 - GUI: **Refresh** and **Test Connection** no longer freeze the window while the model server does
   not answer.
 - `vocabulary` and **Build Vocabulary** refuse to write over the keyword export they read, or the

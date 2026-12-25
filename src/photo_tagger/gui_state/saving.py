@@ -529,10 +529,10 @@ def save_changes(
     """
     Return everything *job* puts on its photo, with the copyright tags rendered.
 
-    *sources* is a batch read of the tags the templates need (see
-    :func:`~photo_tagger.metadata.read_field_sources`), so a save pays one ExifTool call for the
-    whole batch. A photo missing from it reads as one with nothing on it. Under "both", each file
-    keeps only the notice that counts as its own.
+    *sources* holds the tags the templates need (see
+    :func:`~photo_tagger.metadata.read_field_sources`), read in batches rather than per photo. A
+    photo missing from it reads as one with nothing on it. Under "both", each file keeps only the
+    notice that counts as its own.
 
     An empty change is no failure: the copyright was the only thing to write, and the photo already
     has it.

@@ -10,7 +10,7 @@ another.
 """
 
 from dataclasses import replace
-from itertools import islice
+from itertools import batched, islice
 lazy from collections.abc import Callable, Iterable, Iterator, Mapping
 lazy from pathlib import Path
 
@@ -82,6 +82,10 @@ lazy from photo_tagger.vocabulary.trim import TrimRules
 
 
 _THUMB_MAX = 200  # pixels for the grid thumbnails the model never sees
+# How many photos a save reads the copyright tags of at a time, right before it writes them. A read
+# cannot be cut short, and closing the window waits for it: on a slow share, for as long as this
+# many take.
+_FIELD_READ_BATCH = 20
 
 
 class GenerateWorker(QObject):
@@ -523,9 +527,10 @@ class SaveWorker(QObject):
     def _field_sources(
         self,
         helper: ExifToolLike,
+        jobs: Iterable[SaveJob],
     ) -> tuple[dict[Path, FieldSources], set[Path]]:
         """
-        Read the tags the copyright templates need for the whole batch, in one call.
+        Read the tags that the copyright templates need for *jobs*.
 
         Return the sources, and the photos whose tags could not be read: a notice that could not be
         read would be taken for none and written over, so those photos are not saved. Skipped
@@ -535,17 +540,33 @@ class SaveWorker(QObject):
         fields = self._options.extra_fields
         if fields is None or fields.is_empty:
             return {}, set()
-        paths = [job.path for job in self._jobs]
         unreadable: dict[Path, str] = {}
-        sources = read_field_sources(paths, fields.source_tags, et=helper, unreadable=unreadable)
+        sources = read_field_sources(
+            [job.path for job in jobs],
+            fields.source_tags,
+            et=helper,
+            unreadable=unreadable,
+        )
         for path, reason in unreadable.items():
             logger.warning("gui_field_read_failed", file=path.name, error=reason)
         return sources, set(unreadable)
 
     def _write_all(self, helper: ExifToolLike) -> None:
-        """Write each job in turn, one photo's failure never stopping the rest."""
-        sources, unreadable = self._field_sources(helper)
-        for job in self._jobs:
+        """
+        Write each job in turn, one photo's failure never stopping the rest.
+
+        The copyright tags are read a few photos at a time: read for the whole save at its start,
+        a notice that another app added to a later photo meanwhile was written over.
+        """
+        for jobs in batched(self._jobs, _FIELD_READ_BATCH, strict=False):
+            if self._stop:
+                return
+            self._write_jobs(helper, jobs)
+
+    def _write_jobs(self, helper: ExifToolLike, jobs: Iterable[SaveJob]) -> None:
+        """Read what the copyright needs of *jobs*, then write them until the save is stopped."""
+        sources, unreadable = self._field_sources(helper, jobs)
+        for job in jobs:
             if self._stop:
                 return
             resolved_job = job
