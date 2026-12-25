@@ -63,7 +63,7 @@ from photo_tagger.gui import (
 from photo_tagger.gui.common import COL_TYPE, IS_DIR_ROLE, PATH_ROLE, VIEW_LIST, VIEW_TREE
 from photo_tagger.gui.run_coordinator import RunCoordinator
 from photo_tagger.gui.window_menus import open_logs
-from photo_tagger.gui_state.columns import SORT_STATUS, SORT_TYPE
+from photo_tagger.gui_state.columns import SORT_STATUS, SORT_TAGGED, SORT_TYPE
 from photo_tagger.gui_state.items import (
     FAILED,
     PENDING,
@@ -1368,6 +1368,24 @@ def test_the_scan_marks_the_photos_with_a_sidecar(
     assert "sidecar" in grid._cells[str(tagged)].toolTip()  # noqa: SLF001
     assert _leaf_order(window) == ["b.jpg", "a.jpg"]
     assert _grid_order(window) == ["b.jpg", "a.jpg"]
+
+
+def test_a_grid_sorted_by_tagged_follows_the_metadata_scan(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grid kept the order from before the scan, unlike one sorted by Type."""
+    tagged, bare = _jpeg(tmp_path / "a.jpg"), _jpeg(tmp_path / "b.jpg")
+    _open_grid(window, tmp_path, monkeypatch)
+    grid = window._folder_grid  # noqa: SLF001
+    grid._sort_combo.setCurrentIndex(grid._sort_combo.findData(SORT_TAGGED))  # noqa: SLF001
+    grid._sort_dir.setChecked(True)  # noqa: SLF001 - descending
+    assert _grid_order(window) == ["b.jpg", "a.jpg"]
+
+    window._scan._on_done({str(bare): set(), str(tagged): {FIELD_TITLE}})  # noqa: SLF001
+
+    assert _grid_order(window) == ["a.jpg", "b.jpg"]
 
 
 def test_a_scan_that_looked_before_a_save_keeps_the_sidecar_it_made(

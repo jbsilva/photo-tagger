@@ -48,7 +48,7 @@ from photo_tagger.gui.style import svg_icon
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import hint_label, leave_files_to_window
 from photo_tagger.gui.workers import LivePhotoWorker
-from photo_tagger.gui_state.columns import SORT_TYPE
+from photo_tagger.gui_state.columns import SORT_TAGGED, SORT_TYPE
 from photo_tagger.gui_state.files import (
     DEFAULT_GUI_EXTENSIONS,
     expand_inputs,
@@ -1295,8 +1295,10 @@ class LibraryPanel(QWidget):
                 item.known_fields = set(fields) | (item.known_fields or set())
                 self._host.refresh_status_cell(item)
         # The Untagged and No copyright filters depend on this scan, so a grid showing one must
-        # re-evaluate once the results land; the rest read state the scan does not change.
-        if self._host.folder_grid.filter in SCAN_FILTERS:
+        # re-evaluate once the results land, and so must one sorted by Tagged; the rest read state
+        # the scan does not change.
+        grid = self._host.folder_grid
+        if grid.filter in SCAN_FILTERS or grid.sort == SORT_TAGGED:
             self._host.refilter_grid_now()
 
     def mirror_grid_check(self, key: str) -> None:
