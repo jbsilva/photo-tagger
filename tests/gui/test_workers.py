@@ -137,7 +137,7 @@ def test_thumbnail_worker_emits_bytes(qapp: QApplication, monkeypatch: pytest.Mo
     worker = workers.ThumbnailWorker([Path("/a.jpg"), Path("/b.jpg")], max_size=160)
     worker.ready.connect(lambda path, data: emitted.append((path, data)))
     worker.run()
-    assert emitted == [("/a.jpg", b"jpeg-bytes"), ("/b.jpg", b"jpeg-bytes")]
+    assert emitted == [(str(Path(name)), b"jpeg-bytes") for name in ("/a.jpg", "/b.jpg")]
 
 
 def test_worker_emits_a_proposal_per_photo(
@@ -233,7 +233,7 @@ def test_worker_marks_all_failed_when_agent_cannot_build(
 
     worker.run()
 
-    assert failed == ["/a.jpg", "/b.jpg"]
+    assert failed == [str(Path("/a.jpg")), str(Path("/b.jpg"))]
 
 
 def test_a_worker_failure_logs_no_secret_from_the_cause(
@@ -308,7 +308,7 @@ def test_worker_reports_a_single_file_failure(
 
     worker.run()
 
-    assert failed == ["/a.jpg"]
+    assert failed == [str(Path("/a.jpg"))]
 
 
 @pytest.mark.parametrize(

@@ -637,11 +637,11 @@ def test_reveal_falls_back_to_the_folder_when_the_browser_will_not_start(
 ) -> None:
     """A file browser that fails to spawn opens the folder instead of crashing the window."""
     photo = _jpeg(tmp_path / "a.jpg")
-    opened: list[str] = []
+    opened: list[Path] = []
     _patch_gui(
         monkeypatch,
         "QDesktopServices",
-        SimpleNamespace(openUrl=lambda url: opened.append(url.toLocalFile()) or True),
+        SimpleNamespace(openUrl=lambda url: opened.append(Path(url.toLocalFile())) or True),
     )
     _patch_gui(monkeypatch, "reveal_command", lambda _path, _platform: ["/bin/nope"])
     monkeypatch.setattr(
@@ -652,7 +652,7 @@ def test_reveal_falls_back_to_the_folder_when_the_browser_will_not_start(
 
     window.library._reveal(photo)  # noqa: SLF001
 
-    assert opened == [str(tmp_path)]
+    assert opened == [tmp_path]
 
 
 def test_bulk_context_menu_checks_unchecks_and_removes(

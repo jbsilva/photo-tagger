@@ -827,15 +827,15 @@ def test_open_logs_creates_the_folder_and_reveals_it(
     """Open logs makes sure the folder exists and hands it to the OS file browser."""
     folder = tmp_path / "logs"
     _patch_gui(monkeypatch, "LOG_FOLDER", folder)
-    opened: list[str] = []
+    opened: list[Path] = []
     _patch_gui(
         monkeypatch,
         "QDesktopServices",
-        SimpleNamespace(openUrl=lambda url: opened.append(url.toLocalFile()) or True),
+        SimpleNamespace(openUrl=lambda url: opened.append(Path(url.toLocalFile())) or True),
     )
     open_logs(window._count)  # noqa: SLF001
     assert folder.is_dir()
-    assert opened == [str(folder)]
+    assert opened == [folder]
 
 
 @pytest.mark.parametrize(

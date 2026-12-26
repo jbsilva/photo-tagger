@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication
 
 from photo_tagger import gui, metadata
 from photo_tagger.gui.common import COL_TYPE, VIEW_LIST
+from photo_tagger.gui_state.destination import Destination, SaveMark
 from photo_tagger.metadata import (
     FIELD_DESCRIPTION,
     FIELD_KEYWORDS,
@@ -379,7 +380,7 @@ def test_the_detail_pane_note_follows_the_photo_on_show(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Moving from a photo written into to a RAW under the mixed mode dims the note again."""
-    heic = _jpeg(tmp_path / "a<b>1.heic")
+    heic = _jpeg(tmp_path / "a.heic")
     raw = _jpeg(tmp_path / "b.cr3")
     _stub_reads(monkeypatch, keywords=[])
     window.library.extensions.setText("heic,cr3")
@@ -389,12 +390,25 @@ def test_the_detail_pane_note_follows_the_photo_on_show(
 
     _select(window, window._tree.leaf_for(heic))  # noqa: SLF001
     assert detail._destination.objectName() == "warning"  # noqa: SLF001
-    # The name is escaped, so Qt shows it as text and does not draw it in bold.
-    assert "a&lt;b&gt;1.heic" in detail._destination.toolTip()  # noqa: SLF001
 
     _select(window, window._tree.leaf_for(raw))  # noqa: SLF001
     assert detail._destination.text() == "(saves to a sidecar)"  # noqa: SLF001
     assert detail._destination.objectName() == "hint"  # noqa: SLF001
+
+
+def test_the_detail_pane_note_escapes_the_file_name(window: gui.MainWindow) -> None:
+    """
+    A name like "a<b>1.heic" shows as text, not in bold.
+
+    No file: Windows allows no such name.
+    """
+    detail = window._detail  # noqa: SLF001
+
+    detail._show_destination(  # noqa: SLF001
+        Destination(text="", mark=SaveMark.SIDECAR, files="a<b>1.heic"),
+    )
+
+    assert "a&lt;b&gt;1.heic" in detail._destination.toolTip()  # noqa: SLF001
 
 
 def test_both_generate_menus_hold_the_one_set_of_save_options(

@@ -100,7 +100,7 @@ def test_metadata_scan_worker_emits_each_batch_with_progress(
 
     worker.run()
 
-    assert results == [{"/a.jpg": {FIELD_TITLE}}, {"/c.jpg": {FIELD_TITLE}}]
+    assert results == [{str(paths[0]): {FIELD_TITLE}}, {str(paths[2]): {FIELD_TITLE}}]
     assert ticks == [(0, 3), (1, 3), (2, 3), (3, 3)]  # the unread batch still advances the bar
 
 
@@ -174,7 +174,7 @@ def test_metadata_scan_worker_stops_after_the_batch_in_flight(
 
     worker.run()
 
-    assert results == [{"/a.jpg": set()}]
+    assert results == [{str(Path("/a.jpg")): set()}]
 
 
 def test_metadata_scan_worker_skips_photos_dropped_while_it_reads(
@@ -205,7 +205,7 @@ def test_metadata_scan_worker_skips_photos_dropped_while_it_reads(
 
     worker.run()
 
-    assert read == ["/keep/0.jpg", "/keep/1.jpg"]
+    assert read == list(map(str, keep))
     assert ticks == [(0, 5), (1, 2), (2, 2)]  # the removed folder leaves the total at once
 
 
