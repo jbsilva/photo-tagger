@@ -117,7 +117,8 @@ def test_set_keeps_the_paths_whole(folder: Path, capsys: pytest.CaptureFixture[s
 
     empty = folder / "empty"
     empty.mkdir()
-    assert _holds(_lines(capsys, "set", "-i", str(empty), "--artist", "Ada"), empty)
+    lines = _lines(capsys, "set", "-i", str(empty), "--artist", "Ada")
+    assert f"No image files found in {empty}" in lines
 
 
 def test_doctor_keeps_the_paths_whole(
@@ -148,7 +149,9 @@ def test_vocabulary_keeps_the_paths_whole(folder: Path, capsys: pytest.CaptureFi
     lines = _lines(capsys, *command, str(output))
 
     assert f"  photo-tagger -i PHOTOS --vocabulary {output} --vocabulary-strict" in lines
-    assert _holds(_lines(capsys, *command, str(export / "v.txt")), export)
+    # The operating system's error quotes the name, which doubles each backslash on Windows.
+    quoted = repr(str(export))[1:-1]
+    assert any(quoted in line for line in _lines(capsys, *command, str(export / "v.txt")))
 
 
 def test_a_usage_error_keeps_the_path_whole(

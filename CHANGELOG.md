@@ -26,6 +26,7 @@ This file lists all notable changes to this project. The format follows the
 
 ### Fixed
 
+- "No image files found in" shows the path as it is. On Windows it doubled each backslash.
 - A WebM that a browser recorded, or an MKV of a recorder that was killed, is tagged. Its header
   names no length, so it failed as cut short.
 - A video with a damaged stretch (a card error, a repaired recording) is tagged from the frames that

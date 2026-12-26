@@ -324,7 +324,7 @@ def discover_batch(
 
     explicit, scanned = _split_inputs(inputs, ext_set, recursive=recursive)
     if not explicit and not scanned:
-        msg = f"No image files found in {[str(p) for p in inputs]}"
+        msg = f"No image files found in {', '.join(map(str, inputs))}"
         logger.error(
             "no_image_files_found",
             inputs=[str(p) for p in inputs],
