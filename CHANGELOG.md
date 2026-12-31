@@ -6,6 +6,8 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/jbsilva/photo-tagger/compare/v0.12.0...v0.13.0) - 2026-12-31
+
 ### Added
 
 - `-i` takes several paths, so `photo-tagger -i photos/*.jpg` works. It took the first photo and
