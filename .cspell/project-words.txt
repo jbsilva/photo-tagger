@@ -467,5 +467,6 @@ lrplugin
 lupa
 prefs
 realpath
+stylua
 Città
 ppid

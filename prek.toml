@@ -51,6 +51,12 @@ hooks = [
   { id = "ruff-format" },
 ]
 
+# The Lightroom plugin. See stylua.toml.
+[[repos]]
+repo = "https://github.com/JohnnyMorganz/StyLua"
+rev = "5b8e3eb3b415b312bab9d185a05b7deffc859c9f"  # frozen: v2.7.0
+hooks = [{ id = "stylua-github" }]
+
 # Two passes over the markdown: docs/ uses the mkdocs flavor, everything else plain GFM.
 # mdformat-frontmatter keeps both from mangling YAML front matter blocks.
 [[repos]]

@@ -164,6 +164,7 @@ The configured hooks are:
 | docformatter               | Reflows docstrings to 100 columns (runs before ruff).         |
 | ruff-check                 | Lints with ruff and applies auto-fixes.                       |
 | ruff-format                | Formats code to the 100-column style.                         |
+| stylua                     | Formats the Lua code of the Lightroom plugin.                 |
 | mdformat                   | Formats Markdown (a base pass plus a docs pass for `docs/`).  |
 | bandit                     | Scans for common security issues.                             |
 | pyupgrade                  | Rewrites code to modern syntax (`--py315-plus`).              |
