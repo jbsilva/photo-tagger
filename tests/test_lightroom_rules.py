@@ -54,8 +54,9 @@ def test_json_reads_what_python_writes(lua: LuaValue, value: object, *, ascii_on
 @pytest.mark.parametrize("text", ["", "{", '{"a"}', "[1,]", '"open', "{} x", '"\\x"', "nope"])
 def test_json_refuses_broken_text(lua: LuaValue, text: str) -> None:
     """A broken line is an error, never a half-read answer."""
+    decode = lua.eval('(require("Json")).decode')
     with pytest.raises(lua51.LuaError, match="Invalid JSON"):
-        lua.eval('(require("Json")).decode')(text)
+        decode(text)
 
 
 def test_a_broken_line_does_not_cost_the_others(answers: LuaValue) -> None:

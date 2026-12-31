@@ -450,7 +450,8 @@ def test_a_header_read_does_not_measure_a_live_recording(
     reads.clear()
 
     assert probe(clip).duration == 0
-    assert video_fingerprint(clip, SheetSettings()) == video_fingerprint(clip, SheetSettings())
+    first, second = (video_fingerprint(clip, SheetSettings()) for _ in range(2))
+    assert first == second
     assert ready_for_watch(clip)
     assert reads == []
 

@@ -126,8 +126,9 @@ def test_a_failed_tree_change_does_not_leave_the_window_ignoring_clicks(
     with pytest.raises(RuntimeError):
         window.library.mirror_grid_check(str(a))
     assert window.library.syncing is False
+    items = list(window._items.values())  # noqa: SLF001
     with pytest.raises(RuntimeError):
-        window.library.set_items_checked(list(window._items.values()), checked=False)  # noqa: SLF001
+        window.library.set_items_checked(items, checked=False)
     assert window.library.syncing is False
 
 

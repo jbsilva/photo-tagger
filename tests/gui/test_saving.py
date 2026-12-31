@@ -761,7 +761,7 @@ def test_a_save_into_both_files_counts_what_only_the_photo_took(
     assert (tmp_path / "IMG.xmp").exists() is made_sidecar
     assert item.known_fields >= {FIELD_TITLE, FIELD_COPYRIGHT}
     # The new sidecar may hold the RAW's notice, so the next read of the photo says which is in use.
-    assert (item.disk.title, item.disk.copyright) == existing
+    assert (item.disk.title, item.disk.copyright) == existing  # NOSONAR S3415 - the result is first
 
 
 def test_save_current_preserves_saved_status_and_updates_type_column(

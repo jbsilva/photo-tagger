@@ -193,8 +193,11 @@ def test_the_json_stream_names_a_closed_pipe_of_windows(
     stdout = MagicMock()
     stdout.flush.side_effect = OSError(errno.EINVAL, "Invalid argument")
 
+    emit = cli_reports.NDJSONEmitter(stdout)
+    outcome = _rich_outcome(tmp_path / "img.cr3")
+
     with patch.object(sys, "platform", platform), pytest.raises(OSError) as caught:  # noqa: PT011
-        cli_reports.NDJSONEmitter(stdout)(_rich_outcome(tmp_path / "img.cr3"))
+        emit(outcome)
 
     assert caught.type is raised
 

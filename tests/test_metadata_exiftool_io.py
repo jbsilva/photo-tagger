@@ -118,8 +118,9 @@ def test_exiftool_starts_with_no_python_between_fork_and_exec(
     popen = MagicMock(side_effect=OSError("stop before a process starts"))
     monkeypatch.setattr(subprocess, "Popen", popen)
 
+    helper = ExifToolHelper(executable=sys.executable)
     with pytest.raises(OSError, match="stop before"):
-        ExifToolHelper(executable=sys.executable).run()
+        helper.run()
 
     assert popen.call_args.kwargs.get("preexec_fn") is None
 

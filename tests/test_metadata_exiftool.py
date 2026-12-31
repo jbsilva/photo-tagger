@@ -235,7 +235,8 @@ def test_a_photo_that_lost_only_its_copies_is_left_alone(tmp_path: Path) -> None
 
     assert again.saved
     assert not again.written
-    assert (img.read_bytes(), img.stat().st_mtime_ns) == before
+    after = img.read_bytes(), img.stat().st_mtime_ns
+    assert after == before  # NOSONAR S3415 - the result is first
 
     # A real change brings the copies back with it.
     assert write_photo(img, replace(changes, title="A new title"), policy).written

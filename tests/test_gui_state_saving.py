@@ -944,7 +944,8 @@ def test_a_save_whose_title_no_file_took_still_sets_the_status(*, ok: bool) -> N
     apply_write_result(item, landed, ok=ok)
 
     assert reports_status(item, landed)
-    assert (item.status, item.save_failed) == ((SAVED, False) if ok else (FAILED, True))
+    expected = (SAVED, False) if ok else (FAILED, True)
+    assert (item.status, item.save_failed) == expected  # NOSONAR S3415 - the result is first
     assert (item.edited, item.fields_to_save) == (not ok, {FIELD_TITLE})
 
 
