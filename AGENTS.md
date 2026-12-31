@@ -103,6 +103,14 @@ module owns one part of that pipeline:
   batch, or a watch's second try, with their undo journals. `gui_state/` holds its Qt-free logic
   (including `usage.py` for telemetry tracking), with unit tests. The GUI only adds to the pipeline:
   no pipeline code knows about Qt. PySide6 is in the `[gui]` extra, and the code imports it lazily.
+- `lightroom/photo-tagger.lrplugin/` (outside the package): the Lightroom Classic plugin, in Lua
+  5.1. It runs `photo-tagger --dry-run --json` on the selection and writes the answers into the
+  catalog, so the fields of an NDJSON line are its contract. `Command.lua` (the shell script of a
+  run), `Answers.lua` (what of an answer goes on a photo), and `Json.lua` know nothing of Lightroom.
+  `TagPhotos.lua` is the menu item and drives the rest: `OptionsDialog.lua`, `Runner.lua` (one run
+  and its Cancel), and `CatalogWriter.lua` with `Keywords.lua` (the write gates). The tests run all
+  of it from Python: `test_lightroom_rules.py`, and `test_lightroom_plugin.py` on a stand-in for the
+  SDK (`tests/data/lightroom_sdk.lua`).
 - `telemetry/` (outside the package): the collector. It holds the Cloudflare Worker, its D1
   migrations, the marimo dashboard, and the OpenTofu configuration for the Cloudflare resources in
   `telemetry/infra/`. See `telemetry/README.md`.

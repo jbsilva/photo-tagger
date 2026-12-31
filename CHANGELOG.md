@@ -10,6 +10,8 @@ This file lists all notable changes to this project. The format follows the
 
 - `-i` takes several paths, so `photo-tagger -i photos/*.jpg` works. It took the first photo and
   stopped with "Unused Tokens".
+- A Lightroom Classic plugin (macOS) tags the selected photos and writes into the catalog, where
+  Undo works. See `docs/usage/lightroom.md`.
 - The `--json` lines carry `hierarchical_keywords`.
 
 ### Changed

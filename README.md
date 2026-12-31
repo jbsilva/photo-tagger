@@ -47,6 +47,8 @@ Full documentation: <https://docs.tagger.photo/>
 - Ships a `doctor` command that pre-flights ExifTool and your model provider
 - Records what each run writes, so `photo-tagger undo` puts a bad batch back
 - Watches a folder and tags photos as they arrive (`photo-tagger watch`)
+- A [Lightroom Classic plugin](https://docs.tagger.photo/usage/lightroom/) (macOS) that tags the
+  selected photos and writes straight into the catalog
 - Optional desktop GUI (`photo-tagger gui`) for a point-and-click workflow, with the same
   vocabulary, shoot-harmonization, watch, and undo features
 - The GUI is translated into your own language (English and Brazilian Portuguese ship today)

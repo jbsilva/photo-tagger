@@ -88,6 +88,8 @@ package = [
 test = [
     "hypothesis>=6.179.0",
     "inline-snapshot>=0.38.0",
+    # Runs the Lua code of the Lightroom plugin.
+    "lupa>=2.9",
     # The tests of --otel record real spans.
     "photo-tagger[otel]",
     "pytest-cov>=7.1.0",
@@ -628,7 +630,14 @@ do_not_mutate = ["src/photo_tagger/gui/*"]
 pytest_add_cli_args_test_selection = ["tests/"]
 # mutmut runs the suite in a copy under mutants/, and stops before the first mutant if a test fails
 # there. So the copy needs every file outside src/ and tests/ that a test reads.
-also_copy = [".photo-tagger.example.toml", "docs/", "packaging/", "scripts/", "telemetry/"]
+also_copy = [
+    ".photo-tagger.example.toml",
+    "docs/",
+    "lightroom/",
+    "packaging/",
+    "scripts/",
+    "telemetry/",
+]
 # The suite runs once per mutant: coverage and the xdist workers only slow each run down, and a
 # smaller Hypothesis budget keeps the whole run in minutes.
 pytest_add_cli_args = [
