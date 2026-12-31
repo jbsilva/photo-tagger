@@ -69,6 +69,7 @@ def test_ndjson_line_carries_the_written_keywords_and_the_error(tmp_path: Path) 
 
     first, second = (json.loads(line) for line in buf.getvalue().splitlines())
     assert first["written_keywords"] == ["Beach", "Sunset"]
+    assert first["hierarchical_keywords"] == ["Nature|Beach"]
     assert first["error"] == ""
     assert second["error"] == "timed out"
 

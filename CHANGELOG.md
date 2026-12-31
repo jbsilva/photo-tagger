@@ -10,6 +10,7 @@ This file lists all notable changes to this project. The format follows the
 
 - `-i` takes several paths, so `photo-tagger -i photos/*.jpg` works. It took the first photo and
   stopped with "Unused Tokens".
+- The `--json` lines carry `hierarchical_keywords`.
 
 ### Changed
 
