@@ -71,7 +71,8 @@
 # - linear.api_key  → use LINEAR_API_KEY env var instead
 # - github.token    → use GITHUB_TOKEN env var instead
 
-sync:
-    remote: "git+ssh://git@github.com/jbsilva/photo-tagger.git"
+# The issues stay on this machine: this repository is public, and an issue can describe a security
+# problem that is not fixed yet. no-push makes `bd dolt push` do nothing, even with a remote.
+no-push: true
 export:
     auto: true
