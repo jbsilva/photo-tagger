@@ -584,10 +584,11 @@ How to disable it (any one of these):
   offers **Turn It Off**. The app keeps the choice for the next launch.
 
 An opt-out in the environment or on the command line wins over every opt-in, so exporting
-`PHOTO_TAGGER_TELEMETRY=0` once disables telemetry everywhere, including the GUI. In the desktop
-app, a toggle checked by hand wins over `enabled = false` in the configuration file, because the app
-writes that key itself when it saves your settings. In the CLI, `--telemetry` wins over it for that
-run. The `PHOTO_TAGGER_NO_TELEMETRY=1` of version 0.9 still works too.
+`PHOTO_TAGGER_TELEMETRY=0` once disables telemetry everywhere, including the GUI. An app started
+from the Dock may not see your shell's exports: `photo-tagger telemetry off` reaches it too. In the
+desktop app, a toggle checked by hand wins over `enabled = false` in the configuration file, because
+the app writes that key itself when it saves your settings. In the CLI, `--telemetry` wins over it
+for that run. The `PHOTO_TAGGER_NO_TELEMETRY=1` of version 0.9 still works too.
 
 `DO_NOT_TRACK=1` is the one exception, because it speaks for every tool at once. If you set it but
 still want to send photo-tagger's stats, run `photo-tagger telemetry on`, or set

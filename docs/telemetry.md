@@ -329,6 +329,9 @@ not set. The other opt-outs also win over an opt-in, except that two choices ove
 - In the CLI, `--telemetry` typed on the command line, for that run only. It does not overrule an
     opt-out in the environment, a stored `photo-tagger telemetry off`, or `DO_NOT_TRACK`.
 
+An app that you start from the Dock or a menu, such as the GUI or Lightroom with its plugin, may not
+see what your shell exports. `photo-tagger telemetry off` reaches it too.
+
 The `PHOTO_TAGGER_NO_TELEMETRY=1` of version 0.9 and earlier still turns telemetry off too.
 
 ## Sending anyway when DO_NOT_TRACK is set
