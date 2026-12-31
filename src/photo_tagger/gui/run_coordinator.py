@@ -281,7 +281,7 @@ class RunCoordinator(QObject):
             # Clear a stale failure banner the moment its photo is re-queued.
             self._host.detail.update_error(current)
 
-    def run_generation(  # noqa: PLR0913 - what to generate, and each way to ask for it.
+    def run_generation(  # noqa: PLR0913 - what to generate and each way to ask for it.
         self,
         items: list[PhotoItem],
         *,

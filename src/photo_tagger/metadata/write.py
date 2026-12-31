@@ -395,7 +395,7 @@ def _apply_write(  # noqa: PLR0913, PLR0917 - one write step; each argument is a
 
 
 def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as kwargs.
-    image_path: Path,
+    image_path: Path,  # NOSONAR S107 - the same reason
     keywords: KeywordSet,
     *,
     description: str | None = None,

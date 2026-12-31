@@ -272,7 +272,7 @@ def write_photo(  # noqa: PLR0913 - the change and the policy and three optional
     return PhotoWrite(saved=saved == len(targets), written=written, landed=landed)
 
 
-def _write_target(  # noqa: PLR0913 - one file of the save, and what write_photo was given.
+def _write_target(  # noqa: PLR0913 - one file of the save and what write_photo was given.
     image_path: Path,
     target: WriteTarget,
     changes: PhotoChanges,

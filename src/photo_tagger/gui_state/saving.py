@@ -488,7 +488,7 @@ def note_shared_sidecar(
     ]
     in_sidecar = replace(job, written=sidecars)
     for partner in partners:
-        holders = _holders_after(partner, in_sidecar)
+        holders = _holders_after(partner, in_sidecar)  # NOSONAR S5655 - replace() preserves SaveJob
         mark_for_reread(partner)
         partner.holders_after_save = holders
         partner.has_sidecar = True
