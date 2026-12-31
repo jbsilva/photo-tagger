@@ -28,16 +28,16 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 dependencies = [
-    "cyclopts>=5.8.1",
+    "cyclopts>=5.11.0",
     "filelock>=4.7.0",
-    "httpx2>=2.18.1",
+    "httpx2>=2.18.4",
     "loguru>=0.8.0",
-    "numpy>=2.5.5",
+    "numpy>=2.6.0",
     "pillow-heif>=1.9.0",
     "pillow>=13.0.0",
     # Slim: every provider speaks the OpenAI API. The full package adds the SDKs of the others,
     # logfire, and an MCP client.
-    "pydantic-ai-slim[openai]>=2.83.0",
+    "pydantic-ai-slim[openai]>=2.85.0",
     "pydantic>=2.14.4",
     "pyexiftool>=0.5.6",
     "rawpy>=0.28.0",
@@ -68,11 +68,11 @@ dev = [
     "poethepoet>=0.49.0",
     "ruff>=0.17.8",
     "ty>=1.5.0",
-    "zizmor>=1.33.1",
+    "zizmor>=1.34.0",
     "zuban>=0.11.2",
 ]
 docs = [
-    "zensical>=0.1.7",
+    "zensical>=0.1.8",
 ]
 mutation = [
     "mutmut>=3.10.0",
@@ -86,7 +86,7 @@ package = [
     "pyinstaller>=6.22.3",
 ]
 test = [
-    "hypothesis>=6.177.1",
+    "hypothesis>=6.179.0",
     "inline-snapshot>=0.38.0",
     # The tests of --otel record real spans.
     "photo-tagger[otel]",
