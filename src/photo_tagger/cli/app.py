@@ -334,7 +334,7 @@ def main(argv: list[str] | None = None) -> None:
         exit_code, error = INTERRUPTED_EXIT, exc
         raise
     except OSError as exc:
-        if not (is_closed_pipe(exc) and _stdout_is_closed()):
+        if not is_closed_pipe(exc) or not _stdout_is_closed():
             # Some other pipe broke, or a file failed: that surfaces like any crash.
             exit_code, error = 1, exc
             reporter.crashed(exc)

@@ -335,6 +335,15 @@ _READERS: frozendict[object, Callable[[str], object]] = frozendict(
 )
 
 
+def _within_bounds(value: object, metadata: list[object]) -> object:
+    """Return *value*, or raise ValueError for a number outside a Bounds of *metadata*."""
+    if isinstance(value, int | float) and any(
+        isinstance(bounds, Bounds) and value not in bounds for bounds in metadata
+    ):
+        raise ValueError
+    return value
+
+
 def _converted(annotation: object, value: object) -> object:
     """
     Convert a raw TOML *value* to the type of a field, or raise ValueError when it does not fit.
@@ -349,12 +358,7 @@ def _converted(annotation: object, value: object) -> object:
     """
     if get_origin(annotation) is Annotated:
         annotation, *metadata = get_args(annotation)
-        number = _converted(annotation, value)
-        if isinstance(number, int | float) and any(
-            isinstance(bounds, Bounds) and number not in bounds for bounds in metadata
-        ):
-            raise ValueError
-        return number
+        return _within_bounds(_converted(annotation, value), metadata)
     origin = get_origin(annotation)
     if origin in (types.UnionType, typing.Union):
         for member in get_args(annotation):

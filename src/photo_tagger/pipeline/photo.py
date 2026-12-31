@@ -282,9 +282,10 @@ def write_pending(
     # The user's vocabulary spelled its own terms; the session vocabulary only mirrors what the
     # model said, so only the former overrides the merge step's capitalization and the chain the
     # photo already has for a term.
-    vocabulary = options.vocabulary
-    merged_keywords = (
-        merge_keywords(
+    merged_keywords = KeywordSet()
+    if options.write_keywords:
+        vocabulary = options.vocabulary
+        merged_keywords = merge_keywords(
             pending.existing,
             pending.keywords,
             verbatim=vocabulary.spellings if vocabulary else None,
@@ -294,11 +295,7 @@ def write_pending(
                 else ()
             ),
         )
-        if options.write_keywords
-        else KeywordSet()
-    )
-    if options.write_keywords and not options.preserve_existing_kw:
-        merged_keywords.replace = True
+        merged_keywords.replace = not options.preserve_existing_kw
     pending.record.merged_keywords = merged_keywords
     changes = pending.changes.with_keywords(merged_keywords)
 

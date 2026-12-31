@@ -253,6 +253,25 @@ def _spellings(result: TrimResult) -> tuple[dict[str, str], dict[str, str]]:
     return _spread(keys, {term: term for term in result.kept}), _spread(keys, folds)
 
 
+def _most_used(
+    seen: Counter[tuple[str, ...]],
+    max_places: int,
+) -> tuple[list[list[str]], list[Dropped]]:
+    """Choose up to *max_places* of the chains *seen* for a term, and report the others."""
+    # Ties break on the longer chain, then alphabetically, so a census always gives one file.
+    ranked = sorted(seen, key=lambda chain: (-seen[chain], -len(chain), chain))
+    written: list[list[str]] = []
+    for chain in ranked:
+        if len(written) < max_places:
+            add_placement(written, [*chain])
+    kept = ", ".join("|".join(chain) for chain in written)
+    return written, [
+        Dropped("|".join(chain), seen[chain], DROP_PLACE, f"kept {kept}")
+        for chain in ranked
+        if not any(tuple(known[-len(chain) :]) == chain for known in written)
+    ]
+
+
 def _places(
     result: TrimResult,
     winners: dict[str, str],
@@ -285,19 +304,9 @@ def _places(
         if (chain := result.chains.get(term)) is not None:
             places[term] = [_resolve_chain(chain, names)]
             continue
-        # Ties break on the longer chain, then alphabetically, so a census always gives one file.
-        ranked = sorted(seen, key=lambda chain: (-seen[chain], -len(chain), chain))
-        written: list[list[str]] = []
-        for chain in ranked:
-            if len(written) < max_places:
-                add_placement(written, [*chain])
+        written, left_out = _most_used(seen, max_places)
         places[term] = written or [[term]]
-        kept = ", ".join("|".join(chain) for chain in written)
-        unused += [
-            Dropped("|".join(chain), seen[chain], DROP_PLACE, f"kept {kept}")
-            for chain in ranked
-            if not any(tuple(known[-len(chain) :]) == chain for known in written)
-        ]
+        unused += left_out
     return places, unused
 
 

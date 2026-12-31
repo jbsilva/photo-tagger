@@ -175,18 +175,19 @@ def _count_keywords(
     split one shoot's vote between "Птица<Животное" and "птица<Животное" and let a third, genuinely
     rarer parent win on the tie-break.
     """
+
+    def concept_of(word: str) -> str:
+        if _is_term(word, user_vocabulary):
+            return fold_key(word)
+        return loose_key(word, fold_plurals=fold_plurals)
+
     totals: Counter[str] = Counter()
     spellings: dict[str, Counter[str]] = {}
     chains: dict[str, Counter[tuple[str, ...]]] = {}
     for keywords in keyword_lists:
         for keyword in keywords:
             _, parts = parse_hierarchical_keyword(keyword)
-            concepts = [
-                fold_key(part)
-                if _is_term(part, user_vocabulary)
-                else loose_key(part, fold_plurals=fold_plurals)
-                for part in parts
-            ]
+            concepts = [concept_of(part) for part in parts]
             if not parts or not all(concepts):
                 continue
             for part, concept in zip(parts, concepts, strict=True):

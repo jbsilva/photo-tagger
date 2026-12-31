@@ -51,6 +51,9 @@ lazy from photo_tagger.fields import ExtraFields, FieldSpec
 lazy from photo_tagger.metadata.write_plan import WriteTarget
 
 
+_IPTC_PREFIX = "IPTC:"
+
+
 @dataclass(frozen=True, slots=True)
 class PresenceBatch:
     """
@@ -733,7 +736,8 @@ def with_utf8_iptc(block: dict[str, Any]) -> dict[str, Any]:
     if IPTC_CHARSET_TAG in block:
         return block
     return {
-        tag: _recovered(value) if tag.startswith("IPTC:") else value for tag, value in block.items()
+        tag: _recovered(value) if tag.startswith(_IPTC_PREFIX) else value
+        for tag, value in block.items()
     }
 
 
@@ -766,7 +770,7 @@ def iptc_recoding(
     candidates = {
         tag: value
         for tag, value in current.items()
-        if tag.startswith("IPTC:") and tag.casefold() not in written
+        if tag.startswith(_IPTC_PREFIX) and tag.casefold() not in written
     }
     if unknown := sorted(
         tag
@@ -784,7 +788,7 @@ def iptc_recoding(
     kept = {
         tag: value
         for tag, value in current.items()
-        if tag.startswith("IPTC:")
+        if tag.startswith(_IPTC_PREFIX)
         and tag.partition(":")[2] not in IPTC_STRUCTURAL
         and tag.casefold() not in written
         and not _is_binary_placeholder(value)
