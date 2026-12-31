@@ -24,13 +24,14 @@ import zipfile
 from pathlib import Path
 
 
-VERSION = "13.64"
+VERSION = "13.72"
 # From https://exiftool.org/checksums.txt for this version.
 SHA256 = {
-    "tar": "dcb9f6be1f6705ee826a92d1522e3fec1d0b3749cdc061b03c46873d5fe204fc",
-    "win": "72c29c44d1e860eebcaefa71692d979af9858fe9a6d7d791a5e7f1dac77804af",
+    "tar": "e498d841c8c8ab84829c9fc25b8efb184d8c55380330d400d4f76d5885198a3c",
+    "win": "fdc7da1f6e26cac7bffbc3caf25dd75edb6d08c00054ea497036de585f2a9b77",
 }
-# exiftool.org keeps only the newest release; SourceForge keeps every one, so a pin stays valid.
+# exiftool.org keeps only the newest release. SourceForge keeps a few more, and deletes the oldest:
+# a 404 here means that the pin needs a newer version.
 _URL = "https://sourceforge.net/projects/exiftool/files/{name}/download"
 _TIMEOUT_SECONDS = 120
 
