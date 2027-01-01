@@ -699,6 +699,7 @@ def test_the_app_returns_normally_once_every_thread_stopped(
 def _launch(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Run the launch sequence with an event loop that ends at once; return the warnings shown."""
     warned: list[str] = []
+    styles: list[str] = []
 
     def end_loop(*_args: object) -> int:
         for widget in QApplication.topLevelWidgets():
@@ -714,7 +715,10 @@ def _launch(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(gui.MainWindow, "maybe_show_telemetry_notice", lambda _self: None)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(str(args[-1])))
     monkeypatch.setattr(QApplication, "exec", end_loop)
+    # Qt would restyle every window that earlier tests left behind: minutes late in a full run.
+    monkeypatch.setattr(QApplication, "setStyleSheet", lambda _app, sheet: styles.append(sheet))
     assert gui.launch([]) == 0
+    assert styles == [gui_app.stylesheet()]
     return warned
 
 
