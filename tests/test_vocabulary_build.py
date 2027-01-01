@@ -140,6 +140,33 @@ def test_census_pairs_a_shot_by_name_without_case(monkeypatch: pytest.MonkeyPatc
     assert dict(census.uses) == {"Osprey": 1, "Dune": 2}
 
 
+def test_census_lets_go_of_a_shot_once_its_last_file_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The keywords of a whole library sat in memory until the last photo was read."""
+    paths = [Path("IMG_1.CR3"), Path("IMG_2.JPG"), Path("IMG_1.JPG"), Path("IMG_2.JPG")]
+    counted: list[int] = []
+    events: list[str] = []
+
+    def fake_read(batch: list[Path], **_: Any) -> dict[Path, KeywordSet]:  # noqa: ANN401
+        events.append(batch[0].name)
+        return {path: KeywordSet(subject=["Osprey"]) for path in batch}
+
+    add_photo = KeywordCensus.add_photo
+
+    def counting(census: KeywordCensus, chains: list[list[str]]) -> None:
+        counted.append(len(events))
+        add_photo(census, chains)
+
+    monkeypatch.setattr("photo_tagger.vocabulary.build.read_keyword_sets", fake_read)
+    monkeypatch.setattr("photo_tagger.vocabulary.build._PHOTO_BATCH", 1)
+    monkeypatch.setattr(KeywordCensus, "add_photo", counting)
+    census = census_from_photos(paths, et=MagicMock())
+
+    assert counted == [2, 3]  # IMG_2 with its one file, then the pair with its second
+    assert dict(census.uses) == {"Osprey": 2}
+
+
 def test_census_from_photos_reports_a_failed_read_instead_of_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

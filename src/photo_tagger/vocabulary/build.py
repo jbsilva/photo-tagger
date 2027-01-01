@@ -139,9 +139,13 @@ def census_from_photos(
     not that the photos carry no keywords. Counting that as zero told a user whose library is full
     of keywords that they had none, with the real reason only in the log.
     """
-    paths = list(image_paths)
-    # Each shot's chains, gathered across batches: a batch boundary can fall inside a pair.
+    paths = list(dict.fromkeys(image_paths))  # a path listed twice is one file of its shot
+    # How many files of each shot are still to be read, and the chains of the shots begun: a batch
+    # boundary can fall inside a pair. A shot is counted, and its chains let go, with its last file,
+    # so a large library does not sit in memory until the end.
+    unread = Counter(map(_shot_of, paths))
     shots: dict[Path, list[list[str]]] = {}
+    census = KeywordCensus()
     try:
         with managed_helper(et) as helper:
             for start in range(0, len(paths), _PHOTO_BATCH):
@@ -152,15 +156,16 @@ def census_from_photos(
                         f"could not read keywords from {len(batch)} photo(s); is exiftool working?"
                     )
                     raise DiscoveryError(msg)
-                for path, keywords in read.items():
-                    shots.setdefault(_shot_of(path), []).extend(_chains_of(keywords))
+                for path in batch:
+                    shot = _shot_of(path)
+                    shots.setdefault(shot, []).extend(_chains_of(read[path]))
+                    unread[shot] -= 1
+                    if not unread[shot]:
+                        census.add_photo(shots.pop(shot))
                 logger.debug("keyword_census_progress", read=start + len(batch), total=len(paths))
     except (OSError, ExifToolTooOldError) as exc:
         msg = f"could not read keywords from photos: {exc}"
         raise DiscoveryError(msg) from exc
-    census = KeywordCensus()
-    for chains in shots.values():
-        census.add_photo(chains)
     logger.info("keyword_census_done", photos=census.photos, terms=len(census.uses))
     return census
 
