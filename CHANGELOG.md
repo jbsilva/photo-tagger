@@ -6,6 +6,8 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.13.1](https://github.com/jbsilva/photo-tagger/compare/v0.13.0...v0.13.1) - 2027-01-01
+
 ### Changed
 
 - **Build Vocabulary**, `photo-tagger vocabulary`, and the **Tagged** column remember what they read
