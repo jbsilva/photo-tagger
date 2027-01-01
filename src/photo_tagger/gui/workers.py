@@ -602,6 +602,8 @@ class ThumbnailWorker(QObject):
     """
 
     ready = Signal(str, bytes)  # path, JPEG bytes
+    # The worker itself, just before finished: it tells a late signal of an old job from a new one.
+    ended = Signal(object)
     finished = Signal()
 
     def __init__(
@@ -621,6 +623,8 @@ class ThumbnailWorker(QObject):
         self._max_size = max_size
         self._sheet_frames = sheet_frames
         self._stop = False
+        # The photos that could not be decoded, by path. Read it once the job is finished.
+        self.failed: set[str] = set()
 
     def stop(self) -> None:
         """Ask the loop to stop before the next thumbnail."""
@@ -635,8 +639,10 @@ class ThumbnailWorker(QObject):
                 data = preview_jpeg(path, max_size=self._max_size, sheet_frames=self._sheet_frames)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("gui_thumbnail_failed", file=path.name, error=str(exc))
+                self.failed.add(str(path))
                 continue
             self.ready.emit(str(path), data)
+        self.ended.emit(self)
         self.finished.emit()
 
 

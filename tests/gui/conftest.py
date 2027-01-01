@@ -2,7 +2,8 @@
 """The Qt application and the window the GUI tests share."""
 
 import os
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import cast
 
@@ -88,3 +89,17 @@ def window(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[gui.
     )
     yield win
     win.close()
+
+
+@pytest.fixture
+def wait_until(qapp: QApplication) -> Callable[[Callable[[], bool]], None]:
+    """Return a wait that runs the event loop until a condition holds, for at most 5 seconds."""
+
+    def wait(condition: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 5.0
+        while not condition():
+            assert time.monotonic() < deadline, "the condition never held"
+            qapp.processEvents()
+            time.sleep(0.005)
+
+    return wait

@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+lazy from collections.abc import Callable
 
 import pytest
 
@@ -33,6 +34,8 @@ from photo_tagger import gui
 from photo_tagger.gui import (
     folder_grid,
     review_controller,
+    threads,
+    workers,
 )
 from photo_tagger.gui.common import PATH_ROLE
 from photo_tagger.gui_state.columns import SORT_STATUS, SORT_TAGGED
@@ -675,6 +678,7 @@ def test_a_photo_added_to_the_folder_on_show_joins_its_grid(
     """A folder watch filled the tree, but the open grid of that folder stayed as it was."""
     files = _open_grid(window, tmp_path, monkeypatch, ("a.jpg", "b.jpg", "d.jpg"))
     grid = window._folder_grid  # noqa: SLF001
+    grid._list.setFixedSize(600, 400)  # noqa: SLF001 - 10 px high in a window never shown
     for path in files.values():
         grid._on_thumb_ready(str(path), path.read_bytes())  # noqa: SLF001
     picked = [str(files["a.jpg"]), str(files["b.jpg"])]
@@ -751,3 +755,246 @@ def test_a_thumbnail_the_search_hides_still_has_its_context_menu(
     window.library.show_grid_context_menu(QPoint(0, 0), str(img), [str(img)])
 
     assert asked == [str(img)]
+
+
+def _big_grid(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    count: int = 300,
+) -> tuple[folder_grid.FolderGrid, list[list[Path]]]:
+    """Open the grid of *count* photos in a small window; return it and the decodes asked for."""
+    grid = window._folder_grid  # noqa: SLF001
+    asked: list[list[Path]] = []
+    monkeypatch.setattr(grid, "_start_thumbs", asked.append)
+    _add_dir(window, {str(n): _jpeg(tmp_path / f"{n:04}.jpg") for n in range(count)})
+    grid._list.setFixedSize(600, 400)  # noqa: SLF001
+    window.review._right.setCurrentIndex(review_controller._PAGE_GRID)  # noqa: SLF001
+    window.show()
+    grid.show_folder(tmp_path)
+    return grid, asked
+
+
+def test_only_the_thumbnails_near_the_view_are_decoded_and_held(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A folder that stood for a whole library held a thumbnail of each photo: many gigabytes."""
+    grid, asked = _big_grid(window, tmp_path, monkeypatch)
+
+    first = [path.name for path in asked[-1]]
+    assert first[0] == "0000.jpg"
+    assert 0 < len(first) < 60  # noqa: PLR2004 - two pages of a small window, not 300 photos
+
+    bar = grid._list.verticalScrollBar()  # noqa: SLF001
+    bar.setValue(bar.maximum())
+    assert grid._settle_timer.isActive()  # noqa: SLF001 - once the scroll has come to rest
+    grid._settle_timer.timeout.emit()  # noqa: SLF001
+
+    last = [path.name for path in asked[-1]]
+    assert "0299.jpg" in last
+    assert not set(first) & set(last)
+    assert set(grid._near) == {str(tmp_path / name) for name in last}  # noqa: SLF001
+
+
+def test_a_cell_out_of_view_lets_go_of_its_image(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each cell kept its own badged copy, whatever the cache dropped."""
+    grid, asked = _big_grid(window, tmp_path, monkeypatch)
+    path = asked[-1][0]
+    grid._on_thumb_ready(str(path), path.read_bytes())  # noqa: SLF001
+    cell = grid._cells[str(path)]  # noqa: SLF001
+    blank = grid._blank.cacheKey()  # noqa: SLF001
+    assert cell.icon().cacheKey() != blank
+
+    bar = grid._list.verticalScrollBar()  # noqa: SLF001
+    bar.setValue(bar.maximum())
+    grid._follow_view()  # noqa: SLF001
+    assert cell.icon().cacheKey() == blank
+    grid.refresh(window._items[str(path)])  # noqa: SLF001 - a run that reaches it paints nothing
+    assert cell.icon().cacheKey() == blank
+
+    bar.setValue(0)
+    grid._follow_view()  # noqa: SLF001
+    assert cell.icon().cacheKey() != blank
+    assert path not in asked[-1]  # still in the cache
+
+
+def test_a_scroll_while_thumbnails_decode_moves_on_to_the_new_view(
+    window: gui.MainWindow,
+    wait_until: Callable[[Callable[[], bool]], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job in flight ends after its photo, and the next one starts with what is in view now."""
+    decoding, release = threading.Event(), threading.Event()
+    decoded: list[str] = []
+    image = _jpeg(tmp_path / "seed.jpg").read_bytes()
+    (tmp_path / "many").mkdir()
+
+    def slow_decode(path: Path, **_kwargs: object) -> SimpleNamespace:
+        decoded.append(path.name)
+        decoding.set()
+        release.wait(10.0)
+        return SimpleNamespace(data=image)
+
+    _patch_gui(monkeypatch, "prepare_image_for_agent", slow_decode)
+    start = window._folder_grid._start_thumbs  # noqa: SLF001
+    grid, _asked = _big_grid(window, tmp_path / "many", monkeypatch, count=100)
+    monkeypatch.setattr(grid, "_start_thumbs", start)
+    grid._follow_view()  # noqa: SLF001
+    assert decoding.wait(5.0)
+
+    bar = grid._list.verticalScrollBar()  # noqa: SLF001
+    bar.setValue(bar.maximum())
+    grid._follow_view()  # noqa: SLF001
+    release.set()
+    wait_until(lambda: all(key in grid._thumbs for key in grid._near))  # noqa: SLF001
+
+    assert decoded[0] == "0000.jpg"
+    assert "0001.jpg" not in decoded
+    assert "0099.jpg" in decoded
+
+
+@pytest.mark.parametrize("broken", ["error", "no image"])
+def test_a_photo_that_cannot_be_decoded_is_asked_for_once(
+    window: gui.MainWindow,
+    wait_until: Callable[[Callable[[], bool]], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: str,
+) -> None:
+    """The grid asks again for what it misses, so a damaged photo would decode for ever."""
+    decoded: list[str] = []
+
+    def decode(path: Path, **_kwargs: object) -> SimpleNamespace:
+        decoded.append(path.name)
+        if broken == "error":
+            message = "damaged"
+            raise ValueError(message)
+        return SimpleNamespace(data=b"")
+
+    _patch_gui(monkeypatch, "prepare_image_for_agent", decode)
+    _add_dir(window, {"a": _jpeg(tmp_path / "a.jpg")})
+    grid = window._folder_grid  # noqa: SLF001
+    grid.show_folder(tmp_path)
+    wait_until(lambda: not grid._thumbs_job.running)  # noqa: SLF001
+    grid._follow_view()  # noqa: SLF001
+
+    assert not grid._thumbs_job.running  # noqa: SLF001
+    assert decoded == ["a.jpg"]
+
+    grid.show_folder(tmp_path)  # a new visit tries again
+    wait_until(lambda: not grid._thumbs_job.running)  # noqa: SLF001
+    assert decoded == ["a.jpg", "a.jpg"]
+
+
+@pytest.mark.parametrize("height", [60, 180])
+def test_a_low_window_still_shows_the_thumbnails_it_cuts(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    height: int,
+) -> None:
+    """Every cell ends below a window lower than a row, and each one in view stayed grey."""
+    grid, _asked = _big_grid(window, tmp_path, monkeypatch, count=40)
+    view = grid._list  # noqa: SLF001
+    view.setFixedSize(600, height)
+    for position in (0, 30, 150):
+        view.verticalScrollBar().setValue(position)
+        grid._follow_view()  # noqa: SLF001
+        area = view.viewport().rect()
+        in_view = {
+            key
+            for key, cell in grid._cells.items()  # noqa: SLF001
+            if view.visualItemRect(cell).intersects(area)
+        }
+        assert in_view
+        assert in_view <= grid._near.keys()  # noqa: SLF001
+
+
+def test_a_resize_behind_the_detail_page_decodes_nothing(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stack resizes its hidden pages too, and the stopped thumbnails would start again."""
+    grid, asked = _big_grid(window, tmp_path, monkeypatch, count=40)
+    window.review._right.setCurrentIndex(review_controller._PAGE_DETAIL)  # noqa: SLF001
+    asked.clear()
+
+    grid._list.setFixedSize(600, 700)  # noqa: SLF001
+    grid._settle_timer.timeout.emit()  # noqa: SLF001
+    assert asked == []
+
+    window.review._right.setCurrentIndex(review_controller._PAGE_GRID)  # noqa: SLF001
+    assert grid._settle_timer.isActive()  # noqa: SLF001
+    grid._settle_timer.timeout.emit()  # noqa: SLF001
+    assert asked
+
+
+def test_the_end_of_a_detached_job_leaves_the_current_one_alone(
+    window: gui.MainWindow,
+    wait_until: Callable[[Callable[[], bool]], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The late signal of an earlier folder's job must not stop the job of the folder on show."""
+    gates = {name: threading.Event() for name in ("old.jpg", "new.jpg")}
+    decoding = {name: threading.Event() for name in gates}
+    image = _jpeg(tmp_path / "seed.jpg").read_bytes()
+
+    def decode(path: Path, **_kwargs: object) -> SimpleNamespace:
+        decoding[path.name].set()
+        gates[path.name].wait(10.0)
+        return SimpleNamespace(data=image)
+
+    _patch_gui(monkeypatch, "prepare_image_for_agent", decode)
+    photos = {}
+    for name in gates:
+        folder = tmp_path / name.removesuffix(".jpg")
+        folder.mkdir()
+        photos[name] = _jpeg(folder / name)
+    window.library.add_inputs([*photos.values()])
+    grid = window._folder_grid  # noqa: SLF001
+    try:
+        grid.show_folder(photos["old.jpg"].parent)
+        assert decoding["old.jpg"].wait(5.0)
+        grid.show_folder(photos["new.jpg"].parent)  # the old job is detached, still decoding
+        assert decoding["new.jpg"].wait(5.0)
+        current = grid._thumbs_job.worker  # noqa: SLF001
+
+        gates["old.jpg"].set()
+        wait_until(lambda: str(photos["old.jpg"]) in grid._thumbs)  # noqa: SLF001 - still kept
+        wait_until(lambda: not threads._DETACHED_THREADS)  # noqa: SLF001
+
+        assert grid._thumbs_job.worker is current  # noqa: SLF001
+    finally:
+        for gate in gates.values():
+            gate.set()
+    wait_until(lambda: not grid._thumbs_job.running)  # noqa: SLF001
+    assert str(photos["new.jpg"]) in grid._thumbs  # noqa: SLF001
+
+
+def test_a_view_that_needs_nothing_new_leaves_the_job_alone(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each folder opened restarted its job 80 ms later, when the page had its final size."""
+    grid, asked = _big_grid(window, tmp_path, monkeypatch, count=40)
+    job = workers.ThumbnailWorker(asked[-1], max_size=160)
+    grid._thumbs_job.worker = job  # noqa: SLF001
+    grid._asked = frozenset(asked[-1])  # noqa: SLF001
+
+    grid._follow_view()  # noqa: SLF001
+    assert not job._stop  # noqa: SLF001
+
+    bar = grid._list.verticalScrollBar()  # noqa: SLF001
+    bar.setValue(bar.maximum())
+    grid._follow_view()  # noqa: SLF001
+    assert job._stop  # noqa: SLF001

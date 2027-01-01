@@ -2,6 +2,7 @@
 # The line above keeps pycroscope out; see the note in gui/__init__.py.
 """The folder grid: one folder's photos as thumbnails, filtered and sorted."""
 
+from bisect import bisect_left
 from collections import OrderedDict
 lazy from pathlib import Path
 
@@ -16,7 +17,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -62,9 +63,15 @@ lazy from photo_tagger.gui_state.items import PhotoItem
 
 
 _THUMB_SIZE = 160  # icon box in the grid, in points
-# Cap cached thumbnails so browsing large libraries does not grow RAM without bound. The folder on
-# show may go past it: its cells hold their images anyway, and nothing would decode one again.
+# Cap cached thumbnails so browsing large libraries does not grow RAM without bound. One that the
+# cap dropped is decoded again when it scrolls back into view.
 _MAX_THUMB_CACHE = 500
+# The most cells that hold an image at once. The view and its margins need fewer, even on a big
+# screen; it only bounds a grid that is not laid out yet, where every cell seems to be in view.
+_MAX_NEAR = 400
+# How long the grid waits after a scroll or a resize before it looks at what is in view. Dragging
+# the scroll bar through a big folder then decodes where it stops, not all that it passes.
+_SETTLE_MS = 80
 # How long stop_thumbs waits for the thumbnail job. It runs on every navigation, so this is the
 # longest the window may sit still when the user clicks away from a folder that is still loading.
 # One decode is uninterruptible, and a big RAW takes seconds, so the wait usually times out.
@@ -95,9 +102,11 @@ class FolderGrid(QWidget):
     Sort by picker orders what remains. The choices are session state, never written to disk: they
     carry across folders and reset on relaunch.
 
-    Thumbnails are decoded on a thread of their own and kept for the session. The grid tells the
-    window through signals when a checkbox was toggled, a thumbnail was clicked, a right-click wants
-    a menu, or the filter or the order changed.
+    Only the cells in view, and a page either side, hold an image: a folder can stand for a whole
+    library, and a thumbnail of each of its photos took many gigabytes. Thumbnails are decoded on a
+    thread of their own as they come near, and the last ones are kept. The grid tells the window
+    through signals when a checkbox was toggled, a thumbnail was clicked, a right-click wants a
+    menu, or the filter or the order changed.
     """
 
     check_toggled = Signal(str)  # key of the photo whose checkbox the user changed
@@ -125,6 +134,17 @@ class FolderGrid(QWidget):
         # LRU cache keyed by path, trimmed by _trim_thumbs: keeps the folders used last fast.
         self._thumbs: OrderedDict[str, QPixmap] = OrderedDict()
         self._placeholder = _make_placeholder()
+        # One icon that every cell out of view shares.
+        self._blank = QIcon(self._placeholder)
+        # The photos whose cells hold an image of their own, those in view first.
+        self._near: dict[str, None] = {}
+        # Photos whose thumbnail cannot be decoded: not asked for again until the folder reopens.
+        self._undecodable: set[str] = set()
+        self._asked: frozenset[Path] = frozenset()  # what the job in flight was handed
+        self._settle_timer = QTimer(self)
+        self._settle_timer.setSingleShot(True)
+        self._settle_timer.setInterval(_SETTLE_MS)
+        self._settle_timer.timeout.connect(self._on_view_settled)
         # A detached job keeps its connections: a late thumbnail is still the right one.
         self._thumbs_job = WorkerRunner[ThumbnailWorker](self, cut_loose=False)
 
@@ -148,6 +168,8 @@ class FolderGrid(QWidget):
         # activates on it, so both keys are bound here too.
         grid.itemActivated.connect(self._on_thumb_activated)
         grid.installEventFilter(self)
+        grid.viewport().installEventFilter(self)
+        grid.verticalScrollBar().valueChanged.connect(self._on_view_moved)
         grid.itemChanged.connect(self._on_item_changed)
         # Thumbnails answer to the same right-click menu as their row in the tree.
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -251,11 +273,11 @@ class FolderGrid(QWidget):
             self.used.emit("grid")
         self.stop_thumbs()
         self._folder = folder
+        self._undecodable.clear()  # a new visit is a new try
         under, shown = self._photos_of(folder)
-        pending = self._fill(shown)
+        self._fill(shown)
         self.status.emit(_status_text(folder, shown=len(shown), total=len(under)))
-        if pending:
-            self._start_thumbs(pending)
+        self._follow_view()
 
     def refilter(self) -> None:
         """
@@ -275,7 +297,7 @@ class FolderGrid(QWidget):
         current = self._list.currentItem()
         current_key = current.data(PATH_ROLE) if current is not None else None
         selected = self.selected_keys()
-        pending = self._fill(shown)
+        self._fill(shown)
         if current_key is not None and (cell := self._cells.get(current_key)) is not None:
             self._list.setCurrentItem(cell, QItemSelectionModel.SelectionFlag.NoUpdate)
         for key in selected:
@@ -283,8 +305,7 @@ class FolderGrid(QWidget):
                 cell.setSelected(True)
         self._list.verticalScrollBar().setValue(position)
         self.stop_thumbs()  # it may still decode photos that left the grid
-        if pending:
-            self._start_thumbs(pending)
+        self._follow_view()
 
     def _photos_of(self, folder: Path) -> tuple[list[PhotoItem], list[PhotoItem]]:
         """Return *folder*'s photos, and those of them the filter shows, in the grid's order."""
@@ -297,39 +318,120 @@ class FolderGrid(QWidget):
         )
         return under, shown
 
-    def _fill(self, shown: list[PhotoItem]) -> list[Path]:
-        """Put a cell in the grid for each of *shown*; return those still without a thumbnail."""
+    def _fill(self, shown: list[PhotoItem]) -> None:
+        """Put a cell in the grid for each of *shown*, without an image yet."""
         self._list.clear()
         self._cells = {}
-        pending: list[Path] = []
+        self._near = {}
         self._syncing = True
         for item in shown:
             key = str(item.path)
             cell = QListWidgetItem(item.path.name)
             cell.setData(PATH_ROLE, key)
             cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            cell.setIcon(self._blank)
             self._list.addItem(cell)
             self._cells[key] = cell
             self._paint(item, cell)
-            if key not in self._thumbs:
-                pending.append(item.path)
         self._syncing = False
+
+    def _on_view_moved(self) -> None:
+        """Look at what is in view once the scroll or the resize has come to rest."""
+        if self._folder is not None:
+            self._settle_timer.start()
+
+    def _on_view_settled(self) -> None:
+        """Follow the view, unless another page hides the grid: its thumbnails were stopped."""
+        if self.isVisible():
+            self._follow_view()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt override.
+        """Catch up with a resize that came while another page hid the grid."""
+        super().showEvent(event)
+        self._on_view_moved()
+
+    def _follow_view(self) -> None:
+        """Give the cells near the view their images, take the others' away, and decode the rest."""
+        self._settle_timer.stop()
+        near = dict.fromkeys(self._keys_near_view())
+        was_syncing = self._syncing
+        self._syncing = True
+        try:
+            for key in self._near.keys() - near.keys():
+                if (cell := self._cells.get(key)) is not None:
+                    cell.setIcon(self._blank)
+        finally:
+            self._syncing = was_syncing
+        arrived = near.keys() - self._near.keys()
+        self._near = near
+        for key in arrived:
+            if (item := self._items.get(key)) is not None:
+                self._paint(item, self._cells[key])
         self._trim_thumbs()
-        return pending
+        self._decode_missing()
+
+    def _keys_near_view(self) -> list[str]:
+        """Return the photos in view, then those up to a page below it and a page above it."""
+        view = self._list
+        view.indexAt(QPoint(0, 0))  # lays the cells out first, when a change left that for later
+        keys = list(self._cells)
+        rows = range(len(keys))
+        height = view.viewport().height()
+
+        # The cells run top to bottom, so each edge is found without a look at all of them.
+        def ends_past(edge: int) -> int:
+            """Return the first row whose cell ends at *edge* or below it."""
+            return bisect_left(
+                rows,
+                edge,
+                key=lambda row: view.visualItemRect(view.item(row)).bottom(),
+            )
+
+        def starts_past(edge: int) -> int:
+            """Return the first row whose cell starts at *edge* or below it."""
+            return bisect_left(
+                rows,
+                edge,
+                key=lambda row: view.visualItemRect(view.item(row)).top(),
+            )
+
+        # By these, a cell that an edge cuts is in view, however low the window is.
+        above, top = ends_past(-height), ends_past(0)
+        bottom, below = starts_past(height), starts_past(2 * height)
+        return [*keys[top:bottom], *keys[bottom:below], *keys[above:top]][:_MAX_NEAR]
+
+    def _decode_missing(self) -> None:
+        """Decode the thumbnails that the cells near the view still miss, one job at a time."""
+        missing = [
+            self._items[key].path
+            for key in self._near
+            if key in self._items and key not in self._thumbs and key not in self._undecodable
+        ]
+        worker = self._thumbs_job.worker
+        if worker is not None:
+            # A small scroll, or a resize that changes nothing, leaves the job alone. Otherwise it
+            # works through an earlier view. Stopped, it ends after the photo it is on, and
+            # _on_thumbs_ended comes back here: waiting for it would hold up the scroll.
+            if not self._asked.issuperset(missing):
+                worker.stop()
+        elif missing:
+            self._start_thumbs(missing)
 
     def _trim_thumbs(self) -> None:
-        """Drop the oldest thumbnails past the cap, but none that the grid shows."""
+        """Drop the thumbnails used longest ago past the cap, but none of a cell near the view."""
         excess = len(self._thumbs) - _MAX_THUMB_CACHE
         if excess > 0:
-            hidden = [key for key in self._thumbs if key not in self._cells]
-            for key in hidden[:excess]:
+            far = [key for key in self._thumbs if key not in self._near]
+            for key in far[:excess]:
                 del self._thumbs[key]
 
     def close_folder(self) -> None:
         """Empty the grid and stop its thumbnails, once nothing of the folder is in the list."""
         self.stop_thumbs()
+        self._settle_timer.stop()
         self._list.clear()
         self._cells = {}
+        self._near = {}
         self._folder = None
 
     def clear(self) -> None:
@@ -340,6 +442,7 @@ class FolderGrid(QWidget):
     def forget(self, key: str) -> None:
         """Drop the thumbnail of a photo that left the list."""
         self._thumbs.pop(key, None)
+        self._undecodable.discard(key)
 
     def refresh(self, item: PhotoItem) -> None:
         """Repaint *item*'s thumbnail, when the grid shows it, after its state changed."""
@@ -360,7 +463,11 @@ class FolderGrid(QWidget):
             self._syncing = was_syncing
 
     def _paint(self, item: PhotoItem, cell: QListWidgetItem) -> None:
-        """Refresh a grid thumbnail: image (or placeholder), state badges, and checkbox."""
+        """
+        Refresh a cell: its checkbox and tooltip, and near the view its image and state badges.
+
+        The badges are drawn on a copy of the thumbnail, so a cell out of view gets none.
+        """
         # Hold _syncing across the whole refresh: an unguarded emission from any of these would
         # flip _check_toggled, which then swallows the user's next real click on a thumbnail.
         was_syncing = self._syncing
@@ -368,13 +475,12 @@ class FolderGrid(QWidget):
         try:
             cell.setCheckState(check_state(item.selected))
             key = str(item.path)
-            if key in self._thumbs:
-                self._thumbs.move_to_end(key)
-                base = self._thumbs[key]
-            else:
-                base = self._placeholder
             badges = thumb_badges(item, has_sidecar=item.has_sidecar)
-            cell.setIcon(QIcon(_badged_pixmap(base, badges)))
+            if key in self._near:
+                if key in self._thumbs:
+                    self._thumbs.move_to_end(key)
+                base = self._thumbs.get(key, self._placeholder)
+                cell.setIcon(QIcon(_badged_pixmap(base, badges)))
             cell.setToolTip(safe_tooltip(thumb_tooltip(item, badges)))
         finally:
             self._syncing = was_syncing
@@ -407,7 +513,9 @@ class FolderGrid(QWidget):
         self._check_toggled = False
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override.
-        """Open the focused thumbnail on Return or Enter, which the view keeps for itself."""
+        """Open the focused thumbnail on Return or Enter, and follow a resize of the view."""
+        if watched is self._list.viewport() and event.type() == QEvent.Type.Resize:
+            self._on_view_moved()
         if (
             watched is self._list
             and event.type() == QEvent.Type.KeyPress
@@ -452,24 +560,32 @@ class FolderGrid(QWidget):
         pixmap = QPixmap()
         pixmap.loadFromData(data)
         if pixmap.isNull():
+            self._undecodable.add(path)
             return
         self._thumbs[path] = pixmap
         self._thumbs.move_to_end(path)
-        cell = self._cells.get(path)
-        if cell is not None:
+        if path in self._near and (cell := self._cells.get(path)) is not None:
             self._paint(item, cell)
-        else:
-            # Only for a late thumbnail of a folder already left: a trim reads the whole cache, too
-            # slow to repeat for each photo of a big folder.
-            self._trim_thumbs()
+        self._trim_thumbs()
+
+    def _on_thumbs_ended(self, worker: ThumbnailWorker) -> None:
+        """Free the job that ended, and decode what came near the view while it ran."""
+        if worker is not self._thumbs_job.worker:
+            return  # a detached job, of an earlier folder
+        # What it got to and sent no image of cannot be decoded, and would be asked for forever.
+        self._undecodable.update(worker.failed)
+        self.stop_thumbs()
+        self._decode_missing()
 
     def _start_thumbs(self, paths: list[Path]) -> None:
         """Decode the thumbnails of *paths* on a background thread."""
         # For the sharpest screen there is, not the window's own: the thumbnails outlive a move to
         # another screen. With every display off or unplugged there is none.
         ratio = max((screen.devicePixelRatio() for screen in QApplication.screens()), default=1.0)
+        self._asked = frozenset(paths)
         worker = ThumbnailWorker(paths, max_size=round(_THUMB_SIZE * ratio))
         worker.ready.connect(self._on_thumb_ready)
+        worker.ended.connect(self._on_thumbs_ended)
         # Stop the thread's event loop once every thumbnail is decoded; without this the idle
         # thread would keep running until the next navigation or the window closed.
         self._thumbs_job.start(worker, quit_when_done=True)
@@ -481,7 +597,7 @@ class FolderGrid(QWidget):
         The worker checks the stop flag between photos, so a decode already under way has to finish
         first: seconds, for a big RAW. Waiting that out froze the window on every click that leaves
         a loading folder, and with the Untagged filter on, every metadata scan batch re-enters here.
-        Detach instead, the way the metadata scan does. A detached job only feeds _on_thumb_ready,
+        Detach instead, the way the metadata scan does. A detached job feeds only _on_thumb_ready,
         which keys everything by path, so a late thumbnail is still the right thumbnail.
 
         The window's closeEvent passes ``blocking``: nobody waits on a click by then, and the decode
