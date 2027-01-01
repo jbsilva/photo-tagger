@@ -40,7 +40,7 @@ from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, Provid
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, PhotoTaggerError, ProviderError
 from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
-from photo_tagger.metadata import managed_helper, read_keyword_sets
+from photo_tagger.metadata import managed_helper, open_scan_cache, read_keyword_sets
 from photo_tagger.metadata.exiftool_io import ExifToolLike, ExifToolTooOldError
 from photo_tagger.vocabulary.keys import concept_keys
 from photo_tagger.vocabulary.keyword_file import (
@@ -62,6 +62,7 @@ from photo_tagger.vocabulary.trim import (
     TrimRules,
     trim,
 )
+lazy from photo_tagger.metadata import ScanCache
 lazy from photo_tagger.models import KeywordSet
 lazy from photo_tagger.vocabulary.organize import (
     OrganizeStats,
@@ -125,6 +126,7 @@ def census_from_photos(
     image_paths: Iterable[Path],
     *,
     et: ExifToolLike | None = None,
+    cache: ScanCache | None = None,
 ) -> KeywordCensus:
     """
     Count the keywords already written on *image_paths*, one vote per photo.
@@ -132,7 +134,8 @@ def census_from_photos(
     Works with any application that writes XMP or IPTC, which is the point: only Lightroom exports a
     keyword list, while every DAM writes the keywords themselves. Photos are read in batches so the
     exiftool cost stays flat across a large library. The files of one shot (see :func:`_shot_of`)
-    get one vote for the keywords of them all.
+    get one vote for the keywords of them all. With a *cache*, a photo that did not change since an
+    earlier scan is not read again.
 
     Raises :class:`~photo_tagger.errors.DiscoveryError` when a batch cannot be read at all.
     ``read_keyword_sets`` maps every path it was given, so an empty result means exiftool never ran,
@@ -150,7 +153,7 @@ def census_from_photos(
         with managed_helper(et) as helper:
             for start in range(0, len(paths), _PHOTO_BATCH):
                 batch = paths[start : start + _PHOTO_BATCH]
-                read = read_keyword_sets(batch, et=helper)
+                read = read_keyword_sets(batch, et=helper, cache=cache)
                 if batch and not read:
                     msg = (
                         f"could not read keywords from {len(batch)} photo(s); is exiftool working?"
@@ -555,7 +558,8 @@ def _collect_census(
     if request.photo_paths:
         if callbacks.on_photos_read is not None:
             callbacks.on_photos_read(len(request.photo_paths))
-        photo_census = census_from_photos(request.photo_paths)
+        with open_scan_cache() as cache:
+            photo_census = census_from_photos(request.photo_paths, cache=cache)
         census.merge(photo_census)
         sources.append(f"{photo_census.photos} photo(s)")
     return census, " and ".join(sources)

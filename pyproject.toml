@@ -497,6 +497,7 @@ forbidden_modules = [
     "photo_tagger.metadata.photo_write",
     "photo_tagger.metadata.read",
     "photo_tagger.metadata.scan",
+    "photo_tagger.metadata.scan_cache",
     "photo_tagger.metadata.undo",
     "photo_tagger.metadata.write",
     "photo_tagger.telemetry.hardware",

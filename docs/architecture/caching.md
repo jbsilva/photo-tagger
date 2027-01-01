@@ -6,7 +6,8 @@ icon: lucide/database
 
 Two optional artifacts make repeated runs faster and safer: a SQLite cache that skips redundant
 model calls, and a cross-platform lock that stops two runs from racing on the same folder. Both are
-opt-in and controlled by a single flag each.
+opt-in and controlled by a single flag each. A third one, the [scan cache](#the-scan-cache), is
+always on and remembers which metadata your photos carry.
 
 ## Caching
 
@@ -115,6 +116,30 @@ already produces a different namespace digest. Stale entries are never looked up
     and fills the cache. A later rerun, for example after adding a few new photos or bumping up
     `--workers`, reuses the stored results for every unchanged image. It only calls the model for new or
     changed photos.
+
+## The scan cache
+
+Two features ask what every photo of a library carries: the **Tagged** column of the desktop app,
+and the vocabulary build, in the app and on the command line. ExifTool needs minutes to answer for a
+large library. So
+[`metadata/scan_cache.py`](https://github.com/jbsilva/photo-tagger/blob/main/src/photo_tagger/metadata/scan_cache.py)
+keeps each answer in `$XDG_STATE_HOME/photo-tagger/scan-cache.sqlite`, or in
+`~/.local/state/photo-tagger/scan-cache.sqlite`. Each feature reuses what the other one read.
+
+An entry holds the path of the photo, its keywords, and which of the four fields it has (title,
+description, keywords, and copyright). It is valid while the size, the modification time, and the
+change time of the photo and of its sidecar stay the same. A sidecar that appears or goes makes it
+invalid too. A file that changed less than three seconds ago, or that ExifTool could not read in
+full, is not stored.
+
+Windows gives no change time. So if a tool on Windows edits the metadata and keeps both the size and
+the modification time of the file, the entry stays valid. Delete the cache file in that case.
+
+Nothing that writes to a photo uses this cache. A save, `--skip-tagged`, and the prompt always read
+the file itself.
+
+photo-tagger deletes the entry of a photo that no scan has met for 180 days. The file stays on your
+computer, and you can delete it at any time: the next scan reads the photos again.
 
 ## Locking
 

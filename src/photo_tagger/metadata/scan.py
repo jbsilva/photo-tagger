@@ -1,5 +1,6 @@
 """Batched metadata scans: tagged detection, chunked field presence, and keyword census."""
 
+from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from photo_tagger.metadata.exiftool_io import (
     safe_exiftool_path,
     unread_images,
 )
+from photo_tagger.metadata.scan_cache import PhotoScan, names_sidecar, scan_stamp
 from photo_tagger.metadata.tags import (
     FIELD_PRESENCE_TAGS,
     KEYWORD_TAG_TO_FIELD,
@@ -36,6 +38,7 @@ from photo_tagger.metadata.tags import (
     TAGGED_INDICATOR_TAGS,
 )
 from photo_tagger.models import KeywordSet
+lazy from photo_tagger.metadata.scan_cache import ScanCache
 
 
 def find_tagged_images(
@@ -116,44 +119,129 @@ def find_live_photo_videos(
     }
 
 
+@dataclass(slots=True, frozen=True)
+class _BatchScan:
+    """What one batch of photos carries, and which of them could not be read in full."""
+
+    scans: dict[Path, PhotoScan]
+    unknown: frozenset[Path]
+    # The photos whose sidecar was read with them.
+    with_sidecar: frozenset[Path] = frozenset()
+
+
+_PRESENCE_TAGS: tuple[str, ...] = tuple(
+    sorted({*tags for tags in FIELD_PRESENCE_TAGS.values()}),
+)
+_KEYWORD_TAGS: tuple[str, ...] = tuple(dict.fromkeys(tag for tag, _ in KEYWORD_TAG_TO_FIELD))
+
+
+def _scan_batch(
+    paths: list[Path],
+    *,
+    tags: tuple[str, ...],
+    et: ExifToolLike | None,
+) -> _BatchScan:
+    """
+    Read *tags* off one batch of photos and their sidecars, in one call.
+
+    Every photo gets a scan. One with a file that ExifTool skipped (gone, no permission) or could
+    not parse, the photo or its sidecar, is in ``unknown`` too: its scan may miss something.
+    """
+    scans = {path: PhotoScan() for path in paths}
+    targets, target_to_images = build_target_index(paths)
+    if not targets:
+        return _BatchScan(scans, frozenset(paths))
+    by_image: dict[Path, list[dict[str, Any]]] = {}
+    blocks = batched_get_tags(et, files=targets, tags=list(tags))
+    for block in blocks:
+        for image in images_for_block(block, target_to_images):
+            by_image.setdefault(image, []).append(block)
+    for image, image_blocks in by_image.items():
+        keywords = KeywordSet()
+        accumulate_keyword_blocks(keyword_blocks(image_blocks), keywords)
+        dedup_keyword_set(keywords)
+        fields = frozenset(
+            name
+            for name, field_tags in FIELD_PRESENCE_TAGS.items()
+            if any(value_is_present(block.get(tag)) for block in image_blocks for tag in field_tags)
+        )
+        scans[image] = PhotoScan(fields, keywords)
+    unread = unread_images(blocks, target_to_images)
+    return _BatchScan(
+        scans,
+        frozenset(path for path in paths if path in unread or path not in by_image),
+        frozenset(
+            *images
+            for target, images in target_to_images.items()
+            if target.suffix.casefold() == ".xmp"
+        ),
+    )
+
+
+def _scan_through_cache(
+    paths: list[Path],
+    *,
+    et: ExifToolLike | None,
+    cache: ScanCache,
+) -> tuple[_BatchScan, Exception | None]:
+    """
+    Scan *paths*, asking ExifTool only for the photos whose entry in *cache* no longer holds.
+
+    It reads every tag that either kind of scan needs, so each finds its answer in what the other
+    left. When ExifTool fails, the error comes back beside what the cache knew.
+    """
+    stamps = {path: scan_stamp(path) for path in paths}
+    known = cache.get(stamps)
+    missing = [path for path in paths if path not in known]
+    if not missing:
+        return _BatchScan(known, frozenset()), None
+    try:
+        read = _scan_batch(missing, tags=_PRESENCE_TAGS, et=et)
+    except EXIFTOOL_ERRORS as exc:
+        return _BatchScan(known, frozenset(missing)), exc
+    # Only what the read found as it was before: a sidecar written in the middle was read too, and
+    # its keywords, kept under the stamp of a photo without one, would be back once it is undone. It
+    # can be gone again by now, so the stamp alone does not tell.
+    steady = {
+        path: scan
+        for path, scan in read.scans.items()
+        if path not in read.unknown
+        and (stamp := stamps[path]) is not None
+        and names_sidecar(stamp) == (path in read.with_sidecar)
+        and scan_stamp(path) == stamp
+    }
+    cache.put(steady, stamps)
+    return _BatchScan(known | read.scans, read.unknown), None
+
+
 def _read_field_presence(
     paths: list[Path],
     *,
-    tags: list[str],
     et: ExifToolLike | None,
+    cache: ScanCache | None,
 ) -> dict[Path, set[str]]:
     """
     Read one batch of images; an empty result means exiftool could not be run for it.
 
-    Only an image ExifTool answered for in full gets an entry: one with a file it skipped (gone, no
-    permission) or could not parse, the photo or its sidecar, is unknown, not untagged. A scan that
-    called it untagged would let a later save overwrite what it holds. A healthy file with no tags
-    still answers, with a block that holds only ``SourceFile``.
+    Only an image ExifTool answered for in full gets an entry: one with a file it skipped or could
+    not parse is unknown, not untagged. A scan that called it untagged would let a later save
+    overwrite what it holds. A healthy file with no tags still answers, with a block that holds only
+    ``SourceFile``.
     """
-    presence: dict[Path, set[str]] = {}
-    all_targets, target_to_images = build_target_index(paths)
-    if not all_targets:
-        return presence
-
-    try:
-        blocks = batched_get_tags(et, files=all_targets, tags=tags)
-    except EXIFTOOL_ERRORS as exc:
-        logger.exception("failed_to_open_exiftool_for_field_presence", error=exiftool_reason(exc))
-        return {}
-
-    unknown = unread_images(blocks, target_to_images)
-    for block in blocks:
-        images = [i for i in images_for_block(block, target_to_images) if i not in unknown]
-        if not images:
-            continue
-        present_fields = {
-            field_name
-            for field_name, tags_for_field in FIELD_PRESENCE_TAGS.items()
-            if any(value_is_present(block.get(tag)) for tag in tags_for_field)
-        }
-        for image_path in images:
-            presence.setdefault(image_path, set()).update(present_fields)
-    return presence
+    failure: Exception | None = None
+    if cache is not None:
+        batch, failure = _scan_through_cache(paths, et=et, cache=cache)
+    else:
+        try:
+            batch = _scan_batch(paths, tags=_PRESENCE_TAGS, et=et)
+        except EXIFTOOL_ERRORS as exc:
+            batch, failure = _BatchScan({}, frozenset()), exc
+    if failure is not None:
+        logger.opt(exception=failure).error(
+            "failed_to_open_exiftool_for_field_presence",
+            error=exiftool_reason(failure),
+        )
+    return {path: set(s.fields) for path, s in batch.scans.items() if path not in batch.unknown}
 
 
 def iter_field_presence(
@@ -161,6 +249,7 @@ def iter_field_presence(
     *,
     batch_size: int = PRESENCE_BATCH_SIZE,
     et: ExifToolLike | None = None,
+    cache: ScanCache | None = None,
 ) -> Generator[PresenceBatch]:
     """
     Yield which of title/description/keywords/copyright each image has, one batch at a time.
@@ -178,16 +267,17 @@ def iter_field_presence(
     *image_paths* is pulled one batch at a time, never all at once, so a caller that passes a
     generator can still drop images after the read has started (the GUI does this when a folder
     leaves the list mid-scan).
+
+    With a *cache*, an image that did not change since an earlier scan is not read again.
     """
     batches = batched(image_paths, batch_size, strict=False)  # a short last batch is normal
     batch = next(batches, None)
     if batch is None:
         return
-    tags = sorted({*tags for tags in FIELD_PRESENCE_TAGS.values()})
     try:
         with managed_helper(et) as helper:
             while batch is not None:
-                present = _read_field_presence(list(batch), tags=tags, et=helper)
+                present = _read_field_presence(list(batch), et=helper, cache=cache)
                 # Reported now: the except below must not report it again when the caller stops here
                 # and ExifTool fails to close, or when the next images cannot be listed.
                 scanned, batch = len(batch), None
@@ -207,6 +297,7 @@ def read_keyword_sets(
     image_paths: Iterable[Path],
     *,
     et: ExifToolLike | None = None,
+    cache: ScanCache | None = None,
 ) -> dict[Path, KeywordSet]:
     """
     Read the keywords already on each of *image_paths*, image and XMP sidecar merged.
@@ -215,30 +306,18 @@ def read_keyword_sets(
     *empty dict* means exiftool could not be run at all, which callers must tell apart from "read
     and found nothing" (see :func:`iter_field_presence`). Like the other census-style reads, this is
     one batched exiftool call rather than one per image, so a whole library can be surveyed without
-    paying an IPC round-trip per photo.
+    paying an IPC round-trip per photo. With a *cache*, a photo that did not change since an earlier
+    scan is not read again.
     """
     paths = list(image_paths)
-    keywords = {path: KeywordSet() for path in paths}
-    if not paths:
-        return keywords
-
-    all_targets, target_to_images = build_target_index(paths)
-    if not all_targets:
-        return keywords
-
-    tags = list(dict.fromkeys(tag for tag, _ in KEYWORD_TAG_TO_FIELD))
     try:
-        blocks = batched_get_tags(et, files=all_targets, tags=tags)
+        if cache is None:
+            batch = _scan_batch(paths, tags=_KEYWORD_TAGS, et=et)
+        else:
+            batch, failure = _scan_through_cache(paths, et=et, cache=cache)
+            if failure is not None:
+                raise failure
     except EXIFTOOL_ERRORS as exc:
         logger.exception("failed_to_open_exiftool_for_keyword_census", error=exiftool_reason(exc))
         return {}
-
-    by_image: dict[Path, list[dict[str, Any]]] = {}
-    for block in blocks:
-        for image_path in images_for_block(block, target_to_images):
-            by_image.setdefault(image_path, []).append(block)
-    for image_path, image_blocks in by_image.items():
-        accumulate_keyword_blocks(keyword_blocks(image_blocks), keywords[image_path])
-    for keyword_set in keywords.values():
-        dedup_keyword_set(keyword_set)
-    return keywords
+    return {path: scan.keywords for path, scan in batch.scans.items()}

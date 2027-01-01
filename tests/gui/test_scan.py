@@ -87,7 +87,7 @@ def test_metadata_scan_worker_emits_each_batch_with_progress(
         monkeypatch,
         "iter_field_presence",
         # The middle batch stands in for one exiftool could not read at all.
-        lambda scanned: (
+        lambda scanned, **_: (
             metadata.PresenceBatch(1, {} if path.name == "b.jpg" else {path: {FIELD_TITLE}})
             for path in scanned
         ),
@@ -115,7 +115,7 @@ def test_metadata_scan_worker_looks_for_the_sidecar_of_each_photo(
     _patch_gui(
         monkeypatch,
         "iter_field_presence",
-        lambda scanned: (
+        lambda scanned, **_: (
             metadata.PresenceBatch(len(batch), {}) for batch in batched(scanned, 2, strict=False)
         ),
     )
@@ -163,7 +163,7 @@ def test_metadata_scan_worker_stops_after_the_batch_in_flight(
     """Stopping ends the read at the next batch boundary, leaving the rest of the list unread."""
     worker = workers.MetadataScanWorker([Path("/a.jpg"), Path("/b.jpg"), Path("/c.jpg")])
 
-    def batches(scanned: list[Path]) -> Iterator[metadata.PresenceBatch]:
+    def batches(scanned: list[Path], **_: object) -> Iterator[metadata.PresenceBatch]:
         for path in scanned:
             worker.stop()  # the UI thread pressing Stop while the read is under way
             yield metadata.PresenceBatch(1, {path: set()})
@@ -191,7 +191,7 @@ def test_metadata_scan_worker_skips_photos_dropped_while_it_reads(
     gone = [Path(f"/gone/{index}.jpg") for index in range(3)]
     worker = workers.MetadataScanWorker([keep[0], *gone, keep[1]])
 
-    def batches(scanned: Iterator[Path]) -> Iterator[metadata.PresenceBatch]:
+    def batches(scanned: Iterator[Path], **_: object) -> Iterator[metadata.PresenceBatch]:
         for path in scanned:
             if path == keep[0]:
                 worker.drop(gone)  # the UI thread removing that folder from the list

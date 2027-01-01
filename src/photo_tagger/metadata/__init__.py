@@ -57,6 +57,7 @@ lazy from photo_tagger.metadata.scan import (
     iter_field_presence,
     read_keyword_sets,
 )
+lazy from photo_tagger.metadata.scan_cache import ScanCache, open_scan_cache
 
 
 __all__ = [
@@ -77,6 +78,7 @@ __all__ = [
     "PhotoChanges",
     "PhotoWrite",
     "PresenceBatch",
+    "ScanCache",
     "WritePolicy",
     "WriteResult",
     "caption_in_targets",
@@ -90,6 +92,7 @@ __all__ = [
     "iter_field_presence",
     "managed_helper",
     "metadata_targets",
+    "open_scan_cache",
     "plan_photo_write",
     "read_all_tags",
     "read_caption_values",

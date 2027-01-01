@@ -56,6 +56,7 @@ from photo_tagger.metadata import (
     FieldSources,
     find_live_photo_videos,
     iter_field_presence,
+    open_scan_cache,
     read_caption_values,
     read_field_sources,
     read_image_context,
@@ -790,15 +791,16 @@ class MetadataScanWorker(QObject):
         scanned = 0
         self.progress.emit(scanned, len(self._paths))
         try:
-            for batch in iter_field_presence(self._live_paths()):
-                scanned += batch.scanned
-                found, self._sidecars = self._sidecars, {}
-                self.sidecars.emit(found)
-                if batch.presence:
-                    self.done.emit({str(p): set(f) for p, f in batch.presence.items()})
-                self.progress.emit(scanned, self._total())
-                if self._stop:
-                    break
+            with open_scan_cache() as cache:
+                for batch in iter_field_presence(self._live_paths(), cache=cache):
+                    scanned += batch.scanned
+                    found, self._sidecars = self._sidecars, {}
+                    self.sidecars.emit(found)
+                    if batch.presence:
+                        self.done.emit({str(p): set(f) for p, f in batch.presence.items()})
+                    self.progress.emit(scanned, self._total())
+                    if self._stop:
+                        break
         except Exception as exc:  # noqa: BLE001
             # The scan is a convenience; a broken exiftool must not take the window down.
             logger.warning("gui_metadata_scan_failed", error=str(exc))

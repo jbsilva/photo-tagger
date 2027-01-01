@@ -37,39 +37,39 @@ See [telemetry](../telemetry.md).
 These variables set defaults. Any matching CLI flag still overrides them. See
 [CLI reference](../usage/cli-reference.md) for the flags they pair with.
 
-| Variable                         | Default                     | Purpose                                                                            |
-| -------------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| `PHOTO_TAGGER_CONFIG`            | none                        | Explicit path to a configuration file (the highest-priority configuration source). |
-| `PHOTO_TAGGER_MODEL`             | `qwen/qwen3-vl-30b`         | Vision-language model identifier.                                                  |
-| `OLLAMA_BASE_URL`                | `http://localhost:11434/v1` | Ollama API base URL.                                                               |
-| `OLLAMA_API_KEY`                 | none                        | API key for Ollama.                                                                |
-| `LM_STUDIO_BASE_URL`             | `http://localhost:1234/v1`  | LM Studio API base URL.                                                            |
-| `LM_STUDIO_API_KEY`              | none                        | API key for LM Studio.                                                             |
-| `LLAMA_CPP_BASE_URL`             | `http://localhost:8080/v1`  | llama.cpp `llama-server` API base URL.                                             |
-| `LLAMA_CPP_API_KEY`              | none                        | API key for llama.cpp. If `llama-server` runs with `--api-key`, set this key.      |
-| `OPENAI_BASE_URL`                | `https://api.openai.com/v1` | Base URL for the `openai` provider (the real OpenAI API or a drop-in gateway).     |
-| `OPENAI_API_KEY`                 | none                        | Required API key for the `openai` provider. LM Studio never reads it.              |
-| `PHOTO_TAGGER_TEMPERATURE`       | `0.2`                       | Sampling temperature.                                                              |
-| `PHOTO_TAGGER_MAX_TOKENS`        | `1200`                      | Maximum tokens to generate.                                                        |
-| `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`                      | Timeout of one model request, in seconds.                                          |
-| `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`                       | Penalty on repeated tokens.                                                        |
-| `PHOTO_TAGGER_JPEG_DIMENSIONS`   | `640`                       | Longest edge (px) of the JPEG sent to the model.                                   |
-| `PHOTO_TAGGER_JPEG_QUALITY`      | `80`                        | JPEG quality (1-100) of the image sent to the model.                               |
-| `PHOTO_TAGGER_RETRIES`           | `5`                         | Number of retries after the model output fails schema validation.                  |
-| `PHOTO_TAGGER_DUTY_PERCENT`      | `100`                       | Default of `--duty` (1-100).                                                       |
-| `PHOTO_TAGGER_BATTERY_FLOOR`     | `0`                         | Default of `--battery-floor` (0-99).                                               |
-| `PHOTO_TAGGER_BATTERY_RESUME`    | `0`                         | Default of `--battery-resume` (0-100).                                             |
-| `PHOTO_TAGGER_WORK_MINUTES`      | `10`                        | Default of `--work-minutes`.                                                       |
-| `PHOTO_TAGGER_MAX_PAUSE_MINUTES` | `15`                        | Default of `--max-pause-minutes`.                                                  |
-| `PHOTO_TAGGER_VIDEO_FRAMES`      | `9`                         | Default of `--video-frames` (1-16).                                                |
-| `PHOTO_TAGGER_VIDEO_SHEET_SIZE`  | `1536`                      | Default of `--video-sheet-size` (256-4096).                                        |
-| `PHOTO_TAGGER_EXIFTOOL`          | none                        | Path to the ExifTool program. Beats the `exiftool_path` key.                       |
-| `PHOTO_TAGGER_LANG`              | none                        | Language of the desktop window (`en` or `pt_BR`). Beats `interface_language`.      |
-| `PHOTO_TAGGER_TELEMETRY`         | none                        | `0` turns telemetry off. `1` sends even when `DO_NOT_TRACK` is set.                |
-| `PHOTO_TAGGER_NO_TELEMETRY`      | none                        | `1` turns telemetry off (the older switch).                                        |
-| `DO_NOT_TRACK`                   | none                        | `1` turns telemetry off, unless `PHOTO_TAGGER_TELEMETRY=1`.                        |
-| `XDG_CONFIG_HOME`                | `~/.config`                 | Parent folder of the user configuration file (`photo-tagger/config.toml`).         |
-| `XDG_STATE_HOME`                 | `~/.local/state`            | Parent folder of the state of photo-tagger: the install id and the undo journals.  |
+| Variable                         | Default                     | Purpose                                                                                            |
+| -------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| `PHOTO_TAGGER_CONFIG`            | none                        | Explicit path to a configuration file (the highest-priority configuration source).                 |
+| `PHOTO_TAGGER_MODEL`             | `qwen/qwen3-vl-30b`         | Vision-language model identifier.                                                                  |
+| `OLLAMA_BASE_URL`                | `http://localhost:11434/v1` | Ollama API base URL.                                                                               |
+| `OLLAMA_API_KEY`                 | none                        | API key for Ollama.                                                                                |
+| `LM_STUDIO_BASE_URL`             | `http://localhost:1234/v1`  | LM Studio API base URL.                                                                            |
+| `LM_STUDIO_API_KEY`              | none                        | API key for LM Studio.                                                                             |
+| `LLAMA_CPP_BASE_URL`             | `http://localhost:8080/v1`  | llama.cpp `llama-server` API base URL.                                                             |
+| `LLAMA_CPP_API_KEY`              | none                        | API key for llama.cpp. If `llama-server` runs with `--api-key`, set this key.                      |
+| `OPENAI_BASE_URL`                | `https://api.openai.com/v1` | Base URL for the `openai` provider (the real OpenAI API or a drop-in gateway).                     |
+| `OPENAI_API_KEY`                 | none                        | Required API key for the `openai` provider. LM Studio never reads it.                              |
+| `PHOTO_TAGGER_TEMPERATURE`       | `0.2`                       | Sampling temperature.                                                                              |
+| `PHOTO_TAGGER_MAX_TOKENS`        | `1200`                      | Maximum tokens to generate.                                                                        |
+| `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`                      | Timeout of one model request, in seconds.                                                          |
+| `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`                       | Penalty on repeated tokens.                                                                        |
+| `PHOTO_TAGGER_JPEG_DIMENSIONS`   | `640`                       | Longest edge (px) of the JPEG sent to the model.                                                   |
+| `PHOTO_TAGGER_JPEG_QUALITY`      | `80`                        | JPEG quality (1-100) of the image sent to the model.                                               |
+| `PHOTO_TAGGER_RETRIES`           | `5`                         | Number of retries after the model output fails schema validation.                                  |
+| `PHOTO_TAGGER_DUTY_PERCENT`      | `100`                       | Default of `--duty` (1-100).                                                                       |
+| `PHOTO_TAGGER_BATTERY_FLOOR`     | `0`                         | Default of `--battery-floor` (0-99).                                                               |
+| `PHOTO_TAGGER_BATTERY_RESUME`    | `0`                         | Default of `--battery-resume` (0-100).                                                             |
+| `PHOTO_TAGGER_WORK_MINUTES`      | `10`                        | Default of `--work-minutes`.                                                                       |
+| `PHOTO_TAGGER_MAX_PAUSE_MINUTES` | `15`                        | Default of `--max-pause-minutes`.                                                                  |
+| `PHOTO_TAGGER_VIDEO_FRAMES`      | `9`                         | Default of `--video-frames` (1-16).                                                                |
+| `PHOTO_TAGGER_VIDEO_SHEET_SIZE`  | `1536`                      | Default of `--video-sheet-size` (256-4096).                                                        |
+| `PHOTO_TAGGER_EXIFTOOL`          | none                        | Path to the ExifTool program. Beats the `exiftool_path` key.                                       |
+| `PHOTO_TAGGER_LANG`              | none                        | Language of the desktop window (`en` or `pt_BR`). Beats `interface_language`.                      |
+| `PHOTO_TAGGER_TELEMETRY`         | none                        | `0` turns telemetry off. `1` sends even when `DO_NOT_TRACK` is set.                                |
+| `PHOTO_TAGGER_NO_TELEMETRY`      | none                        | `1` turns telemetry off (the older switch).                                                        |
+| `DO_NOT_TRACK`                   | none                        | `1` turns telemetry off, unless `PHOTO_TAGGER_TELEMETRY=1`.                                        |
+| `XDG_CONFIG_HOME`                | `~/.config`                 | Parent folder of the user configuration file (`photo-tagger/config.toml`).                         |
+| `XDG_STATE_HOME`                 | `~/.local/state`            | Parent folder of the state of photo-tagger: the install id, the undo journals, and the scan cache. |
 
 A numeric variable that is not a number or lies outside its valid range is ignored with a warning,
 and the configuration file or built-in default applies.

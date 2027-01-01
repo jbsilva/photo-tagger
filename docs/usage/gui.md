@@ -167,7 +167,9 @@ list by hand:
     field-aware GUI version of [`--skip-tagged`](cli-reference.md). It uses the **Tagged** column,
     so it unchecks exactly what the list shows. If the scan for that column is not complete, the
     criterion waits and applies as soon as the scan ends. During the wait, a progress bar with a
-    **Stop** button appears under the list, and you can still use the window. The criteria are:
+    **Stop** button appears under the list, and you can still use the window. The scan remembers
+    what it read, so later scans are faster (see
+    [the scan cache](../architecture/caching.md#the-scan-cache)). The criteria are:
     - **Has any metadata** unchecks any photo that has at least one of these: a title, a description,
         or keywords. This is the broad, original behavior.
     - **Has a title**, **Has a description**, **Has keywords**, and **Has a title and a description**

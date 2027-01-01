@@ -85,6 +85,7 @@ errstate
 esac
 evals
 excepthook
+executemany
 executescript
 Exif
 exif

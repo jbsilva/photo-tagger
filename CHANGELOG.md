@@ -6,6 +6,11 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Changed
+
+- **Build Vocabulary**, `photo-tagger vocabulary`, and the **Tagged** column remember what they read
+  (`scan-cache.sqlite` in the state folder), so only new and changed photos are read again.
+
 ### Fixed
 
 - GUI: the thumbnail grid of a large folder no longer fills the memory. It kept an image of every

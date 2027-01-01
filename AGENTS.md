@@ -45,10 +45,11 @@ module owns one part of that pipeline:
   coarse bucket and the exception), for the CLI, the GUI, and telemetry alike.
 - `metadata/`: all ExifTool reads and writes, split into `tags.py` (the field table: which tags a
   read looks at and a write sets), `codec.py` (pure payload/IPTC and diff logic), `exiftool_io.py`,
-  `scan.py`, `read.py`, `write.py` (one file), `write_plan.py`, `photo_write.py`, and `undo.py`.
-  `write_photo()` in `photo_write.py` is the one write path: the pipeline, `set`, and the GUI's
-  saves all pass it a `PhotoChanges` and a `WritePolicy`. `prompt_context.py` turns what a photo
-  already carries into the prompt's metadata section. `keywords.py`: the merge logic for
+  `scan.py`, `scan_cache.py` (what the last scan found, on disk: for the surveys only, never for a
+  read that a write follows), `read.py`, `write.py` (one file), `write_plan.py`, `photo_write.py`,
+  and `undo.py`. `write_photo()` in `photo_write.py` is the one write path: the pipeline, `set`, and
+  the GUI's saves all pass it a `PhotoChanges` and a `WritePolicy`. `prompt_context.py` turns what a
+  photo already carries into the prompt's metadata section. `keywords.py`: the merge logic for
   hierarchical keywords.
 - `vocabulary/`: controlled vocabulary matching (`matcher.py`), the keys it compares by (`keys.py`),
   the file reader (`keyword_file.py`), the library census and shared `build_vocabulary()`
