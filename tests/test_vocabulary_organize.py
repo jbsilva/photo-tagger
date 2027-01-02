@@ -493,7 +493,7 @@ def test_apply_groups_files_a_narrower_keyword_under_its_parent() -> None:
 
 
 def test_apply_groups_breaks_a_parent_cycle() -> None:
-    """Models state parentage both ways round in one reply; the walk must still terminate."""
+    """Models state parentage both ways round in one reply; the more used keyword is the parent."""
     applied = _apply_groups(
         [
             KeywordGroup(preferred="Camera", parent="Camera Body"),
@@ -502,8 +502,24 @@ def test_apply_groups_breaks_a_parent_cycle() -> None:
         ["Camera", "Camera Body"],
         [],
     )
-    assert applied.chains["Camera"] == ("Camera Body", "Camera")
-    assert applied.chains["Camera Body"] == ("Camera", "Camera Body")
+    assert applied.chains == {"Camera Body": ("Camera", "Camera Body")}
+
+
+def test_apply_groups_breaks_a_cycle_through_a_synonym() -> None:
+    """The loop shows only once a folded parent is read as the keyword that kept it."""
+    applied = _apply_groups(
+        [
+            KeywordGroup(preferred="Bird", synonyms=["Fowl"], parent="Osprey"),
+            KeywordGroup(preferred="Osprey", parent="Raptor"),
+            KeywordGroup(preferred="Raptor", parent="Fowl"),
+        ],
+        ["Bird", "Raptor", "Osprey", "Fowl"],
+        ["Animal"],
+    )
+    assert applied.chains == {
+        "Raptor": ("Bird", "Raptor"),
+        "Osprey": ("Bird", "Raptor", "Osprey"),
+    }
 
 
 def test_apply_groups_caps_how_deep_a_hierarchy_goes() -> None:
@@ -922,6 +938,6 @@ def test_a_category_of_punctuation_alone_is_no_category() -> None:
 
 def test_a_category_spelled_like_the_root_in_another_case_is_not_added_again() -> None:
     """Compared by exact case, it filed Bird as animal|Animal|Bird."""
-    chain = _build_chain("Bird", {"Bird": "Animal"}, {"Animal": "animal"}, {})
+    chain = _build_chain("Bird", {"Bird": "Animal"}, {"Animal": "animal"})
 
     assert chain == ("Animal", "Bird")

@@ -18,6 +18,8 @@ This file lists all notable changes to this project. The format follows the
 - `vocabulary --organize` asks once more when a model repeats your keywords as the categories.
 - `vocabulary --organize` keeps the apostrophe of a category: `Bird's Nest` became `Birds Nest`.
 - `vocabulary --organize` works with hosted models that refuse `reasoning_effort`, such as `gpt-4o`.
+- `vocabulary --organize` files two keywords in one tree, not two, when a model names each of them
+  as the parent of the other.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

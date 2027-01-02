@@ -554,31 +554,48 @@ def _claim_synonyms(
         applied.synonyms[preferred] = aliases
 
 
+def _without_loops(
+    parent_of: dict[str, str],
+    aliased: dict[str, str],
+    chunk: Sequence[str],
+) -> dict[str, str]:
+    """
+    Leave out each parent that would make a keyword its own ancestor.
+
+    Models state parentage both ways round ("A is a part of B" and "B is a part of A" in the same
+    reply). Both kept, each of the two was filed under the other, and the photos got two trees. The
+    *chunk* lists the most used keyword first, and that one is the broader of the two.
+    """
+    rank = {term: place for place, term in enumerate(chunk)}
+    # A parent folded into a synonym belongs to whichever keyword kept it.
+    stated = {child: aliased.get(parent, parent) for child, parent in parent_of.items()}
+    kept: dict[str, str] = {}
+    for child in sorted(stated, key=lambda child: (rank[stated[child]], rank[child])):
+        ancestor: str | None = stated[child]
+        while ancestor is not None and ancestor != child:
+            ancestor = kept.get(ancestor)
+        if ancestor is None:
+            kept[child] = stated[child]
+    return kept
+
+
 def _build_chain(
     term: str,
     parent_of: dict[str, str],
     category_of: dict[str, str],
-    aliased: dict[str, str],
 ) -> tuple[str, ...]:
     """
     Walk *term*'s parents up to its root and prepend the root's category.
 
-    Models state parentage both ways round ("A is a part of B" and "B is a part of A" in the same
-    reply), so the walk stops the moment it revisits a keyword: a cycle yields the chain built so
-    far rather than looping. Depth is capped for the same reason a vocabulary is capped at all, and
-    because a Lightroom keyword nobody can read is no better than no hierarchy.
+    *parent_of* has no loops (see :func:`_without_loops`). Depth is capped for the same reason a
+    vocabulary is capped at all, and because a Lightroom keyword nobody can read is no better than
+    no hierarchy.
 
     Only the root's category counts: a category is where a whole tree is filed, and taking one from
     a middle level would file this keyword's ancestors somewhere their own chains do not say.
     """
     chain = [term]
-    seen = {term}
     while (parent := parent_of.get(chain[0])) is not None:
-        # A parent folded into a synonym belongs to whichever keyword kept it.
-        parent = aliased.get(parent, parent)
-        if parent in seen:
-            break
-        seen.add(parent)
         chain.insert(0, parent)
     # Compared case-insensitively: "animal" and "Animal" are one level, never Animal|animal|Bird.
     if (category := category_of.get(chain[0])) is not None and category.casefold() not in {
@@ -632,8 +649,9 @@ def _apply_groups(
         if (category := category_by.resolve(group.category)) is not None:
             category_of[preferred] = category
 
+    parents = _without_loops(parent_of, applied.aliased, chunk)
     for term in claimed - set(applied.aliased):
-        chain = _build_chain(term, parent_of, category_of, applied.aliased)
+        chain = _build_chain(term, parents, category_of)
         if len(chain) > 1:
             applied.chains[term] = chain
     return applied
