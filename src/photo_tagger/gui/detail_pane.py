@@ -410,6 +410,11 @@ class DetailPane(QScrollArea):
             # A field edited during the run keeps its text, and the cursor in it.
             self._fill(item, keep=frozenset(item.edited_fields))
 
+    def show_draft(self, item: PhotoItem) -> None:
+        """Show what the photo on show took from the other photo of its pair."""
+        if self._item is item:
+            self._fill(item)
+
     def _fill(self, item: PhotoItem, *, keep: frozenset[str] = frozenset()) -> None:
         """Fill both columns, the review note, and the error banner from *item*."""
         self._fill_existing(item)

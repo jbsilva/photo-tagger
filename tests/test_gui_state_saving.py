@@ -20,6 +20,7 @@ from photo_tagger.gui_state.items import (
     Proposal,
     ProposalSnapshot,
     apply_proposal,
+    commit_edits,
     mark_for_reread,
     mark_working,
 )
@@ -30,6 +31,7 @@ from photo_tagger.gui_state.saving import (
     SaveOptions,
     apply_write_result,
     build_save_job,
+    carry_edits_to_pairs,
     clear_left_in_photo,
     fields_written,
     load_sidecar_overrides,
@@ -573,6 +575,105 @@ def _finish(items: dict[str, PhotoItem], item: PhotoItem, mode: SidecarMode, sid
     job = with_targets_written(job, targets)
     apply_write_result(item, job, ok=True)
     note_shared_sidecar(items, job, ok=True)
+
+
+def _pair(folder: Path, *names: str) -> list[PhotoItem]:
+    """Return one shot saved as several files, each with the model's answer about it."""
+    return [
+        PhotoItem(
+            path=folder / name,
+            title="Heron",
+            keywords=["Bird", "Heron"],
+            proposal=ProposalSnapshot("Heron", "", ("Bird", "Heron")),
+        )
+        for name in names
+    ]
+
+
+@pytest.mark.parametrize("names", [("IMG.cr3", "IMG.jpg"), ("IMG.jpg", "IMG.cr3")])
+@pytest.mark.parametrize("saved_before", [False, True])
+def test_an_edit_on_one_photo_of_a_pair_goes_on_both(
+    tmp_path: Path,
+    names: tuple[str, str],
+    *,
+    saved_before: bool,
+) -> None:
+    """The second write of the shared sidecar put the model's title and a deleted keyword back."""
+    edited, other = _pair(tmp_path, *names)
+    commit_edits(edited, title="Egret", description="", keywords=["Heron"], hint="")
+    if saved_before:
+        apply_write_result(edited, build_save_job(edited, SaveOptions()), ok=True)
+
+    changed = carry_edits_to_pairs([edited, other], SaveOptions(sidecar_mode="all"))
+
+    assert changed == [other]
+    job = build_save_job(other, SaveOptions(sidecar_mode="all"))
+    assert job.title == "Egret"
+    assert job.keywords.subject == ["Heron"]
+
+
+def test_a_cleared_title_is_cleared_for_both_photos_of_a_pair(tmp_path: Path) -> None:
+    """An empty field of the other photo would read as "leave it"."""
+    edited, other = _pair(tmp_path, "IMG.cr3", "IMG.jpg")
+    other.disk = MetadataSnapshot(title="IMG_1")
+    commit_edits(edited, title="", description="", keywords=edited.keywords, hint="")
+
+    carry_edits_to_pairs([edited, other], SaveOptions(sidecar_mode="all"))
+
+    assert build_save_job(other, SaveOptions(sidecar_mode="all")).title == ""
+
+
+@pytest.mark.parametrize(
+    ("names", "options"),
+    [
+        (("IMG.cr3", "IMG.jpg"), SaveOptions(sidecar_mode="raw")),  # the JPEG holds its own
+        (("IMG.cr3", "IMG.jpg"), SaveOptions(sidecar_mode="all", write_title=False)),
+        (("IMG.jpg", "IMG.mov"), SaveOptions(sidecar_mode="all")),  # a clip has its own sidecar
+        (("IMG_1.cr3", "IMG_2.jpg"), SaveOptions(sidecar_mode="all")),
+    ],
+)
+def test_an_edit_stays_on_its_photo_where_no_sidecar_is_shared(
+    tmp_path: Path,
+    names: tuple[str, str],
+    options: SaveOptions,
+) -> None:
+    """Two files that each hold their own title keep it."""
+    edited, other = _pair(tmp_path, *names)
+    commit_edits(edited, title="Egret", description="", keywords=edited.keywords, hint="")
+
+    assert carry_edits_to_pairs([edited, other], options) == []
+    assert other.title == "Heron"
+
+
+def test_two_photos_of_a_pair_edited_apart_keep_their_own_text(tmp_path: Path) -> None:
+    """Which one the person wants is a guess; a newer edit beats one that is saved."""
+    first, second = _pair(tmp_path, "IMG.cr3", "IMG.jpg")
+    for item, title in ((first, "Egret"), (second, "Stork")):
+        commit_edits(item, title=title, description="", keywords=item.keywords, hint="")
+    options = SaveOptions(sidecar_mode="all")
+    assert carry_edits_to_pairs([first, second], options) == []
+
+    apply_write_result(first, build_save_job(first, options), ok=True)
+    assert carry_edits_to_pairs([first, second], options) == [first]
+    assert first.title == "Stork"
+
+
+@pytest.mark.parametrize("saved_before", [False, True])
+def test_an_edit_of_a_clip_does_not_stop_the_pair_beside_it(
+    tmp_path: Path,
+    *,
+    saved_before: bool,
+) -> None:
+    """The clip has a sidecar of its own, so its title says nothing about the RAW's."""
+    raw, jpeg, clip = _pair(tmp_path, "IMG.cr3", "IMG.jpg", "IMG.mov")
+    options = SaveOptions(sidecar_mode="all")
+    commit_edits(raw, title="Egret", description="", keywords=raw.keywords, hint="")
+    if saved_before:
+        apply_write_result(raw, build_save_job(raw, options), ok=True)
+    commit_edits(clip, title="Egret flying", description="", keywords=clip.keywords, hint="")
+
+    assert carry_edits_to_pairs([raw, jpeg, clip], options) == [jpeg]
+    assert (jpeg.title, clip.title) == ("Egret", "Egret flying")
 
 
 def test_a_shared_sidecar_is_found_as_the_disk_compares_names(tmp_path: Path) -> None:

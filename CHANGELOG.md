@@ -44,6 +44,8 @@ This file lists all notable changes to this project. The format follows the
 - GUI: **Harmonize Shoots Now** leaves keywords picked by hand alone after their save too.
 - GUI: a caption cleared by hand is cleared again by a save after an undo.
 - GUI: a photo saved while its folder is still being read no longer stays marked as untagged.
+- GUI: **Save Selected** writes an edit made on one file of a RAW+JPEG pair for both. The other
+  file's generated title and keywords replaced it in the sidecar they share.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

@@ -361,6 +361,37 @@ def test_a_save_that_makes_a_shared_sidecar_marks_the_raw_too(
     assert window._tree.leaf_for(raw).text(COL_TYPE) == "dng+xmp"  # noqa: SLF001
 
 
+def test_save_selected_writes_an_edit_for_both_files_of_a_pair(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The JPEG, written last into the shared sidecar, put the model's title over the typed one."""
+    raw, jpeg = _jpeg(tmp_path / "IMG.dng"), _jpeg(tmp_path / "IMG.jpg")
+    _stub_reads(monkeypatch, keywords=[])
+    _stub_save_helper(monkeypatch)
+    titles: dict[str, object] = {}
+
+    def fake_write(path: Path, *_a: object, **kwargs: object) -> bool:
+        titles[path.name] = kwargs["title"]
+        return True
+
+    monkeypatch.setattr(metadata.photo_write, "write_metadata", fake_write)
+    window.library.extensions.setText("jpg,dng")
+    window.library.add_inputs([tmp_path])
+    for path in (raw, jpeg):
+        item = window._items[str(path)]  # noqa: SLF001
+        item.proposal, item.title = ProposalSnapshot(title="Heron"), "Heron"
+    window._items[str(raw)].title = "Egret"  # noqa: SLF001
+    _select(window, window._tree.leaf_for(jpeg))  # noqa: SLF001
+
+    window.runs.saves.save_selected()
+    _drain_save(window)
+
+    assert titles == {"IMG.dng": "Egret", "IMG.jpg": "Egret"}
+    assert window._detail._title.text() == "Egret"  # noqa: SLF001
+
+
 def test_save_marks_failed_when_write_raises(
     window: gui.MainWindow,
     tmp_path: Path,

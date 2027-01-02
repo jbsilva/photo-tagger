@@ -1,5 +1,6 @@
 """What a save writes for each photo, and how its result folds back into the list."""
 
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 lazy from collections.abc import Callable, Iterable, Mapping
 lazy from pathlib import Path
@@ -52,6 +53,7 @@ from photo_tagger.metadata.write_plan import (
     existing_sidecar,
     parse_sidecar_overrides,
     plan_writes,
+    same_stem,
     write_target,
 )
 from photo_tagger.models import KeywordSet
@@ -718,6 +720,97 @@ def save_options_for(item: PhotoItem, options: SaveOptions) -> SaveOptions:
         write_description=options.write_description and FIELD_DESCRIPTION in edited,
         write_keywords=options.write_keywords and FIELD_KEYWORDS in edited,
     )
+
+
+def carry_edits_to_pairs(items: Iterable[PhotoItem], options: SaveOptions) -> list[PhotoItem]:
+    """
+    Give what was edited by hand on one photo to the others of *items* that write its sidecar.
+
+    A RAW and its JPEG write one IMG.xmp, one after the other. The model's title for the second then
+    replaced the one typed on the first, and a keyword deleted there came back. Return the photos
+    that took an edit.
+    """
+    by_name: defaultdict[tuple[Path, str], list[PhotoItem]] = defaultdict(list)
+    for item in items:
+        by_name[item.path.parent, item.path.stem.casefold()].append(item)
+    wanted = {
+        name
+        for name, write in (
+            (FIELD_TITLE, options.write_title),
+            (FIELD_DESCRIPTION, options.write_description),
+            (FIELD_KEYWORDS, options.write_keywords),
+        )
+        if write
+    }
+    changed: list[PhotoItem] = []
+    for group in by_name.values():
+        # The disk is asked last: the window waits for this, and a network share is slow.
+        if len(group) > 1 and any(_has_edit_to_carry(group, name) for name in wanted):
+            for sharing in _by_sidecar(group, options):
+                changed += _carry_edits_within(sharing, wanted)
+    return changed
+
+
+def _has_edit_to_carry(group: list[PhotoItem], name: str) -> bool:
+    """Say whether a photo of *group* was edited in the field *name*, and another differs."""
+    return len({_text_of(item, name) for item in group}) > 1 and any(
+        name in item.edited_fields | item.fields_changed_by_hand for item in group
+    )
+
+
+def _by_sidecar(group: list[PhotoItem], options: SaveOptions) -> list[list[PhotoItem]]:
+    """Split the photos of one name by the sidecar a save with *options* writes, if it does."""
+    found: list[tuple[Path, list[PhotoItem]]] = []
+    for item in group:
+        target = next((t.path for t in save_targets(options, item.path) if t.use_sidecar), None)
+        if target is None:
+            continue
+        for sidecar, sharing in found:
+            if target == sidecar or (
+                target.name.casefold() == sidecar.name.casefold()
+                and same_stem(item.path, sharing[0].path)
+            ):
+                sharing.append(item)
+                break
+        else:
+            found.append((target, [item]))
+    return [sharing for _sidecar, sharing in found]
+
+
+def _carry_edits_within(group: list[PhotoItem], wanted: set[str]) -> list[PhotoItem]:
+    """Do :func:`carry_edits_to_pairs` for the photos of one sidecar."""
+    changed: list[PhotoItem] = []
+    for name in sorted(wanted):
+        # An edit that no save wrote yet is the newest. Without one, a save wrote it before.
+        edited = [item for item in group if name in item.edited_fields] or [
+            item for item in group if name in item.fields_changed_by_hand
+        ]
+        if not edited or any(_text_of(item, name) != _text_of(edited[0], name) for item in edited):
+            continue  # Both were edited, each its own way: neither may replace the other.
+        for item in group:
+            if item.has_proposal and _text_of(item, name) != _text_of(edited[0], name):
+                _take_edit(item, name, edited[0])
+                if not any(item is taken for taken in changed):
+                    changed.append(item)
+    return changed
+
+
+def _text_of(item: PhotoItem, name: str) -> str | tuple[str, ...]:
+    """Return what *item*'s draft holds in the field *name*."""
+    texts = {FIELD_TITLE: item.title, FIELD_DESCRIPTION: item.description}
+    return texts[name] if name in texts else tuple(item.keywords)
+
+
+def _take_edit(item: PhotoItem, name: str, source: PhotoItem) -> None:
+    """Put the text that *source* holds in the field *name* on *item*, as an edit of its own."""
+    if name == FIELD_TITLE:
+        item.title = source.title
+    elif name == FIELD_DESCRIPTION:
+        item.description = source.description
+    else:
+        item.keywords = list(source.keywords)
+    item.edited_fields.add(name)
+    item.edit_revision += 1
 
 
 def save_changes(

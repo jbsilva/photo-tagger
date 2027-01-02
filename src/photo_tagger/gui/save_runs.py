@@ -18,13 +18,14 @@ from PySide6.QtCore import QObject, Signal
 
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.workers import SaveWorker
-from photo_tagger.gui_state.items import PhotoItem, mark_working
+from photo_tagger.gui_state.items import PhotoItem, mark_working, recheck_foreign_terms
 from photo_tagger.gui_state.runs import save_tally, video_sidecar_note
 from photo_tagger.gui_state.saving import (
     SaveJob,
     SaveOptions,
     apply_write_result,
     build_save_job,
+    carry_edits_to_pairs,
     clear_left_in_photo,
     note_shared_sidecar,
     photos_to_save,
@@ -373,6 +374,10 @@ class SaveRuns(QObject):
             # The save a finished generation chains: part of that run.
             self._host.usage.run.save_begun(time.monotonic())
         options = self._host.save_options()
+        for item in carry_edits_to_pairs(items, options):
+            recheck_foreign_terms(item)
+            if item is self._host.current:
+                self._host.detail.show_draft(item)
         jobs = [build_save_job(item, save_options_for(item, options)) for item in items]
         self._save_jobs = {str(job.path): job for job in jobs}
         self._video_note = video_sidecar_note((job.path for job in jobs), options.sidecar_mode)
