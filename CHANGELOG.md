@@ -36,6 +36,8 @@ This file lists all notable changes to this project. The format follows the
 - An uncompressed TIFF with a rotation no longer reaches the model as scrambled rows.
 - A 32-bit TIFF with values above the 16-bit range no longer reaches the model as a white or black
   page.
+- A video whose pictures stay for seconds (a slide show, a screen recording) keeps the picture it
+  opens with in its contact sheet.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

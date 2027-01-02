@@ -31,7 +31,7 @@ from photo_tagger.video.sheet import SheetLayout, compose, encode_frame, plan_la
 # The version of how a sheet is made: the decode, the tone map, the frame choice, and the layout.
 # The file fingerprint includes it, so a release that changes any of them builds the sheet again
 # instead of replaying the answer about the old one. Bump it with each such change.
-SHEET_VERSION = 2
+SHEET_VERSION = 3
 # 128-bit BLAKE2b, as the photo cache's file hash.
 _SHEET_DIGEST_BYTES = 16
 # With the frames sent apart, each frame's long side is this share of the sheet size: 768 px of a
@@ -153,9 +153,9 @@ def _candidates(
 
     Keyframes first: each decodes alone. A keyframe seek lands at or before its time, so with
     sparse keyframes it can land in an earlier segment; when none lands inside this one, one exact
-    seek to the segment's middle decodes forward instead (slower, so only one). A clip of one frame
-    has nothing at or after that middle, and its frame sits before the first segment: when no
-    segment of the clip has a frame yet, the first frame of the clip stands in.
+    seek to the segment's middle decodes forward instead (slower, so only one). It gives the frame
+    on screen then, or the next one when an earlier segment has that frame already. When no segment
+    of the clip has a frame yet, the first frame of the clip stands in.
     """
     found: list[Candidate] = []
     for target in segment.times:
@@ -164,9 +164,10 @@ def _candidates(
             _keep(frame, frames, found)
     if not found:
         middle = segment.times[len(segment.times) // 2]
-        frame = reader.frame_at(middle, exact=True, tile_side=tile_side)
-        if frame is not None:
+        for frame in reader.frames_around(middle, tile_side=tile_side):
             _keep(frame, frames, found)
+            if found:
+                break
     if not found and not frames:
         frame = reader.frame_at(0.0, exact=False, tile_side=tile_side)
         if frame is not None:

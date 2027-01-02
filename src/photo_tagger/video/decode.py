@@ -231,9 +231,7 @@ class VideoReader:
         *exact*, decoding goes on from there to the first frame at or after *time*. *tile_side* is
         the long side of the RGB copy.
         """
-        # Rounded, not cut: a time read back from a frame's timestamp must seek to that frame,
-        # not to the one before it, which sits behind the previous keyframe.
-        target = self._origin + round(max(time, 0.0) / self._time_base)
+        target = self._timestamp(time)
         if self._silent_from is not None and target >= self._silent_from:
             return None
         try:
@@ -244,6 +242,38 @@ class VideoReader:
         except _TooDamagedError:
             logger.debug("video_stretch_too_damaged", file=self._path.name, time=time)
         return None
+
+    def frames_around(self, time: float, *, tile_side: int) -> Iterator[DecodedFrame]:
+        """
+        Yield the frame on screen at *time* seconds, then the first one after it.
+
+        A slide of a screen recording can stay for 20 s, and :meth:`frame_at` passes over it to the
+        next. Either one is missing past an end of the clip or in a damaged stretch.
+        """
+        target = self._timestamp(time)
+        if self._silent_from is not None and target >= self._silent_from:
+            return
+        shown = after = None
+        try:
+            for frame in self._frames_from(target):
+                if frame.pts is not None and frame.pts > target:
+                    after = frame
+                    break
+                shown = frame
+        except _TooDamagedError:
+            logger.debug("video_stretch_too_damaged", file=self._path.name, time=time)
+            # The reading stopped on its way: an earlier frame is not known to be still on screen.
+            if shown is not None and shown.pts != target:
+                shown = None
+        for frame in (shown, after):
+            if frame is not None:
+                yield self._arrays(frame, tile_side)
+
+    def _timestamp(self, time: float) -> int:
+        """Return *time* seconds in stream units, counted from the first frame."""
+        # Rounded, not cut: a time read back from a frame's timestamp must seek to that frame,
+        # not to the one before it, which sits behind the previous keyframe.
+        return self._origin + round(max(time, 0.0) / self._time_base)
 
     def _frames_from(self, target: int) -> Iterator[av.video.frame.VideoFrame]:
         """

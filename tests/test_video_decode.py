@@ -571,3 +571,50 @@ def test_a_relative_name_with_a_colon_is_a_file_not_a_protocol(
     monkeypatch.chdir(tmp_path)
 
     assert probe(Path("a:b.mp4")).codec == "h264"
+
+
+def _slides(target: Path, *seconds: int) -> Path:
+    """Write a clip with one frame at each of *seconds*, each of another pattern of squares."""
+    av = pytest.importorskip("av")
+    with closing(av.open(str(target), "w")) as container:
+        stream = container.add_stream("mpeg4", rate=1)
+        context = stream.codec_context
+        context.width, context.height, context.pix_fmt = 320, 240, "yuv420p"
+        for second in seconds:
+            squares = np.random.default_rng(second).integers(40, 220, (6, 8, 1), dtype=np.uint8)
+            picture = np.repeat(squares.repeat(40, axis=0).repeat(40, axis=1), 3, axis=2)
+            frame = av.VideoFrame.from_ndarray(picture, format="rgb24")
+            frame.pts, frame.time_base = second, Fraction(1)
+            container.mux(stream.encode(frame))
+        container.mux(stream.encode(None))
+    return target
+
+
+@pytest.mark.parametrize("suffix", [".mp4", ".mkv"])
+def test_a_clip_of_slides_keeps_the_one_it_opens_with(tmp_path: Path, suffix: str) -> None:
+    """Each look asked for the first frame after its time, so the slide on screen was passed by."""
+    clip = _slides(tmp_path / f"talk{suffix}", 0, 20, 40)
+
+    assert prepare_video_for_agent(clip).times == pytest.approx((0.0, 20.0, 40.0))
+
+
+def test_the_frames_around_a_time_are_the_one_on_screen_and_the_next(tmp_path: Path) -> None:
+    """The next one stands in where another look has the one on screen already."""
+    clip = _slides(tmp_path / "talk.mp4", 0, 20)
+    with open_video(clip) as reader:
+        times = [
+            [frame.time for frame in reader.frames_around(time, tile_side=80)]
+            for time in (0.0, 5.0, 20.0)
+        ]
+    assert times == [[0.0, 20.0], [0.0, 20.0], [20.0]]
+
+
+def test_a_frame_from_before_a_damaged_stretch_is_not_the_one_on_screen(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reading gave up on its way to 1.8 s, and the last healthy frame stood in for it."""
+    monkeypatch.setattr("photo_tagger.video.decode._MAX_REFUSED", 2)
+    clip = _damaged(VIDEOS / "landscape.mp4", tmp_path / "glitch.mp4", start=0.4, end=0.6)
+    with open_video(clip) as reader:
+        assert list(reader.frames_around(1.8, tile_side=80)) == []
