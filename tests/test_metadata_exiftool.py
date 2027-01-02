@@ -2629,6 +2629,40 @@ def _flat_tags(path: Path) -> dict[str, object]:
     return dict(tags)
 
 
+def test_a_set_tag_without_its_namespace_wins_over_the_credit(tmp_path: Path) -> None:
+    """--copyright won over XMP:Rights, and Creator ended up with both names."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    fields = ExtraFields(
+        artist="Bob",
+        notice="(c) Bob",
+        tags={"XMP:Rights": "Mine", "Creator": "Ada"},
+    )
+    extra = fields.resolve({})
+    results = [
+        write_metadata(photo, KeywordSet(), extra=extra, backup=False, use_sidecar=False)
+        for _ in range(2)
+    ]
+
+    found = _flat_tags(photo)
+    assert (found["XMP:Rights"], found["XMP:Creator"]) == ("Mine", "Ada")
+    # A tag with no group cannot be looked up in a read, so each save writes it.
+    assert results == [WriteResult.WRITTEN, WriteResult.WRITTEN]
+
+
+@pytest.mark.parametrize("tag", ["XMP:Rights", "XMP:XMP-dc:Rights"])
+def test_a_set_tag_that_won_over_the_credit_is_written_once(tmp_path: Path, tag: str) -> None:
+    """With both values sent, they fought and each save wrote the file again."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    extra = ExtraFields(notice="(c) Bob", tags={tag: "Mine"}).resolve({})
+    results = [
+        write_metadata(photo, KeywordSet(), extra=extra, backup=False, use_sidecar=False)
+        for _ in range(2)
+    ]
+
+    assert results == [WriteResult.WRITTEN, WriteResult.UNCHANGED]
+    assert _flat_tags(photo)["XMP:Rights"] == "Mine"
+
+
 def test_set_writes_the_tags_it_names_and_leaves_every_other_alone(tmp_path: Path) -> None:
     """`photo-tagger set` with the real tool: only the named tags and the save's own stamp move."""
     from photo_tagger.cli import app as cli_app  # noqa: PLC0415 - the CLI only for this test

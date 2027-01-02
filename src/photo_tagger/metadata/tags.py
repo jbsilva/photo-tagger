@@ -218,9 +218,6 @@ UNWRITABLE_GROUPS: frozendict[str, frozenset[str]] = frozendict(
     },
 )
 
-# EXIF's family-1 group names, which a --set may use instead of EXIF itself.
-EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
-
 # IPTC's byte limit per text dataset of the application record (IIM 4.2), by ExifTool's name.
 # ExifTool cuts a longer value itself, but not on a character boundary, so what it writes never
 # reads back as what was sent and the file would be rewritten on every save. photo-tagger cuts

@@ -12,16 +12,15 @@ lazy from pathlib import Path
 from loguru import logger
 
 from photo_tagger.config import (
-    LANG_DEFAULT,
     TAG_GPS_POSITION,
     TAG_IPTC_KEYWORDS,
     TAG_XMP_HIERARCHICAL_SUBJECT,
 )
+from photo_tagger.fields import names_tag, tag_family, tag_spelling, without_lang_default
 from photo_tagger.keywords import fold_key
 from photo_tagger.metadata.tags import (
     BINARY_MARKER,
     DESCRIPTION_FIELD,
-    EXIF_FAMILY_ONE,
     IMAGE_DATA_HASH_KEY,
     IPTC_CHARSET_TAG,
     IPTC_DIGEST_NEW,
@@ -480,18 +479,6 @@ def parse_exif_datetime(raw: str) -> datetime | None:
         return None
 
 
-def _tag_family(tag: str) -> str:
-    """
-    Return the family-0 group a tag name starts with, upper-cased.
-
-    ``XMP-dc:Title`` is XMP, ``EXIF:IFD0:Copyright`` and ``IFD0:Copyright`` are EXIF, and a tag with
-    no group has none.
-    """
-    group, _sep, _name = tag.rpartition(":")
-    first = group.split(":", 1)[0].split("-", 1)[0].upper()
-    return "EXIF" if first in EXIF_FAMILY_ONE else first
-
-
 def _lookup(lowered: Mapping[str, Any], tag: str) -> Any:  # noqa: ANN401 - a JSON value.
     """
     Find *tag* in a block whose keys are lower case, as a read reports it.
@@ -501,7 +488,7 @@ def _lookup(lowered: Mapping[str, Any], tag: str) -> Any:  # noqa: ANN401 - a JS
     is ``MakerNotes:OwnerName``) matches the first non-blank tag of that name.
     """
     group, _sep, name = tag.rpartition(":")
-    family = _tag_family(tag).lower()
+    family = tag_family(tag).lower()
     if group and family in READ_FAMILIES:
         return lowered.get(f"{family}:{name.lower()}")
     suffix = f":{name.lower()}"
@@ -542,7 +529,7 @@ def field_values(blocks: list[dict[str, Any]], tags: Sequence[str]) -> FieldSour
 
 def sidecar_writable[V](tags: Mapping[str, V]) -> dict[str, V]:
     """Keep the extra tags an XMP sidecar can actually carry."""
-    return {tag: value for tag, value in tags.items() if _tag_family(tag) in SIDECAR_FAMILIES}
+    return {tag: value for tag, value in tags.items() if tag_family(tag) in SIDECAR_FAMILIES}
 
 
 def sidecar_can_hold(tags: Mapping[str, str]) -> bool:
@@ -592,12 +579,13 @@ def build_write_payload(
             _set_field(payload, spec, value, use_sidecar=use_sidecar)
     if extra:
         named = sidecar_writable(extra) if use_sidecar else dict(extra)
-        # A hand-named tag replaces the generated one it reads back as, whatever its spelling:
-        # "xmp-dc:title" against "XMP-dc:Title-x-default". With both kept, the two values fought
-        # and the file was rewritten on every run.
-        overridden = {_same_tag_key(tag) for tag in named}
+        # A hand-named tag replaces the generated one it names, whatever its spelling:
+        # "xmp-dc:title" or "Title" against "XMP-dc:Title-x-default". With both kept, the two values
+        # fought and the file was rewritten on every run.
         payload = {
-            tag: value for tag, value in payload.items() if _same_tag_key(tag) not in overridden
+            tag: value
+            for tag, value in payload.items()
+            if not any(names_tag(by_hand, tag) for by_hand in named)
         }
         payload.update(one_spelling_each(named))
     return payload
@@ -612,26 +600,14 @@ def one_spelling_each[V](tags: Mapping[str, V]) -> dict[str, V]:
     is compared: two namespaces that read back as one key (XMP-dc:Rights, XMP-other:Rights) are
     two tags.
     """
-    unique = {_without_lang_default(tag).casefold(): (tag, value) for tag, value in tags.items()}
+    unique = {tag_spelling(tag): (tag, value) for tag, value in tags.items()}
     return dict(unique.values())
-
-
-def _same_tag_key(tag: str) -> str:
-    """Key two spellings of one tag alike: the read key when known, else the name, casefolded."""
-    return (_read_key(tag) or _without_lang_default(tag)).casefold()
-
-
-def _without_lang_default(tag: str) -> str:
-    """Drop the default-language suffix in any case: ExifTool reads ``-X-Default`` the same."""
-    if tag.casefold().endswith(LANG_DEFAULT.casefold()):
-        return tag[: -len(LANG_DEFAULT)]
-    return tag
 
 
 def writable_in(target: Path, tags: Mapping[str, str | list[str]]) -> dict[str, str | list[str]]:
     """Keep the tags *target*'s file type can hold."""
     unwritable = UNWRITABLE_GROUPS.get(target.suffix.lower(), frozenset())
-    return {tag: value for tag, value in tags.items() if _tag_family(tag) not in unwritable}
+    return {tag: value for tag, value in tags.items() if tag_family(tag) not in unwritable}
 
 
 def _fit_bytes(text: str, limit: int) -> str:
@@ -647,7 +623,7 @@ def fit_iptc(payload: Mapping[str, str | list[str]]) -> dict[str, str | list[str
             fitted[tag] = value  # a number carried over from the file, never too long
             continue
         name = tag.rpartition(":")[2].casefold()
-        limit = IPTC_LIMITS_BY_NAME.get(name) if _tag_family(tag) == "IPTC" else None
+        limit = IPTC_LIMITS_BY_NAME.get(name) if tag_family(tag) == "IPTC" else None
         if limit is None:
             fitted[tag] = value
         elif isinstance(value, list):
@@ -760,7 +736,7 @@ def iptc_recoding(
     iptc_values = [
         *(value if isinstance(value, list) else [value])
         for tag, value in pending.items()
-        if _tag_family(tag) == "IPTC"
+        if tag_family(tag) == "IPTC"
     ]
     if all(str(item).isascii() for item in iptc_values):
         return {}
@@ -826,7 +802,7 @@ def iptc_digest_refresh(
     """
     if current is None:
         return {}
-    iptc = [tag for tag in pending if _tag_family(tag) == "IPTC"]
+    iptc = [tag for tag in pending if tag_family(tag) == "IPTC"]
     written = {key.casefold() for tag in payload if (key := _read_key(tag))}
     name = TAG_IPTC_DIGEST.rpartition(":")[2].casefold()
     if (
@@ -885,8 +861,8 @@ def _read_key(tag: str) -> str | None:
     The default-language spelling reads back without its suffix: ``XMP-dc:Title-x-default`` is
     ``XMP:Title``.
     """
-    _group, _sep, name = _without_lang_default(tag).rpartition(":")
-    family = READ_GROUPS.get(_tag_family(tag))
+    _group, _sep, name = without_lang_default(tag).rpartition(":")
+    family = READ_GROUPS.get(tag_family(tag))
     return f"{family}:{name}" if family and name else None
 
 
@@ -1028,8 +1004,8 @@ def read_list(payload: Mapping[str, str | list[str]]) -> list[str]:
     option name (such as ``restore_original``) as a CLI flag during the read pass.
     """
     # A read names a lang-alt tag without its language: "XMP-dc:Title-x-default" finds nothing.
-    tags = [_without_lang_default(tag) for tag in payload if _read_key(tag) is not None]
-    if any(_tag_family(tag) == "IPTC" for tag in tags):
+    tags = [without_lang_default(tag) for tag in payload if _read_key(tag) is not None]
+    if any(tag_family(tag) == "IPTC" for tag in tags):
         tags.extend(("IPTC:all", TAG_IPTC_DIGEST, TAG_CURRENT_IPTC_DIGEST))
     return tags
 

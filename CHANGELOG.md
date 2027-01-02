@@ -25,6 +25,8 @@ This file lists all notable changes to this project. The format follows the
 - A JPEG or HEIF that makes the sidecar it shares with a RAW no longer hides the RAW's own keywords,
   title, rating, and notice when the run leaves the RAW out (`--ext`, `--skip-tagged`), or when the
   two names differ in case.
+- `--set` wins over `--copyright`, `--artist`, and the generated title also when the tag has no
+  group or only its family: `--set XMP:Rights=...` and `--set Title=...`.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

@@ -77,6 +77,65 @@ COPYRIGHT_READ_TAGS: tuple[str, ...] = (
 ARTIST_READ_TAGS: tuple[str, ...] = (TAG_EXIF_ARTIST, READ_XMP_CREATOR, TAG_IPTC_BY_LINE)
 
 
+# EXIF's family-1 group names, which a --set may use instead of EXIF itself.
+_EXIF_FAMILY_ONE = frozenset({"IFD0", "IFD1", "EXIFIFD", "GPS", "INTEROPIFD", "SUBIFD"})
+
+
+def tag_family(tag: str) -> str:
+    """
+    Return the family-0 group a tag name starts with, upper-cased.
+
+    ``XMP-dc:Title`` is XMP, ``EXIF:IFD0:Copyright`` and ``IFD0:Copyright`` are EXIF, and a tag with
+    no group has none.
+    """
+    group, _sep, _name = tag.rpartition(":")
+    first = group.split(":", 1)[0].split("-", 1)[0].upper()
+    return "EXIF" if first in _EXIF_FAMILY_ONE else first
+
+
+def without_lang_default(tag: str) -> str:
+    """Drop the default-language suffix in any case: ExifTool reads ``-X-Default`` the same."""
+    if tag.casefold().endswith(LANG_DEFAULT.casefold()):
+        return tag[: -len(LANG_DEFAULT)]
+    return tag
+
+
+# A group inside a family that holds the same tags as the family's own name.
+# cspell:ignore iptcapplication - ExifTool's group, in lower case
+_MAIN_GROUPS: frozendict[str, str] = frozendict({"ifd0": "exif", "iptcapplication": "iptc"})
+
+
+def tag_spelling(tag: str) -> tuple[str, str]:
+    """
+    Return the group and the name of *tag*, the same for every full spelling of one tag.
+
+    Examples:
+        >>> tag_spelling("XMP:XMP-dc:Rights-x-default"), tag_spelling("IFD0:Artist")
+        (('xmp-dc', 'rights'), ('exif', 'artist'))
+    """
+    groups, _sep, name = without_lang_default(tag).casefold().rpartition(":")
+    group = groups.rpartition(":")[2]
+    return _MAIN_GROUPS.get(group, group), name
+
+
+def names_tag(by_hand: str, generated: str) -> bool:
+    """
+    Say whether the tag a person typed as *by_hand* is where ExifTool keeps *generated*.
+
+    ExifTool takes a tag with its namespace, with its family alone, or with no group at all. Two
+    namespaces stay two tags, and so do the photo's own EXIF and its thumbnail's (IFD1).
+
+    Examples:
+        >>> [names_tag(tag, "XMP-dc:Rights") for tag in ("Rights", "xmp:rights", "XMP-dc:Rights")]
+        [True, True, True]
+        >>> [names_tag(tag, "XMP-dc:Rights") for tag in ("XMP-plus:Rights", "EXIF:Rights")]
+        [False, False]
+    """
+    group, name = tag_spelling(by_hand)
+    its_group, its_name = tag_spelling(generated)
+    return name == its_name and group in {"", its_group, tag_family(generated).casefold()}
+
+
 @dataclass(slots=True, frozen=True)
 class FieldSpec:
     """One line of the ``show`` report: a label, and the tags that may carry it, best first."""
@@ -213,6 +272,11 @@ class ExtraFields:
             artist = "" if keep_creator else (self.artist or "")
             missing = skipped if skipped is not None else []
             payload |= self._notice_tags(values, artist=artist, photo=photo, skipped=missing)
+        payload = {
+            tag: value
+            for tag, value in payload.items()
+            if not any(names_tag(by_hand, tag) for by_hand in self.tags)
+        }
         for tag, value in self.tags.items():
             lowered = tag.casefold()
             for existing_tag in [k for k in payload if k.casefold() == lowered]:

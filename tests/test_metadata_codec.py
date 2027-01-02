@@ -552,12 +552,12 @@ def test_changed_payload_writes_a_set_tag_that_is_no_copy() -> None:
 
 def test_tag_family_knows_multi_group_and_family_one_names() -> None:
     """EXIF:IFD0:Copyright and IFD0:Copyright are EXIF, so a GIF drops them before comparing."""
-    from photo_tagger.metadata.codec import _tag_family  # noqa: PLC0415
+    from photo_tagger.fields import tag_family  # noqa: PLC0415
 
-    assert _tag_family("EXIF:IFD0:Copyright") == "EXIF"
-    assert _tag_family("IFD0:Copyright") == "EXIF"
-    assert _tag_family("XMP-dc:Title") == "XMP"
-    assert _tag_family("Artist") == ""
+    assert tag_family("EXIF:IFD0:Copyright") == "EXIF"
+    assert tag_family("IFD0:Copyright") == "EXIF"
+    assert tag_family("XMP-dc:Title") == "XMP"
+    assert tag_family("Artist") == ""
 
 
 def test_iptc_recoding_fits_special_instructions_to_its_limit() -> None:
@@ -1048,3 +1048,68 @@ def test_escaped_for_arguments_keeps_the_options_already_there() -> None:
     out = escaped_for_arguments({"tags": tags, "params": ["-overwrite_original"]})
     assert out["params"] == ["-overwrite_original", "-E"]
     assert escaped_for_arguments({"tags": tags})["params"] == ["-E"]
+
+
+@pytest.mark.parametrize(
+    "by_hand",
+    ["Title", "XMP:Title", "xmp-dc:title", "XMP-dc:Title-x-default", "XMP:XMP-dc:Title"],
+)
+def test_a_title_set_by_hand_replaces_the_generated_one(by_hand: str) -> None:
+    """With no group, or its family alone, the tag went beside the model's title and lost to it."""
+    payload = build_write_payload(
+        KeywordSet(),
+        None,
+        "The model's",
+        use_sidecar=True,
+        extra={by_hand: "Mine"},
+    )
+    assert payload == {by_hand: "Mine"}
+
+
+@pytest.mark.parametrize(
+    ("by_hand", "generated"),
+    [
+        ("XMP-pdf:Title", "XMP-dc:Title-x-default"),
+        ("IFD1:ImageDescription", "EXIF:ImageDescription"),
+        ("EXIF:IFD1:ImageDescription", "EXIF:ImageDescription"),
+    ],
+)
+def test_a_tag_of_the_same_name_elsewhere_keeps_the_generated_one(
+    by_hand: str,
+    generated: str,
+) -> None:
+    """A PDF title or a thumbnail's caption is another tag, and it dropped the photo's own."""
+    payload = build_write_payload(
+        KeywordSet(),
+        "A heron",
+        "Heron",
+        use_sidecar=False,
+        extra={by_hand: "Mine"},
+    )
+    assert payload[by_hand] == "Mine"
+    assert generated in payload
+
+
+@pytest.mark.parametrize(
+    "by_hand",
+    ["IFD0:ImageDescription", "EXIF:IFD0:ImageDescription", "ImageDescription"],
+)
+def test_the_main_image_by_its_own_group_replaces_the_generated_one(by_hand: str) -> None:
+    """IFD0 is where ExifTool keeps EXIF:ImageDescription, so the two fought."""
+    payload = build_write_payload(
+        KeywordSet(),
+        "A heron",
+        None,
+        use_sidecar=False,
+        extra={by_hand: "Mine"},
+    )
+    assert "EXIF:ImageDescription" not in payload
+
+
+def test_one_tag_with_and_without_its_family_is_one_tag() -> None:
+    """XMP:XMP-dc:Rights is ExifTool's full name for XMP-dc:Rights."""
+    from photo_tagger.metadata.codec import one_spelling_each  # noqa: PLC0415
+
+    tags = {"XMP-dc:Rights-x-default": "(c) Bob", "XMP:XMP-dc:Rights": "Mine"}
+
+    assert one_spelling_each(tags) == {"XMP:XMP-dc:Rights": "Mine"}

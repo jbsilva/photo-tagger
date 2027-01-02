@@ -365,3 +365,30 @@ def test_parse_assignment_refuses_numbered_and_misc_exiftool_options(item: str) 
     """Numbered ExifTool options (-if0, -execute1) and non-tag flags must be refused."""
     with pytest.raises(FieldError, match="not metadata"):
         parse_assignment(item)
+
+
+@pytest.mark.parametrize("by_hand", ["Rights", "XMP:Rights", "XMP-dc:Rights"])
+def test_rights_set_by_hand_replace_the_notice(by_hand: str) -> None:
+    """Spelled with its family alone, the tag lost to --copyright and the run said it wrote it."""
+    resolved = ExtraFields(notice="(c) Ada", tags={by_hand: "Mine"}).resolve({})
+    assert resolved == {
+        TAG_EXIF_COPYRIGHT: "(c) Ada",
+        TAG_IPTC_COPYRIGHT_NOTICE: "(c) Ada",
+        by_hand: "Mine",
+    }
+
+
+def test_rights_of_another_namespace_stay_beside_the_notice() -> None:
+    """Two namespaces are two tags, and two tags typed by hand are both kept."""
+    tags = {"XMP-plus:Rights": "A", "XMP:Rights": "B"}
+    resolved = ExtraFields(notice="(c) Ada", tags=tags).resolve({})
+    assert resolved.keys() & {"XMP-plus:Rights", "XMP:Rights"} == tags.keys()
+    only = ExtraFields(notice="(c) Ada", tags={"XMP-plus:Rights": "A"}).resolve({})
+    assert only[TAG_XMP_RIGHTS] == "(c) Ada"
+
+
+def test_an_artist_set_in_ifd0_replaces_the_generated_one() -> None:
+    """IFD0 is where ExifTool keeps EXIF:Artist."""
+    resolved = ExtraFields(artist="Bob", tags={"IFD0:Artist": "Ada"}).resolve({})
+    assert TAG_EXIF_ARTIST not in resolved
+    assert resolved[TAG_XMP_CREATOR] == "Bob"
