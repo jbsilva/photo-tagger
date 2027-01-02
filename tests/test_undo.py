@@ -641,6 +641,22 @@ def test_undo_removes_run_created_backup_for_new_shared_sidecar(tmp_path: Path) 
     assert not run_backup.exists()
 
 
+def test_undo_does_not_restore_the_run_s_own_first_write(tmp_path: Path) -> None:
+    """The first copy failed (a full disk), and the next one holds what the run wrote first."""
+    photo = tmp_path / "a.jpg"
+    photo.write_text("first write")
+    first = _record_for(photo, created=False, backup=None)
+    backup = tmp_path / ("a.jpg" + BACKUP_SUFFIX)
+    backup.write_text("first write")
+    photo.write_text("second write (longer)")
+    second = _record_for(photo, created=False, backup=backup)
+
+    results = undo_run([first, second])
+
+    assert [result.action for result in results] == [NO_BACKUP]
+    assert photo.read_text() == "second write (longer)"
+
+
 def test_undo_refuses_a_symlink_by_the_mode_it_already_read(tmp_path: Path) -> None:
     """The symlink check uses the lstat it compares with, so no second look can be raced."""
     real = tmp_path / "real.xmp"

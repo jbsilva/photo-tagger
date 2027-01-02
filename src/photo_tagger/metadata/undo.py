@@ -683,10 +683,11 @@ def _blocked(
 
 @dataclass(slots=True, frozen=True)
 class _UndoStep:
-    """One collapsed target to revert, tracking whether a run-created backup must also go."""
+    """One collapsed target to revert."""
 
     record: WriteRecord
-    remove_run_backup: bool = False
+    # A later write of a file the run created: its backup is the run's own, and must go too.
+    backed_up: WriteRecord | None = None
 
 
 def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
@@ -697,21 +698,23 @@ def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
     one journal. Taking ``created`` and ``backup`` from the earliest record and ``size``/``mtime``
     from the latest restores the pre-run state in a single step instead of failing on the second
     record after the backup was already consumed. When the first write created the file and a later
-    write in the same run backed it up, ``remove_run_backup`` marks that run-owned ``*_original``
-    for removal too so no orphan backup is left behind (while a stale backup recorded on a single
-    created entry stays untouched).
+    write in the same run backed it up, ``backed_up`` marks that run-owned ``*_original`` for
+    removal too so no orphan backup is left behind (while a stale backup recorded on a single
+    created entry stays untouched). Otherwise a later backup is no help: it holds the run's own
+    first write, which had none (a full disk, say).
     """
     earliest: dict[str, WriteRecord] = {}
     latest: dict[str, WriteRecord] = {}
-    later_backup: dict[str, str] = {}
+    later_backup: dict[str, WriteRecord] = {}
     order: list[str] = []
     for record in records:
-        if record.target not in earliest:
-            earliest[record.target] = record
-        elif record.backup and record.target not in later_backup:
-            later_backup[record.target] = record.backup
-        latest[record.target] = record
-        order.append(record.target)
+        target = record.target
+        if target not in earliest:
+            earliest[target] = record
+        elif record.backup and target not in later_backup:
+            later_backup[target] = record
+        latest[target] = record
+        order.append(target)
     collapsed: list[_UndoStep] = []
     seen: set[str] = set()
     for target in reversed(order):
@@ -720,18 +723,19 @@ def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
         seen.add(target)
         first = earliest[target]
         last = latest[target]
-        run_created_backup = first.created and not first.backup and target in later_backup
         collapsed.append(
             _UndoStep(
                 record=WriteRecord(
                     image=last.image,
                     target=target,
                     created=first.created,
-                    backup=first.backup or later_backup.get(target),
+                    backup=first.backup,
                     size=last.size,
                     mtime=last.mtime,
                 ),
-                remove_run_backup=run_created_backup,
+                backed_up=(
+                    later_backup.get(target) if first.created and not first.backup else None
+                ),
             ),
         )
     return collapsed
@@ -742,14 +746,14 @@ def _apply_undo(
     backup: Path | None,
     *,
     delete_target: bool = False,
-    remove_run_backup: bool = False,
+    run_backup: Path | None = None,
 ) -> UndoResult:
-    """Delete a file the run created (and any run-owned backup), or restore *backup* over it."""
+    """Delete a file the run created (and its *run_backup*), or restore *backup* over it."""
     try:
         if delete_target or backup is None:
             target.unlink()
-            if remove_run_backup and backup is not None:
-                backup.unlink(missing_ok=True)
+            if run_backup is not None:
+                run_backup.unlink(missing_ok=True)
             return UndoResult(target, DELETED)
         # In place, then drop the backup: the target keeps its inode, symlink, hard links, and
         # Finder tags. A failure leaves the backup there, so undo can be run again.
@@ -766,28 +770,27 @@ def _undo_one(
     *,
     force: bool,
     dry_run: bool,
-    remove_run_backup: bool = False,
+    backed_up: WriteRecord | None = None,
 ) -> UndoResult:
     """
     Put one recorded write back, or explain why it was left alone.
 
     A file the run *created* is deleted rather than restored, even if some ``*_original`` sits next
-    to it: "no sidecar" is what was there before. Only when *remove_run_backup* is True (a later
-    write in the same run backed up the file this run created) is that backup deleted too; any
+    to it: "no sidecar" is what was there before. Only the backup of
+    *backed_up* (a later write in the same run, of the file this run created) is deleted too; any
     stale pre-existing backup is left untouched.
     """
     target = Path(record.target)
-    run_backup = _existing_backup(record)
-    restore_backup = None if record.created else run_backup
+    restore_backup = None if record.created else _existing_backup(record)
     if (blocked := _blocked(record, target, restore_backup, force=force)) is not None:
         return blocked
     if dry_run:
         return UndoResult(target, DELETED if record.created else RESTORED, "dry run")
     return _apply_undo(
         target,
-        run_backup,
+        restore_backup,
         delete_target=record.created,
-        remove_run_backup=remove_run_backup,
+        run_backup=_existing_backup(backed_up) if backed_up is not None else None,
     )
 
 
@@ -808,14 +811,13 @@ def undo_run(
     steps = _collapse_records(records)
     results = [] if results is None else results
     for step in steps:
-        results.append(
-            _undo_one(
-                step.record,
-                force=force,
-                dry_run=dry_run,
-                remove_run_backup=step.remove_run_backup,
-            ),
+        result = _undo_one(
+            step.record,
+            force=force,
+            dry_run=dry_run,
+            backed_up=step.backed_up,
         )
+        results.append(result)
     counts: dict[str, int] = {}
     for result in results:
         counts[result.action] = counts.get(result.action, 0) + 1
