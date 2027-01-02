@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from photo_tagger import gui
+from photo_tagger.config import DEFAULT_ORGANIZE_TIMEOUT_SECONDS
 from photo_tagger.diagnostics import CheckResult
 from photo_tagger.errors import ProviderError
 from photo_tagger.gui import (
@@ -610,6 +611,21 @@ def test_a_build_asks_before_it_replaces_a_file(
     assert "curated.txt" in asked[0]
     assert dialog._job.thread is None  # noqa: SLF001
     assert curated.read_text(encoding="utf-8") == "Animal|Bird|Osprey\n"
+
+
+def test_the_request_timeout_of_the_window_reaches_the_build(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slow server needs more than the default, and the window had no way to give it."""
+    dialog, _asked = _builder_on_an_export(window, tmp_path, monkeypatch, answer="No")
+    assert dialog._organize_timeout.value() == DEFAULT_ORGANIZE_TIMEOUT_SECONDS  # noqa: SLF001
+    dialog._organize_timeout.setValue(1200)  # noqa: SLF001
+
+    dialog._start()  # noqa: SLF001
+
+    assert dialog._job.worker._request.organize_timeout == 1200  # noqa: SLF001, PLR2004
 
 
 def test_a_build_into_a_new_file_asks_nothing(

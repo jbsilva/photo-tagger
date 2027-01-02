@@ -10,7 +10,8 @@ This file lists all notable changes to this project. The format follows the
 
 - `--no-thinking` (`thinking = false` under `[inference]`) asks a reasoning model to answer without
   thinking first. The desktop app reads the setting too.
-- `vocabulary --organize-timeout` sets the timeout of one `--organize` request.
+- `vocabulary --organize-timeout`, and **Request timeout** in **Build Vocabulary**, set the timeout
+  of one organize request.
 
 ### Changed
 

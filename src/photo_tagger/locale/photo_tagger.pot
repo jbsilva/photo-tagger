@@ -1,15 +1,15 @@
 # Translations template for photo-tagger.
-# Copyright (C) 2026 Julio Batista Silva
+# Copyright (C) 2027 Julio Batista Silva
 # This file is distributed under the same license as the photo-tagger
 # project.
-# Julio Batista Silva <python@juliobs.com>, 2026.
+# Julio Batista Silva <python@juliobs.com>, 2027.
 #
 #, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: photo-tagger VERSION\n"
 "Report-Msgid-Bugs-To: python@juliobs.com\n"
-"POT-Creation-Date: 2026-12-26 01:19+0100\n"
+"POT-Creation-Date: 2027-01-02 00:28+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Julio Batista Silva <python@juliobs.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -772,6 +772,9 @@ msgid ""
 "the model."
 msgstr ""
 
+msgid "How long one request may take. Raise it if a slow server times out."
+msgstr ""
+
 msgid ""
 "How often the folder is listed. Polling behaves the same on every "
 "platform and over network shares."
@@ -1323,6 +1326,9 @@ msgid "Replace {name}? Edits made in it are lost."
 msgstr ""
 
 msgid "Report what undoing would put back, without touching anything."
+msgstr ""
+
+msgid "Request timeout"
 msgstr ""
 
 msgid "Requests at once"

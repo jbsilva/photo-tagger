@@ -20,7 +20,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photo_tagger.config import DEFAULT_RETRIES, expand_tilde
+from photo_tagger.config import (
+    DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
+    DEFAULT_RETRIES,
+    TIMEOUT_SECONDS_BOUNDS,
+    expand_tilde,
+)
 from photo_tagger.gui.common import CLOSE_LABEL, DEFAULT_VOCABULARY_FILE
 from photo_tagger.gui.threads import WorkerRunner
 from photo_tagger.gui.widgets import blurb, button_row, hint_label, path_row
@@ -207,6 +212,15 @@ class VocabularyBuilderDialog(QDialog):
             tooltip("Model requests to run at once; the list is sent in chunks."),
         )
         form.addRow(_("Requests at once"), self._organize_workers)
+        self._organize_timeout = QSpinBox()
+        self._organize_timeout.setRange(10, int(TIMEOUT_SECONDS_BOUNDS.high))
+        self._organize_timeout.setSingleStep(60)
+        self._organize_timeout.setSuffix(_(" seconds"))
+        self._organize_timeout.setValue(int(DEFAULT_ORGANIZE_TIMEOUT_SECONDS))
+        self._organize_timeout.setToolTip(
+            tooltip("How long one request may take. Raise it if a slow server times out."),
+        )
+        form.addRow(_("Request timeout"), self._organize_timeout)
         return group
 
     def _build_output_group(self) -> QGroupBox:
@@ -351,6 +365,7 @@ class VocabularyBuilderDialog(QDialog):
             flat=self._flat.isChecked(),
             report_file=report,
             organize_workers=self._organize_workers.value(),
+            organize_timeout=self._organize_timeout.value(),
             provider=connection.provider if self._organize.isChecked() else None,
             model=connection.model,
             api_base_url=connection.api_base_url,

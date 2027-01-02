@@ -25,7 +25,13 @@ from photo_tagger.cache import (
     open_cache,
     open_memory_cache,
 )
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, MediaKind, ProviderName
+from photo_tagger.config import (
+    DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
+    DEFAULT_OUTPUT_LANGUAGE,
+    DEFAULT_RETRIES,
+    MediaKind,
+    ProviderName,
+)
 from photo_tagger.discovery import skip_live_photos
 from photo_tagger.errors import MetadataReadError, PhotoTaggerError, ProviderError
 from photo_tagger.failures import classify_failure, failure_type, is_permanent_failure
@@ -880,6 +886,7 @@ class VocabularyBuildWorker(QObject):
         flat: bool = False,
         report_file: Path | None = None,
         organize_workers: int = 1,
+        organize_timeout: float = DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
         provider: ProviderName | None = None,
         model: str = "",
         api_base_url: str | None = None,
@@ -897,6 +904,7 @@ class VocabularyBuildWorker(QObject):
             flat=flat,
             report_file=report_file,
             organize_workers=organize_workers,
+            organize_timeout=organize_timeout,
             provider_name=provider,
             model_name=model,
             api_base_url=api_base_url,

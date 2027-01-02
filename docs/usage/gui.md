@@ -608,7 +608,8 @@ fields:
     alone cannot: which keywords are synonyms of each other, and what hierarchy the list must have.
     It never decides what to keep, and it never invents a keyword. It needs a reachable provider,
     and uses the one in the header. **Requests at once** (1 to 16) sets how many parts of the list
-    go to the model at the same time.
+    go to the model at the same time. **Request timeout** (600 seconds by default) sets how long one
+    of them may take. Raise it if a slow server times out.
 - **Write to** a vocabulary file, plus an optional **drop report**: a CSV naming every dropped
     keyword, its count, and the rule that cut it, which is what makes the thresholds tunable. It
     also names each place that a kept keyword has in your library but not in the file. A new build
