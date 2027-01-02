@@ -54,6 +54,45 @@ NON_RAW_EXTENSIONS = frozenset(
     },
 )
 
+# The camera RAW formats known by name, for a look through a folder: there, "everything else" would
+# take in a .txt or a .jpg_original.
+RAW_EXTENSIONS = frozenset(
+    {
+        ".3fr",
+        ".arw",
+        ".cap",
+        ".cr2",
+        ".cr3",
+        ".crw",
+        ".dcr",
+        ".dng",
+        ".eip",
+        ".erf",
+        ".fff",
+        ".gpr",
+        ".iiq",
+        ".k25",
+        ".kdc",
+        ".mef",
+        ".mos",
+        ".mrw",
+        ".nef",
+        ".nrw",
+        ".orf",
+        ".ori",
+        ".pef",
+        ".ptx",
+        ".raf",
+        ".raw",
+        ".rw2",
+        ".rwl",
+        ".sr2",
+        ".srf",
+        ".srw",
+        ".x3f",
+    },
+)
+
 # Video containers. A video is never a RAW: as an unknown suffix it went to rawpy, and an
 # IMG_1234.MOV beside IMG_1234.JPG paired with the JPEG as if the camera had shot both. Wider than
 # the formats a folder scan takes for videos, so that no video file anywhere counts as a RAW.
