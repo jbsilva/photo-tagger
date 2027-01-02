@@ -8,6 +8,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ThinkingPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -683,6 +684,64 @@ def test_request_asks_for_no_reasoning() -> None:
         _request(_stub_model(), CategoryList, "system", "prompt")
 
     assert agent.run_sync.call_args.kwargs["model_settings"]["openai_reasoning_effort"] == "none"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
+        "Unsupported value: 'reasoning_effort' does not support 'none' with this model.",
+    ],
+)
+def test_a_model_that_refuses_the_reasoning_setting_is_asked_without_it(message: str) -> None:
+    """OpenAI refuses it for gpt-4o and o3: every request failed, and so did the command."""
+    agent = MagicMock()
+    agent.run_sync.side_effect = [
+        ModelHTTPError(400, "gpt-4o", {"message": message, "param": "reasoning_effort"}),
+        MagicMock(output=CategoryList(categories=["Lighting"])),
+        MagicMock(output=OrganizedChunk(groups=[KeywordGroup(preferred="Golden Hour")])),
+    ]
+    with _no_provider(), patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
+        _, stats = organize(
+            _result("Golden Hour"),
+            provider_name="openai",
+            model_name="gpt-4o",
+            api_base_url=None,
+            api_key=None,
+        )
+
+    assert stats.categories == ["Lighting"]
+    settings = [call.kwargs["model_settings"] for call in agent.run_sync.call_args_list]
+    assert ["openai_reasoning_effort" in sent for sent in settings] == [True, False, False]
+
+
+def test_the_setting_a_model_refused_is_not_sent_with_the_correction() -> None:
+    """The second request for categories had kept the setting from before it was refused."""
+    agent = MagicMock()
+    agent.run_sync.side_effect = [
+        ModelHTTPError(400, "gpt-4o", {"message": "no", "param": "reasoning_effort"}),
+        MagicMock(output=CategoryList(categories=_FORTY_KEYWORDS)),
+        MagicMock(output=CategoryList(categories=["Lighting"])),
+    ]
+    with patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
+        assert choose_categories(_stub_model(), _FORTY_KEYWORDS) == ["Lighting"]
+
+    settings = [call.kwargs["model_settings"] for call in agent.run_sync.call_args_list]
+    assert ["openai_reasoning_effort" in sent for sent in settings] == [True, False, False]
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(400, {"message": "context length exceeded"}), (500, {"message": "reasoning parser died"})],
+)
+def test_another_refused_request_is_not_sent_again(status: int, body: object) -> None:
+    """Only the setting is a reason to ask again: any other error would come back the same."""
+    agent = MagicMock()
+    agent.run_sync.side_effect = ModelHTTPError(status, "m", body)
+
+    with patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
+        assert _request(_stub_model(), CategoryList, "system", "prompt") is None
+    assert agent.run_sync.call_count == 1
 
 
 def test_keywords_resolve_an_exact_spelling_before_a_loose_one() -> None:

@@ -35,12 +35,13 @@ the sprawl this command exists to end.
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from http import HTTPStatus
 lazy from collections.abc import Collection, Iterable, Sequence
 
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import OutputTokenLimitExceeded
+from pydantic_ai.exceptions import ModelHTTPError, OutputTokenLimitExceeded
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 
 from photo_tagger.ai import (
@@ -208,6 +209,22 @@ class _RequestPolicy:
     # without a lock: a lost count only costs one more request.
     out_of_tokens: int = 0
     answered: bool = False
+    # Off once the model refused the setting that turns thinking off.
+    stops_thinking: bool = True
+
+    def settings(self) -> OpenAIChatModelSettings:
+        """Return the model settings of the next request."""
+        settings = OpenAIChatModelSettings(
+            temperature=_TEMPERATURE,
+            max_tokens=_MAX_TOKENS,
+            timeout=self.timeout_seconds,
+        )
+        # Grouping a list of words is recall, not deduction, and a reasoning model left to its own
+        # devices spends thousands of tokens deliberating over sixty of them: minutes per chunk,
+        # hours over a catalog.
+        if self.stops_thinking:
+            settings["openai_reasoning_effort"] = "none"
+        return settings
 
     @property
     def hopeless(self) -> bool:
@@ -267,6 +284,30 @@ class _Keywords:
         return next((term for term in self.by_exact.values() if keys[term] == key), None)
 
 
+def _refuses_to_stop_thinking(exc: ModelHTTPError) -> bool:
+    """
+    Say whether a server refused a request for its ``reasoning_effort``.
+
+    Local servers ignore what they do not know. OpenAI refuses it for a model that does not reason,
+    and refuses "none" for one that always does.
+    """
+    refused = exc.status_code in {HTTPStatus.BAD_REQUEST, HTTPStatus.UNPROCESSABLE_ENTITY}
+    return refused and "reasoning" in str(exc.body)
+
+
+def _run[T](agent: Agent[None, T], prompt: str, policy: _RequestPolicy) -> T:
+    """Run one request, and once more without the setting that the model may refuse."""
+    settings = policy.settings()
+    try:
+        return agent.run_sync(prompt, model_settings=settings).output
+    except ModelHTTPError as exc:
+        if "openai_reasoning_effort" not in settings or not _refuses_to_stop_thinking(exc):
+            raise
+    logger.info("vocabulary_organize_reasoning_setting_refused")
+    policy.stops_thinking = False
+    return agent.run_sync(prompt, model_settings=policy.settings()).output
+
+
 def _request[T: BaseModel](
     chat_model: OpenAIChatModel,
     output_type: type[T],
@@ -292,19 +333,7 @@ def _request[T: BaseModel](
         retries=policy.retries,
     )
     try:
-        result = agent.run_sync(
-            prompt,
-            model_settings=OpenAIChatModelSettings(
-                temperature=_TEMPERATURE,
-                max_tokens=_MAX_TOKENS,
-                timeout=policy.timeout_seconds,
-                # Grouping a list of words is recall, not deduction, and a reasoning model left to
-                # its own devices spends thousands of tokens deliberating over sixty of them:
-                # minutes per chunk, hours over a catalog. Servers that do not know the setting
-                # ignore it, so it costs nothing where it is not needed.
-                openai_reasoning_effort="none",
-            ),
-        )
+        return _run(agent, prompt, policy)
     except OutputTokenLimitExceeded:
         policy.out_of_tokens += 1
         logger.warning(
@@ -321,7 +350,6 @@ def _request[T: BaseModel](
             error=error_text(exc, api_key=key),
         )
         return None
-    return result.output
 
 
 def _clean_category(raw: str) -> str:
@@ -379,7 +407,8 @@ def choose_categories(
     # The model did answer, so a second request that runs out of tokens must not count toward giving
     # up on it: it gets a policy of its own.
     policy = policy or _RequestPolicy()
-    for extra, its_policy in (("", policy), (correction, replace(policy))):
+    for extra in ("", correction):
+        its_policy = replace(policy) if extra else policy
         request = prompt + extra + _language_line(output_language)
         output = _request(chat_model, CategoryList, system, request, policy=its_policy)
         if output is None:

@@ -851,10 +851,10 @@ tell you a model is the wrong choice, and all three are visible in the run log:
     it is a thinking model that cannot turn thinking off, or it repeated itself without end. After
     two of these with no chunk answered, the command stops.
 - Chunks that take minutes each, or `vocabulary_organize_request_failed` with a timeout. Every
-    request asks for no reasoning (`reasoning_effort: "none"`), but a server or a model can ignore
-    that. On one local 31B model, that setting was the difference between 13 minutes for sixteen
-    keywords and 12 seconds. If the model does not think and your GPU is only slow, raise
-    `--organize-timeout`.
+    request asks for no reasoning (`reasoning_effort: "none"`), unless the model refuses that
+    setting. A server or a model can also ignore it. On one local 31B model, that setting was the
+    difference between 13 minutes for sixteen keywords and 12 seconds. If the model does not think
+    and your GPU is only slow, raise `--organize-timeout`.
 - `vocabulary_synonym_group_refused` many times over: the model is folding categories into keywords,
     and the guardrail is the only thing between it and your catalog.
 
