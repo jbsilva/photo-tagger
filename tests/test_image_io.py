@@ -277,7 +277,7 @@ def test_a_16_bit_grayscale_image_keeps_its_gray(tmp_path: Path, suffix: str) ->
 
 def _gray_tiff(path: Path, rows: np.ndarray, *, bits: int, photometric: int | None) -> Path:
     """
-    Write *rows* as a grayscale TIFF of 12 or 16 *bits*, which Pillow cannot save itself.
+    Write *rows* as a grayscale TIFF of 12, 16, or 32 *bits*, which Pillow cannot save itself.
 
     *photometric* is 0 when the lowest value is white and 1 when it is black. None omits the tag.
     """
@@ -286,7 +286,7 @@ def _gray_tiff(path: Path, rows: np.ndarray, *, bits: int, photometric: int | No
         joined = "".join(f"{value:03x}" for value in rows.flat)
         data = bytes.fromhex(joined)
     else:
-        data = rows.astype("<u2").tobytes()
+        data = rows.astype(f"<u{bits // 8}").tobytes()
     tags = {
         256: width,
         257: height,
@@ -335,15 +335,28 @@ def test_a_gray_tiff_reaches_the_model_as_its_scanner_meant_it(
     assert shown == pytest.approx([0, 130, 255], abs=_JPEG_TOLERANCE)
 
 
-def test_a_32_bit_grayscale_image_is_clipped_to_16_bits() -> None:
-    """Mode I holds 32-bit integers: values outside 0 to 65535 clip, the rest scale to 8 bits."""
-    img = Image.fromarray(np.array([[-5, 32768, 70_000]], dtype=np.int32), mode="I")
+@pytest.mark.parametrize("dtype", [np.int32, np.float32])
+@pytest.mark.parametrize("white", [65_535, 1_000_000])
+def test_a_32_bit_grayscale_image_is_scaled_by_its_range(dtype: type, white: int) -> None:
+    """A file with values above the 16-bit range was clipped to it: the model saw a white page."""
+    img = Image.fromarray(np.array([[-5, white // 2 + 1, white]], dtype=dtype))
 
-    assert [_shrink_then_convert(img, 640).getpixel((x, 0)) for x in range(3)] == [
-        (0, 0, 0),
-        (_MID_GRAY,) * 3,
-        (255, 255, 255),
-    ]
+    shown = np.asarray(_shrink_then_convert(img, 640))[0, :, 0].tolist()
+
+    assert shown == pytest.approx([0, _MID_GRAY, 255], abs=1)
+
+
+@pytest.mark.parametrize("white", [2**32 - 1, 65_535])
+def test_an_unsigned_32_bit_scan_keeps_its_bright_half(tmp_path: Path, white: int) -> None:
+    """Pillow reads the values as signed, so everything above the middle came out black."""
+    stored = np.zeros((16, 64), dtype=np.uint32)
+    stored[:, 20:40], stored[:, 40:] = white // 2 + 1, white
+    path = _gray_tiff(tmp_path / "scan.tif", stored, bits=32, photometric=1)
+
+    with Image.open(BytesIO(prepare_image_for_agent(path).data)) as img:
+        shown = np.asarray(img.convert("L"))[8, [0, 32, 63]].tolist()
+
+    assert shown == pytest.approx([0, _MID_GRAY, 255], abs=_JPEG_TOLERANCE)
 
 
 @pytest.mark.parametrize("mode", ["L", "I;16", "RGBA", "CMYK"])
@@ -528,6 +541,25 @@ def test_a_float_image_of_zero_to_one_is_not_black() -> None:
     img = Image.new("F", (4, 4), 0.5)
 
     assert _shrink_then_convert(img, 640).getpixel((0, 0)) == (127, 127, 127)
+
+
+@pytest.mark.parametrize(
+    ("values", "shown"),
+    [
+        ([0.0, 128.0, 255.1], [0, 128, 255]),
+        ([0.0, 128.0, np.inf], [0, 128, 255]),
+        ([0.0, 0.5, np.inf], [0, 127, 255]),
+        ([0.0, 2048.0, 4096.0], [0, 127, 255]),
+    ],
+)
+def test_a_float_image_is_scaled_by_the_range_it_holds(
+    values: list[float],
+    shown: list[int],
+) -> None:
+    """A little over 255, or one infinite pixel, must not turn the whole picture black."""
+    img = Image.fromarray(np.array([values], dtype=np.float32))
+
+    assert np.asarray(_shrink_then_convert(img, 640))[0, :, 0].tolist() == shown
 
 
 def test_an_embedded_profile_is_applied_and_a_broken_one_ignored() -> None:

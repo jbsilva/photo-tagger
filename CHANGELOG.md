@@ -34,6 +34,8 @@ This file lists all notable changes to this project. The format follows the
 - `undo` takes `img.xmp` and `IMG.xmp` for one file where the disk does. It left such a sidecar
   there.
 - An uncompressed TIFF with a rotation no longer reaches the model as scrambled rows.
+- A 32-bit TIFF with values above the 16-bit range no longer reaches the model as a white or black
+  page.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

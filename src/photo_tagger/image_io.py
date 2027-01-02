@@ -73,6 +73,8 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
                 # Without the tag it is 0, as Pillow reads an 8-bit file.
                 white_is_zero=img.tag_v2.get(ExifTags.Base.PhotometricInterpretation, 0) == 0,
             )
+        elif isinstance(img, TiffImageFile) and img.mode == "I":
+            opened = _plain_32_bit_gray(opened, img.tag_v2.get(ExifTags.Base.SampleFormat, (1,))[0])
         if raw:
             _refuse_a_preview(image_path, opened, max_size)
         return opened
@@ -93,6 +95,19 @@ def _plain_16_bit_gray(img: Image.Image, *, bits: int, white_is_zero: bool) -> I
         return img
     values = np.asarray(img) << (_SIXTEEN_BITS - bits)
     plain = Image.fromarray(_SIXTEEN_BIT_MAX - values if white_is_zero else values)
+    plain.info = img.info
+    return plain
+
+
+_UNSIGNED = 1
+
+
+def _plain_32_bit_gray(img: Image.Image, sample_format: int) -> Image.Image:
+    """Halve unsigned 32-bit values: Pillow reads them as signed, so the brightest turn negative."""
+    values = np.asarray(img)
+    if sample_format != _UNSIGNED or values.min(initial=0) >= 0:
+        return img
+    plain = Image.fromarray((values.view(np.uint32) >> 1).astype(np.int32))
     plain.info = img.info
     return plain
 
@@ -209,6 +224,8 @@ _quiet_decompression_bomb_warning()
 # one of these, film scans among them.
 _WIDE_GRAY_MODES = frozenset({"I;16", "I;16B", "I;16L", "I;16N", "I"})
 _SIXTEEN_BIT_MAX = 65535
+# Above this, a float image does not hold 0 to 255: twice that range leaves room for an overshoot.
+_EIGHT_BIT_OVERSHOOT = 510
 
 
 def _wide_gray_to_8bit(img: Image.Image) -> Image.Image:
@@ -216,15 +233,19 @@ def _wide_gray_to_8bit(img: Image.Image) -> Image.Image:
     Scale a 16-bit grayscale image down to 8 bits.
 
     ``convert("RGB")`` clips every value above 255 instead of scaling it, so a mid-gray film scan
-    (32768 of 65535) reached the model solid white. Mode ``I`` holds 32-bit integers; a 16-bit file
-    read that way is clipped to the 16-bit range first.
+    (32768 of 65535) reached the model solid white. Mode ``I`` holds 32-bit integers, and a file
+    with values above the 16-bit range is scaled by its brightest one.
 
     The array keeps Pillow's own type (2 bytes a pixel for 16-bit, 4 for ``I``). Widened to int64, a
     400 MP scan took 3.2 GB per worker.
     """
     values = np.asarray(img)
     if img.mode == "I":
-        values = values.clip(0, _SIXTEEN_BIT_MAX)
+        white = float(values.max(initial=0))
+        values = values.clip(0)
+        if white > _SIXTEEN_BIT_MAX:
+            scaled = values.astype(np.float32) * (255.0 / white)
+            return Image.fromarray(scaled.astype(np.uint8), mode="L")
     return Image.fromarray((values >> 8).astype(np.uint8), mode="L")
 
 
@@ -238,12 +259,19 @@ def _float_to_8bit(img: Image.Image) -> Image.Image:
     Scale a floating-point grayscale image to 8 bits.
 
     Such files hold 0.0 to 1.0 more often than 0 to 255, and ``convert`` clips rather than scales:
-    every pixel came out 0 or 1, a black image.
+    every pixel came out 0 or 1, a black image. A file far above 255 has a wider range, and is
+    scaled by its brightest value. One just above it is an 8-bit range with a little overshoot.
     """
     # float32 is the type Pillow holds: float64 doubled the memory and changed no 8-bit value.
-    values = np.nan_to_num(np.asarray(img, dtype=np.float32))
-    if values.size and values.max() <= 1.0:
-        values = values * 255.0
+    values = np.asarray(img, dtype=np.float32)
+    brightest = float(values.max(initial=0, where=np.isfinite(values)))
+    if brightest <= 1.0:
+        white = 1.0
+    elif brightest <= _EIGHT_BIT_OVERSHOOT:
+        white = 255.0
+    else:
+        white = brightest
+    values = np.nan_to_num(values, posinf=white) * (255.0 / white)
     return Image.fromarray(values.clip(0, 255).astype(np.uint8), mode="L")
 
 
