@@ -363,6 +363,27 @@ def test_a_scan_that_looked_before_a_save_keeps_the_sidecar_it_made(
     assert window._items[str(photo)].has_sidecar  # noqa: SLF001
 
 
+def test_a_photo_saved_while_the_scan_read_it_is_read_again(
+    window: gui.MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scan reported what it read before the save: the photo stayed in the Untagged filter."""
+    photo = _jpeg(tmp_path / "a.jpg")
+    _add_dir(window, {"a": photo})
+    item, scan = window._items[str(photo)], window._scan  # noqa: SLF001
+    scan.stop()
+    item.known_fields = None
+    scan._batch = {str(photo)}  # noqa: SLF001
+    monkeypatch.setattr(type(scan._job), "running", property(lambda _self: True))  # noqa: SLF001
+
+    window.runs.saves.written.emit(item)
+    _scan_reports(window, {"a.jpg": set()})
+
+    assert item.known_fields is None
+    assert str(photo) not in scan._batch  # noqa: SLF001 - so the next scan takes it
+
+
 def test_uncheck_already_tagged_settles_when_only_unreadable_photos_are_left(
     window: gui.MainWindow,
     tmp_path: Path,

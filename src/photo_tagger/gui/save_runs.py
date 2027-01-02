@@ -144,6 +144,8 @@ class SaveRuns(QObject):
 
     status = Signal(str)
     used = Signal(str)
+    # A photo whose files a save wrote, or whose sidecar it did: what was read before is stale.
+    written = Signal(object)
     single_ended = Signal()
     # Whether Cancel stopped the batch.
     batch_ended = Signal(bool)
@@ -224,9 +226,9 @@ class SaveRuns(QObject):
     def _apply_write_result(self, item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
         """Fold one finished write into its item: the status word, Type, Tagged, and open pane."""
         apply_write_result(item, job, ok=ok)
-        self._host.refresh_status_cell(item)
-        for partner in note_shared_sidecar(self._host.items, job, ok=ok):
-            self._host.refresh_status_cell(partner)
+        for changed in (item, *note_shared_sidecar(self._host.items, job, ok=ok)):
+            self.written.emit(changed)
+            self._host.refresh_status_cell(changed)
         if self._host.current is not item:
             return
         if ok:

@@ -73,7 +73,8 @@ class ScanController(QObject):
         # _on_finished): those are not handed out again until they leave the list.
         self._batch: set[str] = set()
         self._tried: set[str] = set()
-        # Photos of the running scan's batch that an undo rewrote: what it reads of them is stale.
+        # Photos of the running scan's batch that an undo or a save rewrote: what it reads of them
+        # is stale.
         self._stale: set[str] = set()
         self.row = self._build_row()
 
@@ -197,13 +198,13 @@ class ScanController(QObject):
         self._progress.setFormat(_("Stopping..."))
 
     def _on_done(self, presence: dict[str, set[str]]) -> None:
-        """Hand on the scanned field sets, leaving out the photos an undo made stale."""
+        """Hand on the scanned field sets, leaving out the photos that went stale."""
         self.fields_read.emit(
             {key: fields for key, fields in presence.items() if key not in self._stale},
         )
 
     def _on_sidecars(self, found: dict[str, bool]) -> None:
-        """Hand on which photos have a sidecar, leaving out the photos an undo made stale."""
+        """Hand on which photos have a sidecar, leaving out the photos that went stale."""
         self.sidecars_found.emit(
             {key: present for key, present in found.items() if key not in self._stale},
         )
@@ -295,8 +296,17 @@ class ScanController(QObject):
         if self._pending is not None and not self._job.running:
             self.end(stopped=False)
 
+    def note_written(self, item: PhotoItem) -> None:
+        """
+        Read *item* again if the scan in flight has it and did not report it yet: a save wrote it.
+
+        The scan may have read the photo before the write, and reported it as untagged after it.
+        """
+        if self._job.running and item.known_fields is None:
+            self.reread(str(item.path))
+
     def reread(self, key: str) -> None:
-        """Read *key* again on the next scan: the file changed under the scan (an undo)."""
+        """Read *key* again on the next scan: the file changed under the scan."""
         self._tried.discard(key)
         if key in self._batch:
             # What the scan in flight read of it, or is about to deliver, is stale too.

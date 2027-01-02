@@ -43,6 +43,7 @@ This file lists all notable changes to this project. The format follows the
 - Ctrl-C while the `--notify` alert is on its way no longer loses the `--summary-file`.
 - GUI: **Harmonize Shoots Now** leaves keywords picked by hand alone after their save too.
 - GUI: a caption cleared by hand is cleared again by a save after an undo.
+- GUI: a photo saved while its folder is still being read no longer stays marked as untagged.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 
