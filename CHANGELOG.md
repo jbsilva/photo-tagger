@@ -6,6 +6,8 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.14.1](https://github.com/jbsilva/photo-tagger/compare/v0.14.0...v0.14.1) - 2027-01-02
+
 ### Fixed
 
 - Tagging in another `--output-language` no longer files keywords under English categories, such as
