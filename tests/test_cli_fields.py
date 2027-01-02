@@ -454,6 +454,110 @@ def test_set_refuses_exif_tags_that_only_sidecars_would_get(
     write.assert_not_called()
 
 
+@pytest.mark.parametrize("flags", [[], ["--dry-run"]])
+def test_set_says_what_a_sidecar_leaves_out(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+) -> None:
+    """The EXIF tag went missing in silence, and a deleted place was still in the photo."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    tags = ["EXIF:UserComment=hi", "XMP-dc:Rights=R", "XMP-iptcCore:Location="]
+    with patch.object(cli_fields, "write_photo", return_value=_photo_write([])):
+        _run_app(["set", "--input", str(image), *flags, *(f"--set={tag}" for tag in tags)])
+
+    said = capsys.readouterr().err
+    assert "cannot hold EXIF:UserComment, so" in said
+    assert "holds XMP-iptcCore:Location, it is still there" in said
+    assert "--embed-in-photo" in said
+
+
+@pytest.mark.parametrize(
+    ("name", "flags", "advice"),
+    [
+        ("clip.mp4", ["--videos"], "A video only ever gets a sidecar"),
+        (
+            "img.jpg",
+            ["--embed-in-photo", "--sidecar-override", "jpg=sidecar"],
+            "--sidecar-override jpg=photo",
+        ),
+    ],
+)
+def test_set_gives_advice_that_works_for_the_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    flags: list[str],
+    advice: str,
+) -> None:
+    """A video was passed over in silence, and an override wins over --embed-in-photo."""
+    image = _make_jpeg(tmp_path / name)
+    tags = ["EXIF:UserComment=", "XMP-dc:Rights=R"]
+    with patch.object(cli_fields, "write_photo", return_value=_photo_write([])):
+        _run_app(["set", "--input", str(image), *flags, *(f"--set={tag}" for tag in tags)])
+
+    said = capsys.readouterr().err
+    assert "cannot hold EXIF:UserComment, so" in said
+    assert advice in said
+    assert "still there" not in said  # the sidecar never gets that delete
+
+
+def test_set_names_each_file_type_when_one_is_forced_into_a_sidecar(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The advice covered the JPEG alone, and the DNG beside it still got only a sidecar."""
+    images = [_make_jpeg(tmp_path / name) for name in ("a.jpg", "b.dng")]
+    paths = [*("-i", str(image)) for image in images]
+    tags = ["--set=EXIF:UserComment=hi", "--set=XMP-dc:Rights=R"]
+    with patch.object(cli_fields, "write_photo", return_value=_photo_write([])):
+        _run_app(["set", *paths, "--sidecar-override", "jpg=sidecar", *tags])
+
+    said = " ".join(capsys.readouterr().err.split())
+    assert "--sidecar-override dng=photo --sidecar-override jpg=photo" in said
+
+
+def test_the_preview_lists_no_tag_that_the_sidecar_cannot_hold(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The table showed the EXIF tag right after the note that it is left out."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    _run_app(
+        [
+            "set",
+            "-i",
+            str(image),
+            "--dry-run",
+            "--set=EXIF:UserComment=hi",
+            "--set=XMP-dc:Rights=R",
+        ],
+    )
+    table = capsys.readouterr().out
+    assert "XMP-dc:Rights" in table
+    assert "UserComment" not in table
+
+
+def test_set_into_the_photo_leaves_nothing_out(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every tag reaches the photo itself, so there is nothing to warn of."""
+    image = _make_jpeg(tmp_path / "img.jpg")
+    with patch.object(cli_fields, "write_photo", return_value=_photo_write([])):
+        _run_app(
+            [
+                "set",
+                "-i",
+                str(image),
+                "--embed-in-photo",
+                "--set=EXIF:UserComment=",
+                "--set=Title=T",
+            ],
+        )
+    assert capsys.readouterr().err == ""
+
+
 def test_set_lets_exif_tags_through_when_the_photo_is_written(tmp_path: Path) -> None:
     """With the photo among the targets, the same EXIF tag has somewhere to go."""
     image = _make_jpeg(tmp_path / "img.jpg")

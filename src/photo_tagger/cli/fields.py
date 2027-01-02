@@ -75,9 +75,10 @@ from photo_tagger.metadata import (
     without_raw_credit,
     write_photo,
 )
-from photo_tagger.metadata.codec import one_spelling_each
+from photo_tagger.metadata.codec import one_spelling_each, sidecar_writable
 from photo_tagger.metadata.undo import UndoJournal, open_journal
-from photo_tagger.metadata.write_plan import plan_writes, raws_by_photo
+from photo_tagger.metadata.write_plan import plan_writes, raws_by_photo, writes_into_photo
+lazy from photo_tagger.config import SidecarOverrides
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
@@ -452,6 +453,7 @@ def set_fields(  # noqa: PLR0913 - cyclopts entry point; each arg is a CLI flag.
     telemetry.note(photos=len(image_files))
     _refuse_fields_no_target_can_hold(errors, image_files, fields, output)
     note_videos_get_sidecars(errors, image_files, resolve_sidecar_mode(output))
+    _note_what_a_sidecar_leaves_out(errors, image_files, fields, output)
     if dry_run:
         try:
             _preview_fields(console, errors, image_files, fields, output)
@@ -567,17 +569,55 @@ def _refuse_fields_no_target_can_hold(
         for target in plan_writes(image_file, mode, overrides)
     )
     if only_sidecars and not sidecar_can_hold(fields.preview(datetime.now(tz=UTC).year)):
-        # With only videos, no flag helps: telling the user to pass one they passed misleads.
-        fix = (
-            "A video only ever gets a sidecar, so set XMP tags for it."
-            if all(is_video(image_file) for image_file in image_files)
-            else "Write into the photos with --embed-in-photo or --sidecar-mode both."
-        )
         console.print(
             "[red]Every tag asked for is EXIF or IPTC, and an XMP sidecar holds neither. "
-            f"{fix}[/red]",
+            f"{_how_to_reach_the_photos(image_files, overrides)}[/red]",
         )
         raise SystemExit(1)
+
+
+def _how_to_reach_the_photos(only_sidecar: list[Path], overrides: SidecarOverrides | None) -> str:
+    """Name the flag that writes into the files of *only_sidecar*, which get no more than that."""
+    photos = [path for path in only_sidecar if not is_video(path)]
+    if not photos:
+        return "A video only ever gets a sidecar, so set XMP tags for it."
+    suffixes = {path.suffix.lower() for path in photos}
+    # An override wins over the other two flags, so they would not help there.
+    if suffixes & set(overrides or ()):
+        flags = " ".join(f"--sidecar-override {suffix[1:]}=photo" for suffix in sorted(suffixes))
+        return f"Write into the photos with {flags}."
+    return "Write into the photos with --embed-in-photo or --sidecar-mode both."
+
+
+def _note_what_a_sidecar_leaves_out(
+    console: Console,
+    image_files: list[Path],
+    fields: ExtraFields,
+    output: OutputConfig,
+) -> None:
+    """
+    Name the --set tags that do nothing in the files that get only a sidecar.
+
+    An EXIF or IPTC tag was dropped there while the run said that it wrote the photo. And a deleted
+    tag stayed in the file itself: somebody who removes a private place must know that.
+    """
+    mode = resolve_sidecar_mode(output)
+    overrides = resolve_sidecar_overrides(output)
+    only_sidecar = [path for path in image_files if not writes_into_photo(path, mode, overrides)]
+    if not only_sidecar:
+        return
+    fix = _how_to_reach_the_photos(only_sidecar, overrides)
+    held = sidecar_writable(fields.tags)
+    if left_out := sorted(fields.tags.keys() - held.keys()):
+        console.print(
+            f"[yellow]An XMP sidecar cannot hold {escape_markup(', '.join(left_out))}, so a file "
+            f"that gets only a sidecar does not get it. {fix}[/yellow]",
+        )
+    if deleted := sorted(tag for tag, value in held.items() if not value):
+        console.print(
+            f"[yellow]A delete in a sidecar leaves the photo or video alone: if that file holds "
+            f"{escape_markup(', '.join(deleted))}, it is still there. {fix}[/yellow]",
+        )
 
 
 def _preview_fields(
@@ -615,7 +655,10 @@ def _preview_fields(
                 et=helper,
             )
             # One row per tag, as the write sends them: two spellings of one tag are one write.
-            for tag, value in one_spelling_each(changes.in_any_file().extra).items():
+            tags = changes.in_any_file().extra
+            if not writes_into_photo(image_file, policy.sidecar_mode, policy.sidecar_overrides):
+                tags = sidecar_writable(tags)
+            for tag, value in one_spelling_each(tags).items():
                 table.add_row(Text(tag), Text(value))
             console.print(table)
     if unreadable:
