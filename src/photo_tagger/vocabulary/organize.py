@@ -53,6 +53,7 @@ from photo_tagger.config import (
     DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
     DEFAULT_OUTPUT_LANGUAGE,
     ProviderName,
+    is_english,
     one_line,
 )
 from photo_tagger.errors import ProviderError
@@ -114,10 +115,11 @@ _OUT_OF_TOKENS_HINT = (
 
 _CATEGORY_SYSTEM_PROMPT = (
     "You organize a photographer's keyword catalog. Given the keywords they use most, name the "
-    "top-level categories their photo library is about. Use broad, ordinary, singular nouns "
-    "('Animal', 'Landscape', 'Architecture', 'Food', 'People'). Do not invent categories for "
-    "subjects that are not represented. Answer only with the categories."
+    "top-level categories their photo library is about. Use broad, ordinary, singular nouns"
+    "{examples}. Do not invent categories for subjects that are not represented. Answer only with "
+    "the categories."
 )
+_CATEGORY_EXAMPLES = " ('Animal', 'Landscape', 'Architecture', 'Food', 'People')"
 
 _ORGANIZE_SYSTEM_PROMPT = (
     "You organize a photographer's keyword catalog. You are given a list of keywords and a list of "
@@ -351,7 +353,8 @@ def choose_categories(
         + f"\n\nName between {_MIN_CATEGORIES} and {_MAX_CATEGORIES} top-level categories."
         + _language_line(output_language)
     )
-    output = _request(chat_model, CategoryList, _CATEGORY_SYSTEM_PROMPT, prompt, policy=policy)
+    system = _category_system_prompt(output_language)
+    output = _request(chat_model, CategoryList, system, prompt, policy=policy)
     if output is None:
         return []
 
@@ -382,6 +385,19 @@ def choose_categories(
     categories = list(seen.values())[:_MAX_CATEGORIES]
     logger.info("vocabulary_categories_chosen", categories=categories)
     return categories
+
+
+def _category_system_prompt(output_language: str) -> str:
+    """
+    Show the example categories to an English catalog only.
+
+    Models copy them: a French catalog came back under "Bird" and "Landscape", even when the prompt
+    asked for French.
+    """
+    if is_english(output_language):
+        return _CATEGORY_SYSTEM_PROMPT.format(examples=_CATEGORY_EXAMPLES)
+    plain = _CATEGORY_SYSTEM_PROMPT.format(examples="")
+    return f"{plain} Write every category in {output_language}."
 
 
 def _language_line(output_language: str) -> str:

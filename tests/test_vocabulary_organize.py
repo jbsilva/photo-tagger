@@ -24,6 +24,7 @@ from photo_tagger.vocabulary.organize import (
     OrganizedChunk,
     _apply_groups,
     _build_chain,
+    _category_system_prompt,
     _chunks,
     _Keywords,
     _organize_chunk,
@@ -329,10 +330,14 @@ def test_organize_stops_when_every_request_fails() -> None:
 def test_the_prompts_name_the_catalog_s_language() -> None:
     """A German catalog came back under English categories."""
     prompts: list[str] = []
+    category_systems: list[str] = []
 
-    def answer(_model: object, kind: type, _system: str, prompt: str, **_k: object) -> object:
+    def answer(_model: object, kind: type, system: str, prompt: str, **_k: object) -> object:
         prompts.append(prompt)
-        return CategoryList(categories=["Tier"]) if kind is CategoryList else None
+        if kind is not CategoryList:
+            return None
+        category_systems.append(system)
+        return CategoryList(categories=["Tier"])
 
     catalog = _result("Vogel")
     with (
@@ -351,6 +356,16 @@ def test_the_prompts_name_the_catalog_s_language() -> None:
 
     assert prompts
     assert all("in German" in prompt for prompt in prompts)
+    # A model copies English examples into a catalog that is not in English.
+    (system,) = category_systems
+    assert "in German" in system
+    assert "Landscape" not in system
+
+
+@pytest.mark.parametrize("language", ["English", "british english", "en", "en-US"])
+def test_an_english_catalog_still_gets_the_example_categories(language: str) -> None:
+    """They keep the names singular ("Animal", not "Animals")."""
+    assert "'Animal', 'Landscape'" in _category_system_prompt(language)
 
 
 def test_a_chunk_the_model_answered_with_no_groups_is_not_a_failure() -> None:

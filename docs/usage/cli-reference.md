@@ -824,10 +824,11 @@ Use a model that does not think, or one that can turn thinking off. Good choices
 | Model                 | Ollama                              | LM Studio            | 400 keywords |
 | --------------------- | ----------------------------------- | -------------------- | ------------ |
 | Qwen4 35B A3B         | `qwen4:35b-a3b` (36 GB)             | `qwen/qwen4-35b-a3b` | 32 s         |
-| Qwen3-VL 30B instruct | `qwen3-vl:30b-a3b-instruct` (19 GB) | `qwen/qwen3-vl-30b`  | 75 s         |
+| Qwen3-VL 30B instruct | `qwen3-vl:30b-a3b-instruct` (19 GB) | `qwen/qwen3-vl-30b`  | 75 to 300 s  |
 
 The times are from one Mac with LM Studio, for 400 French keywords. Qwen4 is the better choice if it
-fits in your memory: it also named its categories in French, and Qwen3-VL named them in English.
+fits in your memory: it also names broader categories, where Qwen3-VL can repeat your most-used
+keywords. Some Qwen3-VL requests also failed, which leaves the keywords in them as they were.
 
 !!! warning "Do not use `qwen3-vl:30b-a3b-thinking`"
 
