@@ -537,20 +537,11 @@ def process_batch(
     plan = plan_sessions(image_files, gap_minutes=setup.run.output.session_gap_minutes)
 
     def _on_complete(totals: BatchTotals) -> None:
-        # Runs once before run_batch raises, so the summary file is written, the desktop alert
-        # raised, and the telemetry beacon fired whether the batch succeeded fully or only
+        # Runs once before run_batch raises, so the summary file is written, the telemetry
+        # beacon fired, and the desktop alert raised whether the batch succeeded fully or only
         # partially. A run that half failed is exactly the one worth being called back for.
         totals.live_photos_skipped = live_photos_skipped
         totals.videos_without_extra = videos_without_extra
-        notify(
-            APP_NAME,
-            alert_message(totals),
-            enabled=setup.notify_enabled,
-            sound=setup.notify_sound,
-            # `tag` exits right after this, and `watch` goes back to sleep; either way nothing
-            # else is waiting on the few seconds the notifier takes.
-            block=True,
-        )
         write_summary_file(
             setup.run.artifacts.summary_file,
             totals,
@@ -568,6 +559,16 @@ def process_batch(
                 stats=stats,
                 plan=plan,
             ),
+        )
+        # Last: it can take a few seconds, and Ctrl-C in that time must not lose the records above.
+        notify(
+            APP_NAME,
+            alert_message(totals),
+            enabled=setup.notify_enabled,
+            sound=setup.notify_sound,
+            # `tag` exits right after this, and `watch` goes back to sleep; either way nothing
+            # else is waiting on the few seconds the notifier takes.
+            block=True,
         )
 
     with batch_progress(len(image_files), enabled=setup.run.display.progress_bar) as progress:

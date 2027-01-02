@@ -10,6 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from unittest.mock import MagicMock, patch
+lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 import pytest
@@ -628,6 +629,30 @@ def test_cli_notify_flag_announces_the_finished_batch(tmp_path: Path) -> None:
     assert raised["block"] is True
     assert raised["title"] == "Photo Tagger"
     assert raised["message"] == "4 of 4 photos tagged."
+
+
+def test_ctrl_c_during_the_alert_keeps_the_summary_file(tmp_path: Path) -> None:
+    """The alert can take seconds, and it came first: Ctrl-C then lost a finished run's summary."""
+    image = _make_jpeg(tmp_path / "img.cr3")
+    summary = tmp_path / "summary.json"
+
+    def fake_run_batch(
+        *_args: object,
+        on_complete: Callable[[BatchTotals], None],
+        **_kwargs: object,
+    ) -> None:
+        on_complete(BatchTotals(total_files=1, success=1))
+
+    with (
+        patch.object(cli_run, "setup_logging"),
+        patch.object(cli_run, "create_agent", return_value=object()),
+        patch.object(cli_run, "run_batch", side_effect=fake_run_batch),
+        patch.object(cli_run, "notify", side_effect=KeyboardInterrupt) as alert,
+    ):
+        _run_app(["--input", str(image), "--notify", "--summary-file", str(summary)])
+
+    alert.assert_called_once()
+    assert json.loads(summary.read_text(encoding="utf-8"))["success"] == 1
 
 
 def test_cli_notify_sound_implies_the_notification(tmp_path: Path) -> None:

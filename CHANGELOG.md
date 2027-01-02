@@ -40,6 +40,7 @@ This file lists all notable changes to this project. The format follows the
   opens with in its contact sheet.
 - An API key with a line break at its end works, and no longer shows in the error. One that no
   request can carry, such as a key in curly quotes, gets a plain error, not a traceback.
+- Ctrl-C while the `--notify` alert is on its way no longer loses the `--summary-file`.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 
