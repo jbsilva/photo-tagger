@@ -98,6 +98,16 @@ def test_reverted_images_names_every_photo_that_shares_a_sidecar() -> None:
     assert reverted_images(records, results) == ["/p/a.cr3", "/p/a.jpg"]
 
 
+def test_reverted_images_knows_the_other_spelling_of_a_sidecar() -> None:
+    """The RAW wrote the same file under another name, and kept its saved mark after the undo."""
+    records = [
+        WriteRecord(image="/p/img.jpg", target="/p/img.xmp", created=True),
+        WriteRecord(image="/p/IMG.CR3", target="/p/IMG.xmp", created=False),
+    ]
+    results = [UndoResult(Path("/p/img.xmp"), DELETED, also=("/p/IMG.xmp",))]
+    assert reverted_images(records, results) == ["/p/img.jpg", "/p/IMG.CR3"]
+
+
 def test_reverted_images_ignores_a_result_no_record_explains() -> None:
     """An outcome for a file the journal never listed names no photo."""
     results = [UndoResult(Path("/elsewhere/c.xmp"), DELETED)]

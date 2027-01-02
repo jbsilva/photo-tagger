@@ -31,6 +31,8 @@ This file lists all notable changes to this project. The format follows the
 - `set` says which `--set` tags an XMP sidecar cannot hold, and that a delete in a sidecar leaves
   the tag in the photo or video. It dropped the first in silence and reported the second as done.
 - `undo` no longer says "restored" when the backup it has is from after the run's first write.
+- `undo` takes `img.xmp` and `IMG.xmp` for one file where the disk does. It left such a sidecar
+  there.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

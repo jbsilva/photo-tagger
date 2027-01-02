@@ -95,10 +95,10 @@ def reverted_images(records: Iterable[WriteRecord], results: Iterable[UndoResult
     images: dict[Path, list[str]] = {}
     for record in records:
         images.setdefault(Path(record.target), []).append(record.image)
-    reverted = (
-        *images.get(result.target, ()) for result in results if result.action in UNDO_OK_ACTIONS
-    )
-    return list(dict.fromkeys(reverted))
+    # Under each name the journal has for the file: img.xmp and IMG.xmp are one on macOS.
+    done = [result for result in results if result.action in UNDO_OK_ACTIONS]
+    targets = [*(result.target, *map(Path, result.also)) for result in done]
+    return list(dict.fromkeys([*images.get(target, ()) for target in targets]))
 
 
 def photos_beside(photos: Iterable[str], images: Iterable[str]) -> list[str]:

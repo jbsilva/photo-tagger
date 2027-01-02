@@ -24,7 +24,7 @@ import os
 import secrets
 import stat
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self, TypeIs
@@ -604,7 +604,7 @@ def count_targets(records: Iterable[WriteRecord]) -> int:
     A RAW and a JPEG that share a sidecar write it twice, and undo puts it back once (see
     :func:`undo_run`). Counting journal lines would promise two files and then report one.
     """
-    return len({record.target for record in records})
+    return len(set(_first_spellings(records).values()))
 
 
 # What became of one entry. Reported per file and tallied in the summary.
@@ -623,6 +623,9 @@ class UndoResult:
     target: Path
     action: str
     detail: str = ""
+    # The other spellings the journal lists the file under, for settle_journal: with the file gone,
+    # the disk can no longer tell that they name it.
+    also: tuple[str, ...] = ()
 
 
 def _target_state(record: WriteRecord, target: Path) -> str | None:
@@ -688,6 +691,31 @@ class _UndoStep:
     record: WriteRecord
     # A later write of a file the run created: its backup is the run's own, and must go too.
     backed_up: WriteRecord | None = None
+    # See UndoResult.also.
+    also: tuple[str, ...] = ()
+
+
+def _first_spellings(records: Iterable[WriteRecord]) -> dict[str, str]:
+    """
+    Map each target to the spelling its file was first written under.
+
+    On macOS and Windows, IMG.CR3 and img.jpg share a sidecar that the journal lists as IMG.xmp and
+    as img.xmp. Taken for two files, the second looked changed once the first was put back.
+    """
+    first: dict[str, str] = {}
+    names: dict[str, str] = {}
+    for target in dict.fromkeys(record.target for record in records):
+        known = first.setdefault(target.casefold(), target)
+        names[target] = known if known == target or _is_one_file(known, target) else target
+    return names
+
+
+def _is_one_file(path: str, other: str) -> bool:
+    """Say whether the disk takes two paths for one file; a missing one is no file."""
+    try:
+        return Path(path).samefile(other)
+    except OSError:
+        return False
 
 
 def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
@@ -703,12 +731,13 @@ def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
     created entry stays untouched). Otherwise a later backup is no help: it holds the run's own
     first write, which had none (a full disk, say).
     """
+    names = _first_spellings(records)
     earliest: dict[str, WriteRecord] = {}
     latest: dict[str, WriteRecord] = {}
     later_backup: dict[str, WriteRecord] = {}
     order: list[str] = []
     for record in records:
-        target = record.target
+        target = names[record.target]
         if target not in earliest:
             earliest[target] = record
         elif record.backup and target not in later_backup:
@@ -736,6 +765,7 @@ def _collapse_records(records: list[WriteRecord]) -> list[_UndoStep]:
                 backed_up=(
                     later_backup.get(target) if first.created and not first.backup else None
                 ),
+                also=tuple(name for name, known in names.items() if known == target != name),
             ),
         )
     return collapsed
@@ -817,7 +847,7 @@ def undo_run(
             dry_run=dry_run,
             backed_up=step.backed_up,
         )
-        results.append(result)
+        results.append(replace(result, also=step.also) if step.also else result)
     counts: dict[str, int] = {}
     for result in results:
         counts[result.action] = counts.get(result.action, 0) + 1
@@ -843,7 +873,8 @@ def settle_journal(
     entries since, and those stay (see :func:`_still_to_undo`). When they cannot be read, the
     journal stays as it is: a rewrite could lose them, or bring back a journal that is gone.
     """
-    put_back = {str(result.target) for result in results if result.action in {RESTORED, DELETED}}
+    done = [result for result in results if result.action in {RESTORED, DELETED}]
+    put_back = {str(result.target) for result in done}.union(*(result.also for result in done))
     if not put_back:
         return path
     try:

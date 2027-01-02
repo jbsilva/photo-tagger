@@ -641,6 +641,48 @@ def test_undo_removes_run_created_backup_for_new_shared_sidecar(tmp_path: Path) 
     assert not run_backup.exists()
 
 
+def test_undo_takes_two_spellings_of_one_sidecar_for_one_file(tmp_path: Path) -> None:
+    """IMG.CR3 and img.jpg share a sidecar on macOS, and undo left it: changed since the run."""
+    first_name, second_name = tmp_path / "img.xmp", tmp_path / "IMG.xmp"
+    first_name.write_text("first write")
+    if not second_name.exists():
+        pytest.skip("this disk keeps img.xmp and IMG.xmp apart")
+    first = _record_for(first_name, created=True, backup=None)
+    backup = tmp_path / ("IMG.xmp" + BACKUP_SUFFIX)
+    backup.write_text("first write")
+    second_name.write_text("second write (longer)")
+    second = _record_for(second_name, created=False, backup=backup)
+
+    assert count_targets([first, second]) == 1
+    journal = tmp_path / "run.jsonl"
+    journal.write_text("", encoding="utf-8")
+    results = undo_run([first, second])
+    settled = settle_journal(journal, [first, second], results)
+
+    assert [result.action for result in results] == [DELETED]
+    # Retired, so the next undo takes the run before it.
+    assert settled == tmp_path / "run.jsonl.undone"
+    assert list(tmp_path.iterdir()) == [settled]
+
+
+def test_undo_removes_the_run_s_copy_made_under_another_spelling(tmp_path: Path) -> None:
+    """The copy is named by the path it was made for, which is not the one undo goes by."""
+    first_name, second_name = tmp_path / "img.xmp", tmp_path / "IMG.xmp"
+    first_name.write_text("first write")
+    if not second_name.exists():
+        pytest.skip("this disk keeps img.xmp and IMG.xmp apart")
+    first = _record_for(first_name, created=True, backup=None)
+    folder = backups_dir_for(tmp_path / "run.jsonl")
+    folder.mkdir()
+    copy = run_backup_path(folder, second_name)
+    copy.write_text("first write")
+    second_name.write_text("second write (longer)")
+
+    undo_run([first, _record_for(second_name, created=False, backup=copy)])
+
+    assert not copy.exists()
+
+
 def test_undo_does_not_restore_the_run_s_own_first_write(tmp_path: Path) -> None:
     """The first copy failed (a full disk), and the next one holds what the run wrote first."""
     photo = tmp_path / "a.jpg"
