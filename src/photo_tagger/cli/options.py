@@ -48,6 +48,7 @@ from photo_tagger.config import (
     DEFAULT_MAX_PAUSE_MINUTES,
     DEFAULT_MAX_TOKENS,
     DEFAULT_MODEL_NAME,
+    DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
     DEFAULT_OUTPUT_LANGUAGE,
     DEFAULT_RETRIES,
     DEFAULT_SETTLE_SECONDS,
@@ -1082,6 +1083,17 @@ class VocabularyBuildConfig(VocabularyBuildSettings):
             help="Model requests to run at once while organizing. The list is sent in chunks",
         ),
     ] = 1
+    organize_timeout: Annotated[
+        float,
+        Parameter(
+            name=("--organize-timeout",),
+            validator=validators.Number(**TIMEOUT_SECONDS_BOUNDS.validator_kwargs()),
+            help=(
+                "Timeout of one --organize request, in seconds. A timed-out request is sent once "
+                "more, then its keywords stay as they are"
+            ),
+        ),
+    ] = DEFAULT_ORGANIZE_TIMEOUT_SECONDS
 
 
 @dataclass(frozen=True)

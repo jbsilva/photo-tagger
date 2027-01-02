@@ -40,6 +40,7 @@ lazy from collections.abc import Iterable, Sequence
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import OutputTokenLimitExceeded
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 
 from photo_tagger.ai import (
@@ -48,7 +49,12 @@ from photo_tagger.ai import (
     client_of_model,
     close_on_current_loop,
 )
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, ProviderName, one_line
+from photo_tagger.config import (
+    DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
+    DEFAULT_OUTPUT_LANGUAGE,
+    ProviderName,
+    one_line,
+)
 from photo_tagger.errors import ProviderError
 from photo_tagger.providers import error_text, sent_api_key
 from photo_tagger.vocabulary import loose_key
@@ -95,7 +101,16 @@ _DEGENERATE_FACTOR = 2
 # chunk with nothing to show.
 _TEMPERATURE = 0.0
 _MAX_TOKENS = 16384
-_TIMEOUT_SECONDS = 180.0
+
+# Requests that may run out of tokens before the run gives up on a model that answered no chunk. One
+# can be a loop on an odd list of words.
+_MAX_OUT_OF_TOKENS = 2
+
+# What a model that hit the budget above is told about, in the log and in the error of the run.
+_OUT_OF_TOKENS_HINT = (
+    "the model used up its tokens before it answered, so it is probably a thinking model that "
+    "cannot turn thinking off; use its instruct version, or another model"
+)
 
 _CATEGORY_SYSTEM_PROMPT = (
     "You organize a photographer's keyword catalog. Given the keywords they use most, name the "
@@ -171,6 +186,23 @@ class CategoryList(BaseModel):
 
 
 @dataclass(slots=True)
+class _RequestPolicy:
+    """How each request of one run is sent, and what came of them so far."""
+
+    retries: int = 2
+    timeout_seconds: float = DEFAULT_ORGANIZE_TIMEOUT_SECONDS
+    # Requests that ran out of tokens, and whether any chunk was answered. Worker threads write both
+    # without a lock: a lost count only costs one more request.
+    out_of_tokens: int = 0
+    answered: bool = False
+
+    @property
+    def hopeless(self) -> bool:
+        """Say whether the model only ever runs out of tokens, minutes at a time."""
+        return not self.answered and self.out_of_tokens >= _MAX_OUT_OF_TOKENS
+
+
+@dataclass(slots=True)
 class OrganizeStats:
     """What the pass changed, for the run summary and the file's own header."""
 
@@ -228,7 +260,7 @@ def _request[T: BaseModel](
     system_prompt: str,
     prompt: str,
     *,
-    retries: int = 2,
+    policy: _RequestPolicy | None = None,
 ) -> T | None:
     """
     Run one text request, returning None instead of raising.
@@ -236,6 +268,7 @@ def _request[T: BaseModel](
     A provider failure here costs the organizing, never the keywords: every caller falls back to
     what the deterministic pass already decided.
     """
+    policy = policy or _RequestPolicy()
     # pydantic-ai does not propagate `output_type` into the Agent generic, so both static
     # analyzers see Agent[object, str] where the runtime object decodes `output_type`. Same
     # blindness, and same two suppressions, as create_agent in ai.py.
@@ -243,7 +276,7 @@ def _request[T: BaseModel](
         chat_model,
         output_type=output_type,  # type: ignore[arg-type]
         system_prompt=system_prompt,
-        retries=retries,
+        retries=policy.retries,
     )
     try:
         result = agent.run_sync(
@@ -251,7 +284,7 @@ def _request[T: BaseModel](
             model_settings=OpenAIChatModelSettings(
                 temperature=_TEMPERATURE,
                 max_tokens=_MAX_TOKENS,
-                timeout=_TIMEOUT_SECONDS,
+                timeout=policy.timeout_seconds,
                 # Grouping a list of words is recall, not deduction, and a reasoning model left to
                 # its own devices spends thousands of tokens deliberating over sixty of them:
                 # minutes per chunk, hours over a catalog. Servers that do not know the setting
@@ -259,6 +292,14 @@ def _request[T: BaseModel](
                 openai_reasoning_effort="none",
             ),
         )
+    except OutputTokenLimitExceeded:
+        policy.out_of_tokens += 1
+        logger.warning(
+            "vocabulary_organize_out_of_tokens",
+            max_tokens=_MAX_TOKENS,
+            hint=_OUT_OF_TOKENS_HINT,
+        )
+        return None
     except Exception as exc:  # noqa: BLE001 - any provider failure degrades to "leave it alone"
         # The provider's error can quote the request URL, and a proxy can echo the key back.
         key = sent_api_key(client_of_model(chat_model))
@@ -293,7 +334,7 @@ def choose_categories(
     terms: Sequence[str],
     *,
     fold_plurals: bool = True,
-    retries: int = 2,
+    policy: _RequestPolicy | None = None,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> list[str]:
     """
@@ -310,7 +351,7 @@ def choose_categories(
         + f"\n\nName between {_MIN_CATEGORIES} and {_MAX_CATEGORIES} top-level categories."
         + _language_line(output_language)
     )
-    output = _request(chat_model, CategoryList, _CATEGORY_SYSTEM_PROMPT, prompt, retries=retries)
+    output = _request(chat_model, CategoryList, _CATEGORY_SYSTEM_PROMPT, prompt, policy=policy)
     if output is None:
         return []
 
@@ -357,7 +398,7 @@ def _organize_chunk(
     chunk: Sequence[str],
     categories: Sequence[str],
     *,
-    retries: int = 2,
+    policy: _RequestPolicy | None = None,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> OrganizedChunk | None:
     """Ask the model to group one chunk of keywords under the fixed categories."""
@@ -368,7 +409,7 @@ def _organize_chunk(
         + "\n".join(f"- {one_line(term)}" for term in chunk)
         + _language_line(output_language)
     )
-    return _request(chat_model, OrganizedChunk, _ORGANIZE_SYSTEM_PROMPT, prompt, retries=retries)
+    return _request(chat_model, OrganizedChunk, _ORGANIZE_SYSTEM_PROMPT, prompt, policy=policy)
 
 
 @dataclass(slots=True)
@@ -515,6 +556,7 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
     api_key: str | None,
     workers: int = 1,
     retries: int = 2,
+    timeout_seconds: float = DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> tuple[TrimResult, OrganizeStats]:
     """
@@ -551,19 +593,24 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
         client_of_model,
     )
 
+    policy = _RequestPolicy(retries=retries, timeout_seconds=timeout_seconds)
+
     def model_for_thread() -> OpenAIChatModel:
         return chat_model if threading.get_ident() == owner else per_thread.get()
 
     def run_chunk(chunk: list[str]) -> _Applied:
+        if policy.hopeless:
+            return _Applied(failed=True)
         replies = _organize_chunk(
             model_for_thread(),
             chunk,
             categories,
-            retries=retries,
+            policy=policy,
             output_language=output_language,
         )
         if replies is None:
             return _Applied(failed=True)
+        policy.answered = True
         return _apply_groups(replies.groups, chunk, categories, fold_plurals=result.fold_plurals)
 
     # The try starts here: an interrupt during the category pick must close the client too.
@@ -572,7 +619,7 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
             chat_model,
             result.kept,
             fold_plurals=result.fold_plurals,
-            retries=retries,
+            policy=policy,
             output_language=output_language,
         )
         chunks = _chunks(result.kept)
@@ -607,6 +654,8 @@ def organize(  # noqa: PLR0913 - provider credentials plus the list to organize.
         # Not one request came back (a wrong model, a server that is down): the file would be the
         # plain trimmed list, written as if organized, and the command would end in success.
         msg = f"Every request to organize the vocabulary with {model_name} failed; see the log"
+        if policy.out_of_tokens:
+            msg = f"Could not organize the vocabulary with {model_name}: {_OUT_OF_TOKENS_HINT}"
         raise ProviderError(msg)
 
     kept = [term for term in result.kept if term not in aliased]

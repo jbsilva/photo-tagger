@@ -286,6 +286,9 @@ DEFAULT_RETRIES = 5
 # path can step in instead of the call burning ten minutes against the OpenAI client
 # default.
 DEFAULT_TIMEOUT_SECONDS = 60.0
+# The same cap for a request of `vocabulary --organize`, which sorts 60 keywords at once. At 180 s a
+# slow GPU lost every one of them.
+DEFAULT_ORGANIZE_TIMEOUT_SECONDS = 600.0
 # Discourage the model from chanting the same token over and over. At temperature 0.2 with no
 # penalty Qwen3-VL has been observed to repeat a single keyword (e.g. "Human Adult Female") until
 # the token budget is exhausted. 0.5 is mild enough to leave legitimate wording intact while

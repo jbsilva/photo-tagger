@@ -6,6 +6,19 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Added
+
+- `vocabulary --organize-timeout` sets the timeout of one `--organize` request.
+
+### Changed
+
+- An `--organize` request may take 600 seconds, not 180, before it times out.
+
+### Fixed
+
+- `vocabulary --organize` says so when a model used up its tokens on thinking, and names the way
+  out. It said only that every request failed.
+
 ## [0.13.1](https://github.com/jbsilva/photo-tagger/compare/v0.13.0...v0.13.1) - 2027-01-01
 
 ### Changed

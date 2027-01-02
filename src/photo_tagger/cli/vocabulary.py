@@ -128,6 +128,7 @@ def vocabulary(  # noqa: PLR0913 - every parameter is a separate concern of the 
         flat=build.flat,
         report_file=build.report_file,
         organize_workers=build.organize_workers,
+        organize_timeout=build.organize_timeout,
         provider_name=provider.provider_name if build.organize else None,
         model_name=provider.model_name,
         api_base_url=provider.api_base_url,

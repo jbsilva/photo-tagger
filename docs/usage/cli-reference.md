@@ -701,19 +701,20 @@ much faster, because it reads only the photos that changed. See
 Nothing is written to your photos or your catalog. The output is a text file to read and edit. The
 command stops if `--output` or `--report` names the `--from-export` file, or if both name one file.
 
-| Flag                   | Default    | Description                                                                                                 |
-| ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `-i`, `--input` PATH   | none       | One or more photos or folders to read keywords from. Honors `--ext` and `-r`.                               |
-| `-o`, `--output` PATH  | (required) | Where to write the vocabulary file.                                                                         |
-| `--from-export` PATH   | none       | Read a Lightroom keyword export (`.txt` or `.csv`) instead of, or as well as, the photos.                   |
-| `--min-uses` N         | `2`        | The library must use a keyword at least this often to keep it. Unset with `--from-export` alone, it is `1`. |
-| `--max-terms` N        | `4800`     | Cap the file, dropping the least-used first. `0` means no cap.                                              |
-| `--allow-digits`       | `false`    | Keep keywords containing digits (dropped by default as measurements and model numbers).                     |
-| `--output-language`    | `English`  | Language the catalog's keywords are in. Only English plurals fold onto their singular.                      |
-| `--flat`               | `false`    | Write bare keywords instead of their hierarchies.                                                           |
-| `--report` PATH        | none       | Write a CSV of every dropped keyword, its count, and the rule that cut it.                                  |
-| `--organize`           | `false`    | Model pass for synonyms and a hierarchy (see [below](#organizing-with-the-model)).                          |
-| `--organize-workers` N | `1`        | Model requests to run at once while organizing.                                                             |
+| Flag                       | Default    | Description                                                                                                                          |
+| -------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `-i`, `--input` PATH       | none       | One or more photos or folders to read keywords from. Honors `--ext` and `-r`.                                                        |
+| `-o`, `--output` PATH      | (required) | Where to write the vocabulary file.                                                                                                  |
+| `--from-export` PATH       | none       | Read a Lightroom keyword export (`.txt` or `.csv`) instead of, or as well as, the photos.                                            |
+| `--min-uses` N             | `2`        | The library must use a keyword at least this often to keep it. Unset with `--from-export` alone, it is `1`.                          |
+| `--max-terms` N            | `4800`     | Cap the file, dropping the least-used first. `0` means no cap.                                                                       |
+| `--allow-digits`           | `false`    | Keep keywords containing digits (dropped by default as measurements and model numbers).                                              |
+| `--output-language`        | `English`  | Language the catalog's keywords are in. Only English plurals fold onto their singular.                                               |
+| `--flat`                   | `false`    | Write bare keywords instead of their hierarchies.                                                                                    |
+| `--report` PATH            | none       | Write a CSV of every dropped keyword, its count, and the rule that cut it.                                                           |
+| `--organize`               | `false`    | Model pass for synonyms and a hierarchy (see [below](#organizing-with-the-model)).                                                   |
+| `--organize-workers` N     | `1`        | Model requests to run at once while organizing.                                                                                      |
+| `--organize-timeout` FLOAT | `600.0`    | Timeout of one `--organize` request, in seconds. A request that times out is sent once more, and then its keywords stay as they are. |
 
 `--organize` also takes the provider flags, with the same meanings and the same configuration file
 and environment defaults as a tagging run:
@@ -801,26 +802,40 @@ Five properties keep the pass from making the file worse:
 
 ### Choosing a model for it
 
-This pass is text only: it reads a list of words, not an image. Your tagging model is a
-vision-language model, and its vision half buys nothing here, so it is worth pointing `--model` at
-something else:
+Use a model that does not think, or one that can turn thinking off. Good choices:
+
+| Model                 | Ollama                              | LM Studio            | 400 keywords |
+| --------------------- | ----------------------------------- | -------------------- | ------------ |
+| Qwen4 35B A3B         | `qwen4:35b-a3b` (36 GB)             | `qwen/qwen4-35b-a3b` | 32 s         |
+| Qwen3-VL 30B instruct | `qwen3-vl:30b-a3b-instruct` (19 GB) | `qwen/qwen3-vl-30b`  | 75 s         |
+
+The times are from one Mac with LM Studio, for 400 French keywords. Qwen4 is the better choice if it
+fits in your memory: it also named its categories in French, and Qwen3-VL named them in English.
+
+!!! warning "Do not use `qwen3-vl:30b-a3b-thinking`"
+
+    It cannot turn thinking off. On the same Mac, it thought for more than 4 minutes about 60 keywords,
+    used all of its 16,384 tokens, and gave no answer. A longer timeout does not help. In Ollama,
+    `qwen3-vl:30b` and plain `qwen3-vl` are thinking versions too: take a tag with `instruct` in its
+    name.
 
 ```bash
-photo-tagger vocabulary -i ~/Pictures -r -o vocabulary.txt --organize --model openai/gpt-oss-20b
+photo-tagger vocabulary -i ~/Pictures -r -o vocabulary.txt --organize --model qwen/qwen4-35b-a3b
 ```
+
+The pass is text only: it reads a list of words, not an image. So a model that cannot see works too.
 
 What matters is instruction-following and reliable structured output, not size. Three failure modes
 tell you a model is the wrong choice, and all three are visible in the run log:
 
-- `vocabulary_organize_request_failed` on every chunk, with a token-limit message: a reasoning model
-    spending its whole budget thinking before it answers. The budget is already generous. A model
-    that still cannot finish inside it is not usable here.
-- Chunks that take minutes each. Grouping words is recall, not deduction, but a reasoning model left
-    to itself will spend thousands of tokens deliberating over a list of sixty of them. Every
-    request therefore asks for no reasoning (`reasoning_effort: "none"`), which servers that do not
-    know the setting ignore. On one local 31B model, that setting was the difference between 13
-    minutes for sixteen keywords and 12 seconds. If chunks are still slow, the server is probably
-    not honoring it. Check whether your provider exposes its own switch.
+- `vocabulary_organize_out_of_tokens`: the model used all of its tokens before it answered. It is
+    probably a thinking model that cannot turn thinking off. After two of these with no chunk
+    answered, the command stops.
+- Chunks that take minutes each, or `vocabulary_organize_request_failed` with a timeout. Every
+    request asks for no reasoning (`reasoning_effort: "none"`), but a server or a model can ignore
+    that. On one local 31B model, that setting was the difference between 13 minutes for sixteen
+    keywords and 12 seconds. If the model does not think and your GPU is only slow, raise
+    `--organize-timeout`.
 - `vocabulary_synonym_group_refused` many times over: the model is folding categories into keywords,
     and the guardrail is the only thing between it and your catalog.
 

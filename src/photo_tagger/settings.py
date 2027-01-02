@@ -31,6 +31,7 @@ from photo_tagger.config import (
     DEFAULT_MAX_PAUSE_MINUTES,
     DEFAULT_MAX_TOKENS,
     DEFAULT_MODEL_NAME,
+    DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
     DEFAULT_OUTPUT_LANGUAGE,
     DEFAULT_RETRIES,
     DEFAULT_SETTLE_SECONDS,
@@ -238,6 +239,7 @@ class VocabularyBuildSettings:
     report_file: Path | None = None
     organize: bool = False
     organize_workers: Annotated[int, WORKERS_BOUNDS] = 1
+    organize_timeout: Annotated[float, TIMEOUT_SECONDS_BOUNDS] = DEFAULT_ORGANIZE_TIMEOUT_SECONDS
 
 
 @dataclass(frozen=True)

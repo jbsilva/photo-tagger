@@ -36,7 +36,13 @@ lazy from pathlib import Path
 from loguru import logger
 
 from photo_tagger import atomic
-from photo_tagger.config import DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RETRIES, ProviderName, is_video
+from photo_tagger.config import (
+    DEFAULT_ORGANIZE_TIMEOUT_SECONDS,
+    DEFAULT_OUTPUT_LANGUAGE,
+    DEFAULT_RETRIES,
+    ProviderName,
+    is_video,
+)
 from photo_tagger.csv_report import neutralize_formula
 from photo_tagger.errors import DiscoveryError, PhotoTaggerError, ProviderError
 from photo_tagger.keywords import fold_key, parse_hierarchical_keyword
@@ -509,6 +515,7 @@ class VocabularyBuildRequest:
     flat: bool = False
     report_file: Path | None = None
     organize_workers: int = 1
+    organize_timeout: float = DEFAULT_ORGANIZE_TIMEOUT_SECONDS
     provider_name: ProviderName | None = None
     model_name: str = ""
     api_base_url: str | None = None
@@ -671,6 +678,7 @@ def build_vocabulary(
                 api_base_url=request.api_base_url,
                 api_key=request.api_key,
                 workers=request.organize_workers,
+                timeout_seconds=request.organize_timeout,
                 retries=request.retries,
                 output_language=request.output_language,
             )

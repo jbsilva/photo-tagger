@@ -8,7 +8,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, ThinkingPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from photo_tagger.errors import ProviderError
@@ -609,7 +609,64 @@ def test_organize_forwards_the_retry_count_to_every_request() -> None:
             retries=5,
         )
 
-    assert [call.kwargs["retries"] for call in request.call_args_list] == [5, 5]
+    assert [call.kwargs["policy"].retries for call in request.call_args_list] == [5, 5]
+
+
+def test_organize_forwards_the_timeout_to_every_request() -> None:
+    """--organize-timeout reaches the category call and each chunk call."""
+    agent = MagicMock()
+    agent.run_sync.side_effect = [
+        MagicMock(output=CategoryList(categories=["Lighting"])),
+        MagicMock(output=OrganizedChunk(groups=[KeywordGroup(preferred="Golden Hour")])),
+    ]
+    with _no_provider(), patch("photo_tagger.vocabulary.organize.Agent", return_value=agent):
+        organize(
+            _result("Golden Hour"),
+            provider_name="lmstudio",
+            model_name="test-model",
+            api_base_url=None,
+            api_key=None,
+            timeout_seconds=42.0,
+        )
+
+    sent = [call.kwargs["model_settings"]["timeout"] for call in agent.run_sync.call_args_list]
+    assert sent == [42.0, 42.0]
+
+
+def test_a_model_that_only_thinks_is_named_as_the_cause() -> None:
+    """
+    A thinking model spent its whole budget on each request (issue #22).
+
+    The run said only that every request failed, and a longer timeout could never help. Each request
+    takes minutes, so the run stops after two instead of sending the other chunks.
+    """
+    calls: list[int] = []
+
+    def think(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        calls.append(1)
+        return ModelResponse(
+            parts=[ThinkingPart("Hmm, is a buzzard a bird?")],
+            finish_reason="length",
+        )
+
+    with (
+        patch(
+            "photo_tagger.vocabulary.organize.build_chat_model",
+            return_value=FunctionModel(think),
+        ),
+        patch("photo_tagger.vocabulary.organize.client_of_model"),
+        patch("photo_tagger.vocabulary.organize.close_on_current_loop"),
+        pytest.raises(ProviderError, match="use its instruct version"),
+    ):
+        organize(
+            _result(*(f"Keyword {n}" for n in range(300))),
+            provider_name="ollama",
+            model_name="qwen3-vl:30b-a3b-thinking",
+            api_base_url=None,
+            api_key=None,
+        )
+
+    assert len(calls) == 2  # noqa: PLR2004 - the categories and the first of five chunks
 
 
 def test_each_organize_worker_thread_gets_its_own_chat_model() -> None:
