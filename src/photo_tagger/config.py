@@ -581,11 +581,10 @@ _SYSTEM_PROMPT_TEMPLATE = (
     "mood, and style. Every keyword must be supported by something visible in the image.\n"
     "- Hierarchies: a SEPARATE list (the 'hierarchies' field, not 'keywords'). For each keyword "
     "that has a natural taxonomy, add one chain written specific-to-general with '<' as the "
-    "separator, max 5 levels, e.g. 'Golden Eagle<Bird of Prey<Animal' or 'Oak<Tree<Plant'. "
+    "separator, max 5 levels, {chain_example}. "
     "At most ONE chain per keyword: pick its single most natural taxonomy, never several "
     "alternative parents for the same keyword. Never repeat a chain, never write a term as its "
-    "own parent ('Animal<Animal'), and end each chain at a broad category such as 'Animal', "
-    "'Plant', 'Object', or 'Place' instead of climbing further. "
+    "own parent{own_parent_example}, and end each chain at a broad category{category_rule} "
     "Populate this field whenever a subject, place, or object has an obvious parent category; "
     "leave it empty only when nothing in the image has one.\n"
     "- Language: {language} only, in every field, including every hierarchy segment. Never mix "
@@ -612,6 +611,27 @@ _SYSTEM_PROMPT_TEMPLATE = (
 )
 
 
+# The parts of the hierarchy rule that name a category. Models copy those words as they stand: a
+# French run filed photos under "Object" and "Place". Even "the French word for object"
+# gave "Object", so another language sees none of them.
+_ENGLISH_CHAINS: frozendict[str, str] = frozendict(
+    {
+        "chain_example": "e.g. 'Golden Eagle<Bird of Prey<Animal' or 'Oak<Tree<Plant'",
+        "own_parent_example": " ('Animal<Animal')",
+        "category_rule": (
+            " such as 'Animal', 'Plant', 'Object', or 'Place' instead of climbing further."
+        ),
+    },
+)
+_OTHER_CHAINS: frozendict[str, str] = frozendict(
+    {
+        "chain_example": "as in 'specific term<broader term<category'",
+        "own_parent_example": "",
+        "category_rule": " instead of climbing further. Name every category in {language} too.",
+    },
+)
+
+
 # What the model looks at. A video reaches it as one contact sheet, and a model told it sees "a
 # single photograph" describes the grid ("a collage of nine shots"): a video gets its own opening.
 type MediaKind = Literal["photo", "video"]
@@ -629,6 +649,22 @@ _OPENINGS: frozendict[MediaKind, str] = frozendict(
 )
 
 
+def is_english(output_language: str) -> bool:
+    """
+    Say whether *output_language* is English, which is free text ("British English", "en-US").
+
+    Examples:
+        >>> is_english("English"), is_english("en"), is_english("German")
+        (True, True, False)
+    """
+    normalized = output_language.strip().casefold()
+    return (
+        "english" in normalized
+        or normalized in ("en", "eng")
+        or normalized.startswith(("en-", "en_"))
+    )
+
+
 def build_system_prompt(
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     media: MediaKind = "photo",
@@ -636,12 +672,17 @@ def build_system_prompt(
     """
     Render the system prompt for *output_language* and the kind of *media* the model sees.
 
-    The language name lands in the prompt verbatim, so any name the model understands works. The
-    examples stay in English on purpose: they illustrate structure (hierarchy chains, no mixed
-    scripts), which models transfer to the target language. The photo prompt never changes with
-    the video work: a reworded prompt would shift every photo's answers.
+    The language name lands in the prompt verbatim, so any name the model understands works. Only an
+    English run sees category names, since models copy them (see :data:`_OTHER_CHAINS`). The other
+    examples stay in English. The photo prompt never changes with the video work: a reworded prompt
+    would shift every photo's answers.
     """
-    return _SYSTEM_PROMPT_TEMPLATE.format(language=output_language, opening=_OPENINGS[media])
+    chains = _ENGLISH_CHAINS if is_english(output_language) else _OTHER_CHAINS
+    return _SYSTEM_PROMPT_TEMPLATE.format(
+        language=output_language,
+        opening=_OPENINGS[media],
+        **{name: text.format(language=output_language) for name, text in chains.items()},
+    )
 
 
 # How often to list the watched folders, and how long a file must be unchanged before it counts as

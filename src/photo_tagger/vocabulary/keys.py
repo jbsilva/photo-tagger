@@ -13,6 +13,8 @@ import re
 import unicodedata
 lazy from collections.abc import Iterable
 
+from photo_tagger.config import is_english
+
 
 # Similarity a fuzzy candidate must reach to count as the same term, and the rule that it must
 # start with the same letter. Session clustering uses them to fold one word's variants among a
@@ -96,12 +98,7 @@ def folds_plurals(output_language: str) -> bool:
         >>> folds_plurals("German"), folds_plurals("Русский")
         (False, False)
     """
-    normalized = output_language.strip().casefold()
-    return (
-        "english" in normalized
-        or normalized in ("en", "eng")
-        or normalized.startswith(("en-", "en_"))
-    )
+    return is_english(output_language)
 
 
 def _is_selector(char: str) -> bool:

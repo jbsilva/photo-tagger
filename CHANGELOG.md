@@ -6,6 +6,12 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+### Fixed
+
+- Tagging in another `--output-language` no longer files keywords under English categories, such as
+  `Object` and `Place` in French. To clean a photo tagged before, tag it again with
+  `--overwrite-keywords` and, if you use one, a new `--cache-file`.
+
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 
 ### Added

@@ -1,5 +1,6 @@
 """Tests for environment-variable parsing helpers and prompts in photo_tagger.config."""
 
+import hashlib
 import sys
 import typing
 from pathlib import Path
@@ -8,6 +9,7 @@ import pytest
 
 from photo_tagger.config import (
     DEFAULT_OUTPUT_LANGUAGE,
+    MediaKind,
     build_repair_prompt,
     build_system_prompt,
     exiftool_executable,
@@ -30,6 +32,33 @@ def test_build_system_prompt_swaps_in_the_requested_language() -> None:
     assert "Brazilian Portuguese only, in every field" in prompt
     assert "{language}" not in prompt
     assert "English" not in prompt
+
+
+@pytest.mark.parametrize("language", ["French", "German", "Brazilian Portuguese"])
+@pytest.mark.parametrize("media", ["photo", "video"])
+def test_another_language_sees_no_english_category(language: str, media: MediaKind) -> None:
+    """Models copied them: French photos were filed under "Object" and "Place"."""
+    prompt = build_system_prompt(language, media)
+    [rule] = [line for line in prompt.splitlines() if line.startswith("- Hierarchies")]
+
+    assert f"Name every category in {language} too." in rule
+    for name in ("Animal", "Plant", "Object", "Place", "Tree", "Bird"):
+        assert name not in rule
+
+
+@pytest.mark.parametrize("language", ["English", "British English", "en-US"])
+def test_an_english_run_keeps_the_example_categories(language: str) -> None:
+    """They keep an English catalog's top level small."""
+    prompt = build_system_prompt(language)
+
+    assert "'Golden Eagle<Bird of Prey<Animal' or 'Oak<Tree<Plant'. At most" in prompt
+    assert "such as 'Animal', 'Plant', 'Object', or 'Place' instead of climbing further. " in prompt
+
+
+def test_the_english_prompt_stays_as_it_was() -> None:
+    """Every cached answer and every English run was made with this wording."""
+    digest = hashlib.sha256(build_system_prompt("English").encode()).hexdigest()
+    assert digest.startswith("17f33a6eb89f9956")
 
 
 def test_system_prompt_rules_out_untranslated_loanwords() -> None:
