@@ -220,6 +220,15 @@ def test_a_keyword_with_a_line_break_stays_on_its_line_in_the_prompts() -> None:
     assert "\n- Fish" not in chunk_prompt
 
 
+@pytest.mark.parametrize("answer", ["Bird's Nest", "'bird\N{RIGHT SINGLE QUOTATION MARK}s nest'"])
+def test_a_category_keeps_its_apostrophe(answer: str) -> None:
+    """It became "Birds Nest", which did not match the keyword it was."""
+    reply = CategoryList(categories=[answer, "\N{NO-BREAK SPACE}'Hunter's Moon'"])
+    with patch("photo_tagger.vocabulary.organize._request", return_value=reply):
+        categories = choose_categories(_stub_model(), ["Bird's Nest"])
+    assert categories == ["Bird's Nest", "Hunter's Moon"]
+
+
 def test_choose_categories_survives_a_failed_call() -> None:
     """No categories is a usable answer: the pass then only folds synonyms."""
     with patch("photo_tagger.vocabulary.organize._request", return_value=None):

@@ -128,6 +128,10 @@ _CATEGORY_SYSTEM_PROMPT = (
 )
 _CATEGORY_EXAMPLES = " ('Animal', 'Landscape', 'Architecture', 'Food', 'People')"
 
+# What a category name may hold besides letters and digits: the typed and the typeset apostrophe.
+_APOSTROPHES = "'\N{RIGHT SINGLE QUOTATION MARK}"
+_CATEGORY_PUNCTUATION = f"_-{_APOSTROPHES}"
+
 _ORGANIZE_SYSTEM_PROMPT = (
     "You organize a photographer's keyword catalog. You are given a list of keywords and a list of "
     "categories.\n"
@@ -322,20 +326,24 @@ def _request[T: BaseModel](
 
 def _clean_category(raw: str) -> str:
     """
-    Drop everything but letters, digits, marks, spaces, and hyphens from a category name.
+    Drop everything but letters, digits, marks, spaces, hyphens, and apostrophes from a category.
 
     The marks stay (a word-character regex leaves them out): the vowel signs of Hindi
-    and the tone marks of Thai are part of the word, and without them the name is another word.
+    and the tone marks of Thai are part of the word, and without them the name is another word. An
+    apostrophe is part of it too ("Bird's Nest"), but not at the ends, where it is a quote.
 
     Examples:
         >>> _clean_category("Birds & Animals!")
         'Birds  Animals'
+        >>> _clean_category("'Bird's Nest'")
+        "Bird's Nest"
     """
-    return "".join(
+    kept = "".join(
         char
         for char in raw
-        if char in "_-" or char.isalnum() or char.isspace() or is_word_mark(char)
+        if char in _CATEGORY_PUNCTUATION or char.isalnum() or char.isspace() or is_word_mark(char)
     )
+    return kept.strip().strip(_APOSTROPHES).strip()
 
 
 def choose_categories(
