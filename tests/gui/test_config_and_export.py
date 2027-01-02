@@ -318,6 +318,24 @@ def test_the_repair_toggle_lands_in_the_saved_settings(window: gui.MainWindow) -
     assert window._current_config_values().repair_language is False  # noqa: SLF001
 
 
+def test_the_thinking_toggle_reaches_the_next_run_and_the_saved_settings(
+    window: gui.MainWindow,
+) -> None:
+    """Unchecked, a run asks for no thinking, and a config save keeps the choice."""
+    assert window._settings_menu.thinking is True  # noqa: SLF001
+    window._settings_menu._thinking_action.setChecked(False)  # noqa: SLF001
+
+    plan = window.runs._generation_plan(  # noqa: SLF001
+        "Describe it.",
+        use_cache=False,
+        trigger="all",
+        paths=[],
+    )
+
+    assert plan.options.thinking is False
+    assert window._current_config_values().thinking is False  # noqa: SLF001
+
+
 def test_a_refused_language_write_unchecks_a_choice_for_an_unknown_code(
     window: gui.MainWindow,
     monkeypatch: pytest.MonkeyPatch,

@@ -115,6 +115,17 @@ def test_config_writers_persist_the_repair_choice() -> None:
         assert load_defaults(tomllib.loads(text)).inference.repair_language is True
 
 
+def test_config_writers_persist_the_thinking_choice() -> None:
+    """A fresh file and a merged one both carry it, into the [inference] table the CLI reads."""
+    import tomllib  # noqa: PLC0415 - test-local parser.
+
+    from photo_tagger.settings import load_defaults  # noqa: PLC0415
+
+    values = _config_values(thinking=False)
+    for text in (config_toml_text(values), merged_config_text("[inference]\n", values)):
+        assert load_defaults(tomllib.loads(text)).inference.thinking is False
+
+
 def test_config_writers_persist_the_per_field_overwrite_choices() -> None:
     """A fresh file and a merged one both carry all three keep-or-replace answers."""
     import tomllib  # noqa: PLC0415 - test-local parser.

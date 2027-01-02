@@ -108,7 +108,8 @@ penalty keep the output focused. The JPEG flags control how much detail the mode
 
 Some models think before they answer, which can take thousands of tokens for each photo.
 `--no-thinking` asks the model not to (`reasoning_effort: "none"`). By default, photo-tagger sends
-nothing, and the model and its server decide.
+nothing, and the model and its server decide. In the desktop app, uncheck **Settings > Let the Model
+Think First**.
 
 Two limits apply:
 

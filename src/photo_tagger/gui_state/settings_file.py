@@ -80,6 +80,7 @@ class GuiConfigValues:
     notify: bool = False
     notify_sound: bool = False
     repair_language: bool = False
+    thinking: bool = True
     # Settings > Copyright. Blank strings and a None flag mean "write nothing", which removes the
     # keys from the file rather than pinning empty ones.
     write_copyright: bool = True
@@ -273,6 +274,7 @@ def merged_config_text(
 
     inference = _config_table(document, "inference")
     inference["repair_language"] = values.repair_language
+    inference["thinking"] = values.thinking
 
     display = _config_table(document, "display")
     display["notify"] = values.notify

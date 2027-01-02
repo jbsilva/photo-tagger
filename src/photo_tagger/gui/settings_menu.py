@@ -40,6 +40,7 @@ class MenuConfigValues(TypedDict):
     notify: bool
     notify_sound: bool
     repair_language: bool
+    thinking: bool
 
 
 class SettingsMenu(QMenu):
@@ -96,6 +97,7 @@ class SettingsMenu(QMenu):
         # UI language above; persisted under [inference] output_language, which the CLI shares.
         self._output_language = defaults.inference.output_language
         self._repair_language = defaults.inference.repair_language
+        self._thinking = defaults.inference.thinking
         # Telemetry on/off: a persisted Settings-menu choice wins over the config-file default, and
         # a toggle turned on by hand is an opt-in that overrules DO_NOT_TRACK. Keep the config-file
         # choice separate until the user clicks the toggle so saving unrelated defaults never
@@ -190,6 +192,7 @@ class SettingsMenu(QMenu):
         self._undo_log_action.toggled.connect(lambda _on: self.used.emit("undo_log_toggle"))
         self.addAction(self._undo_log_action)
         self._build_repair_action()
+        self._build_thinking_action()
         # End-of-run desktop alert, resolved the same way the CLI resolves its two flags: a config
         # that asks only for the sound is asking for the notification that carries it. The sound
         # box keeps its own saved value, greyed out while the alert is off, so turning the alert
@@ -216,6 +219,26 @@ class SettingsMenu(QMenu):
         """Record the repair choice so the next generate run and a settings save both see it."""
         self.used.emit("repair_toggle")
         self._repair_language = enabled
+
+    def _build_thinking_action(self) -> None:
+        """Add the toggle that lets a reasoning model think before it answers."""
+        self._thinking_action = QAction(_("Let the Model Think First"), self)
+        self._thinking_action.setCheckable(True)
+        self._thinking_action.setChecked(self._thinking)
+        self._thinking_action.setToolTip(
+            tooltip(
+                "Uncheck it to ask a reasoning model to answer without thinking first, which is "
+                "much faster. Some models think anyway: use their instruct version. Changing it "
+                "asks again about photos that have a cached answer.",
+            ),
+        )
+        self._thinking_action.toggled.connect(self._on_thinking_toggled)
+        self.addAction(self._thinking_action)
+
+    def _on_thinking_toggled(self, enabled: bool) -> None:  # noqa: FBT001 - Qt toggled(bool) slot.
+        """Record the choice so the next generate run and a settings save both see it."""
+        self.used.emit("thinking_toggle")
+        self._thinking = enabled
 
     def _build_notify_actions(self, *, enabled: bool, sound: bool) -> None:
         """Add the two end-of-run alert toggles, the sound one tied to the notification one."""
@@ -446,6 +469,11 @@ class SettingsMenu(QMenu):
         return self._repair_language
 
     @property
+    def thinking(self) -> bool:
+        """Report whether a reasoning model may think before it answers."""
+        return self._thinking
+
+    @property
     def records_undo(self) -> bool:
         """Report whether saves are recorded, so Tools > Undo Writes can put them back."""
         return self._undo_log_action.isChecked()
@@ -482,4 +510,5 @@ class SettingsMenu(QMenu):
             "notify": self._notify_action.isChecked(),
             "notify_sound": self._notify_sound_action.isChecked(),
             "repair_language": self._repair_language,
+            "thinking": self._thinking,
         }

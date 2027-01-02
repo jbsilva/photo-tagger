@@ -135,6 +135,7 @@ GUI_FEATURES = frozenset(
         "skip_cache",
         "skip_file",
         "test_connection",
+        "thinking_toggle",
         "ui_language",
         "uncheck_tagged",
         "undo",

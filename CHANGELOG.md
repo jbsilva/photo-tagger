@@ -9,7 +9,7 @@ This file lists all notable changes to this project. The format follows the
 ### Added
 
 - `--no-thinking` (`thinking = false` under `[inference]`) asks a reasoning model to answer without
-  thinking first. The desktop app reads the setting too.
+  thinking first. In the desktop app, uncheck **Settings > Let the Model Think First**.
 - `vocabulary --organize-timeout`, and **Request timeout** in **Build Vocabulary**, set the timeout
   of one organize request.
 

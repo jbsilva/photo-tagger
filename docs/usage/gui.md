@@ -740,17 +740,17 @@ The GUI can also write the configuration file. **Settings > Save Settings as Def
 the configuration file already in effect, or creates `~/.config/photo-tagger/config.toml`. It writes
 the current provider, model, URL, file types, recursion, and save options. It also writes the
 keyword rules, the copyright fields, **Save After Generating**, the pacing, and the switches of the
-**Settings** menu: telemetry, undo recording, notifications, and the mixed-language rewrite. If
-**Settings > Copyright** holds a template with an error, the GUI refuses to save and tells you to
-fix the template first, because the CLI would refuse that template at every later run. The save
-**merges**: it keeps comments, ordering, and anything in the configuration that the GUI does not
-manage, and it never writes the API key. There is one exception. If the file holds an API key and
-you save another provider, the save removes that key and the status line says so. Otherwise, the key
-would go to the new provider's server. A `telemetry = false` at the top level becomes
-`enabled = false` under `[telemetry]`. For everything that the GUI does not surface, for example the
-prompt file, sampling, and a hint for all photos, use **Settings > Edit Config File...**. This opens
-the file in your editor. The GUI ignores `workers` and the `[filter]` table: they are for the CLI
-only. See [Configuration](../getting-started/configuration.md) for the format.
+**Settings** menu: telemetry, undo recording, notifications, the mixed-language rewrite, and **Let
+the Model Think First**. If **Settings > Copyright** holds a template with an error, the GUI refuses
+to save and tells you to fix the template first, because the CLI would refuse that template at every
+later run. The save **merges**: it keeps comments, ordering, and anything in the configuration that
+the GUI does not manage, and it never writes the API key. There is one exception. If the file holds
+an API key and you save another provider, the save removes that key and the status line says so.
+Otherwise, the key would go to the new provider's server. A `telemetry = false` at the top level
+becomes `enabled = false` under `[telemetry]`. For everything that the GUI does not surface, for
+example the prompt file, sampling, and a hint for all photos, use **Settings > Edit Config
+File...**. This opens the file in your editor. The GUI ignores `workers` and the `[filter]` table:
+they are for the CLI only. See [Configuration](../getting-started/configuration.md) for the format.
 
 Generated results are cached in the same SQLite format as the CLI's
 [`--cache-file`](cli-reference.md). If the configuration sets `cache_file`, the GUI uses that path.
@@ -758,14 +758,18 @@ Otherwise, it uses `~/.photo-tagger/cache.sqlite`. **Settings > Cache AI Results
 off for a session. A photo's right-click menu offers **Generate (Skip Cache)** for one-off fresh
 results.
 
+**Settings > Let the Model Think First** is on by default, which leaves the choice to the model.
+Uncheck it to ask a reasoning model to answer without thinking first, as `--no-thinking` does. That
+is much faster. See [Thinking models](cli-reference.md#thinking-models).
+
 The window surfaces the most common options. It also reads these settings from the configuration,
 the same way the CLI does:
 
 - The `[inference]` table: `jpeg_dimensions`, `jpeg_quality`, `temperature`, `frequency_penalty`,
-    `max_tokens`, `timeout_seconds`, `thinking`, and `hint`. The hint is a note about every photo,
-    and a photo's own **Hint for the AI** is added to it. `jpeg_dimensions` is the size that the
-    model is shown. Raising it is what lets a run read small text in a photo. It costs time per
-    photo and starts a fresh cache, so see [Image size](cli-reference.md#image-size) first.
+    `max_tokens`, `timeout_seconds`, and `hint`. The hint is a note about every photo, and a photo's
+    own **Hint for the AI** is added to it. `jpeg_dimensions` is the size that the model is shown.
+    Raising it is what lets a run read small text in a photo. It costs time per photo and starts a
+    fresh cache, so see [Image size](cli-reference.md#image-size) first.
 - `retries` in `[provider]`: how many times a failed model call is tried again, for a generation and
     for **Build Vocabulary**. If the configuration does not set it, the window tries again 2 times.
     That is less than the CLI, because a person is there to press **Retry Failed**.
