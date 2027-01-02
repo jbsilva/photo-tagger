@@ -1,6 +1,7 @@
 """Tests for the state of one photo in the window, and the proposal a generation hands it."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from gui_state_helpers import _filed
@@ -14,9 +15,13 @@ from photo_tagger.gui_state.items import (
     PhotoItem,
     Proposal,
     ProposalSnapshot,
+    apply_harmonized,
     apply_proposal,
+    commit_edits,
+    hold_edits_after_undo,
     mark_working,
     normalized_text,
+    note_edits_against_file,
     recheck_foreign_terms,
     release_working,
     unsaved_count,
@@ -276,8 +281,6 @@ def test_a_cancelled_run_puts_each_photo_back_where_it_was(
 
 def test_a_photo_an_undo_changed_under_a_hand_edit_counts_as_unsaved() -> None:
     """Until it is read again, the window holds the only copy of that edit; close must ask."""
-    from photo_tagger.gui_state.items import note_edits_against_file, unsaved_count  # noqa: PLC0415
-
     item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", compare_on_load=True)
     assert unsaved_count([item]) == 1
     note_edits_against_file(item, title="Typed by hand", description="", keywords=[])
@@ -286,8 +289,6 @@ def test_a_photo_an_undo_changed_under_a_hand_edit_counts_as_unsaved() -> None:
 
 def test_a_hand_edit_marks_the_photo_and_a_save_clears_it() -> None:
     """Close asked only about proposals; edits on a photo never generated were lost silently."""
-    from photo_tagger.gui_state.items import commit_edits, unsaved_count  # noqa: PLC0415
-
     item = PhotoItem(path=Path("/a.jpg"), title="Old")
     assert not commit_edits(item, title="Old", description="", keywords=[], hint="a note")
     assert unsaved_count([item]) == 0
@@ -302,8 +303,6 @@ def test_a_hand_edit_marks_the_photo_and_a_save_clears_it() -> None:
 
 def test_harmonization_leaves_hand_edits_and_reopens_a_changed_saved_photo() -> None:
     """Harmonized keywords replaced typing, and a SAVED photo kept saying so though it changed."""
-    from photo_tagger.gui_state.items import apply_harmonized  # noqa: PLC0415
-
     edited = PhotoItem(path=Path("/a.jpg"), keywords=["Mine"], edited_fields={FIELD_KEYWORDS})
     assert not apply_harmonized(edited, ["Shoot"])
     assert edited.keywords == ["Mine"]
@@ -320,8 +319,6 @@ def test_harmonization_leaves_hand_edits_and_reopens_a_changed_saved_photo() -> 
 
 def test_a_save_without_the_title_leaves_a_title_edit_unsaved() -> None:
     """With Write Title off, the save cleared the flag of a title it never wrote."""
-    from photo_tagger.gui_state.items import commit_edits, unsaved_count  # noqa: PLC0415
-
     item = PhotoItem(path=Path("/a.jpg"), keywords=["Bird"])
     commit_edits(item, title="New", description="", keywords=["Bird"], hint="")
     job = build_save_job(item, SaveOptions(write_title=False))
@@ -333,8 +330,6 @@ def test_a_save_without_the_title_leaves_a_title_edit_unsaved() -> None:
 
 def test_a_windows_line_break_is_no_edit_and_an_undo_marks_only_what_differs() -> None:
     """A CRLF caption read as edited once viewed; an undo marked all three fields edited."""
-    from photo_tagger.gui_state.items import commit_edits, normalized_text, note_edits_against_file  # noqa: PLC0415
-
     item = PhotoItem(path=Path("/a.jpg"), description=normalized_text("a\r\nb"))
     assert not commit_edits(item, title="", description="a\nb", keywords=[], hint="")
 
@@ -357,8 +352,6 @@ def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> N
     Only flagged for a comparison on the next read, the photo had no edited fields: Save Selected
     passed it over and harmonization rewrote its keywords, while closing warned about it.
     """
-    from photo_tagger.gui_state.items import hold_edits_after_undo  # noqa: PLC0415
-
     item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", keywords=["Heron"])
     item.working_seeded = True
 
@@ -367,18 +360,11 @@ def test_an_undone_hand_edit_counts_as_an_edit_before_the_photo_is_opened() -> N
     assert item.edited
     assert item.edited_fields == {FIELD_TITLE, FIELD_KEYWORDS}
     assert photos_to_save([item], SaveOptions()) == [item]
-    from photo_tagger.gui_state.items import apply_harmonized  # noqa: PLC0415
-
     assert not apply_harmonized(item, ["Egret"])
 
 
 def test_the_read_after_an_undo_keeps_only_the_edits_the_file_lacks() -> None:
     """A field the file already holds is no edit to save, held or not."""
-    from photo_tagger.gui_state.items import (  # noqa: PLC0415
-        hold_edits_after_undo,
-        note_edits_against_file,
-    )
-
     item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand", keywords=["Heron"])
     hold_edits_after_undo(item)
 
@@ -390,8 +376,6 @@ def test_the_read_after_an_undo_keeps_only_the_edits_the_file_lacks() -> None:
 
 def test_a_proposal_ends_the_comparison_an_undo_asked_for() -> None:
     """The flag outlived the proposal, and the next read marked fields the proposal had filled."""
-    from photo_tagger.gui_state.items import hold_edits_after_undo  # noqa: PLC0415
-
     item = PhotoItem(path=Path("/a.jpg"), title="Typed by hand")
     hold_edits_after_undo(item)
 
@@ -437,3 +421,32 @@ def test_an_undo_under_a_hand_edit_is_dirty_until_the_photo_is_read() -> None:
     item = PhotoItem(path=Path("/a.jpg"), compare_on_load=True)
     assert item.is_dirty_vs_disk
     assert unsaved_count([item]) == 1
+
+
+def _generated(**edits: Any) -> PhotoItem:  # noqa: ANN401 - the fields of commit_edits.
+    """Return a photo whose proposal is on the file, then changed by hand with *edits*."""
+    item = PhotoItem(
+        path=Path("/a.jpg"),
+        title="Heron",
+        description="A bird.",
+        keywords=["Bird", "Heron"],
+        proposal=ProposalSnapshot("Heron", "A bird.", ("Bird", "Heron")),
+    )
+    commit_edits(
+        item,
+        title=edits.get("title", item.title),
+        description=edits.get("description", item.description),
+        keywords=edits.get("keywords", item.keywords),
+        hint="",
+    )
+    return item
+
+
+def test_harmonization_leaves_keywords_picked_by_hand_after_their_save() -> None:
+    """A save ends the edit, and Harmonize Shoots Now then put the deleted keyword back."""
+    item = _generated(keywords=["Heron"])
+    apply_write_result(item, build_save_job(item, SaveOptions()), ok=True)
+    assert not item.edited
+
+    assert not apply_harmonized(item, ["Bird", "Heron"])
+    assert item.keywords == ["Heron"]

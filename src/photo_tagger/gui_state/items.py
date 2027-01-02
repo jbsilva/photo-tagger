@@ -202,6 +202,25 @@ class PhotoItem:
         return EditableMetadata(self.title, self.description, tuple(self.keywords))
 
     @property
+    def fields_changed_by_hand(self) -> set[str]:
+        """
+        Name the fields whose text is not the proposal's, also once a save wrote them.
+
+        Empty for a photo with no proposal: ``edited_fields`` alone knows what was typed there.
+        """
+        if self.proposal is None:
+            return set()
+        return {
+            name
+            for name, text, proposed in (
+                (FIELD_TITLE, self.title, self.proposal.title),
+                (FIELD_DESCRIPTION, self.description, self.proposal.description),
+                (FIELD_KEYWORDS, tuple(self.keywords), self.proposal.keywords),
+            )
+            if text != proposed
+        }
+
+    @property
     def is_dirty_vs_disk(self) -> bool:
         """
         Whether the draft holds a hand edit the file may not hold.
@@ -422,10 +441,11 @@ def apply_harmonized(item: PhotoItem, keywords: list[str]) -> bool:
     """
     Give *item* the keywords its shoot agreed on; report whether they were applied.
 
-    A photo edited by hand keeps its keywords: the user's choice beats the shoot's. A SAVED photo
-    whose keywords change goes back to READY, since the file no longer holds what the window shows.
+    A photo edited by hand keeps its keywords, also after a save: the user's choice beats the
+    shoot's. A SAVED photo whose keywords change goes back to READY, since the file no longer holds
+    what the window shows.
     """
-    if item.edited:
+    if item.edited or FIELD_KEYWORDS in item.fields_changed_by_hand:
         return False
     if item.status == SAVED and keywords != item.keywords:
         item.status = READY

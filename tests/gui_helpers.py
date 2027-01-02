@@ -320,12 +320,19 @@ def _two_ready_photos(
     _add_dir(window, {"a": a, "b": b})
     for path in (a, b):
         item = window._items[str(path)]  # noqa: SLF001
-        item.proposal = ProposalSnapshot()
+        item.proposal = ProposalSnapshot(title="T")
         item.title = "T"
-        item.keywords = ["Eagle"]
+        _propose_keywords(window, path, ["Eagle"])
         # Scanned and found bare, so the Tagged column may trust what a save writes.
         item.known_fields = set()
     return a, b
+
+
+def _propose_keywords(window: gui.MainWindow, path: Path, keywords: list[str]) -> None:
+    """Give a photo *keywords* as the model's own: set apart from them, they count as typed."""
+    item = window._items[str(path)]  # noqa: SLF001
+    item.proposal = replace(item.proposal or ProposalSnapshot(), keywords=tuple(keywords))
+    item.keywords = list(keywords)
 
 
 def _capture_write(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:

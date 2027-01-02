@@ -19,6 +19,7 @@ from gui_helpers import (
     _drain_harmonize,
     _jpeg,
     _patch_gui,
+    _propose_keywords,
     _pump_until,
     _ready_pair_for_autosave,
     _select,
@@ -81,8 +82,8 @@ def test_harmonizing_makes_a_shoot_agree_with_itself(
 ) -> None:
     """Two frames of one bird stop landing in the catalog as two keywords."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Osprey"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Ospreys"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Osprey"])
+    _propose_keywords(window, b, ["Ospreys"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
 
@@ -102,8 +103,8 @@ def test_a_chained_harmonization_leaves_photos_outside_its_batch(
 ) -> None:
     """The chain after a run changes that run's photos, not every proposal in the window."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Osprey"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Ospreys"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Osprey"])
+    _propose_keywords(window, b, ["Ospreys"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
     mine, other = (a, b) if in_batch == 0 else (b, a)
@@ -124,8 +125,8 @@ def test_cancel_during_a_manual_harmonize_keeps_the_keywords(
 ) -> None:
     """Cancel drops what harmonization found, and says so instead of reporting a harmonize."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Osprey"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Ospreys"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Osprey"])
+    _propose_keywords(window, b, ["Ospreys"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
 
@@ -164,8 +165,8 @@ def test_a_finished_run_harmonizes_when_a_gap_is_set(
 ) -> None:
     """The CLI harmonizes inside the run; the window does it to the proposals, before review."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Sunset"])
+    _propose_keywords(window, b, ["Sunsets"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
     window.runs._chain.generated_keys = [str(a), str(b)]  # noqa: SLF001
@@ -183,8 +184,8 @@ def test_a_chained_harmonize_uses_the_gap_its_batch_began_with(
 ) -> None:
     """Turning harmonization off mid-run is for the next batch; this one still harmonizes."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Sunset"])
+    _propose_keywords(window, b, ["Sunsets"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
     plan = window.runs._generation_plan(  # noqa: SLF001
@@ -210,8 +211,8 @@ def test_a_chained_harmonize_keeps_what_the_generation_reported(
 ) -> None:
     """With no save to carry them, the vocabulary notes must survive the harmonization line."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Sunset"])
+    _propose_keywords(window, b, ["Sunsets"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     window._keyword_rules_dialog._session_gap_box.setValue(60.0)  # noqa: SLF001
     batch = [window._items[str(a)], window._items[str(b)]]  # noqa: SLF001
@@ -233,8 +234,8 @@ def test_a_chained_harmonize_raises_the_alert_when_it_ends(
 ) -> None:
     """The alert came at the end of generation, before the harmonization it chained had run."""
     a, b = _two_ready_photos(window, tmp_path, monkeypatch)
-    window._items[str(a)].keywords = ["Sunset"]  # noqa: SLF001
-    window._items[str(b)].keywords = ["Sunsets"]  # noqa: SLF001
+    _propose_keywords(window, a, ["Sunset"])
+    _propose_keywords(window, b, ["Sunsets"])
     monkeypatch.setattr("photo_tagger.vocabulary.sessions.read_capture_times", lambda *_a, **_k: {})
     raised: list[str] = []
     _use_services(window, _services(notify=lambda _t, message, **_k: raised.append(message)))
