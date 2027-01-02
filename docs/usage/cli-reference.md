@@ -96,12 +96,28 @@ penalty keep the output focused. The JPEG flags control how much detail the mode
 | `--output-language` NAME                     | `English` | `-`                              | Language of the generated title, description, and keywords. Use any language name the model understands, for example `German` or `"Brazilian Portuguese"`.                                                                                                                                                   |
 | `--hint` TEXT                                | none      | `-`                              | A note about every photo in the run that the model trusts over its own reading of the image, for example `"The animal in these photos is a deer"`. Changes the cache namespace, so hinted runs never replay hint-less results.                                                                               |
 | `--repair-language` / `--no-repair-language` | `false`   | `-`                              | When the generated text mixes writing systems, spend one more model call to ask for it in `--output-language` (`Ocarina` for a stray `陶笛`). It is off by default. A photo whose text still mixes writing systems is flagged. A repaired photo is not. See [Mixed-language output](#mixed-language-output). |
+| `--thinking` / `--no-thinking`               | `true`    | `-`                              | `--no-thinking` asks a reasoning model to answer without thinking first. See [Thinking models](#thinking-models).                                                                                                                                                                                            |
 | `--temperature` FLOAT                        | `0.2`     | `PHOTO_TAGGER_TEMPERATURE`       | Sampling temperature.                                                                                                                                                                                                                                                                                        |
 | `--max-tokens` N                             | `1200`    | `PHOTO_TAGGER_MAX_TOKENS`        | Maximum tokens to generate.                                                                                                                                                                                                                                                                                  |
 | `--timeout-seconds` FLOAT                    | `60.0`    | `PHOTO_TAGGER_TIMEOUT_SECONDS`   | Timeout of one model request. A request that times out is sent once more, and then the photo waits for the retry pass, which does the same. A server that never answers thus costs about 4 times this value per photo. `--retries` does not cover timeouts: for a slow model, raise this value.              |
 | `--frequency-penalty` FLOAT                  | `0.5`     | `PHOTO_TAGGER_FREQUENCY_PENALTY` | Penalty on repeated tokens. It discourages repetitive output loops. 0 leaves it out of the request.                                                                                                                                                                                                          |
 | `--jpeg-dimensions` N                        | `640`     | `PHOTO_TAGGER_JPEG_DIMENSIONS`   | Longest edge (px) of the JPEG sent to the model, and the biggest lever on speed. See [Image size](#image-size).                                                                                                                                                                                              |
 | `--jpeg-quality` N                           | `80`      | `PHOTO_TAGGER_JPEG_QUALITY`      | JPEG quality (1-100) of the image sent to the model.                                                                                                                                                                                                                                                         |
+
+### Thinking models
+
+Some models think before they answer, which can take thousands of tokens for each photo.
+`--no-thinking` asks the model not to (`reasoning_effort: "none"`). By default, photo-tagger sends
+nothing, and the model and its server decide.
+
+Two limits apply:
+
+- Some models cannot turn thinking off. In Ollama, `qwen3-vl`, `qwen3-vl:30b`, and `qwen3-vl:32b`
+    are thinking versions, and they ignore the request. Use `qwen3-vl:30b-a3b-instruct` instead.
+- A hosted model that does not reason can refuse the request. Leave the flag out for those.
+
+An answer given without thinking is another answer, so `--no-thinking` starts a fresh cache
+namespace.
 
 ### Image size
 

@@ -44,6 +44,7 @@ the file cannot be read for the hash, the photo runs without the cache.
     because all three go into the prompt.
 - `--output-language`.
 - `--temperature` and `--frequency-penalty`.
+- `--no-thinking`, when it is on.
 - `--jpeg-dimensions` and `--jpeg-quality`.
 
 When the photo and all of these inputs stay the same, the run reuses the cached result. Change any

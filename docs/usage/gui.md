@@ -761,10 +761,10 @@ The window surfaces the most common options. It also reads these settings from t
 the same way the CLI does:
 
 - The `[inference]` table: `jpeg_dimensions`, `jpeg_quality`, `temperature`, `frequency_penalty`,
-    `max_tokens`, `timeout_seconds`, and `hint`. The hint is a note about every photo, and a photo's
-    own **Hint for the AI** is added to it. `jpeg_dimensions` is the size that the model is shown.
-    Raising it is what lets a run read small text in a photo. It costs time per photo and starts a
-    fresh cache, so see [Image size](cli-reference.md#image-size) first.
+    `max_tokens`, `timeout_seconds`, `thinking`, and `hint`. The hint is a note about every photo,
+    and a photo's own **Hint for the AI** is added to it. `jpeg_dimensions` is the size that the
+    model is shown. Raising it is what lets a run read small text in a photo. It costs time per
+    photo and starts a fresh cache, so see [Image size](cli-reference.md#image-size) first.
 - `retries` in `[provider]`: how many times a failed model call is tried again, for a generation and
     for **Build Vocabulary**. If the configuration does not set it, the window tries again 2 times.
     That is less than the CLI, because a person is there to press **Retry Failed**.

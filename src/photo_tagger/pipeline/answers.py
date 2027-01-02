@@ -83,6 +83,7 @@ def _invoke_model(
             max_tokens=config.max_tokens,
             timeout_seconds=config.timeout_seconds,
             frequency_penalty=config.frequency_penalty,
+            thinking=config.thinking,
         )
     except Exception as exc:
         # Tokens burned by attempts pydantic-ai retried internally before giving up would

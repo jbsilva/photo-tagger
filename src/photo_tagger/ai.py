@@ -16,7 +16,7 @@ from pydantic_ai.exceptions import (
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from photo_tagger.config import (
@@ -439,6 +439,7 @@ def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling 
     max_tokens: int = DEFAULT_MAX_TOKENS,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY,
+    thinking: bool = True,
 ) -> InferenceResult:
     """
     Generate a short title, description, and keywords using a vision-language model.
@@ -457,7 +458,7 @@ def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling 
     # Passed in (rather than left to default) so tokens from every internal attempt land here,
     # in place, even if the run as a whole raises: see _attach_partial_usage.
     run_usage = RunUsage()
-    settings = ModelSettings(
+    settings = OpenAIChatModelSettings(
         temperature=temperature,
         max_tokens=max_tokens,
         timeout=timeout_seconds,
@@ -466,6 +467,9 @@ def analyze_image_with_ai(  # noqa: PLR0913 - each kwarg is a distinct sampling 
     # parameter outright, and 0 is how a user turns it off for them.
     if frequency_penalty:
         settings["frequency_penalty"] = frequency_penalty
+    # Sent only to turn thinking off: a hosted model that does not reason refuses the parameter.
+    if not thinking:
+        settings["openai_reasoning_effort"] = "none"
     try:
         result = _run_with_length_retries(
             agent,

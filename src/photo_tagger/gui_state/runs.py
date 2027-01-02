@@ -99,6 +99,7 @@ class GenerateOptions:
     max_tokens: int = DEFAULT_MAX_TOKENS
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     frequency_penalty: float = DEFAULT_FREQUENCY_PENALTY
+    thinking: bool = True
     user_prompt: str = DEFAULT_USER_PROMPT
     # The config file's note about every photo, as the CLI's --hint. Not one of the *hints*: those
     # skip the cache, and this one is part of its key.
@@ -129,6 +130,7 @@ def cache_namespace(model: str, options: GenerateOptions) -> str:
         vocabulary=options.vocabulary.cache_fingerprint() if options.vocabulary else "",
         temperature=options.temperature,
         frequency_penalty=options.frequency_penalty,
+        thinking=options.thinking,
         jpeg_dimensions=options.jpeg_dimensions,
         jpeg_quality=options.jpeg_quality,
         output_language=options.output_language,
@@ -149,6 +151,7 @@ def video_cache_namespace(model: str, options: GenerateOptions) -> str:
         vocabulary=options.vocabulary.cache_fingerprint() if options.vocabulary else "",
         temperature=options.temperature,
         frequency_penalty=options.frequency_penalty,
+        thinking=options.thinking,
         output_language=options.output_language,
     )
 

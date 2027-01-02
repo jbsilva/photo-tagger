@@ -720,3 +720,14 @@ def test_a_zero_frequency_penalty_is_left_out_of_the_request(penalty: float, sen
     )
     ai_module.analyze_image_with_ai(_IMAGE, agent, frequency_penalty=penalty)  # type: ignore[arg-type]
     assert ("frequency_penalty" in seen_settings[0]) is sent
+
+
+@pytest.mark.parametrize(("thinking", "effort"), [(True, None), (False, "none")])
+def test_reasoning_effort_is_sent_only_to_turn_thinking_off(
+    thinking: bool,  # noqa: FBT001 - a parameter.
+    effort: str | None,
+) -> None:
+    """A hosted model that does not reason refuses the parameter, so the default sends nothing."""
+    agent = _StubAgent(GeneratedMetadata(title="T", description="D", keywords=[]))
+    ai_module.analyze_image_with_ai(_IMAGE, agent, thinking=thinking)  # type: ignore[arg-type, ty:invalid-argument-type]
+    assert agent.calls[0]["settings"].get("openai_reasoning_effort") == effort

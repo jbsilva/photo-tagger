@@ -379,6 +379,7 @@ def build_run_setup(
         vocabulary=vocabulary.cache_fingerprint() if vocabulary else "",
         temperature=inference.temperature,
         frequency_penalty=inference.frequency_penalty,
+        thinking=inference.thinking,
         jpeg_dimensions=inference.jpeg_dimensions,
         jpeg_quality=inference.jpeg_quality,
         output_language=inference.output_language,
@@ -390,6 +391,7 @@ def build_run_setup(
         vocabulary=vocabulary.cache_fingerprint() if vocabulary else "",
         temperature=inference.temperature,
         frequency_penalty=inference.frequency_penalty,
+        thinking=inference.thinking,
         output_language=inference.output_language,
     )
     # A dry run writes nothing, so there is nothing for undo to put back.
@@ -504,6 +506,7 @@ def log_startup(setup: RunSetup) -> None:
         max_tokens=options.max_tokens,
         timeout_seconds=options.timeout_seconds,
         frequency_penalty=options.frequency_penalty,
+        thinking=options.thinking,
         jpeg_dimensions=options.jpeg_dimensions,
         jpeg_quality=options.jpeg_quality,
         output_language=inference.output_language,

@@ -112,6 +112,8 @@ class InferenceSettings:
 
     output_language: str = DEFAULT_OUTPUT_LANGUAGE
     repair_language: bool = False
+    # True leaves the choice to the model and its server; False asks for no thinking.
+    thinking: bool = True
     hint: str | None = None
     temperature: Annotated[float, TEMPERATURE_BOUNDS] = DEFAULT_TEMPERATURE
     max_tokens: Annotated[int, MAX_TOKENS_BOUNDS] = DEFAULT_MAX_TOKENS
@@ -533,6 +535,7 @@ def to_processing_options(
         vocabulary_strict=output.vocabulary_strict,
         output_language=inference.output_language,
         repair_language=inference.repair_language,
+        thinking=inference.thinking,
         # OutputSettings is a CopyrightSettings (see its docstring), so the authorship fields
         # arrive with the rest of the output group. --no-write-copyright switches the whole block
         # off without anyone having to empty the fields that hold it.

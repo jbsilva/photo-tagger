@@ -195,7 +195,7 @@ photo-tagger \
   -i ~/Pictures/inbox \
   --provider ollama \
   --url http://gpu-box.local:11434/v1 \
-  --model qwen3-vl:32b
+  --model qwen3-vl:32b-instruct
 ```
 
 !!! tip

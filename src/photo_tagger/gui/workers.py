@@ -386,6 +386,7 @@ class GenerateWorker(QObject):
             video_layout=options.video_layout,
             retries=self._retries,
             repair_language=options.repair_language,
+            thinking=options.thinking,
             vocabulary=options.vocabulary,
             vocabulary_strict=options.vocabulary_strict,
             max_new_keywords=options.max_new_keywords,

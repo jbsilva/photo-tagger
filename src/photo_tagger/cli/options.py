@@ -280,6 +280,18 @@ class InferenceConfig(InferenceSettings):
             ),
         ),
     ] = False
+    thinking: Annotated[
+        bool,
+        Parameter(
+            name=("--thinking",),
+            negative="--no-thinking",
+            help=(
+                "--no-thinking asks a reasoning model to answer without thinking first, which is "
+                "much faster. Some models cannot turn it off (qwen3-vl:30b-a3b-thinking): use "
+                "their instruct version. Changing it starts a fresh cache namespace"
+            ),
+        ),
+    ] = True
     hint: Annotated[
         str | None,
         Parameter(

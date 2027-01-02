@@ -57,6 +57,7 @@ def build_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct input to 
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     hint: str = "",
     vocabulary: str = "",
+    thinking: bool = True,
 ) -> str:
     """
     Combine *model_name* with a digest of the inputs the user controls that shape an answer.
@@ -72,8 +73,9 @@ def build_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct input to 
     the system prompt's one runtime input, so it is in.
 
     The numbers are normalized before hashing: a config file gives the GUI ``1`` where the CLI's
-    parser gives ``1.0``, and the two frontends must still share entries. The hint and vocabulary
-    are added only when set, which keeps the digest of a plain run what it always was.
+    parser gives ``1.0``, and the two frontends must still share entries. The hint, the
+    vocabulary, and *thinking* turned off are added only when set, which keeps the digest of a plain
+    run what it always was.
 
     ``max_tokens`` is deliberately absent, and it is the one omission worth explaining. The cap can
     only ever abort a call: an answer that reaches it is incomplete, fails validation, and never
@@ -91,6 +93,8 @@ def build_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct input to 
         payload += f"\0h={hint}"
     if vocabulary:
         payload += f"\0v={vocabulary}"
+    if not thinking:
+        payload += "\0think=off"
     h.update(payload.encode("utf-8"))
     return f"{model_name}#{h.hexdigest()}"
 
@@ -104,6 +108,7 @@ def build_video_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct inp
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     hint: str = "",
     vocabulary: str = "",
+    thinking: bool = True,
 ) -> str:
     """
     Return the namespace videos file their answers under, apart from the photos'.
@@ -121,6 +126,8 @@ def build_video_cache_namespace(  # noqa: PLR0913 - each kwarg is a distinct inp
         payload += f"\0h={hint}"
     if vocabulary:
         payload += f"\0v={vocabulary}"
+    if not thinking:
+        payload += "\0think=off"
     h.update(payload.encode("utf-8"))
     return f"{model_name}#{h.hexdigest()}"
 

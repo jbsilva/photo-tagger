@@ -49,14 +49,14 @@ The model identifier comes from `-m/--model` (or the `PHOTO_TAGGER_MODEL` env va
 For example, to run against a local Ollama server with all defaults:
 
 ```bash
-photo-tagger -i ./photos --provider ollama --model qwen3-vl
+photo-tagger -i ./photos --provider ollama --model qwen3-vl:30b-a3b-instruct
 ```
 
 Or set everything once through the environment so the flags can stay off the command line:
 
 ```bash
 export OLLAMA_BASE_URL=http://localhost:11434/v1
-export PHOTO_TAGGER_MODEL=qwen3-vl
+export PHOTO_TAGGER_MODEL=qwen3-vl:30b-a3b-instruct
 photo-tagger -i ./photos --provider ollama
 ```
 
@@ -67,9 +67,12 @@ photo-tagger -i ./photos --provider ollama
     memory. If you have about 5 GB more, try `qwen/qwen4-35b-a3b` (about 24 GB). Its titles and keywords
     are more specific, but each photo takes about twice as long. For videos, Qwen4 is also the better
     choice than Gemma 4: see [Videos](../usage/videos.md#choose-a-model). With Ollama, pull Qwen3-VL
-    once with `ollama pull qwen3-vl`. With LM Studio, download the model from its UI and start the
-    server. `create_agent()` checks the model is available before any photos are processed. A typo in
-    `-m/--model` fails fast with a clear error instead of midway through a batch.
+    once with `ollama pull qwen3-vl:30b-a3b-instruct`. Plain `qwen3-vl` is the version that thinks
+    before each answer, which is much slower: see
+    [Thinking models](../usage/cli-reference.md#thinking-models). With LM Studio, download the model
+    from its UI and start the server. `create_agent()` checks the model is available before any photos
+    are processed. A typo in `-m/--model` fails fast with a clear error instead of midway through a
+    batch.
 
 ## How `create_agent` builds the agent
 
@@ -131,15 +134,16 @@ validated metadata plus token usage and wall-clock seconds.
 
 ## Sampling settings
 
-These flags shape how the model generates each response. All have env-var equivalents and
-configuration file keys under `[inference]`.
+These flags shape how the model generates each response. All have configuration file keys under
+`[inference]` (`thinking = false` for `--no-thinking`).
 
-| Flag                  | Env var                          | Default | Effect                                             |
-| --------------------- | -------------------------------- | ------- | -------------------------------------------------- |
-| `--temperature`       | `PHOTO_TAGGER_TEMPERATURE`       | `0.2`   | Sampling temperature (lower is more focused).      |
-| `--max-tokens`        | `PHOTO_TAGGER_MAX_TOKENS`        | `1200`  | Maximum tokens to generate per image.              |
-| `--frequency-penalty` | `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`   | Penalizes repeated tokens to avoid loops.          |
-| `--timeout-seconds`   | `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`  | Timeout of one model request (not in `--retries`). |
+| Flag                  | Env var                          | Default | Effect                                                 |
+| --------------------- | -------------------------------- | ------- | ------------------------------------------------------ |
+| `--temperature`       | `PHOTO_TAGGER_TEMPERATURE`       | `0.2`   | Sampling temperature (lower is more focused).          |
+| `--max-tokens`        | `PHOTO_TAGGER_MAX_TOKENS`        | `1200`  | Maximum tokens to generate per image.                  |
+| `--frequency-penalty` | `PHOTO_TAGGER_FREQUENCY_PENALTY` | `0.5`   | Penalizes repeated tokens to avoid loops.              |
+| `--timeout-seconds`   | `PHOTO_TAGGER_TIMEOUT_SECONDS`   | `60.0`  | Timeout of one model request (not in `--retries`).     |
+| `--no-thinking`       | `-`                              | off     | Asks a reasoning model not to think before it answers. |
 
 ## Keeping token use low
 

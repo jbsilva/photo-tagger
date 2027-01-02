@@ -8,6 +8,8 @@ This file lists all notable changes to this project. The format follows the
 
 ### Added
 
+- `--no-thinking` (`thinking = false` under `[inference]`) asks a reasoning model to answer without
+  thinking first. The desktop app reads the setting too.
 - `vocabulary --organize-timeout` sets the timeout of one `--organize` request.
 
 ### Changed
@@ -18,6 +20,8 @@ This file lists all notable changes to this project. The format follows the
 
 - `vocabulary --organize` says so when a model used up its tokens on thinking, and names the way
   out. It said only that every request failed.
+- The documentation named Ollama's `qwen3-vl`, a version that always thinks. It now names the
+  `instruct` version.
 
 ## [0.13.1](https://github.com/jbsilva/photo-tagger/compare/v0.13.0...v0.13.1) - 2027-01-01
 

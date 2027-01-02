@@ -111,6 +111,14 @@ def test_the_config_hint_gives_the_cache_keys_of_the_cli(hint: str) -> None:
     )
 
 
+def test_thinking_turned_off_has_its_own_cache_keys_in_the_window_too() -> None:
+    """An answer given with no thinking is another answer, so it must not replay as the other."""
+    on, off = GenerateOptions(), GenerateOptions(thinking=False)
+
+    assert cache_namespace("m", on) != cache_namespace("m", off)
+    assert video_cache_namespace("m", on) != video_cache_namespace("m", off)
+
+
 def test_the_save_note_appears_only_for_a_video_the_mode_would_write_into() -> None:
     """A sidecar mode already writes sidecars: nothing to say then."""
     clip, photo = Path("CLIP.mp4"), Path("IMG.jpg")

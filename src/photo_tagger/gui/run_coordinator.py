@@ -408,6 +408,7 @@ class RunCoordinator(QObject):
             max_tokens=inference_defaults.max_tokens,
             timeout_seconds=inference_defaults.timeout_seconds,
             frequency_penalty=inference_defaults.frequency_penalty,
+            thinking=inference_defaults.thinking,
             user_prompt=user_prompt,
             run_hint=inference_defaults.hint or "",
             retries=self.retries(),

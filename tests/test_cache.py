@@ -15,6 +15,7 @@ import pytest
 from photo_tagger.cache import (
     InferenceCache,
     build_cache_namespace,
+    build_video_cache_namespace,
     content_cache_key,
     hash_image_file,
     open_cache,
@@ -368,6 +369,7 @@ def test_build_cache_namespace_changes_with_each_input() -> None:
         {"jpeg_dimensions": 2048},
         {"jpeg_quality": 95},
         {"output_language": "German"},
+        {"thinking": False},
     ]
     seen = {baseline}
     for override in variants:
@@ -375,6 +377,19 @@ def test_build_cache_namespace_changes_with_each_input() -> None:
         ns = build_cache_namespace("qwen/qwen3-vl-30b", **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
         assert ns not in seen, f"namespace collision on override {override}: {ns}"
         seen.add(ns)
+
+
+def test_the_namespace_of_a_plain_run_never_moves() -> None:
+    """A digest from 0.13.1: another one here means every user's cache starts over."""
+    kwargs = _baseline_namespace_kwargs()
+    photos = build_cache_namespace("m", **kwargs)  # type: ignore[arg-type, ty:invalid-argument-type]
+    videos = build_video_cache_namespace(
+        "m",
+        base_prompt="Describe the scene.",
+        temperature=0.2,
+        frequency_penalty=0.5,
+    )
+    assert (photos, videos) == ("m#b941b63411229ea7", "m#0d9d5fc39406c610")
 
 
 def test_inference_cache_namespace_isolates_configs(

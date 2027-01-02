@@ -42,6 +42,7 @@ ANALYSIS_SETTINGS: frozendict[str, Any] = frozendict(
         "video_layout": "frames",
         "retries": 4,
         "repair_language": True,
+        "thinking": False,
         # Plurals stay apart, as they do in a German vocabulary.
         "vocabulary": Vocabulary.from_entries(["Osprey"], fold_plurals=False),
         "vocabulary_strict": True,

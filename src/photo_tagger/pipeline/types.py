@@ -136,6 +136,8 @@ class ProcessingOptions:
     # flag alone is free and always right, while a repair costs a call and can strip a foreign term
     # the photo genuinely showed.
     repair_language: bool = False
+    # False asks a reasoning model to answer without thinking first.
+    thinking: bool = True
     # Copyright, creator, and any raw tag assignment, written alongside the generated fields. None
     # (and an empty one) means the run touches only what the model produced.
     extra_fields: _ExtraFields | None = None
@@ -162,6 +164,7 @@ class ProcessingOptions:
             video_layout=self.video_layout,
             retries=self.retries,
             repair_language=self.repair_language,
+            thinking=self.thinking,
             vocabulary=self.vocabulary,
             vocabulary_strict=self.vocabulary_strict,
             max_new_keywords=self.max_new_keywords,
@@ -198,6 +201,8 @@ class AnalysisConfig:
     video_layout: VideoLayout = DEFAULT_VIDEO_LAYOUT
     retries: int = DEFAULT_RETRIES
     repair_language: bool = False
+    # False asks a reasoning model to answer without thinking first.
+    thinking: bool = True
     vocabulary: _Vocabulary | None = None
     vocabulary_strict: bool = False
     max_new_keywords: int | None = None
