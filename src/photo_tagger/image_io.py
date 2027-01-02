@@ -48,7 +48,9 @@ def _open_image(image_path: Path, max_size: int = DEFAULT_DIMENSIONS) -> Image.I
     # Use Image.open in a with-block so PIL closes the file handle eagerly even
     # when the worker is part of a thread pool. exif_transpose returns a copy
     # with rotation/mirror EXIF applied, so the model sees the image upright.
-    with Image.open(image_path, formats=_PILLOW_FORMATS) as img:
+    # It gets the open file, not the path: with a path, Pillow maps an uncompressed TIFF into memory
+    # and lays a rotated one out at its upright size, which skews every row.
+    with image_path.open("rb") as file, Image.open(file, formats=_PILLOW_FORMATS) as img:
         if img.width * img.height > MAX_PIXELS:
             logger.info("large_image_opened", megapixels=img.width * img.height // 1_000_000)
         # A JPEG can decode at 1/2, 1/4, or 1/8 scale straight from its DCT data, which cut peak

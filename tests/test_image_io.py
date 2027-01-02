@@ -346,6 +346,25 @@ def test_a_32_bit_grayscale_image_is_clipped_to_16_bits() -> None:
     ]
 
 
+@pytest.mark.parametrize("mode", ["L", "I;16", "RGBA", "CMYK"])
+def test_a_rotated_uncompressed_tiff_keeps_its_rows(tmp_path: Path, mode: str) -> None:
+    """Pillow maps such a file into memory at its upright size, which skewed every row."""
+    upright = np.zeros((40, 64), dtype=np.uint16 if mode == "I;16" else np.uint8)
+    upright[:, :20] = 65_535 if mode == "I;16" else 255
+    img = Image.fromarray(upright)
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 6  # shown turned a quarter clockwise
+    path = tmp_path / "scan.tif"
+    (img if img.mode == mode else img.convert(mode)).save(path, exif=exif)
+
+    opened = _open_image(path)
+
+    assert opened.size == (40, 64)
+    gray = np.asarray(opened if mode == "I;16" else opened.convert("L")) > 0
+    assert gray[:20].all()
+    assert not gray[20:].any()
+
+
 def test_an_image_with_premultiplied_alpha_is_put_on_white() -> None:
     """An RGBa image (TIFF with associated alpha) is transparent too: it must not come out black."""
     clear = Image.new("RGBA", (4, 4), (0, 0, 0, 0)).convert("RGBa")
