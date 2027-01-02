@@ -30,7 +30,7 @@ import csv
 import io
 from collections import Counter
 from dataclasses import dataclass, field, replace
-lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 lazy from pathlib import Path
 
 from loguru import logger
@@ -286,6 +286,38 @@ def _most_used(
     ]
 
 
+def _path_to(term: str, parent_of: Mapping[str, str]) -> list[str]:
+    """Return the levels from the root down to *term*."""
+    path = [term]
+    while (parent := parent_of.get(path[0])) is not None:
+        path.insert(0, parent)
+    return path
+
+
+def _in_one_tree(
+    places: Mapping[str, list[list[str]]],
+    organized: Collection[str],
+) -> dict[str, list[list[str]]]:
+    """
+    Join the trees of the organize pass and of the library, so a parent sits at one place.
+
+    The pass leaves some terms where the library has them. Its "Animal|Bird" beside the library's
+    "Bird|Osprey" put "Bird" in two trees.
+    """
+    parent_of: dict[str, str] = {}
+    # The parents of the pass first, so a parent of the library that contradicts one is left out.
+    for term in sorted(places, key=lambda term: term not in organized):
+        main = places[term][0]
+        if len(main) > 1 and term not in _path_to(main[-2], parent_of):
+            parent_of[term] = main[-2]
+    joined: dict[str, list[list[str]]] = {term: [] for term in places}
+    for term, chains in places.items():
+        for chain in chains:
+            above = _path_to(chain[-2], parent_of) if len(chain) > 1 else []
+            add_placement(joined[term], [term] if term in above else [*above, term])
+    return joined
+
+
 def _places(
     result: TrimResult,
     winners: dict[str, str],
@@ -295,7 +327,8 @@ def _places(
     Choose the chains each kept term is written with, and report the ones left out.
 
     A chain of the organize pass is the only one. Without it, up to *max_places* come from the
-    census, the most used first. A chain that is the end of a written one is the same place (see
+    census, the most used first, under the pass's parents (see :func:`_in_one_tree`). A chain that
+    is the end of a written one is the same place (see
     :func:`~photo_tagger.vocabulary.matcher.add_placement`), so it is neither written nor reported.
     """
     # A category invented by the organize pass is a legitimate parent even though it is not itself a
@@ -321,7 +354,7 @@ def _places(
         written, left_out = _most_used(seen, max_places)
         places[term] = written or [[term]]
         unused += left_out
-    return places, unused
+    return _in_one_tree(places, result.chains) if result.chains else places, unused
 
 
 def _aliases_by_term(

@@ -303,6 +303,35 @@ def test_a_category_takes_another_number_only_where_plurals_fold() -> None:
         assert choose_categories(_stub_model(), ["Alles"], fold_plurals=False) == ["Alle"]
 
 
+def test_a_keyword_the_model_left_out_follows_its_parent() -> None:
+    """Osprey kept the library's Bird|Osprey beside Animal|Bird: two trees for one Bird."""
+    census = KeywordCensus()
+    census.add(["Bird", "Osprey"], weight=2)
+    census.add(["Osprey", "Nest"], weight=2)
+    result = TrimResult(
+        kept=["Bird", "Osprey", "Nest"],
+        census=census,
+        chains={"Bird": ("Animal", "Bird")},
+    )
+    assert render_vocabulary(result).splitlines() == [
+        "Animal|Bird",
+        "Animal|Bird|Osprey",
+        "Animal|Bird|Osprey|Nest",
+    ]
+
+
+def test_a_parent_of_the_library_gives_way_to_the_model_s() -> None:
+    """The library files Osprey above Bird, the model the other way round: the model decides."""
+    census = KeywordCensus()
+    census.add(["Osprey", "Bird"], weight=2)
+    result = TrimResult(
+        kept=["Bird", "Osprey"],
+        census=census,
+        chains={"Osprey": ("Bird", "Osprey")},
+    )
+    assert render_vocabulary(result).splitlines() == ["Bird", "Bird|Osprey"]
+
+
 def test_organize_reports_each_fold_in_the_drop_report() -> None:
     """A folded keyword is accounted for, not quietly missing from the file."""
     groups = [KeywordGroup(preferred="Golden Hour", synonyms=["Golden Light"])]

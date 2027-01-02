@@ -20,6 +20,8 @@ This file lists all notable changes to this project. The format follows the
 - `vocabulary --organize` works with hosted models that refuse `reasoning_effort`, such as `gpt-4o`.
 - `vocabulary --organize` files two keywords in one tree, not two, when a model names each of them
   as the parent of the other.
+- `vocabulary --organize` files a keyword that the model left out under its parent's new place. The
+  library's own place for it made a second tree.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 
