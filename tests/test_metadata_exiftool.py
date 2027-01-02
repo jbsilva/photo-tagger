@@ -2663,6 +2663,27 @@ def test_a_set_tag_that_won_over_the_credit_is_written_once(tmp_path: Path, tag:
     assert _flat_tags(photo)["XMP:Rights"] == "Mine"
 
 
+def test_a_control_character_does_not_rewrite_the_file_on_every_save(tmp_path: Path) -> None:
+    """ExifTool stores a dot for it, so the value never read back as it was sent."""
+    photo = _write_jpeg(tmp_path / "IMG.jpg")
+    results = [
+        write_metadata(
+            photo,
+            KeywordSet(subject=["Her\x01on"]),
+            title="Grey\x0b heron",
+            description="One\x00 two",
+            backup=False,
+            use_sidecar=False,
+        )
+        for _ in range(2)
+    ]
+
+    assert results == [WriteResult.WRITTEN, WriteResult.UNCHANGED]
+    found = _flat_tags(photo)
+    assert (found["XMP:Title"], found["XMP:Subject"]) == ("Grey heron", "Heron")
+    assert found["EXIF:ImageDescription"] == "One two"
+
+
 def test_set_writes_the_tags_it_names_and_leaves_every_other_alone(tmp_path: Path) -> None:
     """`photo-tagger set` with the real tool: only the named tags and the save's own stamp move."""
     from photo_tagger.cli import app as cli_app  # noqa: PLC0415 - the CLI only for this test

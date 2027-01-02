@@ -27,6 +27,7 @@ This file lists all notable changes to this project. The format follows the
   two names differ in case.
 - `--set` wins over `--copyright`, `--artist`, and the generated title also when the tag has no
   group or only its family: `--set XMP:Rights=...` and `--set Title=...`.
+- Control characters in a title, description, or keyword no longer rewrite the file on every save.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

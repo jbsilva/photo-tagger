@@ -1066,6 +1066,43 @@ def test_a_title_set_by_hand_replaces_the_generated_one(by_hand: str) -> None:
     assert payload == {by_hand: "Mine"}
 
 
+def test_characters_that_xmp_cannot_hold_are_dropped() -> None:
+    """They read back as dots, so each save rewrote the file; a NUL cut the EXIF caption off."""
+    payload = build_write_payload(
+        KeywordSet(subject=["Her\x01on", "\x02"]),
+        "Line one\nline\ttwo\x00 and more",
+        "\x07",
+        use_sidecar=True,
+        extra={"XMP-dc:Source": "a\x1fb", "XMP-dc:Rights": ""},
+    )
+    assert payload["XMP-dc:Subject"] == ["Heron"]
+    assert payload["XMP-dc:Description-x-default"] == "Line one\nline\ttwo and more"
+    assert "XMP-dc:Title-x-default" not in payload  # as "" it would delete the title
+    assert payload["XMP-dc:Source"] == "ab"
+    assert payload["XMP-dc:Rights"] == ""
+
+
+def test_what_is_left_without_a_control_character_is_judged_again() -> None:
+    """A blank rest wiped the title, and two keywords that became one were both written."""
+    payload = build_write_payload(
+        KeywordSet(subject=["Heron", "Her\x01on", " \x01"]),
+        None,
+        " \x07",
+        use_sidecar=True,
+        extra={"XMP-dc:Source": " \x07"},
+    )
+    assert payload == {"XMP-dc:Subject": ["Heron"]}
+
+
+def test_a_replacing_set_with_nothing_left_clears_every_view() -> None:
+    """The old flat keywords stayed while the other two views were cleared."""
+    keywords = KeywordSet(subject=["\x01"], replace=True)
+    payload = build_write_payload(keywords, None, None, use_sidecar=True)
+
+    assert payload == build_write_payload(KeywordSet(replace=True), None, None, use_sidecar=True)
+    assert payload["XMP-dc:Subject"] == ""
+
+
 @pytest.mark.parametrize(
     ("by_hand", "generated"),
     [

@@ -549,6 +549,39 @@ def _set_field(
         payload[tag] = value
 
 
+# What XML 1.0 cannot hold, so neither can XMP: ExifTool writes "." or "?" in its place.
+# cspell:ignore ufffe uffff - two characters, not words
+_NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def _storable(text: str | None) -> str | None:
+    """
+    Drop the characters XMP cannot hold from *text*; None when they were all it had.
+
+    A value with one never read back as it was sent, so each save wrote the file again. In EXIF, a
+    NUL cut off the rest of the description. Nothing but such characters is no value, and not "",
+    which would delete what the file holds.
+    """
+    if text is None:
+        return None
+    kept = _NOT_IN_XML.sub("", text)
+    return kept if kept == text or kept.strip() else None
+
+
+def _storable_keywords(keywords: KeywordSet) -> KeywordSet:
+    """Return *keywords* as XMP can hold them: two that differ in a dropped character are one."""
+    views = {view.name: getattr(keywords, view.name) for view in KEYWORD_VIEWS}
+    kept = {
+        name: [text for value in values if (text := _storable(value)) is not None]
+        for name, values in views.items()
+    }
+    if kept == views:
+        return keywords
+    clean = KeywordSet(**kept, replace=keywords.replace)
+    dedup_keyword_set(clean)
+    return clean
+
+
 def build_write_payload(
     keywords: KeywordSet,
     description: str | None,
@@ -566,6 +599,7 @@ def build_write_payload(
     *extra* is the resolved copyright and ``--set`` tags (see :mod:`photo_tagger.fields`). It is
     applied last, so a user who names a tag by hand overrides what the generated fields put there.
     """
+    keywords = _storable_keywords(keywords)
     payload: dict[str, str | list[str]] = {}
     # A replacing set writes every view, an empty one as "" (ExifTool's delete), so nothing of the
     # file's old keywords survives beside the new ones. A merging set writes only what it holds.
@@ -574,11 +608,12 @@ def build_write_payload(
         if (values := getattr(keywords, view.name) or clear) is not None:
             _set_field(payload, view, values, use_sidecar=use_sidecar)
     # "" clears the field, as ExifTool deletes a tag set to ""; None leaves it alone.
-    for spec, value in ((DESCRIPTION_FIELD, description), (TITLE_FIELD, title)):
-        if value is not None:
+    for spec, caption in ((DESCRIPTION_FIELD, description), (TITLE_FIELD, title)):
+        if (value := _storable(caption)) is not None:
             _set_field(payload, spec, value, use_sidecar=use_sidecar)
     if extra:
-        named = sidecar_writable(extra) if use_sidecar else dict(extra)
+        held = sidecar_writable(extra) if use_sidecar else extra
+        named = {tag: kept for tag, text in held.items() if (kept := _storable(text)) is not None}
         # A hand-named tag replaces the generated one it names, whatever its spelling:
         # "xmp-dc:title" or "Title" against "XMP-dc:Title-x-default". With both kept, the two values
         # fought and the file was rewritten on every run.
