@@ -69,7 +69,7 @@ from photo_tagger.metadata import (
     read_metadata_sources,
 )
 from photo_tagger.metadata.undo import UndoJournal, WriteRecord, settle_journal, undo_run
-from photo_tagger.metadata.write_plan import existing_sidecar
+from photo_tagger.metadata.write_plan import existing_sidecar, raws_by_photo
 from photo_tagger.pacing import Pacer, PacingPlan, build_pacer
 from photo_tagger.pipeline import AnalysisCallbacks, AnalysisConfig, Analyzer
 from photo_tagger.pipeline.pairs import jpegs_first, raw_jpeg_pairs
@@ -475,20 +475,13 @@ class SaveWorker(QObject):
         options: SaveOptions,
         journal: UndoJournal | None = None,
         services: GuiServices | None = None,
-        seed_raws: Mapping[Path, Path] | None = None,
     ) -> None:
-        """
-        Store the resolved write jobs and the save options; nothing runs until run.
-
-        *seed_raws* maps each JPEG in the window to the RAW of the same name (see
-        :func:`~photo_tagger.metadata.write_plan.raws_by_jpeg`).
-        """
+        """Store the resolved write jobs and the save options; nothing runs until run."""
         super().__init__()
         self._services = services or GuiServices.real()
         self._jobs = jobs
         self._options = options
         self._journal = journal
-        self._seed_raws = seed_raws
         self._emitted = 0
         self._stop = False
 
@@ -549,12 +542,23 @@ class SaveWorker(QObject):
         The copyright tags are read a few photos at a time: read for the whole save at its start,
         a notice that another app added to a later photo meanwhile was written over.
         """
+        # It looks in the folders of the photos, so not on the UI thread.
+        raws = raws_by_photo(
+            (job.path for job in self._jobs),
+            self._options.sidecar_mode,
+            self._options.sidecar_overrides,
+        )
         for jobs in batched(self._jobs, _FIELD_READ_BATCH, strict=False):
             if self._stop:
                 return
-            self._write_jobs(helper, jobs)
+            self._write_jobs(helper, jobs, raws)
 
-    def _write_jobs(self, helper: ExifToolLike, jobs: Iterable[SaveJob]) -> None:
+    def _write_jobs(
+        self,
+        helper: ExifToolLike,
+        jobs: Iterable[SaveJob],
+        raws: Mapping[Path, Path],
+    ) -> None:
         """Read what the copyright needs of *jobs*, then write them until the save is stopped."""
         sources, unreadable = self._field_sources(helper, jobs)
         for job in jobs:
@@ -573,7 +577,7 @@ class SaveWorker(QObject):
                         self._options,
                         et=helper,
                         journal=self._journal,
-                        seed_raws=self._seed_raws,
+                        seed_raws=raws,
                         on_refused=refused.append,
                     )
                     resolved_job = with_changes_landed(job, landed)

@@ -104,8 +104,8 @@ class WritePolicy:
     *keep_current* also keeps the keywords a target holds at the moment of the write, read under
     its lock: a RAW+JPEG pair shares one sidecar, so the second photo's save must not drop what
     the first just wrote. *keep_title* and *keep_description* say the same of a caption in the
-    sidecar. *seed_raws* maps a JPEG to the RAW of the same name (see
-    :func:`~photo_tagger.metadata.write_plan.raws_by_jpeg`): when the JPEG makes their sidecar,
+    sidecar. *seed_raws* maps a JPEG or a HEIF to the RAW of the same name (see
+    :func:`~photo_tagger.metadata.write_plan.raws_by_photo`): when the JPEG makes their sidecar,
     it starts from the RAW's XMP, and the RAW's own keywords and captions count as held there.
     *extra_fields* is what each photo's *extra* tags were rendered from: a JPEG that writes the
     sidecar of its RAW also keeps the name and the notice that the RAW keeps there.

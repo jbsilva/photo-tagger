@@ -15,6 +15,7 @@ lazy from pathlib import Path
 
 from photo_tagger.config import (
     NON_RAW_EXTENSIONS,
+    RAW_EXTENSIONS,
     VIDEO_EXTENSIONS,
     FileTypeTarget,
     SidecarMode,
@@ -66,17 +67,63 @@ def pairs_by_name(image_files: Iterable[Path]) -> dict[Path, Path]:
     return pairs
 
 
-def raws_by_jpeg(image_files: Iterable[Path]) -> dict[Path, Path]:
+def _raws_in(folder: Path) -> list[Path]:
+    """List the RAW files in *folder*, none when it cannot be listed."""
+    try:
+        return [entry for entry in folder.iterdir() if entry.suffix.lower() in RAW_EXTENSIONS]
+    except OSError:
+        return []
+
+
+def raws_by_photo(
+    image_files: Iterable[Path],
+    mode: SidecarMode = "all",
+    overrides: SidecarOverrides | None = None,
+) -> dict[Path, Path]:
     """
-    Map each JPEG to the RAW of the same name, whose sidecar a JPEG's own sidecar save shares.
+    Map each photo to the RAW of the same name, whose sidecar the photo's own sidecar save shares.
 
     A JPEG that writes IMG.xmp first must start it from the RAW's XMP, as the RAW would have (see
-    write_metadata). With two RAWs of one name, the first by name serves.
+    write_metadata), and so must a HEIF. The RAW need not be one of *image_files*: the default file
+    types leave a NEF out, and --skip-tagged a RAW that has keywords. So each folder is listed once,
+    unless no photo in it gets a sidecar under *mode* and *overrides*. With two RAWs of one name,
+    the one spelled as the photo serves, else the first by name.
     """
-    found: dict[Path, Path] = {}
-    for raw, jpeg in sorted(pairs_by_name(image_files).items()):
-        found.setdefault(jpeg, raw)
-    return found
+    raws: list[Path] = []
+    photos: list[Path] = []
+    for path in image_files:
+        if is_raw_file(path):
+            raws.append(path)
+        elif not is_video(path) and any(_sidecar_choices(path, mode, overrides)):
+            photos.append(path)
+    for folder in {photo.parent for photo in photos}:
+        raws += _raws_in(folder)
+    exact: dict[tuple[Path, str], Path] = {}
+    any_case: dict[tuple[Path, str], Path] = {}
+    for raw in sorted(raws):
+        exact.setdefault((raw.parent, raw.stem), raw)
+        any_case.setdefault((raw.parent, raw.stem.casefold()), raw)
+    found = {
+        photo: exact.get((photo.parent, photo.stem))
+        or any_case.get((photo.parent, photo.stem.casefold()))
+        for photo in photos
+    }
+    return {photo: raw for photo, raw in found.items() if raw is not None}
+
+
+def same_stem(photo: Path, other: Path) -> bool:
+    """
+    Say whether the disk takes the stems of two photos in one folder, equal but for case, for one.
+
+    The disk is asked, by the first photo under the stem of the second: "straße" is "STRASSE" on
+    macOS and not on Windows, and Linux tells all of them apart.
+    """
+    if photo.stem == other.stem:
+        return True
+    try:
+        return photo.with_name(other.stem + photo.suffix).samefile(photo)
+    except OSError:
+        return False
 
 
 def use_sidecar_for(image_path: Path, mode: SidecarMode) -> bool:

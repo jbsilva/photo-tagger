@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from photo_tagger.metadata import FieldSources
-from photo_tagger.metadata.write_plan import pairs_by_name, raws_by_jpeg
+from photo_tagger.metadata.write_plan import pairs_by_name, raws_by_photo
 from photo_tagger.pipeline.pairs import EarlierPhotos, jpegs_first, raw_jpeg_pairs
 
 
@@ -31,7 +31,7 @@ def test_pairs_by_name_never_pairs_a_video() -> None:
     raw, jpeg, video = Path("a/IMG_1.CR3"), Path("a/IMG_1.JPG"), Path("a/IMG_1.MOV")
 
     assert pairs_by_name([raw, jpeg, video]) == {raw: jpeg}
-    assert raws_by_jpeg([jpeg, video]) == {}
+    assert raws_by_photo([jpeg, video]) == {}
 
 
 def test_pairs_by_name_keeps_folders_apart() -> None:
@@ -134,11 +134,49 @@ def test_jpegs_first_keeps_the_order_without_pairs() -> None:
     assert jpegs_first(files, {}) == files
 
 
-def test_raws_by_jpeg_maps_a_jpeg_to_the_first_raw_of_its_name() -> None:
+def test_raws_by_photo_maps_a_jpeg_to_the_first_raw_of_its_name() -> None:
     """A CR3 and the DNG made from it share the JPEG's sidecar; the first by name seeds it."""
     cr3, dng, jpeg = Path("a/IMG_1.CR3"), Path("a/IMG_1.DNG"), Path("a/IMG_1.JPG")
 
-    assert raws_by_jpeg([jpeg, dng, cr3, Path("a/IMG_2.JPG")]) == {jpeg: cr3}
+    assert raws_by_photo([jpeg, dng, cr3, Path("a/IMG_2.JPG")]) == {jpeg: cr3}
+
+
+def test_raws_by_photo_finds_a_raw_that_the_run_was_not_given(tmp_path: Path) -> None:
+    """The default file types leave a NEF out, and the JPEG then hid what it holds."""
+    raw = tmp_path / "IMG_1.NEF"
+    for name in ("IMG_1.NEF", "IMG_2.txt", "IMG_2.jpg_original", "IMG_3.MOV"):
+        (tmp_path / name).touch()
+    photos = [tmp_path / name for name in ("img_1.jpg", "IMG_1.jpeg", "IMG_1.HEIC")]
+    others = [tmp_path / name for name in ("IMG_2.jpg", "IMG_3.jpg", "IMG_1.MOV")]
+
+    assert raws_by_photo([*photos, *others]) == dict.fromkeys(photos, raw)
+
+
+def test_raws_by_photo_prefers_the_raw_spelled_as_the_photo(tmp_path: Path) -> None:
+    """On Linux, IMG.CR3 and img.CR3 are two shots, and img.jpg belongs to the second."""
+    upper, lower, photo = (tmp_path / name for name in ("IMG.CR3", "img.CR3", "img.jpg"))
+
+    assert raws_by_photo([upper, lower, photo]) == {photo: lower}
+
+
+def test_raws_by_photo_takes_the_first_raw_when_none_is_spelled_as_the_photo() -> None:
+    """A RAW in lower case took the place of the first by name."""
+    first, second = Path("a/IMG.CR3"), Path("a/img.NEF")
+    photo = Path("a/Img.jpg")
+
+    assert raws_by_photo([second, first, photo]) == {photo: first}
+
+
+def test_raws_by_photo_lists_no_folder_without_a_sidecar_to_write(tmp_path: Path) -> None:
+    """A listing costs seconds on a network share, and a save into the photo has no use for it."""
+    (tmp_path / "IMG.CR3").touch()
+    photo = tmp_path / "IMG.jpg"
+
+    with patch("photo_tagger.metadata.write_plan._raws_in") as listed:
+        assert raws_by_photo([photo], "raw") == {}
+        assert raws_by_photo([photo], "all", {".jpg": "photo"}) == {}
+    listed.assert_not_called()
+    assert raws_by_photo([photo], "raw", {".jpg": "both"}) == {photo: tmp_path / "IMG.CR3"}
 
 
 def _earlier(*files: Path, limit: int = 100) -> EarlierPhotos:

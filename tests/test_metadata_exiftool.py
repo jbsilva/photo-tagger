@@ -83,7 +83,7 @@ from photo_tagger.metadata.undo import (
     undo_run,
 )
 from photo_tagger.metadata.write import write_metadata
-from photo_tagger.metadata.write_plan import plan_writes, raws_by_jpeg
+from photo_tagger.metadata.write_plan import plan_writes, raws_by_photo
 from photo_tagger.models import KeywordSet
 
 
@@ -2081,6 +2081,31 @@ def test_a_pair_keeps_the_raw_s_notice_and_creator_in_either_order(
     assert tags["XMP:WebStatement"] == "https://example.com"  # --set is always written
 
 
+@pytest.mark.parametrize("command", ["tag", "set", "window"])
+@pytest.mark.parametrize("name", ["IMG.jpg", "img.jpg", "IMG.webp"])
+def test_a_photo_saved_alone_hides_nothing_of_its_raw(
+    tmp_path: Path,
+    command: str,
+    name: str,
+) -> None:
+    """A run without the RAW made their sidecar with none of the RAW's own metadata."""
+    _raw_with_xmp(
+        tmp_path / "IMG.orf",
+        **{"XMP-dc:Subject": "Anna", "XMP-dc:Rights": "(c) Grace", "XMP-xmp:Rating": "4"},
+    )
+    photo = _write_photo_file(tmp_path / name)
+    if not (tmp_path / name.replace("img", "IMG")).exists():
+        pytest.skip("this disk keeps the sidecars of IMG and img apart")
+
+    _credit(command, photo)
+
+    with ExifToolHelper() as et:  # type: ignore[no-untyped-call]
+        [tags] = et.get_tags([str(tmp_path / "IMG.xmp")], ["XMP:all"])
+    assert "Anna" in tags["XMP:Subject"]
+    assert (tags["XMP:Rights"], tags["XMP:Rating"]) == ("(c) Grace", 4)
+    assert tags["XMP:WebStatement"] == "https://example.com"
+
+
 def test_a_dry_run_shows_no_credit_that_the_raw_keeps_out_of_the_shared_sidecar(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -2245,7 +2270,7 @@ def _credit_in_window(*photos: Path) -> None:
     sources = read_field_sources(photos, fields.source_tags)
     for photo in photos:
         changes = save_changes(build_save_job(PhotoItem(path=photo), options), options, sources)
-        assert write_save_job(photo, changes, options, seed_raws=raws_by_jpeg(photos)).saved
+        assert write_save_job(photo, changes, options, seed_raws=raws_by_photo(photos)).saved
 
 
 def _notice_and_title(path: Path) -> tuple[str | None, str | None]:

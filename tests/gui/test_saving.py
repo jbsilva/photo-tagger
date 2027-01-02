@@ -752,7 +752,6 @@ def test_a_save_into_both_files_counts_what_only_the_photo_took(
     worker = workers.SaveWorker(
         [build_save_job(item, options)],
         options=options,
-        seed_raws={jpeg: raw},
     )
     worker.file_done.connect(lambda _path, ok, job, _kept: apply_write_result(item, job, ok=ok))
 

@@ -13,7 +13,12 @@ from photo_tagger.cache import InferenceCache, open_memory_cache
 from photo_tagger.config import DEFAULT_USER_PROMPT, is_video
 from photo_tagger.errors import BatchError
 from photo_tagger.metadata import managed_helper
-from photo_tagger.metadata.write_plan import plan_writes, raws_by_jpeg
+from photo_tagger.metadata.write_plan import (
+    pairs_by_name,
+    plan_writes,
+    raws_by_photo,
+    same_stem,
+)
 from photo_tagger.pipeline.analyzer import Analyzer
 from photo_tagger.pipeline.context import (
     BatchContext,
@@ -314,21 +319,6 @@ def _stand_ins(
     return raw_jpeg_pairs(image_files, earlier=earlier)
 
 
-def _same_stem(photo: Path, other: Path) -> bool:
-    """
-    Say whether the disk takes the stems of two photos in one folder, equal but for case, for one.
-
-    The disk is asked, by the first photo under the stem of the second: "straße" is "STRASSE" on
-    macOS and not on Windows, and Linux tells all of them apart.
-    """
-    if photo.stem == other.stem:
-        return True
-    try:
-        return photo.with_name(other.stem + photo.suffix).samefile(photo)
-    except OSError:
-        return False
-
-
 def _warn_shared_sidecars(
     image_files: Iterable[Path],
     options: ProcessingOptions,
@@ -353,7 +343,7 @@ def _warn_shared_sidecars(
     # Only these names cost a look at the disk: a folder can hold thousands of pairs.
     for group in (group for group in by_name.values() if len(set(map(shot, group))) > 1):
         for path in group:
-            stem = next(other.stem for other in group if _same_stem(path, other))
+            stem = next(other.stem for other in group if same_stem(path, other))
             for target in plan_writes(path, options.sidecar_mode, options.sidecar_overrides):
                 if target.use_sidecar:
                     name = target.path.name.replace(path.stem, stem, 1)
@@ -470,7 +460,10 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
     stand_ins = _stand_ins(image_files, options, earlier)
     # With pairing off, the name alone has to do: each pair of the folder would warn. One RAW for
     # each JPEG: a second RAW of the name may be another shot.
-    paired = stand_ins if options.pair_raw_jpeg else raws_by_jpeg(image_files)
+    paired = stand_ins
+    if not options.pair_raw_jpeg:
+        by_name = sorted(pairs_by_name(image_files).items(), reverse=True)
+        paired = {jpeg: raw for raw, jpeg in by_name}
     _warn_shared_sidecars(image_files, options, paired)
     # A pair shares its answer through the cache, as copies do.
     if cache is None and (stand_ins or _may_hold_copies(image_files)):
@@ -508,7 +501,7 @@ def run_batch(  # noqa: PLR0913 - public entry point; each kwarg is a distinct c
         journal=journal,
         pacer=pacer,
         retry_delay=_RETRY_PASS_DELAY_SECONDS if retry_delay is None else retry_delay,
-        seed_raws=raws_by_jpeg(image_files),
+        seed_raws=raws_by_photo(image_files, options.sidecar_mode, options.sidecar_overrides),
     )
 
     try:

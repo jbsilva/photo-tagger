@@ -12,7 +12,6 @@ import time
 from datetime import UTC, datetime
 from typing import Protocol
 lazy from collections.abc import Callable
-lazy from pathlib import Path
 
 from loguru import logger
 from PySide6.QtCore import QObject, Signal
@@ -36,7 +35,6 @@ from photo_tagger.gui_state.saving import (
 from photo_tagger.gui_state.usage import JOB_SAVE, TRIGGER_BATCH, TRIGGER_WATCH, GuiUsage
 from photo_tagger.i18n import _, ngettext
 from photo_tagger.metadata.undo import UndoJournal, open_journal
-from photo_tagger.metadata.write_plan import raws_by_jpeg
 lazy from photo_tagger.gui.detail_pane import DetailPane
 lazy from photo_tagger.gui.photo_tree import PhotoTree
 lazy from photo_tagger.gui.run_bar import RunBar
@@ -274,7 +272,6 @@ class SaveRuns(QObject):
             options=options,
             journal=self._single_save_journal(save_targets(options, item.path)),
             services=self._host.services,
-            seed_raws=self._seed_raws(),
         )
         worker.file_done.connect(self._on_single_save_done)
         worker.finished.connect(self._on_single_save_finished)
@@ -396,15 +393,10 @@ class SaveRuns(QObject):
             options=options,
             journal=self._save_journal,
             services=self._host.services,
-            seed_raws=self._seed_raws(),
         )
         worker.file_done.connect(self._on_save_done)
         worker.finished.connect(self._on_save_finished)
         self._batch_job.start(worker)
-
-    def _seed_raws(self) -> dict[Path, Path]:
-        """Map each JPEG in the window to its RAW, so a sidecar the JPEG makes starts from it."""
-        return raws_by_jpeg(item.path for item in self._host.items.values())
 
     def _on_save_done(
         self,

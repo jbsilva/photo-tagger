@@ -77,7 +77,7 @@ from photo_tagger.metadata import (
 )
 from photo_tagger.metadata.codec import one_spelling_each
 from photo_tagger.metadata.undo import UndoJournal, open_journal
-from photo_tagger.metadata.write_plan import plan_writes, raws_by_jpeg
+from photo_tagger.metadata.write_plan import plan_writes, raws_by_photo
 lazy from photo_tagger.metadata.exiftool_io import ExifToolLike
 
 
@@ -341,11 +341,12 @@ def _write_fields(
 
 def _policy_for(image_files: list[Path], fields: ExtraFields, output: OutputConfig) -> WritePolicy:
     """Return where and how *output* says to write *fields*, for the write and its preview."""
+    mode, overrides = resolve_sidecar_mode(output), resolve_sidecar_overrides(output)
     return WritePolicy(
-        sidecar_mode=resolve_sidecar_mode(output),
-        sidecar_overrides=resolve_sidecar_overrides(output),
+        sidecar_mode=mode,
+        sidecar_overrides=overrides,
         backup=output.backup_xmp,
-        seed_raws=raws_by_jpeg(image_files),
+        seed_raws=raws_by_photo(image_files, mode, overrides),
         extra_fields=fields,
     )
 

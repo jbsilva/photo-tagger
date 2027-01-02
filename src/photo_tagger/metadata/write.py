@@ -50,7 +50,7 @@ from photo_tagger.metadata.tags import (
     WriteResult,
 )
 from photo_tagger.metadata.undo import BACKUP_SUFFIX, RunBackups, safety_copy_path
-from photo_tagger.metadata.write_plan import is_raw_file, write_target
+from photo_tagger.metadata.write_plan import is_raw_file, same_stem, write_target
 from photo_tagger.models import KeywordSet
 
 
@@ -303,13 +303,17 @@ def seed_source(image_path: Path, target_path: Path, seed_from: Path | None) -> 
     The photo itself, when it is a RAW or a video (its embedded XMP packet). For a JPEG, the RAW of
     the same name (*seed_from*) whose sidecar this very file is: a JPEG that wrote IMG.xmp first hid
     the RAW's rating and rights behind it, since the RAW's own save then found the sidecar there and
-    seeded nothing.
+    seeded nothing. The disk may take img.xmp for the RAW's IMG.xmp.
     """
     if is_raw_file(image_path) or is_video(image_path):
         return image_path
-    if seed_from is not None and write_target(seed_from, use_sidecar=True) == target_path:
+    if seed_from is None:
+        return None
+    of_raw = write_target(seed_from, use_sidecar=True)
+    if of_raw == target_path:
         return seed_from
-    return None
+    names = {path.name.casefold() for path in (of_raw, target_path)}
+    return seed_from if len(names) == 1 and same_stem(seed_from, image_path) else None
 
 
 def _held_captions(
@@ -435,8 +439,8 @@ def write_metadata(  # noqa: PLR0913 - distinct optional fields are clearer as k
             may have added some since this photo's read (see :func:`keep_current_keywords`).
         run_backups: The run's own backups, for a file whose ``*_original`` predates the run (see
             :class:`~photo_tagger.metadata.undo.RunBackups`). Only used when *backup* is set.
-        seed_from: For a JPEG, the RAW of the same name. A new sidecar that is that RAW's own
-            starts from the RAW's XMP, as it would if the RAW had written it first.
+        seed_from: For a JPEG or a HEIF, the RAW of the same name. A new sidecar that is that RAW's
+            own starts from the RAW's XMP, as it would if the RAW had written it first.
         keep_title: If True, a sidecar that holds a title at the time of the write keeps it, for the
             same reason as *keep_current*, and so does one whose RAW (*seed_from*) holds one. The
             caller decides for the photo itself.

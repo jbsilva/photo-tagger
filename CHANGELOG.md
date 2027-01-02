@@ -22,6 +22,9 @@ This file lists all notable changes to this project. The format follows the
   as the parent of the other.
 - `vocabulary --organize` files a keyword that the model left out under its parent's new place. The
   library's own place for it made a second tree.
+- A JPEG or HEIF that makes the sidecar it shares with a RAW no longer hides the RAW's own keywords,
+  title, rating, and notice when the run leaves the RAW out (`--ext`, `--skip-tagged`), or when the
+  two names differ in case.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

@@ -606,7 +606,6 @@ def test_a_save_records_the_title_and_the_notice_that_the_files_hold(tmp_path: P
     worker = workers.SaveWorker(
         [build_save_job(item, options)],
         options=options,
-        seed_raws={jpeg: raw},
     )
     worker.file_done.connect(lambda _path, ok, job, _kept: apply_write_result(item, job, ok=ok))
 

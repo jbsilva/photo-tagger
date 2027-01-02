@@ -142,7 +142,7 @@ the JPEG creates the sidecar, the sidecar starts from the XMP of the RAW, and th
 RAW count as held there. The captions of the RAW always do: one that sits in its IPTC or EXIF is in
 no sidecar, and a caption of the JPEG there would hide it. With `--preserve-copyright`, the JPEG
 also keeps the creator and the notice that the RAW itself or that sidecar holds, whichever of the
-two is written first.
+two is written first. The RAW need not be part of the run: photo-tagger looks for it in the folder.
 
 !!! example
 
