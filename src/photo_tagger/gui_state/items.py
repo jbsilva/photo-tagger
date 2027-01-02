@@ -493,15 +493,21 @@ def note_edits_against_file(
 
     *title*, *description*, and *keywords* are the file's, read again. Only a field that differs is
     an edit still to save; marking all three made a photo viewed, stamped, and undone ask about
-    unsaved changes, and left fields marked that no later save would clear.
+    unsaved changes, and left fields marked that no later save would clear. The model's own text is
+    no edit, though the file does not hold it.
     """
+    may_be_edited = (
+        set(item.edited_fields)
+        if item.has_proposal
+        else {FIELD_TITLE, FIELD_DESCRIPTION, FIELD_KEYWORDS}
+    )
     for name, working, on_file in (
         (FIELD_TITLE, item.title, normalized_text(title)),
         (FIELD_DESCRIPTION, item.description, normalized_text(description)),
         (FIELD_KEYWORDS, item.keywords, keywords),
     ):
         if working != on_file:
-            item.edited_fields.add(name)
+            item.edited_fields |= {name} & may_be_edited
         else:
             # Held as an edit since the undo (see hold_edits_after_undo): the file has it already.
             item.edited_fields.discard(name)
@@ -515,13 +521,20 @@ def hold_edits_after_undo(item: PhotoItem) -> None:
     Only flagged for a comparison on the next read, a photo not on show had no edited fields: Save
     Selected passed it over, a save with a copyright wrote the notice alone, and harmonization
     rewrote its keywords, all while closing the window warned about it. Every field holding text
-    counts as an edit now; the read then keeps only the ones the file does not hold.
+    counts as an edit now, and so does one that a save had cleared; the read then keeps only the
+    ones the file does not hold. With a proposal, the text that is not the model's counts.
     """
-    for name, working in (
-        (FIELD_TITLE, item.title),
-        (FIELD_DESCRIPTION, item.description),
-        (FIELD_KEYWORDS, item.keywords),
-    ):
-        if working:
-            item.edited_fields.add(name)
+    if item.has_proposal:
+        item.edited_fields |= item.fields_changed_by_hand
+    else:
+        keywords = item.disk.keywords
+        item.edited_fields |= {
+            name
+            for name, working, cleared in (
+                (FIELD_TITLE, item.title, item.disk.title == ""),
+                (FIELD_DESCRIPTION, item.description, item.disk.description == ""),
+                (FIELD_KEYWORDS, item.keywords, keywords.replace and keywords.is_empty()),
+            )
+            if working or cleared
+        }
     item.compare_on_load = True

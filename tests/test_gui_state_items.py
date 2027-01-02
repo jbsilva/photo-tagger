@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from gui_state_helpers import _filed
+from gui_state_helpers import _EMBEDDED, _SIDECAR, _filed
 
 from photo_tagger.gui_state.items import (
     FAILED,
@@ -12,6 +12,7 @@ from photo_tagger.gui_state.items import (
     READY,
     SAVED,
     EditableMetadata,
+    MetadataSnapshot,
     PhotoItem,
     Proposal,
     ProposalSnapshot,
@@ -19,6 +20,7 @@ from photo_tagger.gui_state.items import (
     apply_proposal,
     commit_edits,
     hold_edits_after_undo,
+    mark_for_reread,
     mark_working,
     normalized_text,
     note_edits_against_file,
@@ -33,6 +35,8 @@ from photo_tagger.gui_state.saving import (
     build_save_job,
     photo_item_to_report_row,
     photos_to_save,
+    save_options_for,
+    with_targets_written,
 )
 from photo_tagger.metadata import FIELD_KEYWORDS, FIELD_TITLE
 from photo_tagger.models import KeywordSet
@@ -450,3 +454,35 @@ def test_harmonization_leaves_keywords_picked_by_hand_after_their_save() -> None
 
     assert not apply_harmonized(item, ["Bird", "Heron"])
     assert item.keywords == ["Heron"]
+
+
+@pytest.mark.parametrize("generated", [True, False])
+def test_a_caption_cleared_by_hand_is_cleared_again_after_an_undo(*, generated: bool) -> None:
+    """The undo put the title back, and the next save left it there and said Saved."""
+    item = _generated(title="")
+    if not generated:
+        item.proposal = None
+    item.disk = MetadataSnapshot(title="IMG_1")
+    job = build_save_job(item, SaveOptions())
+    apply_write_result(item, with_targets_written(job, [_EMBEDDED, _SIDECAR]), ok=True)
+    assert (item.edited, item.disk.title) == (False, "")
+
+    hold_edits_after_undo(item)
+    mark_for_reread(item)
+
+    assert build_save_job(item, save_options_for(item, SaveOptions())).title == ""
+    # Overwrite Title off keeps what the file has, and the file was not read yet.
+    assert build_save_job(item, SaveOptions(overwrite_title=False)).title is None
+
+    apply_write_result(item, build_save_job(item, SaveOptions()), ok=True)
+    assert not item.is_dirty_vs_disk
+
+
+def test_an_undo_makes_no_edit_of_the_model_s_own_text() -> None:
+    """Only the typed title is an edit, before the photo is read again and after."""
+    item = _generated(title="Typed")
+    hold_edits_after_undo(item)
+    assert item.edited_fields == {FIELD_TITLE}
+
+    note_edits_against_file(item, title="", description="", keywords=[])
+    assert item.edited_fields == {FIELD_TITLE}

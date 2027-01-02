@@ -1332,7 +1332,7 @@ class LibraryPanel(QWidget):
             if item is None:
                 continue
             item.status = READY if item.has_proposal else PENDING
-            if item.working_seeded and not item.has_proposal:
+            if item.working_seeded or item.has_proposal:
                 # A hand edit this undo took off the file may be only in the window now: held as
                 # an edit, and the next read keeps only the fields the file does not hold.
                 hold_edits_after_undo(item)

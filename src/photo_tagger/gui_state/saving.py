@@ -212,13 +212,14 @@ class SaveJob:
         return written
 
 
-def _caption_to_save(
+def _caption_to_save(  # noqa: PLR0913 - every kwarg is one rule of the field.
     edited: str,
     existing: str | None,
     *,
     write: bool,
     overwrite: bool,
     cleared: bool = False,
+    unread: bool = False,
 ) -> str | None:
     """
     Resolve one text field's saved value, None meaning "leave what the photo has".
@@ -227,7 +228,8 @@ def _caption_to_save(
     toggle is off; only then does the edited text go on. Mirrors the CLI's own rule.
 
     *cleared* says the person emptied the field by hand: then "" goes on, which deletes what the
-    file holds. Read as "leave it", an empty field could never take an old caption away.
+    file holds. Read as "leave it", an empty field could never take an old caption away. *unread*
+    says that an undo changed the file since *existing* was read, so it may hold one again.
     """
     if not write:
         return None
@@ -235,7 +237,7 @@ def _caption_to_save(
         return None
     if edited:
         return edited
-    return "" if cleared and existing else None
+    return "" if cleared and (existing or (unread and overwrite)) else None
 
 
 def _caption_on_target(
@@ -271,6 +273,7 @@ def _captions_to_save(
             write=options.write_title,
             overwrite=options.overwrite_title,
             cleared=FIELD_TITLE in item.fields_to_save,
+            unread=item.compare_on_load,
         ),
         _caption_to_save(
             item.description,
@@ -278,6 +281,7 @@ def _captions_to_save(
             write=options.write_description,
             overwrite=options.overwrite_description,
             cleared=FIELD_DESCRIPTION in item.fields_to_save,
+            unread=item.compare_on_load,
         ),
     )
 
@@ -449,6 +453,8 @@ def apply_write_result(item: PhotoItem, job: SaveJob, *, ok: bool) -> None:
             item.edited_fields -= job.edits_written | job.not_taken
             item.unfinished_fields -= job.edits_written
             item.unfinished_fields |= _unfinished_edits(item, job)
+            # Every edit an undo had taken off is on the file again: nothing is left to compare.
+            item.compare_on_load = item.compare_on_load and item.edited
         item.error = ""
         if not ok:
             # Shown in the pane and the row, as a failed generation's reason is. Without it the
