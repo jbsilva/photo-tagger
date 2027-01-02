@@ -6,6 +6,8 @@ This file lists all notable changes to this project. The format follows the
 
 ## [Unreleased]
 
+## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
+
 ### Added
 
 - `--no-thinking` (`thinking = false` under `[inference]`) asks a reasoning model to answer without

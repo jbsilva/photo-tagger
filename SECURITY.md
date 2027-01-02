@@ -19,10 +19,10 @@ line. To get the fix, upgrade.
 
 | Version         | Supported          |
 | --------------- | ------------------ |
-| 0.13.1 (latest) | :white_check_mark: |
-| < 0.13.1        | :x:                |
+| 0.14.0 (latest) | :white_check_mark: |
+| < 0.14.0        | :x:                |
 
-The current release is 0.13.1. Upgrade with:
+The current release is 0.14.0. Upgrade with:
 
 ```bash
 uv tool upgrade photo-tagger
