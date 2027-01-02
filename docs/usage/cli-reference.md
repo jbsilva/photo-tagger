@@ -846,9 +846,9 @@ The pass is text only: it reads a list of words, not an image. So a model that c
 What matters is instruction-following and reliable structured output, not size. Three failure modes
 tell you a model is the wrong choice, and all three are visible in the run log:
 
-- `vocabulary_organize_out_of_tokens`: the model used all of its tokens before it answered. It is
-    probably a thinking model that cannot turn thinking off. After two of these with no chunk
-    answered, the command stops.
+- `vocabulary_organize_out_of_tokens`: the model used all of its tokens before it answered. Either
+    it is a thinking model that cannot turn thinking off, or it repeated itself without end. After
+    two of these with no chunk answered, the command stops.
 - Chunks that take minutes each, or `vocabulary_organize_request_failed` with a timeout. Every
     request asks for no reasoning (`reasoning_effort: "none"`), but a server or a model can ignore
     that. On one local 31B model, that setting was the difference between 13 minutes for sixteen

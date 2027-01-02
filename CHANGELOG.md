@@ -13,6 +13,8 @@ This file lists all notable changes to this project. The format follows the
   `--overwrite-keywords` and, if you use one, a new `--cache-file`.
 - `vocabulary --organize` with another `--output-language` no longer gets English categories from
   some models.
+- The `vocabulary --organize` error for a model that ran out of tokens no longer blames thinking
+  alone: an instruct model can repeat itself until the end.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

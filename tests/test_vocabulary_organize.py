@@ -671,7 +671,7 @@ def test_a_model_that_only_thinks_is_named_as_the_cause() -> None:
         ),
         patch("photo_tagger.vocabulary.organize.client_of_model"),
         patch("photo_tagger.vocabulary.organize.close_on_current_loop"),
-        pytest.raises(ProviderError, match="use its instruct version"),
+        pytest.raises(ProviderError, match=r"thinking model.*repeated itself.*instruct version"),
     ):
         organize(
             _result(*(f"Keyword {n}" for n in range(300))),

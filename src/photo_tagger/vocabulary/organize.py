@@ -107,10 +107,12 @@ _MAX_TOKENS = 16384
 # can be a loop on an odd list of words.
 _MAX_OUT_OF_TOKENS = 2
 
-# What a model that hit the budget above is told about, in the log and in the error of the run.
+# What a model that hit the budget above is told about, in the log and in the error of the run. An
+# instruct model can hit it too: it repeats itself until the budget ends.
 _OUT_OF_TOKENS_HINT = (
-    "the model used up its tokens before it answered, so it is probably a thinking model that "
-    "cannot turn thinking off; use its instruct version, or another model"
+    "the model used up its tokens before it answered: either it is a thinking model that cannot "
+    "turn thinking off, or it repeated itself without end; use an instruct version, or another "
+    "model"
 )
 
 _CATEGORY_SYSTEM_PROMPT = (
