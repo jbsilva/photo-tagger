@@ -38,6 +38,8 @@ This file lists all notable changes to this project. The format follows the
   page.
 - A video whose pictures stay for seconds (a slide show, a screen recording) keeps the picture it
   opens with in its contact sheet.
+- An API key with a line break at its end works, and no longer shows in the error. One that no
+  request can carry, such as a key in curly quotes, gets a plain error, not a traceback.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

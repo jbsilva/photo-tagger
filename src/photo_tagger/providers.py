@@ -193,6 +193,14 @@ def _fetch_listing(
 ) -> Mapping[str, object]:
     """GET *url* with an optional Bearer token; return the parsed JSON body."""
     headers = {"Accept": "application/json"}
+    if api_key and not (api_key.isascii() and api_key.isprintable()):
+        # The HTTP client's own error quotes the whole header, or is no HTTP error at all.
+        msg = (
+            "The API key has a character that no key can have, such as a curly quote or a line "
+            "break. Copy it again."
+        )
+        logger.error(f"{event_prefix}_invalid_api_key")
+        raise ProviderError(msg)
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     safe_url = redact_url(url)
@@ -356,8 +364,12 @@ class ProviderBackend:
         return provider_env_api_key(self.name)
 
     def resolve_api_key(self, override: str | None) -> str | None:
-        """Return the explicit *override* if given, else this backend's default key."""
-        return override or self.default_api_key
+        """
+        Return the explicit *override* if given, else this backend's default key.
+
+        Without the space around it: a .env file with Windows line endings leaves a line break.
+        """
+        return (override or "").strip() or (self.default_api_key or "").strip() or None
 
     def list_models(self, base_url: str, api_key: str | None) -> list[str]:
         """Query the backend and return the model ids it currently exposes."""

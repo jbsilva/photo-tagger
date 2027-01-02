@@ -154,6 +154,24 @@ def test_fetch_listing_sends_bearer_token(monkeypatch: pytest.MonkeyPatch) -> No
     assert calls[0]["headers"]["Authorization"] == "Bearer secret"
 
 
+@pytest.mark.parametrize("key", ["sk-secret\r\n", " sk-secret ", "sk-secret"])
+def test_the_space_around_an_api_key_is_dropped(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A .env file with Windows line endings left a line break in the key."""
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    backend = get_backend("openai")
+    assert backend.resolve_api_key(None) == "sk-secret"
+    assert backend.resolve_api_key("  ") == "sk-secret"
+    assert backend.resolve_api_key(key) == "sk-secret"
+
+
+@pytest.mark.parametrize("key", ["\u201csk-secret\u201d", "sk-\r\nsecret", "sk-secret\x00"])
+def test_a_key_no_header_can_hold_is_refused_without_quoting_it(key: str) -> None:
+    """A curly quote ended in a traceback, and a line break in an error that showed the key."""
+    with pytest.raises(ProviderError, match="API key has a character") as caught:
+        get_backend("openai").list_models("http://127.0.0.1:9/v1", key)
+    assert "secret" not in str(caught.value)
+
+
 def test_redact_secret_replaces_every_occurrence() -> None:
     """The api key is never left recoverable in a string headed for a log."""
     text = "echo: Authorization: Bearer sk-super-secret"
