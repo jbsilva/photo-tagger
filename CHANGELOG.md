@@ -15,6 +15,7 @@ This file lists all notable changes to this project. The format follows the
   some models.
 - The `vocabulary --organize` error for a model that ran out of tokens no longer blames thinking
   alone: an instruct model can repeat itself until the end.
+- `vocabulary --organize` asks once more when a model repeats your keywords as the categories.
 
 ## [0.14.0](https://github.com/jbsilva/photo-tagger/compare/v0.13.1...v0.14.0) - 2027-01-02
 

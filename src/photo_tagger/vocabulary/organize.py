@@ -34,8 +34,8 @@ the sprawl this command exists to end.
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
-lazy from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
+lazy from collections.abc import Collection, Iterable, Sequence
 
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
@@ -114,6 +114,11 @@ _OUT_OF_TOKENS_HINT = (
     "turn thinking off, or it repeated itself without end; use an instruct version, or another "
     "model"
 )
+
+# An answer over the limit is the keyword list again when it holds this share of the keywords it was
+# shown. A smaller share is no sign of it: the most-used keywords of an organized catalog are its
+# categories, and it can have more of them than the limit.
+_ECHO_SHARE = 0.75
 
 _CATEGORY_SYSTEM_PROMPT = (
     "You organize a photographer's keyword catalog. Given the keywords they use most, name the "
@@ -342,9 +347,9 @@ def choose_categories(
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
 ) -> list[str]:
     """
-    Ask once for the library's top-level categories, and sanity-check the answer.
+    Ask for the library's top-level categories, and once more if the answer is refused.
 
-    One call for the whole run: every chunk then assigns against the same fixed list, which is what
+    One list for the whole run: every chunk then assigns against the same fixed list, which is what
     stops chunk one saying "Animal" and chunk two "Animals". For the same reason, a category that is
     one of *terms* (all the kept keywords, most used first) takes the spelling it has there.
     """
@@ -353,15 +358,48 @@ def choose_categories(
         f"These are the {len(sample)} most-used keywords in the library, most used first:\n"
         + ", ".join(sample)
         + f"\n\nName between {_MIN_CATEGORIES} and {_MAX_CATEGORIES} top-level categories."
-        + _language_line(output_language)
+    )
+    # Only after a refused answer: a model that answers well the first time keeps the plain request.
+    correction = (
+        f" Do not answer with the keywords themselves, such as {', '.join(sample[:3])}: name the "
+        "broader group that each of them belongs to. A group must cover several keywords."
     )
     system = _category_system_prompt(output_language)
-    output = _request(chat_model, CategoryList, system, prompt, policy=policy)
-    if output is None:
-        return []
-
     known = _Keywords.of(terms, fold_plurals=fold_plurals)
-    seen: dict[str, str] = {}
+    sample_keys = {loose_key(term, fold_plurals=fold_plurals) for term in sample}
+
+    # The model did answer, so a second request that runs out of tokens must not count toward giving
+    # up on it: it gets a policy of its own.
+    policy = policy or _RequestPolicy()
+    for extra, its_policy in (("", policy), (correction, replace(policy))):
+        request = prompt + extra + _language_line(output_language)
+        output = _request(chat_model, CategoryList, system, request, policy=its_policy)
+        if output is None:
+            return []
+        named = _read_categories(output, known, fold_plurals=fold_plurals)
+        if not _ignored_the_count(list(named), sample_keys):
+            categories = list(named.values())[:_MAX_CATEGORIES]
+            logger.info("vocabulary_categories_chosen", categories=categories)
+            return categories
+        logger.warning(
+            "vocabulary_categories_rejected",
+            returned=len(named),
+            limit=_MAX_CATEGORIES,
+            reason="model ignored the requested count",
+            asks_again=not extra,
+        )
+    # No categories, then. The chunks still fold synonyms and file keywords under each other.
+    return []
+
+
+def _read_categories(
+    output: CategoryList,
+    known: _Keywords,
+    *,
+    fold_plurals: bool,
+) -> dict[str, str]:
+    """Clean the names of an answer, each once, by the key they compare by."""
+    named: dict[str, str] = {}
     for raw in output.categories:
         # \s keeps a line break, and a category is written as a line of the vocabulary file:
         # one with a newline in it would add lines of its own. Every run of whitespace is a space.
@@ -369,24 +407,23 @@ def choose_categories(
         name = known.resolve(name) or name
         key = loose_key(name, fold_plurals=fold_plurals)
         # A name that is all punctuation ("---") has no key, and is no category.
-        if name and key and key not in seen:
-            seen[key] = name
+        if name and key:
+            named.setdefault(key, name)
+    return named
 
-    if len(seen) > _MAX_CATEGORIES * _DEGENERATE_FACTOR:
-        # Asked for a handful of top-level categories, a weak model hands back the keyword list it
-        # was shown. Truncating that to the first 20 would look like an answer and behave like
-        # noise, so the hierarchy is skipped and the pass only folds synonyms.
-        logger.warning(
-            "vocabulary_categories_rejected",
-            returned=len(seen),
-            limit=_MAX_CATEGORIES,
-            reason="model ignored the requested count",
-        )
-        return []
 
-    categories = list(seen.values())[:_MAX_CATEGORIES]
-    logger.info("vocabulary_categories_chosen", categories=categories)
-    return categories
+def _ignored_the_count(names: Sequence[str], sample: Collection[str]) -> bool:
+    """
+    Report whether an answer overran the limit in a way that trimming it cannot mend.
+
+    Both are keys. A weak model hands back the list it was shown, and the first 20 of that would
+    look like an answer and behave like noise. A few categories too many are only a long answer.
+    """
+    if len(names) <= _MAX_CATEGORIES:
+        return False
+    if len(names) > _MAX_CATEGORIES * _DEGENERATE_FACTOR:
+        return True
+    return sum(name in sample for name in names) >= _ECHO_SHARE * len(sample)
 
 
 def _category_system_prompt(output_language: str) -> str:

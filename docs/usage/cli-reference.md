@@ -815,7 +815,9 @@ Five properties keep the pass from making the file worse:
     Each one it takes is a keyword your catalog loses.
 - A degenerate category list is refused. Asked for six to twenty top-level categories, a weak model
     sometimes echoes the keyword list back. Keeping the first twenty of that looks like an answer
-    and behaves like noise. So the hierarchy is skipped, and only synonyms are folded.
+    and behaves like noise. So the model is asked once more. If it does the same again, the file
+    gets no categories. The pass then only folds synonyms and files keywords under broader keywords
+    of your own.
 
 ### Choosing a model for it
 
@@ -827,8 +829,7 @@ Use a model that does not think, or one that can turn thinking off. Good choices
 | Qwen3-VL 30B instruct | `qwen3-vl:30b-a3b-instruct` (19 GB) | `qwen/qwen3-vl-30b`  | 75 to 300 s  |
 
 The times are from one Mac with LM Studio, for 400 French keywords. Qwen4 is the better choice if it
-fits in your memory: it also names broader categories, where Qwen3-VL can repeat your most-used
-keywords. Some Qwen3-VL requests also failed, which leaves the keywords in them as they were.
+fits in your memory: some Qwen3-VL requests failed, which leaves the keywords in them as they were.
 
 !!! warning "Do not use `qwen3-vl:30b-a3b-thinking`"
 
@@ -870,10 +871,11 @@ tell you a model is the wrong choice, and all three are visible in the run log:
     for exactly this reason. If you do not want any, use `--flat` or drop the parents by hand.
 
 The list is sent in chunks of 60 keywords: roughly one request per 60 keywords plus one for the
-categories, so about 80 requests for a 4,800-keyword file. `--organize-workers` runs several at
-once. Sampling is fixed at temperature 0, and chunks are reassembled by position. So the same list
-organizes the same way, whatever order the replies arrive in. A model is not a pure function,
-though: treat the output as a proposal to read, which is what the whole file is anyway.
+categories (two if the first answer is refused), so about 80 requests for a 4,800-keyword file.
+`--organize-workers` runs several at once. Sampling is fixed at temperature 0, and chunks are
+reassembled by position. So the same list organizes the same way, whatever order the replies arrive
+in. A model is not a pure function, though: treat the output as a proposal to read, which is what
+the whole file is anyway.
 
 ## Skipping and resuming
 

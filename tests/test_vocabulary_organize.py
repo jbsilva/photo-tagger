@@ -29,6 +29,7 @@ from photo_tagger.vocabulary.organize import (
     _Keywords,
     _organize_chunk,
     _request,
+    _RequestPolicy,
     choose_categories,
     organize,
 )
@@ -582,6 +583,78 @@ def test_choose_categories_refuses_a_reply_that_echoes_the_keyword_list() -> Non
     echoed = CategoryList(categories=[f"Keyword {index}" for index in range(60)])
     with patch("photo_tagger.vocabulary.organize._request", return_value=echoed):
         assert choose_categories(_stub_model(), ["Bird"]) == []
+
+
+def _ask_for_categories(*answers: list[str] | None) -> tuple[list[str], list[str]]:
+    """Choose categories for forty keywords; return them, and the prompts that were sent."""
+    prompts: list[str] = []
+    replies = iter(answers)
+
+    def answer(_model: object, _kind: type, _system: str, prompt: str, **_k: object) -> object:
+        prompts.append(prompt)
+        reply = next(replies)
+        return None if reply is None else CategoryList(categories=reply)
+
+    with patch("photo_tagger.vocabulary.organize._request", side_effect=answer):
+        return choose_categories(_stub_model(), _FORTY_KEYWORDS), prompts
+
+
+_FORTY_KEYWORDS = [f"Keyword{chr(ord('A') + n // 26)}{chr(ord('a') + n % 26)}" for n in range(40)]
+
+
+@pytest.mark.parametrize(
+    "echo",
+    [
+        _FORTY_KEYWORDS,  # the whole list, which is not over twice the limit
+        [name.upper() for name in _FORTY_KEYWORDS[5:35]],  # retyped, and 30 of the 40
+        [f"Invented {chr(ord('A') + n // 26)}{chr(ord('a') + n % 26)}" for n in range(41)],
+    ],
+)
+def test_an_answer_that_ignored_the_count_is_asked_again(echo: list[str]) -> None:
+    """Qwen3-VL named all 40 keywords, and the first 20 of them passed for categories."""
+    categories, prompts = _ask_for_categories(echo, ["Animal", "Nature"])
+    assert categories == ["Animal", "Nature"]
+    first, second = prompts
+    assert "Do not answer with the keywords" not in first
+    assert "Do not answer with the keywords themselves, such as KeywordAa" in second
+
+
+@pytest.mark.parametrize("second", [_FORTY_KEYWORDS, None])
+def test_a_second_answer_that_is_no_use_leaves_no_categories(second: list[str] | None) -> None:
+    """One more request, not a loop: the pass then goes on without categories."""
+    categories, prompts = _ask_for_categories(_FORTY_KEYWORDS, second)
+    assert categories == []
+    assert len(prompts) == 2  # noqa: PLR2004 - the first try and one more
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # An organized catalog: every photo counts for its root, so the roots are the top keywords.
+        _FORTY_KEYWORDS[:_MAX_CATEGORIES],
+        _FORTY_KEYWORDS[:29],  # the same, with more roots than the limit
+    ],
+)
+def test_categories_that_are_also_keywords_are_kept(answer: list[str]) -> None:
+    """A category may be one of the keywords ("Bird"), so that alone is no echo."""
+    categories, prompts = _ask_for_categories(answer)
+    assert categories == answer[:_MAX_CATEGORIES]
+    assert len(prompts) == 1
+
+
+def test_a_second_request_out_of_tokens_does_not_end_the_run() -> None:
+    """The model answered once, so one odd chunk after it is not yet a model that only thinks."""
+    policy = _RequestPolicy()
+    replies = iter([CategoryList(categories=_FORTY_KEYWORDS), None])
+
+    def answer(*_args: object, policy: _RequestPolicy, **_kwargs: object) -> object:
+        if (reply := next(replies)) is None:
+            policy.out_of_tokens += 1
+        return reply
+
+    with patch("photo_tagger.vocabulary.organize._request", side_effect=answer):
+        assert choose_categories(_stub_model(), _FORTY_KEYWORDS, policy=policy) == []
+    assert policy.out_of_tokens == 0
 
 
 def test_choose_categories_keeps_a_reply_that_merely_runs_over() -> None:
